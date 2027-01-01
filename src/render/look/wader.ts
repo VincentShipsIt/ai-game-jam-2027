@@ -1,4 +1,4 @@
-import { CatmullRomCurve3, type Material, Vector3 } from "three";
+import { type Material, QuadraticBezierCurve3, Vector3 } from "three";
 import { type Box, random } from "../../sim/boxes";
 import { type Point, paint, Sculpt, tau } from "./sculpt";
 
@@ -9,26 +9,26 @@ const hide = "#363238",
 
 export function plumage() {
   const m = paint().clone();
-  m.roughness = 0.49;
+  m.roughness = 0.61;
   m.bumpMap = m.map;
-  m.bumpScale = 0.085;
+  m.bumpScale = 0.16;
   return m;
 }
 
-/** One continuous neck. The curve passes through both climbable bone centres
+/** One continuous neck. The curve follows both climbable bones
  * and rounds off the outside of the bend. Its last ring is inside the skull. */
 export function swan(bones: Box[], head: Box, skin: Material) {
-  const [base, tip] = bones,
+  const [base] = bones,
     rand = random(465),
     s = new Sculpt();
-  const rings = 56,
-    sides = 32;
+  const rings = 40,
+    sides = 24;
   s.grid(
     sides,
     rings,
     (u, v, i, j) => {
       const a = u * tau,
-        gorget = j === 9 || j === 10;
+        gorget = j === 6 || j === 7;
       const r =
         7.7 +
         1.6 * Math.cos(v * Math.PI) +
@@ -54,15 +54,14 @@ export function swan(bones: Box[], head: Box, skin: Material) {
     normal = new Vector3(),
     cross = new Vector3(),
     point = new Vector3();
-  const path = new CatmullRomCurve3([root, base.pos, bend, tip.pos, head.pos]);
+  const path = new QuadraticBezierCurve3(root, bend, head.pos);
   return {
     mesh,
     draw() {
       base.toWorld(root.set(0, -base.half.y, 0), root);
-      base
-        .toWorld(bend.set(0, base.half.y, 0), bend)
-        .lerp(base.pos, 0.12)
-        .lerp(tip.pos, 0.13);
+      base.toWorld(bend.set(0, base.half.y, 0), bend);
+      point.lerpVectors(root, head.pos, 0.5);
+      bend.lerp(point, -0.72);
       normal.set(1, 0, 0);
       for (let j = 0; j <= rings; j++) {
         const v = j / rings;
@@ -128,13 +127,13 @@ export function stilt(skin: Material, shin: boolean, side: number) {
         [h + 5, 0],
       ];
   s.grid(
-    28,
+    20,
     stations.length - 1,
     (u, v, i, j) => {
       const [y, r] = stations[j],
         a = tau * u;
       const lobe = 0.28 * Math.cos(7 * a + 4 * v) + 0.17 * Math.cos(13 * a - v * 4);
-      const size = r * (1 + 0.13 * lobe + (i % 28 ? rand() - 0.5 : 0) * 0.07);
+      const size = r * (1 + 0.13 * lobe + (i % 20 ? rand() - 0.5 : 0) * 0.07);
       return [
         [Math.sin(a) * size, y, Math.cos(a) * size],
         hide,
@@ -149,7 +148,7 @@ export function stilt(skin: Material, shin: boolean, side: number) {
       [next, wide] = stations[k + 1],
       reach = 0.9 + rand() * 0.76;
     const offset = rand() * 0.36 - 0.18;
-    s.grid(14, 4, (u, v, _i, j) => {
+    s.grid(8, 4, (u, v, _i, j) => {
       const a = (u - 0.5) * reach * 2 + offset,
         bow = Math.sin(Math.PI * u);
       const size = r + (wide - r) * v + bow * [0, 0.59, 0.62, 0.39, -0.25][j];
@@ -188,9 +187,9 @@ export function roots(skin: Material, side: number) {
     hide,
     [
       [-3.5, 0, 0, 0, -4],
-      [-3.5, 9.3, 11.4, 0, -4],
-      [-2, 10.4, 12, 0, -4],
-      [0.44, 9.03, 10.6, 0, -4],
+      [-3.5, 8.53, 10.96, 0, -4],
+      [-2, 9.69, 10.8, 0, -4],
+      [0.44, 8.67, 9.98, 0, -4],
       [3.5, 6.98, 7, 0, -5],
       [3.5, 0, 0, 0, -5],
     ],
@@ -217,31 +216,38 @@ export function roots(skin: Material, side: number) {
       const x = Math.sin(a) * w + knot * bend;
       return [
         v * side * dx + x * cos,
-        Math.min(3.5, -0.19 - v * 1.58 + Math.cos(a) * w + 0.25 * knot),
+        Math.min(3.5, -0.32 - v * 2.43 + Math.cos(a) * w + 0.46 * knot),
         -5 + v * (dz + 5) - x * sin,
       ];
     }
+    // A tendon climbs out of each root and disappears beneath the ankle.
+    s.sweep(
+      ash,
+      [
+        [sin * 2, 3.38, -5 + cos * 2, 0.07],
+        [sin * 5, 2.52, -5 + cos * 5, 1.17],
+        [sin * 8, 1.68, -5 + cos * 8, 1.35],
+        [...axis(0.55, 0, -0.41), 0.23],
+      ],
+      7,
+    );
     s.grid(
+      10,
       16,
-      26,
       (u, v, _i, j) => [
-        axis(v, tau * u, j === 26 ? -0.27 : 0),
-        j >= 22 ? "#67564c" : hide,
+        axis(v, tau * u, j === 16 ? -r * 0.1 : 0),
+        j >= 13 ? "#67564c" : hide,
         0.68 + rand() * 0.64,
       ],
       2,
     );
-    for (let k = 0; k < 8; k++) {
-      const at = 0.19 + 0.081 * k;
-      s.grid(10, 4, (u, v, _i, j) => {
+    for (let k = 0; k < 6; k++) {
+      const at = 0.22 + 0.107 * k;
+      s.grid(6, 3, (u, v, _i, j) => {
         const arc = Math.sin(Math.PI * u);
         return [
-          axis(
-            at + v * 0.104 + 0.022 * arc,
-            (u - 0.5) * 3.56,
-            [-0.29, 0.23, 0.44, 0.49, -0.28][j] * arc,
-          ),
-          j === 3 && k % 4 === 0 ? "#876b53" : ash,
+          axis(at + v * 0.13 + 0.022 * arc, (u - 0.5) * 3.56, [-0.23, 0.33, 0.56, -0.31][j] * arc),
+          j === 2 && k % 4 === 0 ? "#876b53" : ash,
           0.6 + rand() * 0.47,
         ];
       });

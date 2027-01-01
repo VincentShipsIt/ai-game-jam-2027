@@ -40,14 +40,14 @@ export function mask(skin: Material) {
       [4, 9.8, 9, 2.1],
       [6.8, 9.2, 8.4, 0.2],
       [9, 8.1, 7, -0.6],
-      [11, 5.5, 5, -1],
+      [9.9, 5.5, 5, -1],
     ];
     s.grid(12, crown.length - 1, (u, _v, i, j) => {
       const [z, w, h, y] = crown[j],
         a = u * 1.35;
       return [
         [side * w * Math.sin(a), y + ((h - y) * (Math.cos(a) - 0.219)) / 0.781, z],
-        i === 12 ? "#a4784b" : i < 3 && j < 5 ? "#4a3931" : bone,
+        i === 12 ? "#a4784b" : i < 3 && j < 5 ? "#4a3931" : j === 7 ? "#a37445" : bone,
         0.78 + rand() * 0.32,
       ];
     });
@@ -63,8 +63,8 @@ export function mask(skin: Material) {
       9,
     );
     s.oval("#180f12", [side * 8.98, 1.55, 2], 0.81, 2.23, 3.54, 16);
-    eyes.oval("#d57919", [side * 9.55, 1.44, 2.65], 0.37, 1.13, 1.64, 16);
-    eyes.oval("#ffcb53", [side * 9.78, 1.58, 2.91], 0.18, 0.81, 1.05, 16);
+    eyes.oval("#d57919", [side * 9.55, 1.44, 2.65], 0.37, 1.13, 1.64, 10);
+    eyes.oval("#ffcb53", [side * 9.78, 1.58, 2.91], 0.18, 0.81, 1.05, 10);
     eyes.oval("#2b1711", [side * 9.94, 1.58, 3.14], 0.055, 0.7, 0.19);
     s.sweep(
       "#6e4a32",
@@ -87,16 +87,16 @@ export function mask(skin: Material) {
       [10.62, 3.07, "#120e12"],
       [10.6, 0, "#09070b"],
     ];
-    s.grid(32, pipe.length - 1, (u, _v, _i, j) => {
+    s.grid(20, pipe.length - 1, (u, _v, _i, j) => {
       const [z, r, c] = pipe[j];
       return [[side * 4.12 + r * Math.sin(tau * u), -0.8 + r * Math.cos(tau * u), z], c];
     });
-    for (let i = 0; i < 14; i++)
+    for (let i = 0; i < 10; i++)
       s.oval(
         gilt,
         [
-          side * 4.12 + 3.57 * Math.cos((tau * i) / 14),
-          -0.8 + 3.57 * Math.sin((tau * i) / 14),
+          side * 4.12 + 3.57 * Math.cos((tau * i) / 10),
+          -0.8 + 3.57 * Math.sin((tau * i) / 10),
           10.93,
         ],
         0.18,
@@ -105,6 +105,16 @@ export function mask(skin: Material) {
         5,
       );
   }
+  // The vault around the intakes catches only the reflected gold of the throat.
+  s.grid(32, 8, (u, v) => {
+    const a = (u - 0.5) * Math.PI;
+    const r = 1 + 0.009 * Math.sin(a * 16) * v;
+    return [
+      [Math.sin(a) * (8.44 + v * 0.48), Math.cos(a) * (3.58 + 5.33 * v) * r, 10.48 + 0.48 * v],
+      v < 0.25 ? throat : "#82512c",
+      0.48 + 0.27 * Math.cos(16 * a),
+    ];
+  });
   const light = eyes.mesh(new MeshBasicMaterial({ vertexColors: true, side: DoubleSide }));
   light.castShadow = false;
   group.add(s.mesh(skin), light);
@@ -113,11 +123,7 @@ export function mask(skin: Material) {
 
 // Both halves flare beyond the cheek before narrowing to a spear.
 function width(v: number, upper: boolean) {
-  return (
-    (upper ? 16 : 13) *
-    (0.55 + 0.45 * Math.sin(Math.PI * Math.min(1, v * 1.26)) ** 0.8) *
-    (1 - 0.97 * v ** 6)
-  );
+  return (upper ? 16 : 13) * (0.55 + 0.45 * Math.sin(Math.PI * v) ** 1.2) * (1 - 0.97 * v ** 9);
 }
 
 export function mandible(skin: Material, upper: boolean) {
@@ -140,25 +146,29 @@ export function mandible(skin: Material, upper: boolean) {
       [0.92, -2.85, "#ffcf77"],
       [0.89, -3, "#58331e"],
     ];
-    for (let i = 32; i >= 0; i--) {
-      const t = i / 32;
+    for (let i = 16; i >= 0; i--) {
+      const t = i / 16;
       section.push([
         0.89 * t,
-        -1.52 - t + 0.44 * Math.cos(t * 7 * Math.PI),
+        -1.52 - t + 0.22 * Math.cos(t * 7 * Math.PI),
         i % 9 === 0 ? "#a35b22" : "#d38b37",
       ]);
     }
     s.grid(
       section.length - 1,
-      48,
+      26,
       (_u, v, i) => {
         const [x, y, c] = section[i],
           w = width(v, upper),
           outer = i <= 6;
-        const white = upper && outer && v < 0.44 * (1 - x ** 1.25) + 0.03;
-        const shade = outer ? 1 : 0.35 + 0.85 * Math.min(1, 2.1 * v + x * 0.68);
+        const white = upper && outer && v < 0.56 * (1 - x ** 1.25) + 0.042;
+        const shade = outer ? 1 : 0.12 + 0.79 * Math.min(1, 1.9 * v + x * 0.34);
         return [
-          [side * x * w, sign * y * (1 - v ** 12 * 0.89), half * (2 * v - 1)],
+          [
+            side * x * w,
+            sign * y * (1 - Math.max(0, (v - 0.89) / 0.11) ** 2 * 0.89),
+            half * (2 * v - 1),
+          ],
           white ? bone : c,
           shade * (0.78 + rand() * 0.4),
         ];
@@ -178,23 +188,23 @@ export function mandible(skin: Material, upper: boolean) {
       for (let i = 0; i < 5; i++) {
         const n = 0.11 * i;
         s.sweep(i % 2 ? "#bba47c" : bone, [
-          [side * (2 + 10 * n), 2.7, -27, 0.34],
-          [side * (2 + 11 * n), 2.82, -19, 0.39],
-          [side * (0.3 + 6 * n), 3, -2 - 22 * n, 0.02],
+          [side * (2 + 10 * n), 2.62, -27, 0.34],
+          [side * (2 + 11 * n), 2.63, -19, 0.37],
+          [side * (0.3 + 6 * n), 2.98, -2 - 22 * n, 0.02],
         ]);
       }
   }
   if (!upper)
     for (let i = 0; i < 19; i++) {
       const a = rand() * 2 - 1,
-        z = 27 - rand() * 6;
+        z = 27 - rand() * 5;
       s.sweep(
         i % 3 ? gilt : "#f4c160",
         [
-          [a * 3, -1.7, 13, 0.48],
-          [a * 5, 0.2, 18, 0.58],
-          [a * 6, 1.9, 21, 0.31],
-          [a * 6.6, 2.9, z, 0.02],
+          [a * 4, -1.7, 13, 0.48],
+          [a * 7, 0.2, 18, 0.58],
+          [a * 9, 1.9, 21, 0.31],
+          [a * 10, 2.9, z, 0.02],
         ],
         5,
       );
@@ -212,25 +222,27 @@ export function sails(skin: Material) {
       d = Math.sin(angle);
     for (const side of sides)
       s.grid(
-        40,
-        48,
+        30,
+        24,
         (u, v, i, j) => {
           const arch = Math.sin(Math.PI * v),
-            t = u * (0.84 - 0.53 * arch);
+            t = u * (0.92 - 0.24 * arch);
           const z = 6 + t * (54 + 2 * v),
             y = 1.1;
-          const flute = Math.sin(9 * tau * u + arch * 3) * 0.47 + Math.cos(5 * tau * v) * 0.24;
+          const flute =
+            Math.sin(7 * tau * u + arch * 5 + Math.sin(17 * u + v * 5)) * 0.21 +
+            Math.cos(5 * tau * v) * 0.18;
           const x = width(t, true) * v + width(t, false) * (1 - v);
-          const edge = i > 37;
+          const edge = i > 27;
           const p: Point = [
-            side * (x * (0.89 + 0.11 * arch) + arch * (flute + 1.6 * u)),
+            side * (x * (0.89 + 0.14 * arch) + arch * (flute + 0.95 * u)),
             (2 * v - 1) * (z * d + y * c),
             z * c - y * d,
           ];
           return [
             p,
-            i === 39 ? gilt : edge ? horn : i < 6 ? throat : "#d99440",
-            (0.32 + 0.83 * u) * (1 + flute * 0.49 + 0.07 * Math.sin(j)),
+            i === 28 ? gilt : edge ? horn : i < 6 ? throat : "#e2a04a",
+            (0.14 + 1.04 * u) * (1 + flute * 0.49 + 0.07 * Math.sin(j)),
           ];
         },
         4,

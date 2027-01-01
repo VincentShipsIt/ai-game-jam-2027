@@ -87,7 +87,7 @@ export function lung(skin: Material) {
     [4.6, -1.8, soot],
   ];
   ribs.grid(
-    48,
+    32,
     section.length - 1,
     (u, _v, _i, j) => {
       const [z, r, c] = section[j],
@@ -143,11 +143,12 @@ export function lung(skin: Material) {
         );
       }
       piston.tilt(first, x, 1, side * 0.49);
-      heat.oval("#ffb037", [side * 16.4, 10, z], 1.88, 1.79, 1.89, 12);
+      heat.oval("#ffb037", [side * 16.96, 10.37, z], 2.05, 2.13, 2.09, 12);
     }
   const pumps = piston.mesh(skin),
     light = heat.mesh(new MeshBasicMaterial({ vertexColors: true }));
   light.castShadow = false;
+  pumps.castShadow = false;
   group.add(pumps, light);
   return {
     group,
@@ -155,15 +156,15 @@ export function lung(skin: Material) {
     draw(air: number, dead: boolean) {
       for (let i = 0; i < 7; i++) {
         const n = i - 3,
-          r = 0.965 + 0.05 * air - 0.009 * n * n;
+          r = 0.999 + 0.048 * air - 0.0048 * n * n;
         stamp.position.z = n * (7.04 + air * 1.03);
         stamp.scale.set(r, r, 1);
         stamp.updateMatrix();
         band.setMatrixAt(i, stamp.matrix);
       }
       band.instanceMatrix.needsUpdate = true;
-      pumps.scale.y = light.scale.y = 0.89 + 0.25 * air;
-      light.material.color.setScalar(dead ? 0.03 : 1.04 + 0.71 * air);
+      pumps.scale.y = light.scale.y = 0.91 + 0.21 * air;
+      light.material.color.setScalar(dead ? 0.03 : 0.85 + 0.61 * air);
     },
   };
 }
@@ -180,34 +181,73 @@ export function valve(reed: boolean) {
     split = new Sculpt();
   const w = reed ? 13 : 11,
     h = reed ? 11 : 10;
-  block(recess, soot, 0, 0, -4.41, 2 * w, 2 * h, 7.8);
-  block(s, steel, 0, 0, -0.29, 2 * w, 2 * h, 1.52);
-  // A recessed grille is revealed under the louvers. On the breast the
-  // grille opens into a single eye of gold.
-  for (const side of sides) {
-    block(recess, brass, side * (w - 0.29), 0, -0.21, 0.55, h * 2, 0.79);
-    for (let j = 0; j < 4; j++) {
-      const y = side * (1 + j * 2.4);
-      block(recess, steel, 0, y, -0.25, w * 2, 0.42, 0.91);
+  // The casting bells out of the round barrel. Its scalloped bottom leaves
+  // room to see the ribs expanding behind the hinge.
+  const casting: [number, number, string][] = [
+    [-11, 0.56, soot],
+    [-7, 0.77, steel],
+    [-6.4, 0.8, brass],
+    [-6.1, 0.83, steel],
+    [-3, 0.94, "#554139"],
+    [-2.8, 0.98, brass],
+    [-2.3, 1, steel],
+    [-1.28, 1.02, soot],
+    [-0.63, 0.97, brass],
+    [-0.49, 0, soot],
+  ];
+  recess.grid(
+    32,
+    casting.length - 1,
+    (u, _v, _i, j) => {
+      const [z, r, c] = casting[j],
+        a = tau * u;
+      const corner = (x: number) => Math.sign(x) * Math.abs(x) ** (reed ? 0.86 : 0.51);
+      return [[corner(Math.sin(a)) * w * r, corner(Math.cos(a)) * h * r, z], c];
+    },
+    5,
+  );
+  if (!reed) {
+    for (let i = -3; i <= 3; i++) {
+      const y = i * 2.39;
+      recess.grid(12, 4, (u, v) => [
+        [
+          (u - 0.5) * (w * 1.93 - 0.18 * i * i),
+          y + 0.38 * Math.sin(tau * v),
+          -0.02 + 0.48 * Math.cos(tau * v),
+        ],
+        steel,
+      ]);
+    }
+    for (const side of sides) {
+      for (const y of [-7, -2, 3, 7])
+        recess.sweep(
+          steel,
+          [
+            [side * w * 0.52, y * 0.62, -10, 0.86],
+            [side * w * 0.94, y, -2.36, 0.72],
+            [side * w * 0.93, y, -0.51, 0.36],
+          ],
+          6,
+        );
     }
   }
-  fire.grid(42, 5, (u, v) => [
-    [Math.cos(u * tau) * w * 0.92 * v, Math.sin(u * tau) * h * 0.93 * v, reed ? 0.21 : -0.39],
+  fire.grid(24, 3, (u, v) => [
+    [Math.cos(u * tau) * w * 0.92 * v, Math.sin(u * tau) * h * 0.93 * v, reed ? 0.12 : -0.39],
     v < 0.58 ? "#ffdb71" : "#f58a26",
-    1.77 - v,
+    (reed ? 1.77 : 0.87) - (reed ? 1 : 0.42) * v,
   ]);
   const rand = random(489);
   if (reed) {
     for (let i = -9; i <= 9; i++) {
       const x = i * 1.34;
       const length = 19 - 0.041 * x * x + rand() * 1.3;
-      s.grid(6, 12, (u, v) => {
+      s.grid(5, 6, (u, v) => {
         const a = (u - 0.5) * Math.PI;
         return [
           [
             x * (0.46 + 0.54 * v) + 0.87 * Math.sin(a) * (1 - v ** 8),
             -10 + length * v,
-            0.42 + 1.12 * Math.cos(a) * (1 - v ** 4),
+            0.28 + 1.12 * Math.cos(a) * (1 - v ** 4),
           ],
           i % 3 ? "#d6a64f" : "#ebd3a1",
           0.74 + 0.32 * rand(),
@@ -233,32 +273,52 @@ export function valve(reed: boolean) {
         [0, 1.14, brass],
         [0.23, 1.61, lip],
         [0.41, 1.59, "#1d5149"],
-        [0.59, 1.57, "#6eb7a2"],
-        [2.98, 0.92, "#459886"],
+        [0.59, 1.57, "#559983"],
+        [2.98, 0.92, "#327263"],
         [3.8, 0.49, "#254641"],
       ];
       s.grid(
-        24,
+        14,
         slat.length - 1,
         (u, _v, _i, j) => {
           const [dy, z, c] = slat[j];
           return [
-            [(2 * u - 1) * 10.68, y + dy + 0.67 * Math.abs(2 * u - 1) ** 2, z],
+            [(2 * u - 1) * 10.68, y + dy + 0.91 * Math.abs(2 * u - 1) ** 2, z],
             c,
-            0.85 + 0.31 * rand(),
+            0.63 + 0.61 * rand(),
           ];
         },
         3,
       );
     }
-    for (const side of sides) {
-      block(s, brass, side * 9.85, 0, 1.06, 0.73, 19.98, 1.19);
-      for (let j = -2; j <= 2; j++) s.oval(lip, [side * 9.85, j * 3.93, 1.69], 0.33, 0.33, 0.26);
+    // Salt worn through to the brass along the exposed lips.
+    for (let i = 0; i < 64; i++) {
+      const x = (rand() - 0.5) * 18,
+        y = Math.floor(rand() * 5) * 3.76 - 9.41,
+        length = 0.1 + rand() ** 3 * 1.41;
+      s.grid(1, 1, (u, v) => {
+        const along = x + u * length;
+        const height = 0.58 + v * (0.1 + rand() * 0.32) * (1 - u);
+        return [
+          [along, y + height + 0.91 * (along / 10.68) ** 2, 1.63 - (height - 0.59) * 0.27],
+          i % 4 ? "#af925e" : "#183a34",
+        ];
+      });
     }
-    for (const y of [-9.7, 9.7]) block(s, brass, 0, y, 0.99, 22, 0.6, 1.02);
+    for (const side of sides) {
+      s.grid(4, 10, (u, v) => [
+        [
+          side * (9.85 + 0.48 * Math.sin(tau * u)),
+          (v - 0.5) * 19.98,
+          1.06 + 0.68 * Math.cos(tau * u),
+        ],
+        brass,
+      ]);
+      for (let j = -2; j <= 2; j++) s.oval(lip, [side * 9.85, j * 3.93, 1.69], 0.33, 0.33, 0.26, 5);
+    }
   }
   // A cast lifting ring and two stops give the hook a clear seat.
-  s.grid(32, 8, (u, v) => {
+  s.grid(20, 6, (u, v) => {
     const a = tau * u,
       r = 2.77 + 0.42 * Math.cos(tau * v);
     return [
@@ -283,8 +343,25 @@ export function valve(reed: boolean) {
   const cracks = split.mesh(lit),
     light = fire.mesh(lit.clone());
   light.castShadow = cracks.castShadow = false;
-  seat.add(recess.mesh(paint()), light);
+  const housing = recess.mesh(paint());
+  housing.castShadow = false;
+  seat.add(housing, light);
   const cover = s.mesh(paint());
+  if (!reed) {
+    for (const mesh of [cover, cracks, light, housing]) {
+      const pos = mesh.geometry.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i) / w,
+          y = pos.getY(i) / h;
+        pos.setXYZ(
+          i,
+          w * x * (1 - 0.12 * y * y + 0.07 * y),
+          h * y * (1 - 0.12 * x ** 4),
+          pos.getZ(i) - 0.94 * x * x - 1.42 * y * y,
+        );
+      }
+    }
+  }
   group.add(cover, cracks);
   return { group, seat, light, cracks };
 }

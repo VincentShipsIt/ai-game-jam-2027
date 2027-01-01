@@ -43,13 +43,13 @@ export function rainCape() {
         return [x, y - drop, front - (16 + u * 1.1) * v + u ** 3 * 1.35];
       }
       shell.grid(
-        28,
-        22,
+        15,
+        10,
         (u, v, i, j) => [
           at(u, v),
-          j === 22 || i === 28
+          j === 10 || i === 15
             ? "#dab373"
-            : j === 21 || i === 27
+            : j === 9 || i === 14
               ? brass
               : k === 1
                 ? "#507262"
@@ -59,18 +59,18 @@ export function rainCape() {
         3,
       );
       for (const end of [true, false]) {
-        shell.grid(28, 2, (u, v) => [
+        shell.grid(15, 1, (u, v) => [
           end ? at(u, 1, 1.04 * v) : at(1, u, 1.04 * v),
           v === 0 ? brass : iron,
         ]);
       }
-      shell.grid(12, 10, (u, v) => [at(u, v, 1.04), iron]);
+      shell.grid(7, 4, (u, v) => [at(u, v, 1.04), iron]);
       const [x, y, z] = at(1, 0.84);
       for (let i = 0; i < 5; i++) {
         const w = rand() * 0.72 + 0.21,
           offset = rand() * 3,
           height = 8 + rand() * 19;
-        run.grid(2, 12, (u, v) => [
+        run.grid(1, 7, (u, v) => [
           [x + side * (v ** 0.48 * 1.76 + u * 0.17), y - height * v, z + offset + u * w + v * 1.7],
           "#cfebf4",
           1 - v,
@@ -137,13 +137,13 @@ export function station() {
   const trestle = new InstancedMesh(truss.geometry(), paint(), count * 2);
   // Pairs of arched windows and their transoms share one lit mesh.
   for (const x of [-1, 1]) {
-    pane.grid(6, 1, (u, v) => [
+    pane.grid(3, 1, (u, v) => [
       [x * 1.83, 0.66 + v * (1.54 + 0.25 * Math.sin(u * Math.PI)), (u - 0.5) * 0.84],
       "#ffba58",
       1.94,
     ]);
-    block(pane, iron, x * 1.85, 1.48, 0, 0.07, 0.11, 0.9);
-    block(pane, iron, x * 1.85, 1.48, 0, 0.07, 1.7, 0.08);
+    pane.grid(1, 1, (u, v) => [[x * 1.86, 1.43 + 0.11 * v, 0.9 * (u - 0.5)], iron]);
+    pane.grid(1, 1, (u, v) => [[x * 1.86, 0.66 + 1.7 * v, 0.08 * (u - 0.5)], iron]);
   }
   const lamps = new InstancedMesh(
     pane.geometry(),
@@ -160,6 +160,9 @@ export function station() {
       trestle.setMatrixAt(index++, stamp.matrix);
     }
     block(works, brass, side * 9.94, 4.55, 0, 0.26, 0.29, 74);
+    for (const y of [5.38, 6.12]) block(works, iron, side * 9.95, y, 0, 0.09, 0.09, 73.75);
+    for (let i = 0; i < 33; i++)
+      block(works, iron, side * 9.95, 5.51, 2.28 * (i - 16), 0.11, 1.26, 0.11);
     for (let k = 0; k < 6; k++) {
       const z = 30 - k * 12;
       const h = k === 2 || k === 4 ? 5.7 : 3;
@@ -176,6 +179,11 @@ export function station() {
         block(works, brass, x + e * 2.11, 5 + h, z, 0.16, 0.19, 11.58);
         for (let i = 0; i < 8; i++)
           block(works, "#713c30", x + e * 1.83, 5 + h / 2, z + i * 1.5 - 5.25, 0.31, h, 0.16);
+      }
+      block(works, iron, x, 6.46 + h, z, 0.26, 0.31, 11.67);
+      if (k % 2 === 0) {
+        block(works, brick, x, 6.52 + h, z - 1.6 * side, 1.68, 1.85, 1.69);
+        block(works, slate, x, 7.53 + h, z - 1.6 * side, 2.11, 0.36, 2.14);
       }
       for (let j = 0; j < h - 1; j += 2.7)
         for (let i = -3; i <= 3; i++) {
@@ -210,15 +218,15 @@ export function station() {
     }
   }
   const steam = new BufferGeometry(),
-    pos = new Float32BufferAttribute(new Float32Array(stacks.length * 16 * 3), 3);
+    pos = new Float32BufferAttribute(new Float32Array(stacks.length * 29 * 3), 3);
   steam.setAttribute("position", pos);
   const plumes = new Points(
     steam,
     new PointsMaterial({
       map: glow(),
-      size: 3.47,
+      size: 4.12,
       transparent: true,
-      opacity: 0.31,
+      opacity: 0.17,
       depthWrite: false,
       color: "#c0c6ce",
     }),
@@ -231,8 +239,8 @@ export function station() {
       lamps.visible = plumes.visible = !dead;
       if (dead) return;
       for (let i = 0; i < pos.count; i++) {
-        const [x, y, z] = stacks[Math.floor(i / 16)],
-          t = (time * 0.25 + i / 16) % 1;
+        const [x, y, z] = stacks[Math.floor(i / 29)],
+          t = (time * 0.25 + i / 29) % 1;
         pos.setXYZ(i, x - 9 * t * t + Math.sin(i * 17) * t, y + 8 * t, z + Math.cos(i * 23) * t);
       }
       pos.needsUpdate = true;
