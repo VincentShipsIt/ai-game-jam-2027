@@ -131,6 +131,9 @@ export function mandible(skin: Material, upper: boolean) {
     sign = upper ? 1 : -1,
     half = upper ? 28 : 27;
   const rand = random(31);
+  // Past the end of the fan only the underside rises into the stabbing edge.
+  const height = (y: number, v: number) =>
+    3 - (3 - sign * y) * (1 - 0.98 * Math.max(0, (v - 0.92) / 0.08) ** 1.5);
   for (const side of sides) {
     // Section through the walking surface, bevel, rolled lip and soft palate.
     const section: [number, number, string][] = [
@@ -165,7 +168,7 @@ export function mandible(skin: Material, upper: boolean) {
         const white = upper && outer && v < 0.56 * (1 - x ** 1.25) + 0.042;
         const shade = outer ? 1 : 0.12 + 0.79 * Math.min(1, 1.9 * v + x * 0.34);
         return [
-          [side * x * w, sign * y, half * (2 * v - 1)],
+          [side * x * w, height(y, v), half * (2 * v - 1)],
           white ? bone : c,
           shade * (0.78 + rand() * 0.4),
         ];
@@ -175,7 +178,7 @@ export function mandible(skin: Material, upper: boolean) {
     for (const v of [0, 1])
       s.grid(1, section.length - 1, (u, _v, _i, j) => {
         const [x, y, c] = section[j];
-        return [[side * x * width(v, upper) * u, sign * y * u, half * (2 * v - 1)], c];
+        return [[side * x * width(v, upper) * u, height(y * u, v), half * (2 * v - 1)], c];
       });
     // The fluted seam in the ivory comes to a long, uneven point.
     if (upper)
@@ -190,15 +193,15 @@ export function mandible(skin: Material, upper: boolean) {
   }
   if (!upper)
     for (let i = 0; i < 19; i++) {
-      const a = rand() * 2 - 1,
+      const a = (i % 2 ? 1 : -1) * (0.56 + rand() * 0.43),
         z = 27 - rand() * 5;
       s.sweep(
         i % 3 ? gilt : "#f4c160",
         [
-          [a * 4, -1.7, 13, 0.48],
-          [a * 7, 0.2, 18, 0.58],
-          [a * 9, 1.9, 21, 0.31],
-          [a * 10, 2.9, z, 0.02],
+          [a * 7.8, -1.7, 13, 0.48],
+          [a * 10, -1.4, 18, 0.64],
+          [a * 11.6, 0.32, 21, 0.38],
+          [a * 11.9, 2.9, z, 0.02],
         ],
         5,
       );
