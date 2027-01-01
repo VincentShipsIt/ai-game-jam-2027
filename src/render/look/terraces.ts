@@ -218,7 +218,8 @@ export function island(
       const bx = f.x + x + rx * 0.45,
         bz = f.z + z + rz * 0.45;
       const floor = hall.floorAt(bx, bz, Infinity);
-      if (Number.isFinite(floor) && floor < f.top) {
+      // The entire apron (including offset ferns) needs a permanent lower floor.
+      if (Number.isFinite(floor) && floor < f.top && floor !== hall.salt?.top) {
         stone(
           s,
           rand,
