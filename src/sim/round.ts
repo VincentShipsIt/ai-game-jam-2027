@@ -13,6 +13,8 @@ export interface Round {
   /** How many people the goal is made for. Fixed when the giant falls, so nobody can raise it. */
   people: number;
   given: Goods;
+  /** The giant on this shore was spared, so it lies there alive. */
+  spared: boolean;
 }
 
 const RULES = {
@@ -30,6 +32,7 @@ export const newRound = (map = 0): Round => ({
   phase: "hunt",
   people: 1,
   given: { timber: 0, stone: 0, bronze: 0 },
+  spared: false,
 });
 
 export function goal(r: Round): Goods {
@@ -46,10 +49,11 @@ export function progress(r: Round): number {
 }
 
 /** The giant is down. `people` is everyone who took part in the fight. */
-export function giantFell(r: Round, people: number): string {
+export function giantFell(r: Round, people: number, spared = false): string {
   if (r.phase !== "hunt") return "This giant has already fallen";
   r.people = Math.max(1, Math.floor(people));
   r.phase = "gather";
+  r.spared = spared;
   return "";
 }
 
@@ -77,6 +81,7 @@ export const isRound = (r: Round | undefined): r is Round =>
   ["hunt", "gather", "portal"].includes(r.phase) &&
   Number.isInteger(r.people) &&
   r.people >= 1 &&
+  typeof r.spared === "boolean" &&
   GOODS.every((g) => Number.isFinite(r.given?.[g]) && r.given[g] >= 0);
 
 /** Someone found the portal and walked through it. */

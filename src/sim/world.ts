@@ -28,8 +28,10 @@ export type WorldEvent =
   | { type: "knees" }
   | { type: "call" }
   | { type: "takeover"; who: number }
-  /** Someone found a way into the dead body. */
+  /** Someone found a way into the body on the shore. */
   | { type: "enter"; who: number }
+  /** Someone walked through the portal. */
+  | { type: "onward"; who: number }
   | { type: "won" }
   | { type: "lost"; why: "town" | "company" };
 
@@ -60,7 +62,7 @@ export class World {
   events: WorldEvent[] = [];
   time = 0;
   reserves: number = T.company.reserves;
-  /** "calm": the giant lies dead, and people walk and climb it as they like. */
+  /** "calm": the giant lies on the shore, dead or spared, and people walk and climb it as they like. */
   outcome: "fighting" | "won" | "lost" | "calm" = "fighting";
   callLeft = 0;
   callWait = 0;
@@ -71,7 +73,13 @@ export class World {
   private readonly rand: () => number;
   private readonly inputs = new Map<number, Input>();
 
+  /** Set from outside, once everyone has gathered enough. */
+  portalOpen = false;
+  /** The portal hides under one of the two arms. */
+  private readonly side: number;
+
   constructor(seed = 1, size: number = T.company.size) {
+    this.side = seed % 2 ? 1 : -1;
     this.rand = random(seed);
     for (let i = 0; i < size; i++) {
       const f = new Fighter(i);
@@ -186,12 +194,12 @@ export class World {
     return this.giant.parts.find((p) => rayBox(from, dir, p, range) >= 0);
   }
 
-  /** The heart is taken. The body stays on the map, and the hunt becomes a place to explore. */
-  rest() {
+  /** The hunt is over. The body, dead or spared, stays on the map, and the hunt becomes a place to explore. */
+  rest(spared = false) {
     this.outcome = "calm";
     this.rings = [];
     this.callLeft = 0;
-    this.giant.die();
+    this.giant.lieDown(spared ? "asleep" : "dead");
     for (const f of this.fighters) {
       this.place(f);
       f.brain.plate = null;
@@ -214,16 +222,25 @@ export class World {
     return ridge.toWorld(out.set(0, ridge.half.y, T.body.mouth), out);
   }
 
+  /** The foot of the portal, in the falling water. */
+  portal(out: Vector3) {
+    const { x, z } = this.giant.body;
+    return out.set(x + this.side * T.portal.side, 0, z + T.portal.front);
+  }
+
   step() {
     const dt = T.step;
     this.events = [];
     if (this.outcome === "calm") {
       this.time += dt;
+      if (this.giant.mood === "asleep") this.giant.step(dt);
       for (const f of this.fighters) {
         if (f.driver === "person") {
           this.stepPerson(f, this.inputs.get(f.id) ?? idle(), dt);
           if (f.state === "climb" && f.pos.distanceTo(this.mouth(a)) < T.body.reach)
             this.events.push({ type: "enter", who: f.id });
+          if (this.portalOpen && f.pos.distanceTo(this.portal(a)) < T.portal.reach)
+            this.events.push({ type: "onward", who: f.id });
         } else this.stepComputer(f, dt);
       }
       return;
@@ -617,7 +634,7 @@ export class World {
     }
   }
 
-  /** The dead body is one big obstacle. Slide along it, or hook it to get up. */
+  /** The body is one big obstacle. Slide along it, or hook it to get up. */
   private keepOff(f: Fighter) {
     const solid = (x: number, z: number) => !!this.touching(b.set(x, 1.2, z), 0.5);
     const { x, z } = f.pos;
@@ -629,7 +646,17 @@ export class World {
     else if (!solid(wasX, wasZ)) {
       f.pos.x = wasX;
       f.pos.z = wasZ;
-    } else f.pos.z += T.fighter.run * T.step;
+    } else {
+      // A breathing flank can press against someone who stands still.
+      // Step to the nearest free spot, starting with the one away from its face.
+      for (let i = 0; i < 160; i++) {
+        const turn = (i % 8) * (Math.PI / 4);
+        const far = 0.1 * (1 + Math.floor(i / 8));
+        f.pos.x = x + Math.sin(turn) * far;
+        f.pos.z = z + Math.cos(turn) * far;
+        if (!solid(f.pos.x, f.pos.z)) return;
+      }
+    }
   }
 
   private fly(f: Fighter, input: Input, dt: number) {

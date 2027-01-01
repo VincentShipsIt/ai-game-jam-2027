@@ -81,6 +81,11 @@ test("the inside can be played to the end, and the heart can be spared", async (
   }
   await page.evaluate(() => (window as unknown as { hunt: Hunt }).hunt.skip(900));
   await expect(page.locator("#title")).toHaveText("You let it live", { timeout: 40_000 });
+  await page.getByRole("button", { name: "Walk out to the giant" }).click();
+  await expect(page.locator("#goal")).toHaveText("It lets you in. Find the way", {
+    timeout: 40_000,
+  });
+  expect((await state(page)).outcome).toBe("calm");
 });
 
 test("the dead body can be climbed, emptied and left with its goods", async ({ page }, info) => {

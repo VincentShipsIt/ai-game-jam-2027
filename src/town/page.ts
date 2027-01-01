@@ -1,6 +1,6 @@
 import { TownScene } from "../render/town-scene";
 import { GOODS } from "../sim/goods";
-import { goal, type Phase } from "../sim/round";
+import { goal } from "../sim/round";
 import {
   BUILDING_IDS,
   BUILDINGS,
@@ -14,7 +14,7 @@ import {
   refusal,
   type Town,
 } from "../sim/town";
-import { clock } from "./goods";
+import { clock, WAY } from "./goods";
 import { openTown } from "./store";
 
 const $ = <E extends HTMLElement>(id: string) => document.getElementById(id) as E;
@@ -71,11 +71,6 @@ const needs = GOODS.map((g) => {
   $("needs").append(row);
   return { g, text, fill };
 });
-const WAY: Record<Phase, string> = {
-  hunt: "A giant walks toward your town. Bring it down first.",
-  gather: "The giant lies on the shore. Gather in its body, and give the goods to open the portal.",
-  portal: "The portal is open behind the falls. Go to the shore and find it.",
-};
 $("give").onclick = async () => {
   write($("status"), await store.give());
   draw();

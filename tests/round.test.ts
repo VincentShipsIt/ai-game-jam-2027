@@ -1,7 +1,11 @@
 import { expect, test } from "bun:test";
+import { Vector3 } from "three";
+import { idle } from "../src/sim/fighter";
 import type { Goods } from "../src/sim/goods";
 import { giantFell, give, goal, newRound, progress, stepThrough } from "../src/sim/round";
 import { bringHaul, finishHunt, giveAll, newTown, readTown, walkOn } from "../src/sim/town";
+import { T } from "../src/sim/tuning";
+import { World } from "../src/sim/world";
 
 const rich = (n = 100_000): Goods => ({ timber: n, stone: n, bronze: n });
 const all: Goods = { timber: 1e9, stone: 1e9, bronze: 1e9 };
@@ -89,7 +93,29 @@ test("even the best hunt does not open a portal without a few runs through the b
     }
     return n;
   };
-  // One run as measured with the computer player: 91 bronze, or 46 when the giant was spared.
+  // One run as measured with the computer player: 91 bronze, or 68 when the giant was spared.
   expect([0, 1, 2].map((map) => runs(map, "take", 91))).toEqual([2, 3, 5]);
-  expect([0, 1, 2].map((map) => runs(map, "spare", 46))).toEqual([7, 10, 13]);
+  expect([0, 1, 2].map((map) => runs(map, "spare", 68))).toEqual([5, 7, 9]);
 });
+
+for (const spared of [false, true])
+  for (const seed of [1, 2])
+    test(`the portal can be walked to, ${spared ? "spared" : "dead"} giant, side ${seed}`, () => {
+      const world = new World(seed);
+      const me = world.join()!;
+      world.rest(spared);
+      const walk = () => {
+        for (let i = 0; i < 40 / T.step; i++) {
+          const input = idle();
+          input.look.copy(world.portal(new Vector3())).sub(me.pos).setY(0).normalize();
+          input.y = 1;
+          world.send(me.id, input);
+          world.step();
+          if (world.events.some((e) => e.type === "onward" && e.who === me.id)) return true;
+        }
+        return false;
+      };
+      expect(walk()).toBe(false);
+      world.portalOpen = true;
+      expect(walk()).toBe(true);
+    });

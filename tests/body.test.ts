@@ -6,13 +6,13 @@ import { createHollowBot } from "../src/sim/hollow-bot";
 import { T } from "../src/sim/tuning";
 import { eye, World } from "../src/sim/world";
 
-function dead() {
+function dead(spared = false) {
   const world = new World(3);
   const me = world.join()!;
   for (let i = 0; i < 600; i++) world.step();
   world.giant.chest.broken = true;
   world.outcome = "won";
-  world.rest();
+  world.rest(spared);
   return { world, me };
 }
 const look = (from: Vector3, to: Vector3) => to.clone().sub(from).normalize();
@@ -27,35 +27,70 @@ test("the dead giant lies on the shore and never moves again", () => {
   expect(world.mouth(new Vector3()).y).toBeGreaterThan(30);
 });
 
-test("nobody starts inside the body, and walking cannot take you through it", () => {
-  const { world, me } = dead();
-  for (const f of world.fighters) expect(world.touching(f.pos.clone().setY(1.2), 0.4)).toBeNull();
-  for (let i = 0; i < 60 * 20; i++) {
-    world.send(me.id, { ...idle(), y: 1, look: new Vector3(0, 0, -1) });
+test("a spared giant lies in the same place and breathes", () => {
+  const { world } = dead(true);
+  const still = dead().world.giant.torso.pos;
+  let low = Infinity;
+  let high = -Infinity;
+  for (let i = 0; i < 60 * 9; i++) {
     world.step();
-    expect(world.touching(me.pos.clone().setY(1.2), 0.4)).toBeNull();
+    const { pos } = world.giant.torso;
+    low = Math.min(low, pos.y);
+    high = Math.max(high, pos.y);
+    expect(pos.distanceTo(still)).toBeLessThan(2);
   }
-  expect(me.pos.z).toBeGreaterThan(world.giant.body.z);
+  expect(high - low).toBeGreaterThan(0.5);
+  expect(world.giant.body.z).toBe(dead().world.giant.body.z);
 });
 
-test("you reach the way in by hooking your way up, not from the ground", () => {
-  const { world, me } = dead();
-  const mouth = world.mouth(new Vector3());
-  let entered = 0;
-  let seconds = 0;
-  for (let i = 0; i < 60 * 60 && !entered; i++) {
-    const from = eye(me, new Vector3());
-    const input = { ...idle(), look: look(from, mouth), y: 1 };
-    input.hook = me.state !== "zip" && i % 40 === 0;
-    world.send(me.id, input);
-    world.step();
-    if (world.events.some((e) => e.type === "enter" && e.who === me.id)) entered++;
-    seconds = i / 60;
+test("a spared giant holds the same goods, with less bronze", () => {
+  const taken = new Hollow(4, 1, 1).deposits;
+  for (const [i, d] of new Hollow(4, 1, 1, true).deposits.entries()) {
+    expect(d.box.pos.toArray()).toEqual(taken[i].box.pos.toArray());
+    expect(d.amount).toBe(
+      d.good === "bronze" ? Math.round(taken[i].amount * T.hollow.spared) : taken[i].amount,
+    );
   }
-  expect(entered).toBe(1);
-  expect(seconds).toBeGreaterThan(3);
-  expect(me.pos.y).toBeGreaterThan(25);
 });
+
+for (const spared of [false, true]) {
+  const giant = spared ? "spared" : "dead";
+  test(`nobody starts inside the ${giant} giant, and walking cannot take you through it`, () => {
+    for (const side of [-40, -16, 0, 16, 40])
+      for (const turn of [-0.5, 0, 0.5]) {
+        const { world, me } = dead(spared);
+        for (const f of world.fighters)
+          expect(!!world.touching(f.pos.clone().setY(1.2), 0.4)).toBe(false);
+        me.pos.x += side;
+        for (let i = 0; i < 60 * 15; i++) {
+          world.send(me.id, { ...idle(), y: 1, look: new Vector3(turn, 0, -1).normalize() });
+          world.step();
+          if (world.touching(me.pos.clone().setY(1.2), 0.4))
+            throw new Error(`inside the body at ${me.pos.toArray()}`);
+        }
+        if (side === 0 && turn === 0) expect(me.pos.z).toBeGreaterThan(world.giant.body.z);
+      }
+  });
+
+  test(`you reach the way into the ${giant} giant by hooking your way up`, () => {
+    const { world, me } = dead(spared);
+    const mouth = world.mouth(new Vector3());
+    let entered = 0;
+    let seconds = 0;
+    for (let i = 0; i < 60 * 60 && !entered; i++) {
+      const from = eye(me, new Vector3());
+      const input = { ...idle(), look: look(from, mouth), y: 1 };
+      input.hook = me.state !== "zip" && i % 40 === 0;
+      world.send(me.id, input);
+      world.step();
+      if (world.events.some((e) => e.type === "enter" && e.who === me.id)) entered++;
+      seconds = i / 60;
+    }
+    expect(entered).toBe(1);
+    expect(seconds).toBeGreaterThan(3);
+    expect(me.pos.y).toBeGreaterThan(25);
+  });
+}
 
 function dig(seed: number, levels: number) {
   const hall = new Hollow(seed, 1, 1);

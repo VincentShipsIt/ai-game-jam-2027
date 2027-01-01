@@ -243,7 +243,7 @@ export function finishHunt(t: Town, plates: number, ending: Ending, now: number)
   t.hunts++;
   if (ending === "take") t.taken++;
   if (ending === "spare") t.spared++;
-  if (ending !== "lost") giantFell(t.round, 1);
+  if (ending !== "lost") giantFell(t.round, 1, ending === "spare");
   return won;
 }
 

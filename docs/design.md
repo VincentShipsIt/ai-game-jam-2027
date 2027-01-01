@@ -38,7 +38,7 @@ Every fighter is the same kind of object with a slot for whoever controls it: a 
 
 ## From map to map
 
-Direction given on January 1, 2027. Not built yet.
+Direction given on January 1, 2027. Built for one person with the first giant. A goal shared between people and the second giant are still open.
 
 1. A giant walks toward the town. The big fight is an event for everyone: online, people hunt it together; alone, the computer fills the company.
 2. It falls, and its body stays on the map. Take the heart and the body is dead. Spare it and the giant lies down alive and lets people in: the same dungeons and portal, less bronze, and it may help in the last battle.
@@ -46,6 +46,8 @@ Direction given on January 1, 2027. Not built yet.
 4. Everyone fills one shared goal. It grows with the number of people, so one person can fill it alone.
 5. Full, it opens a portal behind the falls. People have to find it.
 6. The portal leads to another map with another, bigger giant.
+
+The goal on the first map is 400 timber, 400 stone and 500 bronze, and grows by a quarter on each map. The best hunt pays 360 bronze, so the rest has to come out of the body: about two runs after taking the heart, or five after sparing it. The rules are in `src/sim/round.ts`.
 
 Nothing comes back to life. The same steps work alone and online, and the entry must work offline, so the version for one person comes first: one full round with the first giant, then maps two and three.
 
