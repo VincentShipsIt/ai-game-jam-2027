@@ -50,6 +50,11 @@ test("hunter, town, hunt, reward and a stronger town", async ({ page }) => {
   await page.getByRole("button", { name: "Start the hunt" }).click();
   await page.evaluate(() => (window as unknown as { hunt: Hunt }).hunt.skip(1500));
   await expect(page.locator("#spoils")).toContainText("bronze", slow);
+  // The giant lies on the shore now. What comes out of its body goes to the town as well.
+  await page.getByRole("button", { name: "Walk out to the body" }).click(slow);
+  await expect(page.locator("#spoils")).toBeHidden();
+  await page.evaluate(() => (window as unknown as { hunt: Hunt }).hunt.skip(900));
+  await expect(page.locator("#spoils")).toContainText("timber", slow);
   await page.getByRole("link", { name: "Your town" }).click();
   await expect
     .poll(async () => Number(await bronze(page).textContent()), slow)

@@ -6,7 +6,8 @@ interface Hunt {
     time: number;
     giant: { plates: { box: { pos: { x: number; y: number; z: number } } }[] };
   };
-  hall: { outcome: string } | null;
+  hall: { outcome: string; carried?: { timber: number; stone: number; bronze: number } } | null;
+  spoils: { timber: number; stone: number; bronze: number };
   me: { pos: { x: number; z: number }; state: string };
   controls: { yaw: number; pitch: number };
   view: {
@@ -80,6 +81,37 @@ test("the inside can be played to the end, and the heart can be spared", async (
   }
   await page.evaluate(() => (window as unknown as { hunt: Hunt }).hunt.skip(900));
   await expect(page.locator("#title")).toHaveText("You let it live", { timeout: 40_000 });
+});
+
+test("the dead body can be climbed, emptied and left with its goods", async ({ page }, info) => {
+  const skip = (seconds: number) =>
+    page.evaluate((s) => (window as unknown as { hunt: Hunt }).hunt.skip(s), seconds);
+  await page.goto("/?bot&inside&seed=2");
+  await skip(900);
+  const walkOut = page.getByRole("button", { name: "Walk out to the body" });
+  await walkOut.click({ timeout: 40_000 });
+  await expect(page.locator("#goal")).toHaveText("Find the way into the body", { timeout: 40_000 });
+  expect((await state(page)).outcome).toBe("calm");
+  await picture(page, info, "body");
+  const inBody = () =>
+    page.evaluate(() => !!(window as unknown as { hunt: Hunt }).hunt.hall?.carried);
+  await expect
+    .poll(
+      async () => {
+        await skip(1);
+        return inBody();
+      },
+      { timeout: 60_000, intervals: [50] },
+    )
+    .toBe(true);
+  await picture(page, info, "dungeon");
+  await skip(300);
+  await expect(page.locator("#title")).toHaveText("Back in the daylight", { timeout: 40_000 });
+  const { timber, stone, bronze } = await page.evaluate(
+    () => (window as unknown as { hunt: Hunt }).hunt.spoils,
+  );
+  expect(Math.min(timber, stone, bronze)).toBeGreaterThan(0);
+  await expect(page.locator("#lead")).toContainText(`${timber} timber`);
 });
 
 test("the mouse hooks the plate under the crosshair", async ({ page }) => {

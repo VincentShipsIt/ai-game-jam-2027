@@ -1,5 +1,6 @@
 import {
   type BuildingId,
+  bringHaul,
   build,
   type Ending,
   finishHunt,
@@ -42,6 +43,8 @@ export interface TownStore {
   hunter(name: string, dye: string): Promise<string>;
   hunt(): Promise<string>;
   finish(plates: number, ending: Ending): Promise<{ won?: Goods; error: string }>;
+  /** Goods carried out of the giant's body. */
+  haul(goods: Goods): Promise<{ won?: Goods; error: string }>;
   /** Opens this town on another device. Empty while the town lives only in this browser. */
   link(): string;
   neighbours(): Promise<Neighbour[]>;
@@ -76,6 +79,9 @@ class LocalTown implements TownStore {
   }
   async finish(plates: number, ending: Ending) {
     return { won: this.change((t) => finishHunt(t, plates, ending, Date.now())), error: "" };
+  }
+  async haul(goods: Goods) {
+    return { won: this.change((t) => bringHaul(t, goods, Date.now())), error: "" };
   }
   link() {
     return "";
@@ -167,10 +173,16 @@ class OnlineTown implements TownStore {
   async hunt() {
     return (await this.ask("hunt")).error ?? "";
   }
-  async finish(plates: number, ending: Ending) {
-    // A hunt is long. A short break in the connection must not cost its reward.
+  finish(plates: number, ending: Ending) {
+    return this.insist("finish", { plates, ending });
+  }
+  haul(goods: Goods) {
+    return this.insist("haul", { goods });
+  }
+  /** Rewards take long to earn. A short break in the connection must not cost one. */
+  private async insist(action: string, body: unknown) {
     for (let tries = 0; ; tries++) {
-      const { won, error = "" } = await this.ask("finish", { plates, ending });
+      const { won, error = "" } = await this.ask(action, body);
       if (error !== LOST || tries === 9) return { won, error };
       await new Promise((go) => setTimeout(go, 3000));
     }

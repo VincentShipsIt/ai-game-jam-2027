@@ -25,6 +25,7 @@ import { ChaseCamera } from "./camera";
 import { Debris, Spray } from "./effects";
 import { GiantLook } from "./giant";
 import { HunterLook } from "./hunter";
+import { mouth } from "./look/hollow";
 import { Quality } from "./quality";
 import { glow, SKY, STONE, UP } from "./shapes";
 import { shore, sky, water } from "./shore";
@@ -52,6 +53,7 @@ export class View {
   private readonly sea: ShaderMaterial;
   readonly town: TownLook;
   private readonly menuCamera = new PerspectiveCamera(46, 1, 0.5, 2600);
+  private readonly mouth = mouth();
 
   constructor(canvas: HTMLCanvasElement, world: World) {
     this.renderer = new WebGLRenderer({
@@ -84,6 +86,8 @@ export class View {
     this.town = new TownLook(s);
     this.giant = new GiantLook(s, world.giant, (at, size) => this.kick(at, size));
     this.hunters = new HunterLook(s, world);
+    this.mouth.group.visible = false;
+    s.add(this.mouth.group);
     const rope = new MeshStandardMaterial({ color: "#10151a", roughness: 0.8 });
     this.cables = new InstancedMesh(
       new CylinderGeometry(0.06, 0.06, 1, 5),
@@ -180,6 +184,11 @@ export class View {
   draw(world: World, me: Fighter, look: Vector3, dt: number, time: number) {
     this.giant.draw(dt, time);
     this.town.draw(time);
+    this.mouth.group.visible = world.outcome === "calm";
+    if (this.mouth.group.visible) {
+      world.mouth(this.mouth.group.position);
+      this.mouth.material.uniforms.time.value = time;
+    }
     this.hunters.draw(world, me, look, this.camera.position, dt, time);
     let ropes = 0;
     for (const f of world.fighters)

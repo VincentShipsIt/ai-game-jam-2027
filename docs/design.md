@@ -54,7 +54,7 @@ Nothing comes back to life. The same steps work alone and online, and the entry 
 Asked for on January 1, 2027: an online part where you gather and build in a web page, and the buildings then stand in the game.
 
 - The loop: create your hunter, hunt, bring home what you tore off, build, and go into the next hunt stronger.
-- Timber and stone come in by themselves, also while you are away. Bronze only comes from hunts: 30 for each plate, and 150 more for a heart you take. Sparing it brings 250 timber and 250 stone instead.
+- Timber and stone come in by themselves, also while you are away. Bronze only comes from giants: 30 for each plate, and 150 more for a heart you take. Sparing it brings 250 timber and 250 stone instead. The small dungeons in its body bring some of each.
 - Six buildings with five levels each. Sawmill, quarry and storehouse feed the town. The longhouse adds hunters to the reserve, the forge tears plates faster, and the bell tower lets you call the company sooner.
 - Buildings stand on the shore that the giant walks toward. One finished during a hunt appears in it and helps at once.
 - There is one hunter for now, with a name and four coat colours.

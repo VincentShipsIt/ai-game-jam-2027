@@ -132,6 +132,9 @@ export type InsideEvent =
   | { type: "land"; at: Vector3; size: number }
   | { type: "kneel" }
   | { type: "cut"; left: number }
+  | { type: "loose"; at: Vector3; good: string; amount: number }
+  | { type: "flood" }
+  | { type: "out" }
   | { type: "end"; choice: "take" | "spare" }
   | { type: "lost" };
 
@@ -183,7 +186,7 @@ export class Inside {
   events: InsideEvent[] = [];
   time = 0;
   area = 0;
-  outcome: "fighting" | "take" | "spare" | "lost" = "fighting";
+  outcome: "fighting" | "take" | "spare" | "lost" | "out" = "fighting";
   /** Sideways lean of the whole hall, in radians. */
   lean = 0;
   /** Counts down to the next time the giant heaves. Below zero it is leaning. */
@@ -193,8 +196,8 @@ export class Inside {
   /** 0 to 1 while someone lays down the lance at the heart. */
   mercy = 0;
   private ids = 0;
-  private readonly rand: () => number;
-  private readonly inputs = new Map<number, Input>();
+  protected readonly rand: () => number;
+  protected readonly inputs = new Map<number, Input>();
   private readonly chain = new Map<number, { count: number; left: number }>();
 
   constructor(
@@ -204,9 +207,7 @@ export class Inside {
     public company: number,
   ) {
     this.rand = random(seed);
-    this.buds[0].box.pos.set(0, 17, -79);
-    this.buds[1].box.pos.set(0, 20, -152);
-    this.heart.pos.copy(HEART);
+    this.build();
     for (const s of [...this.buds.map((x) => x.box), this.heart]) s.remember();
     this.fighters = Array.from({ length: people }, (_, i) => {
       const f = new Fighter(i);
@@ -215,18 +216,32 @@ export class Inside {
       f.pos.x += i * 2;
       return f;
     });
-    const add = (kind: Kind, area: number, x: number, z: number, wave = 0) => {
-      const s = new Spirit(
-        this.spirits.length,
-        kind,
-        area,
-        new Vector3(x, this.floorAt(x, z, 99), z),
-        this.rand() < 0.5 ? 1 : -1,
-        wave,
-      );
-      s.patience = 0.8 + this.rand() * 2;
-      this.spirits.push(s);
-    };
+  }
+  /** Where a hunter starts in each part. */
+  get starts() {
+    return STARTS;
+  }
+  /** Falling below this height means the deep has you. */
+  protected get deep() {
+    return -11;
+  }
+  protected add(kind: Kind, area: number, x: number, z: number, wave = 0) {
+    const s = new Spirit(
+      this.spirits.length,
+      kind,
+      area,
+      new Vector3(x, this.floorAt(x, z, 99), z),
+      this.rand() < 0.5 ? 1 : -1,
+      wave,
+    );
+    s.patience = 0.8 + this.rand() * 2;
+    this.spirits.push(s);
+  }
+  protected build() {
+    const add = this.add.bind(this);
+    this.buds[0].box.pos.set(0, 17, -79);
+    this.buds[1].box.pos.set(0, 20, -152);
+    this.heart.pos.copy(HEART);
     add("dancer", 0, -5, -24);
     add("dancer", 0, 6, -30);
     add("dancer", 0, -9, -45);
@@ -253,14 +268,14 @@ export class Inside {
     return this.spirits.find((s) => s.kind === "guardian")!;
   }
   get choosing() {
-    return this.guardian.mood === "kneel" && this.outcome === "fighting";
+    return this.guardian?.mood === "kneel" && this.outcome === "fighting";
   }
   send(id: number, input: Input) {
     this.inputs.set(id, input);
   }
 
-  private place(f: Fighter) {
-    f.pos.copy(STARTS[this.area]);
+  protected place(f: Fighter) {
+    f.pos.copy(this.starts[this.area]);
     f.vel.set(0, 0, 0);
     f.state = "ground";
     f.health = 100;
@@ -321,7 +336,21 @@ export class Inside {
       test(s.box, null, assist * 0.9);
     }
     for (const bud of this.buds) if (bud.open) test(bud.box, null, assist * 1.6);
+    for (const box of this.targets()) test(box, null, assist);
     return best;
+  }
+
+  /** More things a hook can catch. */
+  protected targets(): Box[] {
+    return [];
+  }
+  /** A hook caught something that is neither a defender nor a bud. True when it was handled. */
+  protected caught(_f: Fighter, _box: Box): boolean {
+    return false;
+  }
+  /** A strike swings toward `fwd`. Returns where it hit something other than a defender. */
+  protected struck(_f: Fighter, _toward: Vector3, _damage: number): Vector3 | null {
+    return null;
   }
 
   /** For the camera: the hall is open, only the heart is in the way. */
@@ -346,7 +375,7 @@ export class Inside {
     if (this.choosing) this.decide(dt);
   }
 
-  private sway(dt: number) {
+  protected sway(dt: number) {
     const S = T.inside.sway;
     const before = this.swayIn;
     this.swayIn -= dt;
@@ -369,7 +398,7 @@ export class Inside {
     return (this.lean / T.inside.sway.lean) * T.inside.sway.push;
   }
 
-  private progress() {
+  protected progress() {
     const left = this.spirits.some((s) => s.area === this.area && s.alive);
     if (!left) {
       const next = this.spirits.filter((s) => s.area === this.area && s.mood === "asleep");
@@ -386,8 +415,8 @@ export class Inside {
     }
     const next = this.area + 1;
     if (
-      next < STARTS.length &&
-      this.fighters.some((f) => f.state === "ground" && f.pos.z < STARTS[next].z + 6)
+      next < this.starts.length &&
+      this.fighters.some((f) => f.state === "ground" && f.pos.z < this.starts[next].z + 6)
     ) {
       this.area = next;
       for (const f of this.fighters) f.health = Math.min(100, f.health + 40);
@@ -410,7 +439,7 @@ export class Inside {
 
   // ---------------------------------------------------------------- hunters
 
-  private person(f: Fighter, input: Input, dt: number) {
+  protected person(f: Fighter, input: Input, dt: number) {
     const F = T.fighter;
     if (f.state === "down") {
       f.downFor += dt;
@@ -492,7 +521,7 @@ export class Inside {
         f.pos.y = floor;
         f.state = "ground";
       }
-      if (f.pos.y < -11) this.fallen(f);
+      if (f.pos.y < this.deep) this.fallen(f);
     }
     for (const s of this.spirits) {
       if (!s.alive || s.area !== this.area || f.dodge > 0) continue;
@@ -511,7 +540,7 @@ export class Inside {
     this.hurt(f, T.inside.fall, null);
   }
 
-  private hurt(f: Fighter, damage: number, from: Vector3 | null) {
+  protected hurt(f: Fighter, damage: number, from: Vector3 | null) {
     if (f.state === "down") return;
     f.health -= damage;
     f.sinceHurt = 0;
@@ -560,6 +589,10 @@ export class Inside {
     if (h.plate && !h.plate.broken && input.hook && f.state === "ground") {
       f.state = "tether";
       h.length = f.pos.distanceTo(at);
+      return;
+    }
+    if (this.caught(f, h.box)) {
+      f.release();
       return;
     }
     const s = this.spirits.find((x) => x.box === h.box);
@@ -620,6 +653,11 @@ export class Inside {
       hit = true;
       at.copy(s.box.pos);
       this.wound(s, S.damage[count], heavy);
+    }
+    const other = this.struck(f, fwd, S.damage[count]);
+    if (other) {
+      hit = true;
+      at.copy(other);
     }
     if (this.choosing && f.pos.distanceTo(c.copy(HEART).setY(f.pos.y)) < T.inside.heart.reach) {
       a.copy(HEART).sub(f.pos).setY(0).normalize();

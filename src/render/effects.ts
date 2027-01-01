@@ -170,7 +170,7 @@ export class Debris {
       });
     }
   }
-  update(dt: number) {
+  update(dt: number, eye?: Vector3) {
     let n = 0;
     for (let i = this.bits.length - 1; i >= 0; i--) {
       const b = this.bits[i];
@@ -180,15 +180,19 @@ export class Debris {
     for (const b of this.bits) {
       b.v.y -= this.gravity * dt;
       b.p.addScaledVector(b.v, dt);
+      // Keep simulating nearby pieces so they can reappear as the camera moves away.
+      const clearance = eye ? Math.min(1, (eye.distanceTo(b.p) - 2) / 3) : 1;
+      if (clearance <= 0) continue;
       o.position.copy(b.p);
       o.rotation.set(b.spin + b.life * 3, b.spin * 2, b.life * 2);
-      o.scale.setScalar(b.size * Math.min(1, b.life * 2));
+      o.scale.setScalar(b.size * clearance * Math.min(1, b.life * 2));
       if (this.shard) {
         o.scale.y *= 0.32;
         o.scale.z *= 1.75;
       } else if (this.splinter) {
+        o.scale.multiplyScalar(0.55);
         o.scale.x *= 0.41;
-        o.scale.z *= 2.6;
+        o.scale.z *= 2.2;
       }
       o.updateMatrix();
       this.mesh.setMatrixAt(n++, o.matrix);
