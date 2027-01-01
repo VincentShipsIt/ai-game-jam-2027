@@ -38,7 +38,7 @@ const STARTS = [
 const WIDTH = 19;
 
 /**
- * A small dungeon in the dead giant: four levels, each richer than the one below, while the sea
+ * A small dungeon in the giant on the shore: four levels, each richer than the one below, while the sea
  * fills the body from underneath. You can leave from every level. The only question is when.
  */
 export class Hollow extends Inside {
@@ -49,13 +49,26 @@ export class Hollow extends Inside {
   tide: number = T.hollow.tide.start;
   private soaked = 0;
 
+  /** `living`: the giant was spared. The same dungeon, but it keeps part of its bronze. */
+  constructor(
+    seed: number,
+    people: number,
+    lives: number,
+    readonly living = false,
+  ) {
+    super(seed, people, lives);
+    if (!living) return;
+    for (const d of this.deposits)
+      if (d.good === "bronze") d.amount = Math.round(d.amount * T.hollow.spared);
+  }
+
   override get starts() {
     return STARTS;
   }
   protected override get deep() {
     return Math.max(-11, (this.tide ?? -11) - 2.5);
   }
-  /** Nothing moves in here any more. Only the water does. */
+  /** The giant lies still. Only the water moves in here. */
   protected override sway() {}
   override touching() {
     return null;
@@ -97,7 +110,7 @@ export class Hollow extends Inside {
     }
     this.floors.splice(0, Infinity, ...floors);
     this.buds.splice(0, Infinity, ...buds);
-    // The heart of this body is gone.
+    // The heart is out of reach from here, or gone.
     this.heart.pos.set(0, -999, 0);
 
     const at = (area: number, dz: number) => LEVELS[area].z + dz;

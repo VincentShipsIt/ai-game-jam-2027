@@ -84,7 +84,11 @@ export class GiantLook {
     for (const stream of this.streams) stream.material.uniforms.time.value = time;
     this.head.flame.visible = g.mood !== "dead";
     this.head.lamp.material.opacity =
-      (g.mood === "dead" ? 0 : g.mood === "blind" ? 0.12 : 0.78) + 0.09 * Math.sin(time * 3);
+      g.mood === "dead"
+        ? 0
+        : g.mood === "asleep"
+          ? 0.4
+          : (g.mood === "blind" ? 0.12 : 0.78) + 0.09 * Math.sin(time * 3);
     for (const [plate, { group, cracks, wound }] of this.plates) {
       const loose = Math.min(1, plate.tear / plate.toughness);
       const h = plate.box.half;
