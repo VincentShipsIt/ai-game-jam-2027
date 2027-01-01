@@ -20,9 +20,11 @@ import {
 import type { Box } from "../sim/boxes";
 import type { Fighter } from "../sim/fighter";
 import { Giant, type Plate } from "../sim/giant";
+import { Hushbill } from "../sim/hushbill";
 import { Keelpicker } from "../sim/keelpicker";
 import { T } from "../sim/tuning";
 import { eye, type World } from "../sim/world";
+import { BreathShore } from "./breath";
 import { ChaseCamera } from "./camera";
 import { Echoes } from "./echoes";
 import { Debris, Spray } from "./effects";
@@ -72,7 +74,7 @@ export class View {
   readonly town: TownLook;
   private readonly menuCamera = new PerspectiveCamera(46, 1, 0.5, 2600);
   private readonly mouth = mouth();
-  private readonly keel?: KeelShore;
+  private readonly ground?: KeelShore | BreathShore;
   private readonly portal = portal();
   private readonly echoes = new Echoes(this.scene);
 
@@ -111,7 +113,8 @@ export class View {
           : [];
     this.town = new TownLook(s);
     const land = (at: Vector3, size: number) => this.kick(at, size);
-    if (world.giant instanceof Keelpicker) this.keel = new KeelShore(s, world.giant);
+    if (world.giant instanceof Keelpicker) this.ground = new KeelShore(s, world.giant);
+    if (world.giant instanceof Hushbill) this.ground = new BreathShore(s, world.giant);
     this.giant =
       world.giant instanceof Giant
         ? new GiantLook(s, world.giant, land)
@@ -237,7 +240,7 @@ export class View {
 
   draw(world: World, me: Fighter, look: Vector3, dt: number, time: number) {
     this.giant.draw(dt, time);
-    this.keel?.draw(time);
+    this.ground?.draw(time);
     this.town.draw(time);
     this.mouth.group.visible = world.outcome === "calm";
     if (this.mouth.group.visible) {

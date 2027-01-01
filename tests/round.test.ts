@@ -98,7 +98,7 @@ test("even the best hunt does not open a portal without a few runs through the b
   expect([0, 1, 2].map((map) => runs(map, "spare", 68))).toEqual([5, 7, 9]);
 });
 
-for (const map of [0, 1])
+for (const map of [0, 1, 2])
   for (const spared of [false, true])
     for (const seed of [1, 2])
       test(`the portal can be walked to, ${spared ? "spared" : "dead"} giant, side ${seed}, map ${map + 1}`, () => {

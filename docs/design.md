@@ -63,6 +63,20 @@ Built on January 1, 2027, in plain shapes. Playing it changed the plan in a few 
 - Your cable on one side of the wheel and three of the company's on the other jam it while it braces, and it falls without losing a plate. Hook a plate and call the company, or come with a friend: a person counts as three. _Changed from any two hooks: the company always has a few cables on it, so the wheel jammed by accident._
 - _Changed: nobody rides a rolling wheel._ Whoever still hangs on after it has shaken itself once is thrown off by a roll.
 
+### How Hushbill breathes
+
+Built on January 1, 2027, in plain shapes. One breath of about fifteen seconds is the clock for everything.
+
+1. **The reed in its throat whistles.** Be beside it and hook a shutter on its side.
+2. **It breathes in, in three gulps.** Each gulp lifts its whole body, and a shutter held by a cable tears. Haul with the gulp. Whoever stands loose is dragged into its bill. Hold Shift to plant the lance, or hang on a cable.
+3. **Silence.** It marks the spot of one person in gold. Let go and get off it.
+4. **It stabs.** The bill sticks in the ground for a moment.
+5. **It breathes out and walks three steps.** Use them to get back beside it.
+
+- Two shutters gone and it runs out of breath: it falls, lays its head on the sand, and the reed on its chest gives. The reed is the wound and the way in.
+- _Changed: the shutters sit on the ribs, not at the tail._ At the tail they would be above the legs, out of reach of a cable, and far from the stab, so there would be no reason to let go.
+- _Changed: a shutter tears because the body rises, not because it closes._ A closing shutter moves a few metres, and a gulp lifts the giant by more than six. It also shows from far away what part of the breath it is.
+
 ## Rules of a hunt
 
 1. The giant walks toward the town. If it arrives, the hunt is lost.
@@ -91,7 +105,7 @@ Every fighter is the same kind of object with a slot for whoever controls it: a 
 
 ## From map to map
 
-Direction given on January 1, 2027. Built for one person and for people online, with the first two giants. Keelpicker walks on map two in plain shapes. Hushbill and the ending are still to be built.
+Direction given on January 1, 2027. Built for one person and for people online, with three giants. Keelpicker walks on map two in plain shapes. Hushbill walks on map three in plain shapes too. The ending is still to be built.
 
 1. A giant walks toward the town. The big fight is an event for everyone: online, people hunt it together; alone, the computer fills the company.
 2. It falls, and its body stays on the map. Take the heart and the body is dead. Spare it and the giant lies down alive and lets people in: the same dungeons and portal, less bronze, and it may help in the last battle.
