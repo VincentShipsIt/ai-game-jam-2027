@@ -1,6 +1,6 @@
 # AI Game Jam 2027
 
-Entry for Asmongold's AI Game Jam. Official rules: https://joinaigamejam.com/#/rules (re-read on January 1, 2027, just after the build window opened; the entry terms are still a draft, so re-read them before submitting).
+Entry for Asmongold's AI Game Jam. Official rules: https://joinaigamejam.com/#/rules (re-read on January 1, 2027, just after the build window opened; entries are not open and the final terms are not published yet, so re-read both before submitting).
 
 ## Start rule
 
@@ -9,25 +9,28 @@ No game design document, prompts, art, music, story, levels, code or prototype f
 ## Entry rules
 
 - Submit by January 28, 11:59 PM Central (January 29, 06:59 CET).
+- Entrants are 18 or older. Each person enters one game, alone or in one team.
 - New work only. Reuse general-purpose tools and libraries, and credit them.
-- Windows or browser, free, at least 15 minutes of gameplay, with a clear beginning and ending. Our goal is about 40 minutes.
-- One standalone ZIP on a new itch.io page: at most 512 MiB packed, 2 GiB unpacked, 10,000 files, 512 MiB per file. No passwords, nested archives or links. No launcher that downloads the game.
-- Online play needs a build that organizers can review from the ZIP, plus an explanation of the server.
-- Trailer on YouTube or Vimeo: at most 60 seconds, with at least 30 seconds of unedited gameplay in total (several clips can count). No QR codes, download links or playtest requests.
-- List every AI tool used, for code, art, writing and audio.
+- Windows or browser, free, at least 15 minutes of gameplay, with a clear beginning and ending. Repeated runs count. Our goal is about 40 minutes.
+- It must run without extra runtimes, a separate login, a webcam or a VR headset, and be suitable for livestreams.
+- One standalone ZIP as the main download, not marked as a demo, on a new itch.io page dated January 1, 2027 or later. It stays free for the whole event. Limits: at most 512 MiB packed, 2 GiB unpacked, 10,000 files, 512 MiB per file. No passwords, nested archives or links. No launcher that downloads the game.
+- Online play needs a build that organizers can review from the ZIP, plus an explanation of the server setup, when it is available and how many players it needs.
+- Trailer on YouTube or Vimeo: at most 60 seconds, with at least 30 seconds of unedited gameplay in total (several clips can count). Titles and credits count toward the 60 seconds. No QR codes, download links, directions to a download or playtest requests in the trailer, its description, the thumbnail or the cover.
+- The form also asks for a cover image (the YouTube thumbnail can serve), description, genre, controls, setup steps, estimated playtime, team credits and a private contact.
+- List every AI tool used, for ideas, autocomplete, debugging, code, art, writing, audio, cover images and trailers.
 - Keep dated history as proof. Never backdate.
 - Never post builds or store links in the jam Discord, or ask jam members to playtest.
 - A free game hosted on Spawn (spawn.co) is accepted instead of the itch.io ZIP. Our plan is the itch.io ZIP.
 - The ZIP must be the page's only upload, with stored or Deflate compression and at most 200x expansion per file and overall. Browser games include their playable export.
 - No real person's name, likeness, voice or persona without written permission, Asmongold included.
-- Every creator links Discord (account created before December 1, 2026) (Twitch is optional, except to register a Twitch channel for the gifted-subscription award). The submitter also links itch.io and puts the proof code in the game description.
-- The first submission locks the team and the listing. The build can be updated until the deadline, then must stay unchanged.
+- Every creator signs in with Discord (account created before December 1, 2026). Twitch is optional, except to register a Twitch channel for the gifted-subscription award. The submitter also links itch.io and puts the proof code in the game description.
+- The first submission locks the team and the listing. The build can be updated until the deadline, but each new build or entry edit is scanned and approved again. After the deadline it must stay unchanged.
 
 ## How it is judged
 
 - Both public votes use trailers only: January 29-31 for the top 30, then a new vote after the live showcase on February 1. The trailer must sell the game alone.
 - Judges' Choice: fun and gameplay 40%, originality and creativity 20%, execution and polish 15%, visual and audio presentation 15%, replayability 10%.
-- Draft terms: we keep ownership and may publish anywhere. The jam gets a non-exclusive license to show the game and its footage. Nothing found in them forbids open source.
+- We keep ownership of the game, even if it wins, and may sell it after the jam. The jam can broadcast, clip and archive the gameplay and trailer. The public pages do not mention open source, so check the final terms for that.
 
 ## Status
 
