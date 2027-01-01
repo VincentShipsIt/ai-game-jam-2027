@@ -5,6 +5,7 @@ import { armour } from "./look/armour";
 import { bell } from "./look/bell";
 import { coastline } from "./look/coast";
 import { falls } from "./look/falls";
+import { wrist } from "./look/limbs";
 import { quarry } from "./look/quarry";
 import { paint } from "./look/sculpt";
 import { reflect } from "./look/tide";
@@ -21,6 +22,7 @@ export class GiantLook {
   private readonly armour: PlateLook;
   private readonly streams: ReturnType<typeof falls>[] = [];
   private readonly head: ReturnType<typeof bell>;
+  private readonly wrists: (() => void)[] = [];
   private readonly town: ReturnType<typeof quarry>;
 
   constructor(
@@ -35,7 +37,13 @@ export class GiantLook {
     this.armour = new PlateLook(scene, onLand);
     for (const part of g.parts) {
       const body = new Group();
-      body.add(part === g.head ? this.head.group : coastline(part, g, stone));
+      if (part === g.head) body.add(this.head.group);
+      else {
+        const mesh = coastline(part, g, stone);
+        body.add(mesh);
+        const fore = g.fore.indexOf(part);
+        if (fore >= 0) this.wrists.push(wrist(mesh, part, g.hand[fore]));
+      }
       if (part === g.torso) body.add(this.town.group);
       const flank = g.flanks.indexOf(part);
       if (flank >= 0) {
@@ -64,6 +72,7 @@ export class GiantLook {
       mesh.position.copy(part.pos);
       mesh.quaternion.copy(part.quat);
     }
+    for (const flex of this.wrists) flex();
     this.town.draw(time);
     for (const stream of this.streams) stream.material.uniforms.time.value = time;
     this.head.flame.visible = g.mood !== "dead";

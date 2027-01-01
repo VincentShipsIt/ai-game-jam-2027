@@ -1,5 +1,6 @@
-import { InstancedMesh, type Material, Object3D, type Vector3 } from "three";
-import { random } from "../../sim/boxes";
+import { InstancedMesh, type Material, type Mesh, Object3D, Vector3 } from "three";
+import { type Box, random } from "../../sim/boxes";
+import { smooth } from "../../sim/giant";
 import { type Point, Sculpt, tau } from "./sculpt";
 
 const ivory = "#fff3dd",
@@ -15,7 +16,10 @@ export function arm(s: Sculpt, h: Vector3, fore: boolean, side: number) {
     [-h.y - 1.6, 0.69],
     [-h.y, 0.86],
     [-h.y + 2, 0.92],
+    [-16, 0.91],
     [-14, fore ? 0.86 : 0.99],
+    [-12.5, 0.87],
+    [-11, 0.86],
     [-8, fore ? 0.84 : 0.94],
     [-3, 0.92],
     [3, 0.99],
@@ -50,6 +54,36 @@ export function arm(s: Sculpt, h: Vector3, fore: boolean, side: number) {
   );
 }
 
+/** When the forearm lies across the heel after a slam the two boxes overlap.
+ * Flatten the wrist into the hand there, easing back to a round section as the arm rises. */
+export function wrist(mesh: Mesh, fore: Box, hand: Box) {
+  const pos = mesh.geometry.getAttribute("position");
+  const rest = pos.clone();
+  const p = new Vector3();
+  let bent = false;
+  return () => {
+    const up = p.set(0, 1, 0).applyQuaternion(fore.quat).y;
+    const weight = 1 - smooth((Math.abs(up) - 0.48) / 0.34);
+    if (!weight && !bent) return;
+    bent = weight > 0;
+    for (let i = 0; i < pos.count; i++) {
+      if (rest.getY(i) > -5) continue;
+      p.fromBufferAttribute(rest, i);
+      if (weight) {
+        fore.toWorld(p, p);
+        const dz = Math.abs(p.z - hand.pos.z) - hand.half.z;
+        const dx = Math.abs(p.x - hand.pos.x) - hand.half.x;
+        const blend = 1 - smooth((Math.max(dx, dz) - 1.8) / 4);
+        const excess = Math.max(0, p.y - hand.pos.y - hand.half.y + 0.08);
+        p.y -= weight * blend * excess;
+        fore.toLocal(p, p);
+      }
+      pos.setXYZ(i, p.x, p.y, p.z);
+    }
+    pos.needsUpdate = true;
+  };
+}
+
 function limpet() {
   const s = new Sculpt();
   s.grid(6, 3, (u, _v, i, j) => {
@@ -77,10 +111,10 @@ export function palm(h: Vector3, material: Material, side: number) {
   // The web narrows into a dark crease as the digits separate.
   // Length, spread and radius. Only the heel bevel and finger ends turn down.
   const sections = [
-    [-h.z, 0.84, 0],
-    [-10.6, 0.87, 0.8],
-    [-9.7, 0.91, 1],
-    [-6, 0.96, 1],
+    [-h.z, 0.95, 1],
+    [-10.6, 0.97, 1],
+    [-9.7, 0.99, 1],
+    [-6, 0.98, 1],
     [-3, 1, 1],
     [0, 1, 1],
     [2, 1, 1],
@@ -123,15 +157,16 @@ export function palm(h: Vector3, material: Material, side: number) {
       const round = Math.min(1, Math.max(0, (z - 1) / 7));
       const length = Math.abs(finger) * 0.46 + finger * side * 0.17;
       const angle = ((i - 3) * tau) / (profile.length - 1);
-      const flat = y === 1 && z <= 6;
-      const outside = Math.abs(x + 2 * finger) > 2.8;
+      const flat = y === 1 && z <= 7.7;
+      const outside = Math.abs(x + 2 * finger) >= 2.99;
       const bevel = outside ? Math.max(0, y) * 0.16 : 0;
+      const shoulder = outside ? 0.14 * (1 - round) * Math.max(0, y) ** 2 : 0;
       const px = flat ? x : x + (Math.sin(angle) - x) * round;
       const py = flat ? 1 : y + (Math.cos(angle) - y) * round;
       return [
         ((finger * 2 + px * (1 - bevel) * d * (flat ? 1 : 1 - 0.09 * tip)) * w * h.x) / 3,
-        h.y * (py * d - (1 - d) * 0.31),
-        z - tip ** 3 * (length + 1.23 * Math.max(0, py) * d),
+        h.y * ((py - shoulder) * d - (1 - d) * 0.31),
+        z - tip ** 3 * (length + 0.93 * Math.max(0, py) * d),
       ];
     }
     s.grid(profile.length - 1, sections.length - 1, (_u, _v, i, j) => {
@@ -143,6 +178,11 @@ export function palm(h: Vector3, material: Material, side: number) {
       const color = stain < -2.05 ? wet : stain < -1.35 ? "#777348" : y < 0 ? ash : ivory;
       return [p, color, (0.81 + rand() * 0.29) * (1 - seam * (y === 1 ? 0.78 : 0.97))];
     });
+    // The rear edge is the first place a hunter can board after calling a slam.
+    s.grid(profile.length - 1, 1, (_u, v, i) => [
+      v ? [(finger * 2 * h.x * 0.95) / 3, 0, -h.z] : at(i, 0),
+      ash,
+    ]);
     // Encrustations grow from the actual cut faces at the tide mark.
     for (let i = 0; i < 18; i++) {
       const t = rand() * 6,
