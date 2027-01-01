@@ -191,6 +191,28 @@ test("a full goal opens the portal, and it leads to the next map", async ({ page
   await expect(page.locator("#way-title")).toHaveText("Map 2", slow);
 });
 
+test("the last portal ends the game, and the town can begin again", async ({ page }) => {
+  await page.goto("/");
+  await join(page, "Ren");
+  await page.evaluate(() => {
+    const town = JSON.parse(localStorage.getItem("town")!);
+    town.levels.forge = 1;
+    Object.assign(town.round, { map: 2, phase: "portal", spared: true, friends: [0] });
+    localStorage.setItem("town", JSON.stringify(town));
+  });
+  await page.reload();
+  await page.getByRole("button", { name: "Go to the shore" }).click(slow);
+  await expect(page.locator("#goal")).toContainText("Find it beside the body", slow);
+  await page.evaluate(() => (window as unknown as { hunt: Hunt }).hunt.skip(90));
+  await expect(page.locator("#title")).toHaveText("The three lands are free", slow);
+  await expect(page.locator("#lead")).toContainText("You spared Breakpalm and Hushbill");
+  await page.getByRole("button", { name: "Home" }).click(slow);
+  await page.getByRole("button", { name: "Begin again" }).click(slow);
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem("town")!));
+  await expect.poll(async () => (await saved()).round.map, slow).toBe(0);
+  expect((await saved()).levels.forge).toBe(1);
+});
+
 test("a better hook bought on the hunter page is in your hands in the hunt", async ({ page }) => {
   await page.goto("/");
   await expect(page).toHaveURL(/hunter\.html/, slow);

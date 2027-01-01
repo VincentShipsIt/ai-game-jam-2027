@@ -1,9 +1,19 @@
 import { expect, test } from "bun:test";
 import { Vector3 } from "three";
+import { farewell } from "../src/guide";
 import { idle } from "../src/sim/fighter";
 import type { Goods } from "../src/sim/goods";
-import { giantFell, give, goal, newRound, progress, stepThrough } from "../src/sim/round";
-import { bringHaul, finishHunt, giveAll, newTown, readTown, walkOn } from "../src/sim/town";
+import {
+  giantFell,
+  give,
+  goal,
+  isDone,
+  LANDS,
+  newRound,
+  progress,
+  stepThrough,
+} from "../src/sim/round";
+import { bringHaul, finishHunt, giveAll, newTown, readTown, setOut, walkOn } from "../src/sim/town";
 import { T } from "../src/sim/tuning";
 import { World } from "../src/sim/world";
 
@@ -121,3 +131,38 @@ for (const map of [0, 1, 2])
         world.portalOpen = true;
         expect(walk()).toBe(true);
       });
+
+test("after the last land a town begins again with all that it built", () => {
+  const t = newTown(0);
+  t.levels.forge = 2;
+  for (const map of LANDS.keys()) {
+    expect(isDone(t.round)).toBe(false);
+    expect(t.round.map).toBe(map);
+    setOut(t, 0);
+    expect(t.round.map).toBe(map);
+    giantFell(t.round, 1, map === 1);
+    t.round.phase = "portal";
+    expect(walkOn(t, 0)).toBe("");
+  }
+  expect(isDone(t.round)).toBe(true);
+  // It is saved like that, so a land added later is simply the next one.
+  expect(readTown(JSON.stringify(t))?.round).toMatchObject({ map: LANDS.length, friends: [1] });
+  setOut(t, 0);
+  expect(t.round).toEqual(newRound());
+  expect(t.levels.forge).toBe(2);
+});
+
+test("the farewell names every giant once, whatever you chose", () => {
+  for (let choice = 0; choice < 2 ** LANDS.length; choice++) {
+    const spared = [...LANDS.keys()].filter((map) => choice & (1 << map));
+    const text = farewell(spared);
+    for (const [map, name] of LANDS.entries()) {
+      expect(text.split(name).length).toBe(2);
+      const mine = text.split(". ").find((part) => part.includes(name))!;
+      expect(mine.startsWith("You spared")).toBe(spared.includes(map));
+    }
+  }
+  expect(farewell([0])).toBe(
+    "You spared Breakpalm, and the land grows around it. You took the hearts of Keelpicker and Hushbill, and new land was born.",
+  );
+});

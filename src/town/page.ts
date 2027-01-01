@@ -1,6 +1,6 @@
 import { TownScene } from "../render/town-scene";
 import { GOODS } from "../sim/goods";
-import { goal } from "../sim/round";
+import { goal, isDone } from "../sim/round";
 import {
   BUILDING_IDS,
   BUILDINGS,
@@ -15,7 +15,7 @@ import {
   type Town,
 } from "../sim/town";
 import { make, pips, write } from "./dom";
-import { canGive, clock, together, WAY } from "./goods";
+import { canGive, clock, DONE, together, WAY } from "./goods";
 import { openTown } from "./store";
 
 const $ = <E extends HTMLElement>(id: string) => document.getElementById(id) as E;
@@ -65,8 +65,9 @@ $("give").onclick = async () => {
 };
 function drawWay(town: Town) {
   const { phase, map, given } = town.round;
-  write($("way-title"), `Map ${map + 1}`);
-  write($("way-text"), WAY[phase]);
+  const done = isDone(town.round);
+  write($("way-title"), done ? "Every land is free" : `Map ${map + 1}`);
+  write($("way-text"), done ? DONE : WAY[phase]);
   const mates = phase === "gather" ? store.mates() : [];
   $("mates").hidden = !mates.length;
   write($("mates"), together(mates));

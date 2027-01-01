@@ -1,5 +1,5 @@
 import { Vector3 } from "three";
-import { breathGuide, friendGuide, hearing, keelGuide, NAMES } from "./guide";
+import { breathGuide, farewell, friendGuide, hearing, keelGuide } from "./guide";
 import { Controls } from "./input";
 import { Sound } from "./render/audio";
 import { bestLook, watchLook } from "./render/camera";
@@ -17,11 +17,12 @@ import { HEART, Inside, WAYS } from "./sim/inside";
 import { createInsideBot } from "./sim/inside-bot";
 import { Keelpicker } from "./sim/keelpicker";
 import { createKeelpickerBot } from "./sim/keelpicker-bot";
+import { isDone, LANDS } from "./sim/round";
 import { createSwingBot } from "./sim/swing-bot";
 import { DYES, type Ending, perks } from "./sim/town";
 import { T } from "./sim/tuning";
 import { eye, World } from "./sim/world";
-import { canGive, goodsText, needText, WAY } from "./town/goods";
+import { canGive, DONE, goodsText, needText, WAY } from "./town/goods";
 import { openTown } from "./town/store";
 
 const $ = <E extends HTMLElement>(id: string) => document.getElementById(id) as E;
@@ -32,8 +33,10 @@ const seed = Number(query.get("seed")) || (Math.random() * 1e9) | 0;
 
 const town = openTown();
 /** Every map has its own giant. `?map=1` opens the second hunt. */
-const LAST_MAP = 2;
-const mapOf = () => Math.min(town.read().round.map, LAST_MAP);
+const mapOf = () => {
+  const { round } = town.read();
+  return isDone(round) ? 0 : round.map;
+};
 const world = new World(seed, query.has("map") ? Number(query.get("map")) || 0 : mapOf());
 /** The giants you spared come to help in the last hunt. `?friends=0,1` brings them for a look. */
 world.invite(
@@ -120,6 +123,10 @@ function visitTown(now: number) {
     if (!begun && state.round.phase !== "hunt") {
       $("lead").textContent = WAY[state.round.phase];
       $("play").textContent = "Go to the shore";
+    }
+    if (!begun && isDone(state.round)) {
+      $("lead").textContent = DONE;
+      $("play").textContent = "Begin again";
     }
     drawWay();
   }
@@ -289,13 +296,24 @@ function face(pitch: number) {
 async function walkOn() {
   light = 1;
   sound.bloom();
-  end(
-    "Another shore",
-    "The water closes behind you.",
-    "Step out",
-    () => location.reload(),
-    "Something walks here too, and it is bigger.",
-  );
+  const { round } = town.read();
+  const next = () => location.reload();
+  if (round.map === LANDS.length - 1)
+    end(
+      "The three lands are free",
+      farewell(round.spared ? [...round.friends, round.map] : round.friends),
+      "Home",
+      next,
+      "Your town is safe.",
+    );
+  else
+    end(
+      "Another shore",
+      "The water closes behind you.",
+      "Step out",
+      next,
+      "Something walks here too, and it is bigger.",
+    );
   const error = await town.onward();
   if (!error) return;
   onward = goOut;
@@ -687,7 +705,7 @@ function hud() {
       : world.callWait > 0
         ? `Ready in ${Math.ceil(world.callWait)} s`
         : world.nextFriend
-          ? `Call ${NAMES[world.nextFriend.map]}`
+          ? `Call ${LANDS[world.nextFriend.map]}`
           : "Call the company";
 
   const swing = swingHint();

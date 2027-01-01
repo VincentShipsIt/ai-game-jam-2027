@@ -4,6 +4,8 @@ import { GOODS, type Goods } from "./goods";
  * The way from map to map. A giant falls, everyone gathers in its body, and the goods they give
  * open a portal to the next map. One person alone and a whole shore of towns follow the same steps.
  */
+/** Every land has its own giant. A new one goes at the end, and finished towns walk on into it. */
+export const LANDS = ["Breakpalm", "Keelpicker", "Hushbill"] as const;
 export type Phase = "hunt" | "gather" | "portal";
 export interface Round {
   version: 1;
@@ -37,6 +39,9 @@ export const newRound = (map = 0): Round => ({
   spared: false,
   friends: [],
 });
+
+/** Through the last portal. Nothing walks toward this town until it begins again. */
+export const isDone = (r: Round) => r.map >= LANDS.length;
 
 export function goal(r: Round): Goods {
   const k = RULES.growth ** r.map * r.people;
