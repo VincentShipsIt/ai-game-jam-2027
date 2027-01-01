@@ -36,6 +36,19 @@ Every fighter is the same kind of object with a slot for whoever controls it: a 
 - The game rules run without graphics (`src/sim`), so the same code can run on a server.
 - The entry always works alone and offline.
 
+## From map to map
+
+Direction given on January 1, 2027. Not built yet.
+
+1. A giant walks toward the town. The big fight is an event for everyone: online, people hunt it together; alone, the computer fills the company.
+2. It falls, and its dead body stays on the map.
+3. The body holds small dungeons of a few minutes each, for one person or a small group. They give the goods that the town and the way onward need.
+4. Everyone fills one shared goal. It grows with the number of people, so one person can fill it alone.
+5. Full, it opens a portal behind the falls. People have to find it.
+6. The portal leads to another map with another, bigger giant.
+
+Nothing comes back to life. The same steps work alone and online, and the entry must work offline, so the version for one person comes first: one full round with the first giant, then maps two and three.
+
 ## The town
 
 Asked for on January 1, 2027: an online part where you gather and build in a web page, and the buildings then stand in the game.
@@ -58,6 +71,6 @@ Asked for on January 1, 2027: an online part where you gather and build in a web
 
 1. Outside fight with one giant, in plain shapes. Is it fun?
 2. Inside the giant, its guardian, the heart and the choice.
-3. Forge, second and third giant, ending.
+3. One full round: the dead body, its small dungeons, the shared goal and the portal. Then maps two and three with their giants, and the ending.
 4. Online company, once step 1 is fun. It needs a server, so its cost is decided first.
 5. The final art replaces the plain shapes as each part proves itself.
