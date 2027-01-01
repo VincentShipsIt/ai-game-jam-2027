@@ -8,6 +8,10 @@ export const WAY: Record<Phase, string> = {
   portal: "The portal is open. Go to the shore and find it.",
 };
 
+/** After the last land. */
+export const DONE =
+  "You have been through every land. Begin again at the first one, with the town you built.";
+
 /** What the portal has and needs, in one sentence. */
 export const needText = (round: Round) => {
   const whole = goal(round);

@@ -16,6 +16,7 @@ import {
   newTown,
   readTown,
   setHunter,
+  setOut,
   settle,
   type Town,
   walkOn,
@@ -173,6 +174,7 @@ export function serveTowns({ data, dist, port = 0, proxy = false, now = Date.now
       error = improve(town, body.id as PartId, t);
     } else if (action === "hunter") error = setHunter(town, String(body.name), String(body.dye));
     else if (action === "hunt") {
+      error = setOut(town, t);
       hunt = t;
       fallen = null;
     } else if (action === "finish") {

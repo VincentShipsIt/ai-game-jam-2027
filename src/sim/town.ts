@@ -4,7 +4,7 @@
  */
 import { type Gear, isGear, MAX_PART, newGear, type PartId, partPrice } from "./gear";
 import { GOODS, type Good, type Goods } from "./goods";
-import { giantFell, give, isRound, newRound, type Round, stepThrough } from "./round";
+import { giantFell, give, isDone, isRound, newRound, type Round, stepThrough } from "./round";
 
 export const DYES = {
   storm: "#213552",
@@ -289,6 +289,13 @@ export function bringHaul(t: Town, haul: Goods, now: number): Goods {
 export function giveAll(t: Town, now: number) {
   settle(t, now);
   return give(t.round, t.goods, t.goods);
+}
+
+/** A hunt begins. A town that has been through every land starts over, with all that it built. */
+export function setOut(t: Town, now: number): string {
+  settle(t, now);
+  if (isDone(t.round)) t.round = newRound();
+  return "";
 }
 
 /** Through the portal. The town and its stock come along. */

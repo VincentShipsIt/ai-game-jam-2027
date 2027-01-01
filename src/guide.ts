@@ -3,6 +3,7 @@ import type { Fighter } from "./sim/fighter";
 import type { Friend } from "./sim/friend";
 import type { Hushbill } from "./sim/hushbill";
 import type { Keelpicker } from "./sim/keelpicker";
+import { LANDS } from "./sim/round";
 import { T } from "./sim/tuning";
 
 /** What the screen says about a giant that hunts by sound. Empty when nothing is urgent. */
@@ -80,14 +81,29 @@ export function breathGuide(g: Hushbill, me: Fighter) {
   return { goal, hint };
 }
 
-/** The giant of each map. */
-export const NAMES = ["Breakpalm", "Keelpicker", "Hushbill"];
+const and = (names: string[]) => names.join(", ").replace(/, ([^,]*)$/, " and $1");
+
+/** What the screen says after the last land, about the hearts you took and those you left. */
+export function farewell(spared: readonly number[]) {
+  const asleep = LANDS.filter((_, map) => spared.includes(map));
+  const taken = LANDS.filter((_, map) => !spared.includes(map));
+  const parts: string[] = [];
+  if (asleep.length)
+    parts.push(
+      `You spared ${and(asleep)}, and the land grows around ${asleep.length > 1 ? "them" : "it"}.`,
+    );
+  if (taken.length)
+    parts.push(
+      `You took the heart${taken.length > 1 ? "s" : ""} of ${and(taken)}, and new land was born.`,
+    );
+  return parts.join(" ");
+}
 
 /** What the screen says while a giant you spared is there. Null when it has nothing to add. */
 export function friendGuide(friends: readonly Friend[], g: Hushbill, me: Fighter) {
   const friend = friends.find((f) => f.state === "coming" || f.state === "helping");
   if (!friend || g.reed.broken || me.state === "down" || g.mood === "shake") return null;
-  const name = NAMES[friend.map];
+  const name = LANDS[friend.map];
   if (g.isPinned)
     return {
       goal: `${name} holds its bill down!`,

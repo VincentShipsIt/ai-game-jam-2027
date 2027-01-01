@@ -11,6 +11,7 @@ import {
   newTown,
   readTown,
   setHunter,
+  setOut,
   settle,
   type Town,
   walkOn,
@@ -93,7 +94,7 @@ class LocalTown implements TownStore {
     return this.change((t) => improve(t, id, Date.now()));
   }
   async hunt() {
-    return "";
+    return this.change((t) => setOut(t, Date.now()));
   }
   async finish(plates: number, ending: Ending) {
     return { won: this.change((t) => finishHunt(t, plates, ending, Date.now())), error: "" };
