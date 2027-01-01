@@ -12,6 +12,7 @@ import { type Haul, Hollow } from "./sim/hollow";
 import { createHollowBot } from "./sim/hollow-bot";
 import { HEART, Inside } from "./sim/inside";
 import { createInsideBot } from "./sim/inside-bot";
+import { createKeelpickerBot } from "./sim/keelpicker-bot";
 import { Serpent } from "./sim/serpent";
 import { createSerpentBot } from "./sim/serpent-bot";
 import { DYES, type Ending, perks } from "./sim/town";
@@ -44,7 +45,12 @@ let visits = 0;
 const view = openView();
 const controls = new Controls($("view"));
 const sound = new Sound();
-const bot = world.map === 1 ? createSerpentBot() : createBot(query.get("bot") === "bait");
+const bot =
+  world.map === 2
+    ? createKeelpickerBot()
+    : world.map === 1
+      ? createSerpentBot()
+      : createBot(query.get("bot") === "bait");
 const insideBot = createInsideBot(query.get("bot") === "spare" ? "spare" : "take");
 const hollowBot = createHollowBot();
 

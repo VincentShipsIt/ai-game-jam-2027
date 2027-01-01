@@ -54,6 +54,10 @@ export abstract class Colossus {
   get sweep(): { radius: number; damage: number } {
     return T.hit.sweep;
   }
+  /** True while it throws off everyone, however well they hold on. */
+  get spills() {
+    return false;
+  }
   /** Can a person run up this part? */
   abstract ramp(part: Box): boolean;
   /** Where a fighter of the company waits for a chance. */

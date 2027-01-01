@@ -66,6 +66,7 @@ export class Keelpicker extends Colossus {
   private turnsLeft: number = K.turnsBetweenAttacks;
   private was = 0;
   private rolls = 0;
+  private braced = false;
 
   constructor() {
     super();
@@ -115,7 +116,8 @@ export class Keelpicker extends Colossus {
     return this.rolls < this.torn;
   }
   get canAct() {
-    return this.mood === "walk" && (this.turnsLeft <= 0 || this.angry);
+    const settled = this.turnsLeft < K.turnsBetweenAttacks;
+    return this.mood === "walk" && (this.turnsLeft <= 0 || (this.angry && settled));
   }
   get gives() {
     return this.low;
@@ -124,7 +126,7 @@ export class Keelpicker extends Colossus {
     return this.torn === 4 && !this.angry && attacks % 2 === 0;
   }
   reaches(p: Vector3) {
-    return flat(p, this.hub) < (this.angry ? 150 : 105);
+    return flat(p, this.hub) < (this.angry ? 150 : 110);
   }
   /** Curling up throws off everyone who does not hold on. */
   jolts(part: Box, at: Vector3) {
@@ -138,6 +140,10 @@ export class Keelpicker extends Colossus {
   }
   override get sweep() {
     return K.hit;
+  }
+  /** Nobody stays on a rolling wheel. */
+  override get spills() {
+    return this.rolling;
   }
   ramp(part: Box) {
     return this.foot.includes(part);
@@ -158,7 +164,8 @@ export class Keelpicker extends Colossus {
     if (this.angry) {
       this.rolls++;
       this.setMood("roll");
-    } else if (flat(target, this.head.pos) < 34 && target.z > this.body.z && rand() < 0.45)
+    } else if (this.braced && rand() < K.whim) this.setMood("roll");
+    else if (flat(target, this.head.pos) < 34 && target.z > this.body.z && rand() < 0.45)
       this.setMood("bite");
     else this.setMood("brace");
   }
@@ -168,6 +175,8 @@ export class Keelpicker extends Colossus {
     this.clock = 0;
     this.landed = false;
     this.was = 0;
+    if (mood === "brace") this.braced = true;
+    if (mood === "roll") this.braced = false;
     if (mood === "kneel" || mood === "rest" || mood === "open") this.events.push({ type: "fall" });
     if (mood === "shake" || mood === "roll" || mood === "brace") this.events.push({ type: "roar" });
     if (mood === "walk") {

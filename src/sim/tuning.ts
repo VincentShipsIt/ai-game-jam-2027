@@ -103,8 +103,8 @@ export const T = {
     radius: 45,
     /** How far its wheel stands behind its body. */
     behind: 46,
-    stride: 13,
-    reach: 1.3,
+    stride: 17,
+    reach: 1.1,
     heave: 1.6,
     settle: 0.5,
     turnsBetweenAttacks: 4,
@@ -112,8 +112,10 @@ export const T = {
     warn: 2.2,
     pull: 1.5,
     breath: 0.8,
-    back: 9,
-    slip: 1,
+    back: 4,
+    slip: 1.15,
+    /** How often it rolls although nobody tore anything. */
+    whim: 0.35,
     /** It curls up, and stops following you shortly before it rolls. */
     curl: 2.2,
     fair: 0.55,
@@ -133,7 +135,7 @@ export const T = {
     coil: 150,
     collar: 260,
     ring: 150,
-    hub: 260,
+    hub: 380,
   },
   hit: {
     step: { radius: 11, damage: 55, ring: 24, ringDamage: 12 },

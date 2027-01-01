@@ -270,6 +270,8 @@ export class World {
       else if (f.driver === "person") this.stepPerson(f, this.inputs.get(f.id) ?? idle(), dt);
       else this.stepComputer(f, dt);
     }
+    if (this.giant.spills)
+      for (const f of this.fighters) if (f.driver === "person" && f.onGiant) this.throwOff(f, 15);
     this.sweepHits();
     this.listen(dt);
     this.remind();
