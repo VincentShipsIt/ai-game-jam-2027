@@ -83,6 +83,42 @@ export function rainCape() {
         }
       }
       shell.grid(10, 2, (u, v) => [at(u, v, 2.86), "#211d1f"]);
+      if (k === 2) {
+        // Fold the final course back under the bird. The ribs converge
+        // inside the rump so there is no open arch behind the last plate.
+        const keel = [
+          [1, 0, 0],
+          [0.98, 0.12, 0.36],
+          [0.91, 0.31, 1.3],
+          [0.85, 0.36, 1.63],
+          [0.83, 0.4, 1.85],
+          [0.73, 0.56, 3.8],
+          [0.54, 0.76, 8.9],
+          [0, 1, 24],
+        ];
+        function feather(i: number, j: number): Point {
+          const [x, y, z] = at(i / 10, 1, 2.86);
+          const [span, rise, along] = keel[j];
+          const flute = i % 2 === 0 ? 0.52 * Math.sin(rise * Math.PI) : 0;
+          return [x * span, y * (1 - rise) - 23 * rise - flute, z + along + flute];
+        }
+        shell.grid(10, keel.length - 1, (_u, _v, i, j) => [
+          feather(side === 1 ? i : 10 - i, j),
+          j === 3 ? brass : j === 4 ? "#403329" : i % 2 ? "#36514b" : "#67604a",
+          j === 0 ? 0.35 : 0.91,
+        ]);
+        if (side === 1)
+          shell.sweep(
+            brass,
+            keel.map((_, j) => [...feather(0, j), j === keel.length - 1 ? 0.07 : 0.41]),
+            6,
+          );
+        // The narrow edge under the last gold corner meets the flank.
+        shell.grid(1, keel.length - 1, (u, _v, _i, j) => {
+          const [x, y, z] = feather(10, j);
+          return [[x + (side * 11 - x) * u, y + u * 5, z + (24 - keel[j][2]) * u], "#302a2b"];
+        });
+      }
       const [x, y, z] = at(1, 0.72);
       for (let i = 0; i < 5; i++) {
         const w = rand() * 0.72 + 0.21,
