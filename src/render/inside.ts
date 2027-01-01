@@ -41,6 +41,7 @@ import { picture } from "./picture";
 import type { Quality } from "./quality";
 import { SaltFloor } from "./salt";
 import { GOLD, glow } from "./shapes";
+import { StreetLook } from "./street";
 
 const v = new Vector3();
 const w = new Vector3();
@@ -70,6 +71,7 @@ export class InsideView {
   private readonly wood = new Debris(140, "#8c6453", 15, 1, true);
   private readonly splash = new Debris(160, "#c9c3c9", 22, 0.6);
   private readonly salt: SaltFloor | null;
+  private readonly street: StreetLook | null;
   private readonly sun = new DirectionalLight("#ffdbb0", 3.65);
 
   constructor(
@@ -107,6 +109,7 @@ export class InsideView {
     this.deep = land.deep;
     this.breathe = land.breathe;
     this.salt = hall.salt && new SaltFloor(s, hall.salt);
+    this.street = hall.street && new StreetLook(s, hall.street);
     this.buds = hall.buds.map((b) => flower(s, b));
     this.pulse = hollow ? null : heart(s);
     for (const d of hollow?.deposits ?? []) this.deposits.push(deposit(s, d));
@@ -225,6 +228,7 @@ export class InsideView {
     this.heartLight.intensity = this.pulse ? (365 + beat * 395) * (1 - hall.cuts / 3) : 0;
     for (const d of this.deposits) d(dt, time);
     this.salt?.draw(time);
+    this.street?.draw(time, dt);
     if (hall instanceof Hollow) {
       this.deep.position.y = hall.tide;
       for (const [i, way] of this.shafts.entries()) {
