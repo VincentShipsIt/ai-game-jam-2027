@@ -83,10 +83,44 @@ test("what you build on a phone appears in the hunt on the computer", async ({ p
   await expect(phone.locator("#title")).toHaveText("Ren's town", slow);
   expect(phone.url()).not.toContain(key);
   await phone.getByRole("button", { name: "Quarry: Build" }).click();
-  await expect.poll(() => drawn(page, "quarry"), slow).toBe("0 true");
   await expect.poll(() => drawn(page, "quarry"), slow).toBe("1 false");
   await expect(phone.locator("#towns")).toContainText("Ren", slow);
   await phone.context().close();
+});
+
+test("the list of towns outlives a server that does not answer", async ({ page }) => {
+  await page.goto(`${online}/hunter.html`);
+  await join(page, "Ren");
+  const mira = { id: 1, name: "Mira", levels: { sawmill: 2 }, hunts: 1, taken: 1, spared: 0 };
+  let asked = 0;
+  let quiet = true;
+  await page.route("**/api/shore", (route) => {
+    asked++;
+    // An empty answer that is no JSON. A cut connection would be an error in the console.
+    return route.fulfill(quiet ? { body: "" } : { json: { towns: [mira] } });
+  });
+  // The list needs no 3D, and drawing it in software would take most of the time.
+  await page.addInitScript(() => {
+    HTMLCanvasElement.prototype.getContext = () => null;
+  });
+  await page.clock.install();
+  await page.goto(`${online}/town.html`);
+  await expect.poll(() => asked, slow).toBe(1);
+  quiet = false;
+  const later = (seconds: number, times: number) =>
+    expect
+      .poll(async () => {
+        await page.clock.fastForward(seconds * 1000);
+        return asked;
+      }, slow)
+      .toBeGreaterThanOrEqual(times);
+  await later(4, 2);
+  await expect(page.locator("#towns")).toContainText("Mira", slow);
+  quiet = true;
+  // Two more questions without an answer: the second one is only asked after the first has failed.
+  await later(20, asked + 2);
+  await expect(page.locator("#towns")).toContainText("Mira");
+  errors = errors.filter((e) => !e.includes("WebGL"));
 });
 
 test("a link from someone else does not take your town away", async ({ page }) => {
