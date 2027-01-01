@@ -733,6 +733,17 @@ function frame(now: number) {
   flash = Math.max(0, flash - dt * 1.4);
   $("flash").style.opacity = String(flash);
   sound.strain(me.state === "tether" ? me.strain : 0);
+  sound.mood(
+    hall
+      ? hall instanceof Hollow
+        ? "body"
+        : "inside"
+      : world.portalOpen
+        ? "portal"
+        : world.outcome === "fighting" && !ended
+          ? "hunt"
+          : "calm",
+  );
 }
 
 $("play").onclick = () => {
@@ -756,6 +767,15 @@ $("play").onclick = () => {
   $("menu").hidden = true;
   $("hud").hidden = false;
 };
+const drawMusic = () => {
+  $("music").textContent = `M, now ${sound.style}`;
+};
+drawMusic();
+window.addEventListener("keydown", (e) => {
+  if (e.code !== "KeyM" || e.repeat) return;
+  sound.swap();
+  drawMusic();
+});
 document.addEventListener("pointerlockchange", () => {
   if (controls.locked || ended || watching) return;
   $("title").textContent = "Paused";
