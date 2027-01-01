@@ -10,7 +10,7 @@ import { type Box, random } from "../../sim/boxes";
 import type { Giant } from "../../sim/giant";
 import { SKY } from "../shapes";
 import { arm, palm } from "./limbs";
-import { Sculpt, tau } from "./sculpt";
+import { type Point, Sculpt, tau } from "./sculpt";
 
 const chalk = "#eee3cc",
   shale = "#8d9395",
@@ -49,6 +49,39 @@ function seaMist(stone: MeshStandardMaterial) {
   return wetChalk;
 }
 
+/** Scalloped edges curl under the plates. Keep the gold lip bright against the recess. */
+function scales(
+  s: Sculpt,
+  start: number,
+  end: number,
+  count: number,
+  rand: () => number,
+  at: (x: number, t: number) => Point,
+  edge = 0,
+) {
+  const fold: [number, number, string][] = [
+    [0, -1.7, "#372e2b"],
+    [0, 0.13, "#997243"],
+    [0.016, 0.22, "#fff1c1"],
+    [0.07, 0.23, "#ffc669"],
+    [0.092, 0.16, "#ffe3a2"],
+    [0.1, 0, "#564330"],
+    [0.13, 0, "#326d6c"],
+    [0.36, 0, "#5e9586"],
+    [0.62, 0, "#4c8d86"],
+    [0.86, 0, "#416f68"],
+    [1, 0, "#325c59"],
+  ];
+  s.grid(count * 6, fold.length - 1, (u, _v, i, j) => {
+    const [t, d, c] = fold[j];
+    const wave = 1 - ((i % 6) / 3 - 1) ** 2;
+    const p = at(start + (end - start) * u, t + 0.18 * wave * (1 - t));
+    const offset = d + 0.22 * wave - (i === 0 || i === count * 6 ? 1.6 : 0);
+    if (edge) p[0] += edge * offset;
+    else p[2] += offset;
+    return [p, j > 6 && rand() < 0.16 ? "#928d68" : c, j < 6 ? 1.38 : 0.79 + 0.57 * rand()];
+  });
+}
 /** Run a continuous band of turf and fractured chalk down to the sea. */
 function headland(s: Sculpt, part: Box, side: number, slope: number, rand: () => number) {
   const h = part.half;
@@ -105,10 +138,23 @@ function headland(s: Sculpt, part: Box, side: number, slope: number, rand: () =>
       4,
     );
   }
+  // Clear channels down the face for the three falls.
+  for (const [from, to] of [
+    [-94, -61],
+    [-53, -48],
+    [-44, -22],
+    [-18, 23],
+  ]) {
+    scales(s, from, to, Math.ceil((to - from) / 12), rand, (x, t) => [
+      side * x,
+      2.1 + t * 9.1,
+      h.z + 1.25 - 5 * t ** 5,
+    ]);
+  }
   // Sparse clumps run along the broken skyline, leaving a broad climbable strip.
-  for (let i = 0; i < 21; i++) {
-    const x = side * h.x * (-0.96 + 1.49 * ((i + rand()) / 21));
-    const z = (i % 4 === 0 ? -0.67 : 0.59) * h.z + 1.5 * rand();
+  for (let i = 0; i < 16; i++) {
+    const x = side * h.x * (-0.96 + 1.49 * ((i + rand()) / 16));
+    const z = -0.7 * h.z + 1.5 * rand();
     const r = 2.4 + rand() * 2;
     s.oval(i % 3 ? moss : "#465a4a", [x, h.y - 0.54, z], r * 1.67, 1.8 + rand() * 1.8, r, 5);
     pine(s, x, z, 3.2 + rand() * 4.8, rand, h.y, side * slope);
@@ -122,33 +168,18 @@ function shoulder(s: Sculpt, part: Box, side: number, rand: () => number) {
     const a = u * tau;
     const t = 2 * v - 1;
     const r = coastRadius(a, 3) * (1 - t ** 4) ** 0.36;
-    const bed = 0.93 + 0.07 * Math.cos(5 * a + 3 * t) + 0.06 * rand();
+    const bed = 0.92 + 0.04 * Math.cos(5 * a + 3 * t) + 0.04 * rand();
     return [
       [side * t * h.x, h.y * r * Math.cos(a) * bed, h.z * r * Math.sin(a) * bed - t * 3],
       Math.cos(a) < -0.44 ? shale : Math.cos(a) > 0.84 ? moss : chalk,
       0.74 + rand() * 0.32,
     ];
   });
-  for (let i = 0; i < 3; i++) {
-    const x = side * (-7 + 7 * i + rand() * 2);
-    s.oval(moss, [x, h.y - 1, 3], 5, 1.72, 4, 5);
-    pine(s, x, 3, 3 + rand() * 3, rand, h.y);
-  }
-  for (let i = 0; i < 5; i++) {
-    const y = 6 - i * 2.55 + rand();
-    const z = 10.3 - 0.11 * y * y;
-    s.sweep(
-      i % 2 ? "#c5c6bf" : chalk,
-      [
-        [side * -13, y - 0.44, z + 1, 0],
-        [side * (-6 - rand() * 3), y + 1.2, z + rand() * 3, 2.08],
-        [side * (rand() * 7 - 3), y + rand() * 2, z - 1.4, 2 + rand()],
-        [side * 8, y - 2.64, z - 4.6, 2.53],
-        [side * 12.5, y - 3, z - 6, 0],
-      ],
-      6,
-    );
-  }
+  scales(s, -12, 12, 4, rand, (x, t) => [
+    side * x,
+    -2 + 10.43 * t - 3.7 * (x / h.x) ** 6,
+    13.65 - (3 * x) / h.x - 9.6 * t ** 5 - 4.4 * (x / h.x) ** 4,
+  ]);
 }
 
 export function coastline(part: Box, g: Giant, material: MeshStandardMaterial) {
@@ -205,17 +236,19 @@ export function coastline(part: Box, g: Giant, material: MeshStandardMaterial) {
       const edge = j < 2 || j > rows + 2;
       const cap = j === 0 || j === rows + 4;
       const phase = Math.sin(a * 5 + y * 3);
-      const r = coastRadius(a, torso ? 3.1 : ridge ? 3.6 : 6);
+      const r = coastRadius(a, torso ? 3.1 : ridge ? 3.6 : foot ? 3.4 : 6);
       const cut =
         (edge ? 1.1 : 0) + 0.38 * phase + 0.55 * (0.5 - chip) + (seam < 0.15 ? 0.54 : -0.15);
-      const waist = torso ? 0.99 - 0.17 * y * y + 0.04 * y : 1;
+      const waist = torso ? 0.99 - 0.17 * y * y + 0.04 * y : hill ? 1 : 1 - 0.09 * y ** 4;
       const x = cap ? 0 : Math.sin(a) * (r * h.x - cut) * waist;
       const z = cap ? 0 : Math.cos(a) * (r * h.z - cut) * (torso ? 1 - 0.09 * y * y : 1);
       const height =
-        y * h.y +
-        (edge ? 0.45 * y : 0) +
-        (cap ? 0 : 0.45 * phase + (chip - 0.5) * 0.54) +
-        (torso && y < 0 ? (1.45 + 1.37 * Math.sin(3 * a)) * y * y : 0);
+        ridge && y === 1
+          ? h.y
+          : y * h.y +
+            (edge ? 0.45 * y : 0) +
+            (cap ? 0 : 0.45 * phase + (chip - 0.5) * 0.54) +
+            (torso && y < 0 ? (1.45 + 1.37 * Math.sin(3 * a)) * y * y : 0);
       const cave = torso && z < -3 && y < 0.52;
       const light = (0.59 + seam * 0.43 + chip * 0.2) * (y < -0.78 ? 0.66 : 1);
       const color = cave
@@ -252,7 +285,24 @@ export function coastline(part: Box, g: Giant, material: MeshStandardMaterial) {
         5,
       );
     }
-    const trees = g.haunches.includes(part) ? 6 : 12;
+    if (ridge)
+      scales(s, -15, 15, 4, rand, (x, t) => [
+        x,
+        -1.1 + 9.3 * t,
+        h.z + 1.33 - 4.9 * t ** 4 - 2.7 * (x / 15) ** 4,
+      ]);
+    if (part === g.back)
+      for (const edge of [-1, 1])
+        scales(
+          s,
+          -34,
+          34,
+          6,
+          rand,
+          (x, t) => [edge * (h.x + 1.1 - 3.1 * t ** 4), -2 + 8 * t, x],
+          edge,
+        );
+    const trees = ridge ? 0 : 6;
     for (let i = 0; i < trees; i++) {
       const x = (rand() - 0.5) * 1.84 * h.x,
         z = (i % 2 ? (rand() - 0.5) * 1.7 : 0.79 + rand() * 0.14) * h.z;
@@ -282,7 +332,7 @@ export function coastline(part: Box, g: Giant, material: MeshStandardMaterial) {
   } else {
     // Round knuckles overlap the next bone even at full flexion.
     for (const side of [-1, 1]) {
-      s.oval("#c9c7bb", [0, side * (h.y - 1), 0], h.x + 0.4, h.x * 0.83, h.z + 0.35, 11);
+      s.oval("#c9c7bb", [0, side * (h.y - 1), 0], h.x + 0.4, h.x * 0.83, h.z + 0.35, 15);
       for (let i = 0; i < 9; i++) {
         const a = (tau * i) / 9;
         const x = Math.sin(a) * h.x,
@@ -326,39 +376,26 @@ function pine(
   slope = 0,
 ) {
   const first = s.vertexCount;
-  s.sweep(
-    "#393e36",
-    [
-      [x, base, z, 0.21],
-      [x + h * 0.08, base + h * 0.48, z, 0.15],
-      [x - h * 0.23, base + h * 0.87, z, 0.09],
-      [x - h * 0.55, base + h, z, 0],
-    ],
-    5,
-  );
-  for (let i = 0; i < 5; i++) {
-    const y = h * (0.42 + i * 0.135),
-      dx = h * ((i % 2 ? 0.14 : -0.24) - i * 0.078),
-      dz = (rand() - 0.5) * h * 0.41;
-    s.sweep(
-      "#333d36",
-      [
-        [x - h * 0.04 * i, base + y - 0.5, z, 0.1],
-        [x + dx, base + y, z + dz, 0.04],
-      ],
-      4,
-    );
-    const w = h * (0.16 + rand() * 0.14);
-    s.loft(
-      i % 2 ? "#293f39" : "#354b40",
-      [
-        [base + y - h * 0.068, 0, 0, x + dx, z + dz],
-        [base + y, w, h * 0.16, x + dx, z + dz],
-        [base + y + h * 0.14, 0, 0, x + dx - h * 0.082, z + dz],
-      ],
-      6,
-    );
-  }
+  const lean = rand() * 0.16 - 0.23;
+  const layers = [
+    [0, 0.04],
+    [0.29, 0.04],
+    [0.24, 0.23],
+    [0.51, 0.115],
+    [0.45, 0.19],
+    [0.71, 0.07],
+    [0.63, 0.15],
+    [1, 0],
+  ];
+  s.grid(5, layers.length - 1, (u, _v, _i, j) => {
+    const [rise, r] = layers[j],
+      a = u * tau;
+    const width = h * r * (0.84 + rand() * 0.24);
+    return [
+      [x + width * Math.sin(a) + lean * h * rise, base + h * rise, z + width * Math.cos(a)],
+      j < 2 ? "#443e31" : j % 2 ? "#52684e" : "#233937",
+    ];
+  });
   if (slope) s.tilt(first, x, base, slope);
 }
 

@@ -45,7 +45,7 @@ export function armour(p: Plate, metal: Material) {
           depth + offset - 1.62 * arc - 0.64 * t * t + 0.41 * (1 - Math.abs(x)),
         ];
       }
-      const z = depth + offset - 2.5 * x * x + 1.7;
+      const z = depth + offset - 3.2 * x * x;
       return [(p.side ? 1 : -1) * z, y, x * width];
     }
     for (let k = 0; k < count; k++) {
@@ -78,12 +78,13 @@ export function armour(p: Plate, metal: Material) {
         [1, 0.1, brass],
         [1, band ? seat : -0.95, bronze],
       ];
+      const columns = p.kind === "leg" ? 14 : 24;
       shell.grid(
-        24,
+        columns,
         profile.length - 1,
         (u, _v, i, j) => {
           const [v, z, color] = profile[j];
-          const rim = !wrap && (i === 0 || i === 24);
+          const rim = !wrap && (i === 0 || i === columns);
           const paint = color === patina;
           const stain = 0.94 + 0.2 * Math.sin(i * 0.68 + j * 0.52) + rand() * 0.29;
           return [
@@ -95,12 +96,14 @@ export function armour(p: Plate, metal: Material) {
         1,
         true,
       );
+
       if (band) {
         // Close the inside of a ring, visible as it peels away and tumbles.
         shell.grid(24, 1, (u, v) => [scale(2 * u - 1, v, seat), bronze]);
       }
       // The leading edge of each pauldron turns onto the front of the upper arm.
       if (shoulder) {
+        shell.grid(12, 1, (u, v) => [scale(2 * u - 1, v, -1.3), bronze]);
         shell.grid(14, profile.length - 1, (u, _v, _i, j) => {
           const [v, z, color] = profile[j];
           const [x, y, front] = scale(1, v, z);
@@ -108,9 +111,9 @@ export function armour(p: Plate, metal: Material) {
           const side = p.side ? 1 : -1;
           return [
             [
-              x - side * u * 12.8,
+              x - side * u * 9.4,
               y + lip * (2.6 - 1.1 * v) - 1.8 * u ** 4,
-              front + lip * (1.85 - 0.9 * v) - 4.7 * u ** 5 + z * u,
+              front + lip * (0.32 - 0.5 * v) - 5.7 * u ** 3 + z * u,
             ],
             color,
             0.88 + rand() * 0.36,
@@ -161,7 +164,7 @@ export function armour(p: Plate, metal: Material) {
       return at(
         x * width,
         h.y * (2 * v - 1) * lip,
-        (band ? seat + 0.59 : wrap ? -0.44 : shoulder ? -0.48 : -0.85) + z,
+        (band ? seat + 0.59 : wrap ? -0.44 : shoulder ? -1.82 : -0.85) + z,
       );
     }
     if (p.kind === "chest") {
