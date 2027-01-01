@@ -1,9 +1,6 @@
 import {
   AdditiveBlending,
-  DoubleSide,
-  Group,
   type Material,
-  MeshBasicMaterial,
   type MeshStandardMaterial,
   Sprite,
   SpriteMaterial,
@@ -12,6 +9,7 @@ import {
 import { type Box, random } from "../../sim/boxes";
 import type { Giant } from "../../sim/giant";
 import { SKY } from "../shapes";
+import { arm, palm } from "./limbs";
 import { Sculpt, tau } from "./sculpt";
 
 const chalk = "#eee3cc",
@@ -185,6 +183,12 @@ export function coastline(part: Box, g: Giant, material: MeshStandardMaterial) {
     shoulder(s, part, g.shoulders.indexOf(part) ? 1 : -1, rand);
     return terrain(s, material);
   }
+  if (hand) return palm(h, material, part === g.hand[0] ? -1 : 1);
+  if (g.fore.includes(part) || g.upper.includes(part)) {
+    const fore = g.fore.includes(part);
+    arm(s, h, fore, part === (fore ? g.fore : g.upper)[0] ? -1 : 1);
+    return s.mesh(material);
+  }
   const cols = large ? 48 : 32;
   const rows = large ? 10 : 9;
   const seams = Array.from({ length: cols }, () => rand());
@@ -257,46 +261,24 @@ export function coastline(part: Box, g: Giant, material: MeshStandardMaterial) {
       pine(s, x, z, 2.4 + rand() * 4.6, rand, h.y - 0.1);
     }
   } else if (torso) {
+    // End the neck inside the round crown, on the head's turning axis.
     s.sweep(
       shale,
       [
-        [0, 6, 13, 7.4],
-        [0, 9, 18, 6.6],
-        [0, 10, 22, 5.6],
+        [0, 12, 8, 8.7],
+        [0, 12, 16, 6.7],
+        [0, 13, 20, 5.2],
+        [0, 14, 24, 4.8],
+        [0, 14, 26, 3.8],
+        [0, 14, 28, 0],
       ],
-      12,
+      18,
     );
-  } else if (hand || foot) {
-    const side = part === g.hand[0] ? -1 : 1;
+  } else if (foot) {
     for (let i = 0; i < 4; i++) {
       const x = (i - 1.5) * h.x * 0.46;
-      const length = 1 - Math.abs(i - 1.4) * 0.17;
-      if (hand)
-        s.sweep(
-          chalk,
-          [
-            [x, 1, 6, 2.3],
-            [x, -1, 10, 1.9],
-            [x * 1.14, -4, 12, 1.6],
-            [x * 1.1, -9 * length, 12, 1.4],
-            [x * 0.96, -12 * length, 10, 1],
-            [x * 0.9, -12 * length, 8, 0],
-          ],
-          8,
-        );
-      else s.oval(i % 2 ? chalk : "#c9c6b9", [x, -0.4, 11.2], 2.35, 3.8, 2.9, 7);
+      s.oval(i % 2 ? chalk : "#c9c6b9", [x, -0.4, 11.2], 2.35, 3.8, 2.9, 7);
     }
-    if (hand)
-      s.sweep(
-        shale,
-        [
-          [-side * 5, 1, 0, 3],
-          [-side * 9, 0, 4, 2.2],
-          [-side * 10, -3, 6, 1.6],
-          [-side * 9, -6, 6, 0],
-        ],
-        8,
-      );
   } else {
     // Round knuckles overlap the next bone even at full flexion.
     for (const side of [-1, 1]) {
@@ -393,59 +375,4 @@ export function halo(map: Texture, size: number, color: string) {
   );
   glow.scale.setScalar(size);
   return glow;
-}
-
-/** A continuous bell with a recessed, tapering opening. All light is local to the aperture. */
-export function bell(material: Material, map: Texture) {
-  const group = new Group(),
-    shell = new Sculpt(),
-    fire = new Sculpt();
-  const rings = [
-    [-12, 0, 0],
-    [-11, 2.5, 0.18],
-    [-9, 4.85, 0.68],
-    [-6, 5.8, 1.2],
-    [-3, 6.6, 1.55],
-    [0, 7, 1.36],
-    [4, 7.3, 0.75],
-    [7, 7, 0.16],
-    [9, 6.3, 0],
-    [11, 4.7, 0],
-    [12, 0, 0],
-  ];
-  shell.grid(36, rings.length - 1, (u, _v, _i, j) => {
-    const [y, r, gap] = rings[j];
-    const a = u * tau;
-    const radius = r * coastRadius(a, 3.5);
-    const x = Math.sin(a) * radius;
-    const z = Math.cos(a) * radius;
-    return [
-      [x + (u < 0.5 ? 1 : -1) * gap * Math.max(0, 1 - Math.abs(x) / 5), y, z],
-      chalk,
-      0.93 + 0.07 * Math.cos(8 * a),
-    ];
-  });
-  for (const side of [-1, 1]) {
-    shell.grid(2, 7, (u, _v, _i, j) => {
-      const [y, r, gap] = rings[j];
-      return [
-        [side * gap * (1 - u * 0.68), y, r - u * 1.32],
-        u === 0 ? shale : flint,
-        u === 0 ? 0.8 : 0.21,
-      ];
-    });
-  }
-  fire.grid(4, 7, (u, _v, _i, j) => {
-    const [y, r, gap] = rings[j];
-    return [[(u * 2 - 1) * gap * 0.61, y, r - 0.67], u === 0.5 ? "#fffac3" : "#ff9b1e"];
-  });
-  const lamp = halo(map, 8, "#ff9f21");
-  lamp.position.set(0, -2, 7.7);
-  lamp.scale.x = 5;
-  lamp.scale.y = 14;
-  const flame = fire.mesh(
-    new MeshBasicMaterial({ side: DoubleSide, vertexColors: true, fog: false }),
-  );
-  group.add(shell.mesh(material), flame, lamp);
-  return { group, lamp, flame };
 }
