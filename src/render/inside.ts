@@ -34,6 +34,7 @@ import { T } from "../sim/tuning";
 import { ChaseCamera } from "./camera";
 import { Debris } from "./effects";
 import { HunterLook } from "./hunter";
+import { clash } from "./look/clash";
 import { country, drowned, dusk } from "./look/country";
 import { flower, heart } from "./look/heart";
 import { deposit, shaft } from "./look/hollow";
@@ -66,6 +67,8 @@ export class InsideView {
   private readonly pollen: Points;
   private readonly shots: InstancedMesh;
   private readonly rings: Mesh[] = [];
+  private readonly sparks = clash(this.scene);
+  private readonly ripple: ReturnType<typeof country>["ripple"];
   private readonly wood = new Debris(140, "#8c6453", 15, 1, true);
   private readonly splash = new Debris(160, "#c9c3c9", 22, 0.6);
   private readonly cable: Mesh;
@@ -102,6 +105,7 @@ export class InsideView {
 
     const land = country(s, hall, !dead, hollow ? () => hollow.tide : undefined);
     this.water = land.water;
+    this.ripple = land.ripple;
     this.deep = land.deep;
     this.breathe = land.breathe;
     this.buds = hall.buds.map((b) => flower(s, b));
@@ -195,7 +199,12 @@ export class InsideView {
   strike(at: Vector3, hit: boolean, heavy: boolean) {
     this.hunters.strike();
     if (!hit) return;
-    this.wood.burst(at, heavy ? 12 : 5, heavy ? 11 : 7, 0.08, 0.3);
+    // The event reports the centre of the struck box. Bring the flash to its facing surface.
+    const tip = this.hunters.lance.localToWorld(v.set(0, 1.7, 0));
+    const contact = w.copy(at).lerp(tip, Math.min(0.62, 1.56 / Math.max(0.01, tip.distanceTo(at))));
+    this.sparks.strike(contact, heavy);
+    this.ripple(at, heavy ? 1.25 : 0.84);
+    this.wood.burst(contact, heavy ? 16 : 9, heavy ? 11 : 7, 0.11, 0.15);
     this.chase.bump(heavy ? 0.5 : 0.26, 0.7);
   }
   haul(at: Vector3, caught: boolean) {
@@ -207,7 +216,8 @@ export class InsideView {
     this.wood.burst(at, count, 6, 0.075, 0.5);
   }
   land(at: Vector3) {
-    this.splash.burst(at, 50, 13, 0.3, 3);
+    this.ripple(at, 1.6);
+    this.splash.burst(at, 85, 11, 0.125, 2.7);
     this.chase.bump(0.85);
   }
   rumble(amount: number) {
@@ -292,6 +302,7 @@ export class InsideView {
     for (const bud of this.buds) bud(dt, time, eye, me.pos);
     this.pulse?.(beat, hall.cuts, time, hall.lean, hall.outcome === "spare", eye);
     this.breathe(hall.lean, this.quality.shadows, eye);
+    this.sparks.update(dt);
     this.wood.update(dt, eye);
     this.splash.update(dt, eye);
     for (const s of this.spirits) s.draw(dt, time, eye, me.pos);

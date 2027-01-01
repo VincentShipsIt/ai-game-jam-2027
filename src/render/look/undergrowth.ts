@@ -48,6 +48,35 @@ function fern() {
   return s;
 }
 
+/** A notched, curled leaf and two whorls of blush petals. */
+function lily() {
+  const s = new Sculpt();
+  s.grid(13, 2, (u, v) => {
+    const a = 0.23 + u * (tau - 0.46);
+    return [
+      [Math.cos(a) * v * 0.51, v * v * (0.05 + 0.016 * Math.sin(5 * a)), Math.sin(a) * v * 0.43],
+      v === 1 ? "#829443" : "#2e563c",
+    ];
+  });
+  for (let i = 0; i < 11; i++) {
+    const a = i * 2.4,
+      r = i < 6 ? 0.22 : 0.13;
+    s.grid(2, 2, (u, v) => {
+      const w = (u - 0.5) * (v === 0.5 ? 0.163 : 0.014);
+      return [
+        [
+          Math.cos(a) * r * v + w * Math.sin(a) - 0.11,
+          0.043 + v * v * (i < 6 ? 0.14 : 0.24) + 0.045 * v - Math.abs(w) * 0.29,
+          Math.sin(a) * r * v - w * Math.cos(a),
+        ],
+        v === 0 ? "#ffa84d" : v === 1 ? "#ffd2c3" : "#ff7187",
+        1.4,
+      ];
+    });
+  }
+  return s;
+}
+
 /** Fold the crown into overlapping sprays. The low twigs follow the bend of the trunk. */
 function needles() {
   const canvas = document.createElement("canvas");
@@ -222,6 +251,7 @@ export function undergrowth(scene: Scene, time: { value: number }) {
   const lean = { value: 0 },
     place = new Object3D();
   const trees: Matrix4[] = [],
+    pads: Matrix4[] = [],
     plants: Matrix4[] = [];
   function plant(list: Matrix4[], x: number, y: number, z: number, size: number, angle: number) {
     place.position.set(x, y, z);
@@ -287,6 +317,8 @@ export function undergrowth(scene: Scene, time: { value: number }) {
     },
     pine: (x: number, y: number, z: number, size: number, angle: number) =>
       plant(trees, x, y, z, size, angle),
+    lily: (x: number, y: number, z: number, size: number, angle: number) =>
+      plant(pads, x, y, z, size, angle),
     fern: (x: number, y: number, z: number, size: number, angle: number) =>
       plant(plants, x, y, z, size, angle),
     finish() {
@@ -295,7 +327,8 @@ export function undergrowth(scene: Scene, time: { value: number }) {
         canopy = batch(crown, trees, true),
         leaf = batch(fern(), plants);
       const crowns = [tree, canopy],
-        flowers = [leaf];
+        flowers = [leaf],
+        lilies = pads.length ? [batch(lily(), pads)] : [];
       function visible(list: Matrix4[], meshes: InstancedMesh[], eye: Vector3, limit: number) {
         let n = 0;
         for (const m of list) {
@@ -312,6 +345,7 @@ export function undergrowth(scene: Scene, time: { value: number }) {
       return (roll: number, detail: boolean, eye: Vector3) => {
         lean.value = roll;
         visible(trees, crowns, eye, detail ? 166 : 95);
+        visible(pads, lilies, eye, detail ? 58 : 21);
         visible(plants, flowers, eye, detail ? 68 : 32);
       };
     },

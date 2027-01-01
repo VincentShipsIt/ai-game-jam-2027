@@ -7,11 +7,12 @@ import {
   type Scene,
   ShaderMaterial,
   Vector3,
+  Vector4,
 } from "three";
 import { random } from "../../sim/boxes";
 import { HEART, type Inside } from "../../sim/inside";
 import { mist } from "./banks";
-import { Sculpt } from "./sculpt";
+import { Sculpt, tau } from "./sculpt";
 import { island, terraces } from "./terraces";
 import { noise, reflect, tide } from "./tide";
 import { undergrowth } from "./undergrowth";
@@ -31,6 +32,9 @@ export function country(scene: Scene, hall: Inside, living: boolean, tideAt?: ()
   water.uniforms.pulse = { value: 0 };
   water.uniforms.hunter = { value: new Vector3() };
   water.uniforms.guardian = { value: hall.guardian?.pos ?? new Vector3(0, -999, 0) };
+  const impacts = Array.from({ length: 3 }, () => new Vector4(0, 0, -10, 0));
+  let nextImpact = 0;
+  water.uniforms.impacts = { value: impacts };
   water.fragmentShader = `
   varying vec3 p;
   varying vec4 reflected;
@@ -38,6 +42,7 @@ export function country(scene: Scene, hall: Inside, living: boolean, tideAt?: ()
   uniform bool liveReflection;
   uniform vec3 eyeAt,heart,fog,hunter,guardian;
   uniform float time,pulse;
+  uniform vec4 impacts[3];
   ${noise}
   vec2 wake(vec3 at,float scale) {
     float r=distance(at.xz,p.xz)/scale;
@@ -54,6 +59,13 @@ export function country(scene: Scene, hall: Inside, living: boolean, tideAt?: ()
     float ripple=n(q*vec2(1.15,7.3)+time*vec2(.26,1.13))-.5;
     float silk=n(q*vec2(2.4,16.)-vec2(0.,time*1.7))-.5;
     float crossWave=n(q*vec2(4.,1.4)+vec2(time*.67,0.))-.5;
+    for(int i=0;i<3;i++){
+      vec4 hit=impacts[i];
+      float age=time-hit.z;
+      float radius=distance(p.xz,hit.xy);
+      float band=radius-age*5.7+low*.23;
+      ripples.y+=hit.w*cos(10.*band)*exp(-abs(band)*2.1)*(1.-smoothstep(.17,1.17,age));
+    }
     float slope=(.32*low+.56*ripple+.26*silk+.23*crossWave+.16*ripples.y)/(1.+d*.018);
     float shine=pow(1.-clamp(-ray.y/d,0.,1.),2.);
     vec3 reflection=fog*(.34+.44*n(q*.12+low*.13));
@@ -64,14 +76,17 @@ export function country(scene: Scene, hall: Inside, living: boolean, tideAt?: ()
     vec3 bed=vec3(.023,.037,.052)*(.56+n(q*.34));
     vec3 c=mix(bed,reflection,clamp(.19+.57*shine+slope*.27,.12,.87));
     vec2 light=normalize(heart.xz-eyeAt.xz+.001);
-    float path=exp(-abs(dir.x*light.y-dir.y*light.x+slope*.15)*19.)*max(0.,dot(dir,light));
-    float glow=path*(.055+smoothstep(.055,.36,slope)*1.27)*(.34+.66*shine);
+    float path=exp(-abs(dir.x*light.y-dir.y*light.x+slope*.19)*14.)*max(0.,dot(dir,light));
+    float glow=path*(.075+smoothstep(.05,.29,slope)*2.19)*(.45+.55*shine);
     float ring=distance(p.xz,heart.xz+vec2(-.68,0.));
     float wave=ring-9.*fract(time*.51+.018);
     glow+=exp(-ring*.46)*(.69+.26*cos(wave*6.)*exp(-abs(wave)));
-    c+=vec3(1.,.452,.155)*glow*pulse;
+    float rose=smoothstep(.04,.31,reflection.r-reflection.b*.74);
+    c+=pulse*vec3(1.,.388,.117)*glow;
+    c+=vec3(.69,.19,.102)*rose*(.09+.83*smoothstep(.11,.34,slope));
+    c+=vec3(.49,.208,.114)*pulse*smoothstep(.21,.41,slope)*(.31+n(q*.24));
     c+=vec3(.29,.32,.4)*smoothstep(.18,.48,slope)*.3;
-    c+=vec3(.46,.31,.24)*smoothstep(.71,1.,ripples.y);
+    c+=vec3(.59,.43,.33)*smoothstep(.57,1.36,ripples.y);
     c*=1.-.56*clamp(ripples.x,0.,1.);
     gl_FragColor=vec4(mix(c,fog,1.-exp(-d*d*.000061)),1.);
     #include <colorspace_fragment>
@@ -122,6 +137,24 @@ export function country(scene: Scene, hall: Inside, living: boolean, tideAt?: ()
       }
     scene.add(island(f, rand, garden, hall));
     if (!f.wet) continue;
+    if (f.round) {
+      const sprout = random(364);
+      for (let i = 0; i < 26; i++) {
+        const angle = (i * tau) / 26 + sprout() * 0.09;
+        const radius = f.hx - 2 - sprout() * 8;
+        for (let j = 0; j < 7; j++) {
+          const a = angle + 0.13 * sprout(),
+            r = radius + sprout() * 2;
+          garden.lily(
+            f.x + r * Math.sin(a),
+            f.top + 0.041,
+            f.z + r * Math.cos(a),
+            0.68 + sprout() * 0.98,
+            sprout() * tau,
+          );
+        }
+      }
+    }
     const wet = new Mesh(
       (f.round ? new CircleGeometry(f.hx, 96) : new PlaneGeometry(f.hx * 2, f.hz * 2)).rotateX(
         -Math.PI / 2,
@@ -158,6 +191,18 @@ export function country(scene: Scene, hall: Inside, living: boolean, tideAt?: ()
   return {
     water,
     deep,
+    ripple(at: Vector3, strength: number) {
+      if (
+        !hall.floors.some(
+          (f) =>
+            f.wet &&
+            Math.abs(hall.floorAt(at.x, at.z, Infinity) - f.top) < 0.01 &&
+            Math.abs(at.y - f.top) < 3.2,
+        )
+      )
+        return;
+      impacts[nextImpact++ % impacts.length].set(at.x, at.z, time.value, strength);
+    },
     breathe(lean: number, detail: boolean, eye: Vector3) {
       sway(lean, detail, eye);
       rays.visible = fringe.visible = detail;
