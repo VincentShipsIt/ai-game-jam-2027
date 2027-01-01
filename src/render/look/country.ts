@@ -157,15 +157,15 @@ function island(f: Floor, rand: () => number) {
   return mesh;
 }
 
-/** `tide` gives the height of the rising sea in a dead body. Without it the body still lives. */
-export function country(scene: Scene, hall: Inside, tideAt?: () => number) {
-  const air = tideAt ? drowned : dusk;
+/** `tideAt` gives the height of the rising sea in a small dungeon. */
+export function country(scene: Scene, hall: Inside, living: boolean, tideAt?: () => number) {
+  const air = living ? dusk : drowned;
   const rand = random(57);
   const { material: water, pool } = tide(air, true);
   const time = water.uniforms.time;
   const membrane = new ShaderMaterial({
     side: BackSide,
-    uniforms: { time, fog: { value: air }, alive: { value: tideAt ? 0 : 1 } },
+    uniforms: { time, fog: { value: air }, alive: { value: living ? 1 : 0 } },
     vertexShader: `varying vec3 p;void main(){vec4 w=modelMatrix*vec4(position,1.);p=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}`,
     fragmentShader: `varying vec3 p;uniform vec3 fog;uniform float time,alive;${noise}
     void main(){

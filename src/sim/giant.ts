@@ -45,7 +45,8 @@ export type Mood =
   | "blind"
   | "open"
   | "arrived"
-  | "dead";
+  | "dead"
+  | "asleep";
 
 export type GiantEvent =
   | { type: "impact"; kind: "step" | "stomp" | "slam"; at: Vector3 }
@@ -216,11 +217,15 @@ export class Giant {
     this.setMood(mood);
   }
 
-  /** Its heart is gone. It lies down where it stood and never moves again. */
-  die() {
-    this.setMood("dead");
+  /** It lies down where it stood. Without its heart it never moves again; spared, it breathes. */
+  lieDown(mood: "dead" | "asleep") {
+    this.setMood(mood);
     for (let i = 0; i < 8 / T.step; i++) this.step(T.step);
     this.events = [];
+  }
+
+  get lying() {
+    return this.mood === "dead" || this.mood === "asleep";
   }
 
   private beginStep() {
@@ -372,9 +377,11 @@ export class Giant {
       }
       case "arrived":
         break;
+      case "asleep":
       case "dead": {
         // Flat on its chest in the shallows, legs trailing behind and arms reaching for the town.
-        drop = 56;
+        // A breath only sinks from there, so no gap ever opens under the chest.
+        drop = this.mood === "asleep" ? 57 - Math.cos(t * 0.8) : 56;
         pitch = 0.03;
         handSpeed = 6;
         for (const i of [0, 1] as const) {
@@ -390,7 +397,7 @@ export class Giant {
     this.pitch += (pitch - this.pitch) * k;
     this.roll += (roll - this.roll) * k;
     this.twist += (twist - this.twist) * k;
-    const bodyK = this.mood === "dead" ? 0 : 1 - Math.exp(-2.2 * dt);
+    const bodyK = this.lying ? 0 : 1 - Math.exp(-2.2 * dt);
     this.body.x += ((this.feet[0].x + this.feet[1].x) / 2 - this.body.x) * bodyK;
     this.body.z += ((this.feet[0].z + this.feet[1].z) / 2 - this.body.z) * bodyK;
     this.body.y = T.giant.hip - this.drop;

@@ -26,6 +26,8 @@ let me: Fighter = outside;
 let hall: Inside | null = null;
 let hallView: InsideView | null = null;
 /** What you carried out of the dead body so far. The shared goal of a map takes it from here. */
+/** The heart was left in place, so the giant sleeps on the shore instead of lying dead. */
+let spared = query.get("bot") === "spare" || query.has("spared");
 const spoils: Haul = { timber: 0, stone: 0, bronze: 0 };
 let visits = 0;
 const view = openView();
@@ -151,10 +153,10 @@ function enter() {
   sound.inside();
   $("town").hidden = true;
 }
-/** Through the split on its back: a small dungeon in the dead body. */
+/** Through the split on its back: a small dungeon in the body. */
 function descend() {
-  goInto(new Hollow(seed + 977 * ++visits, 1, 1));
-  sound.inside(false);
+  goInto(new Hollow(seed + 977 * ++visits, 1, 1, spared));
+  sound.inside(spared);
   $("town").hidden = false;
 }
 function goInto(place: Inside) {
@@ -172,13 +174,13 @@ function face(pitch: number) {
   shown.set(0, 0, -1);
   light = 1;
 }
-/** Back on the shore, where the giant now lies dead. */
+/** Back on the shore, where the giant now lies. */
 function goOut() {
   hallView?.leave();
   hall = hallView = null;
   me = outside;
   if (world.outcome === "calm") world.stepOut(outside);
-  else world.rest();
+  else world.rest(spared);
   face(0.16);
   sound.outside();
   for (const id of ["foe", "mercy", "leave", "town", "call"]) $(id).hidden = true;
@@ -271,10 +273,13 @@ function reactInside(hall: Inside, view: InsideView) {
             goOut,
           );
         } else {
+          spared = true;
           sound.bloom();
           end(
             "You let it live",
-            "You leave its country as you found it. Behind you, the mountain turns back to the sea.",
+            "You leave its country as you found it. The mountain lies down on the shore and sleeps.",
+            "Walk out to the giant",
+            goOut,
           );
         }
         break;
@@ -299,7 +304,13 @@ const list = (goods: Haul) =>
 function bring(title: string, lead: string) {
   const { carried } = hall as Hollow;
   for (const g of ["timber", "stone", "bronze"] as const) spoils[g] += carried[g];
-  end(title, `${lead} ${list(carried)}.`, "Back to the body", goOut, `So far: ${list(spoils)}.`);
+  end(
+    title,
+    `${lead} ${list(carried)}.`,
+    spared ? "Back to the giant" : "Back to the body",
+    goOut,
+    `So far: ${list(spoils)}.`,
+  );
 }
 
 function hudHollow(hall: Hollow, view: InsideView) {
@@ -355,7 +366,7 @@ function hudCalm() {
   $("cable").hidden = true;
   scale("health", me.health / 100);
   $("company").textContent = `Carried out: ${list(spoils)}`;
-  $("goal").textContent = "Find the way into the body";
+  $("goal").textContent = spared ? "It lets you in. Find the way" : "Find the way into the body";
   $("hint").textContent = me.onGiant
     ? "Climb to the light on its back"
     : "Hook the rock with right mouse to get up";
