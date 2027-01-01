@@ -39,6 +39,17 @@ Each giant uses the same controls and adds one rule of its own. The rules below 
 | World inside        | Salt terraces. White floors crack under anyone who runs                                                            | A street that keeps turning, so walls become floors                                                                            | A lung. Breathing in brings wind and flying fish, breathing out folds the floor into walls                                                                |
 | Land it becomes     | Salt meadows and pine woods                                                                                        | A round valley of canals                                                                                                       | A reed lake under its ribs                                                                                                                                |
 
+### How Breakpalm hears
+
+Built on January 1, 2027, on the body of the first giant.
+
+- Every sound has a loudness and fades with distance and time. Running, dodging, hauling and striking are heard. Standing, climbing, and walking with Shift held are not. The company always splashes a little, so it is struck when nobody else makes a sound.
+- It remembers the loudest noise and strikes at that spot, not at you. Gold rings close in on the spot while it remembers, and its head turns there. White rings still mean danger and grow.
+- Running mostly draws a sweep. The horn always draws the whole hand, down on the place where it was blown.
+- The hand that lies there can be ridden up. From it you hook the shoulder plate, and the rising arm tears it off.
+- An arm without its shoulder plate cannot carry the giant back up: the next time that hand comes down, the giant falls and its chest plate gives. This makes the horn a second way to bring it down, beside the legs.
+- Blows to its head leave it deaf for six seconds.
+
 ## Rules of a hunt
 
 1. The giant walks toward the town. If it arrives, the hunt is lost.

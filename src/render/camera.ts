@@ -27,6 +27,8 @@ export class ChaseCamera {
   readonly lens = new PerspectiveCamera(62, 1, 0.3, 2600);
   private readonly eyeAt = new Vector3();
   private want = 7;
+  /** Extra height while you stand on a part, so its edge does not hide you. */
+  private lift = 0;
   /** Sideways roll, for when the ground leans. */
   roll = 0;
   /** What is really used: it moves in at once and eases back out, so the view does not jump. */
@@ -51,8 +53,10 @@ export class ChaseCamera {
     const fov = me.state === "zip" ? 78 : me.dodge > 0 ? 68 : 62;
     lens.fov += (fov - lens.fov) * (1 - Math.exp(-7 * dt));
     lens.updateProjectionMatrix();
+    const onTop = me.state === "climb" && me.on?.face.axis === 1 && me.on.face.sign > 0;
+    this.lift += ((onTop ? 3.6 : 0) - this.lift) * (1 - Math.exp(-4 * dt));
     v.copy(me.pos);
-    v.y += 2.3;
+    v.y += 2.3 + this.lift;
     if (this.eyeAt.distanceTo(v) > 30) this.eyeAt.copy(v);
     this.eyeAt.lerp(v, 1 - Math.exp(-20 * dt));
     w.copy(look).cross(UP).normalize();

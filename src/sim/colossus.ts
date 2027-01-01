@@ -29,6 +29,8 @@ export abstract class Colossus {
   lightHits = 0;
   events: GiantEvent[] = [];
   protected landed = false;
+  /** The loudest noise it remembers, if it hunts by sound. It fades. */
+  readonly heard = { at: new Vector3(), loud: 0, who: -1, call: false };
 
   abstract setMood(mood: Mood): void;
   abstract step(dt: number): void;
@@ -62,6 +64,11 @@ export abstract class Colossus {
   }
   sidesOf(_part: Box): readonly Axis[] {
     return [2, 0];
+  }
+
+  /** Blind giants strike at what they hear instead of at who is there. */
+  get listens() {
+    return false;
   }
 
   get low() {

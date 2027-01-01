@@ -127,6 +127,10 @@ export class Sound {
     this.tone(196, 196, 1.5, 0.28, "sawtooth");
     this.tone(294, 294, 1.5, 0.16, "sawtooth");
   }
+  /** The bell it has for a head picks up a noise. */
+  heard() {
+    this.tone(523, 494, 0.7, 0.035, "triangle");
+  }
   /** A defender is about to attack. */
   warn(big: boolean) {
     this.tone(big ? 330 : 660, big ? 495 : 990, big ? 0.6 : 0.4, big ? 0.2 : 0.07, "triangle");
