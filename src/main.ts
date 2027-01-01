@@ -362,7 +362,8 @@ function hud() {
 }
 
 /** `?manual` draws only when asked, for smooth recordings. */
-const manual = query.has("manual");
+let manual = query.has("manual");
+let next = 0;
 
 /** Where the camera points while the computer plays inside. */
 function watchInside(hall: Inside, out: Vector3) {
@@ -390,7 +391,7 @@ function advance(computer: boolean) {
 }
 
 function frame(now: number) {
-  if (!manual) requestAnimationFrame(frame);
+  if (!manual) next = requestAnimationFrame(frame);
   if (!manual) view.pace((now - last) / 1000);
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
@@ -455,6 +456,13 @@ if (watching) {
   $("menu").hidden = true;
   $("hud").hidden = false;
 }
+/** Stop the picture, or let it run again. A slow computer cannot take a screenshot while it draws. */
+const hold = (still: boolean) => {
+  cancelAnimationFrame(next);
+  manual = still;
+  last = performance.now();
+  if (!still) next = requestAnimationFrame(frame);
+};
 // Lets the automatic check read the state of the fight.
 const skip = (seconds: number) => {
   for (let i = 0; i < seconds * 60 && !ended; i++) advance(true);
@@ -465,6 +473,7 @@ Object.assign(window, {
     world,
     view,
     controls,
+    hold,
     skip,
     draw: (ms: number) => frame(last + ms),
     get me() {
@@ -475,4 +484,4 @@ Object.assign(window, {
     },
   },
 });
-requestAnimationFrame(frame);
+next = requestAnimationFrame(frame);
