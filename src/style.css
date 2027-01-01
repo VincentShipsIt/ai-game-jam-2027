@@ -78,7 +78,7 @@ body {
 #cable {
   position: absolute;
   left: 50%;
-  top: 60%;
+  bottom: 13%;
   width: min(300px, 60vw);
   transform: translateX(-50%);
   text-align: center;
@@ -226,4 +226,8 @@ button:focus-visible {
   dl {
     grid-template-columns: 1fr;
   }
+}
+#cable.now b {
+  color: var(--gold);
+  font-size: 1.35em;
 }

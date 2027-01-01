@@ -21,6 +21,13 @@ export class Plate {
     this.box = new Box(name, half);
     this.toughness = T.plate[kind];
   }
+  /** Level direction from the plate into open air, where a fighter can hang and a camera can be. */
+  outward(from: Vector3, out: Vector3) {
+    if (this.kind === "leg") out.copy(from).sub(this.box.pos);
+    else if (this.kind === "chest") out.set(0, 0, 1).applyQuaternion(this.part.quat);
+    else out.set(this.side ? 1 : -1, 0, 0).applyQuaternion(this.part.quat);
+    return out.setY(0).normalize();
+  }
   follow() {
     this.part.toWorld(this.local, this.box.pos);
     this.box.quat.copy(this.part.quat);

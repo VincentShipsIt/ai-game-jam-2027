@@ -1,6 +1,7 @@
 import { Vector3 } from "three";
 import { Controls } from "./input";
 import { Sound } from "./render/audio";
+import { bestLook } from "./render/camera";
 import { View } from "./render/scene";
 import { createBot } from "./sim/bot";
 import type { Input } from "./sim/fighter";
@@ -87,8 +88,14 @@ function react() {
         }
         break;
       case "strike":
-        view.snapStrike();
+        view.strike();
         sound.strike(e.hit);
+        break;
+      case "haul":
+        if (e.who !== me.id) break;
+        view.haul(e.at, e.caught);
+        sound.haul(e.caught);
+        if (e.caught) freeze = 0.05;
         break;
       case "roar":
         sound.roar();
@@ -144,7 +151,12 @@ function hud() {
         ? "Too tight: move toward it or let go"
         : plate.kind === "chest" && !g.low && g.mood !== "shake"
           ? "It only gives when the giant kneels or shakes"
-          : "Hold on";
+          : me.taut > 0 && me.taut < T.hook.catchTime
+            ? "Now! Left mouse"
+            : me.taut > 0
+              ? "Its step is tearing it"
+              : "Haul with left mouse";
+    $("cable").className = me.taut > 0 && me.taut < T.hook.catchTime ? "now" : "";
     scale("tear", plate.tear / plate.toughness);
     scale("strain", me.strain);
   }
@@ -185,7 +197,7 @@ function hud() {
   } else if (learned === 1)
     hint =
       me.state === "tether"
-        ? "Its own step will tear it off. Keep holding"
+        ? "Keep holding. Left mouse to haul, best just as its leg pulls away"
         : "Dodge through the white rings with Space";
   $("hint").textContent = hint;
 }
@@ -213,13 +225,17 @@ function frame(now: number) {
   if (watching) {
     // The camera eases toward what the bot looks at.
     const goal = from;
-    if (me.onGiant && world.giant.low) goal.set(0.95, 0.12, -0.8);
+    if (bestLook(me, goal)) goal.normalize();
     else if (me.onGiant) goal.set(0.95, 0.12, -0.8);
     else goal.copy(world.giant.torso.pos).sub(me.pos).normalize();
     goal.y = Math.min(goal.y, 0.34);
     shown.lerp(goal.normalize(), 1 - Math.exp(-2.5 * dt)).normalize();
     look.copy(shown);
-  } else controls.look(look);
+  } else {
+    const better = live && bestLook(me, from);
+    if (better) controls.guide(better, dt);
+    controls.look(look);
+  }
   view.draw(world, me, look, dt, time);
   if (!$("hud").hidden) hud();
   flash = Math.max(0, flash - dt * 1.4);

@@ -52,6 +52,8 @@ export class Fighter {
   facing = Math.PI;
   hook: Hook | null = null;
   strain = 0;
+  /** Seconds since the giant pulled the cable tight. Zero while it hangs loose. */
+  taut = 0;
   grip: number = T.fighter.grip;
   dodge = 0;
   dodgeWait = 0;
@@ -85,5 +87,6 @@ export class Fighter {
   release() {
     this.hook = null;
     this.strain = 0;
+    this.taut = 0;
   }
 }

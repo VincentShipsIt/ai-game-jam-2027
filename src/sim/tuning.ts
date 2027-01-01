@@ -36,7 +36,10 @@ export const T = {
     speed: 190,
     zip: 52,
     assist: 0.11,
-    hang: 11,
+    hang: 9,
+    braceOut: 6,
+    braceDown: 5,
+    braceForce: 16,
     tearPerMetre: 2.5,
     tearHanging: 2.2,
     /** The chest plate only gives way when the giant kneels or tries to shake you off. */
@@ -45,6 +48,14 @@ export const T = {
     ease: 0.34,
     easeIn: 1.1,
     snapDamage: 12,
+    /** Hauling: a short pull of your own. Better right after the giant pulls the cable tight. */
+    haulTime: 0.5,
+    haulTear: 4,
+    haulStrain: 0.19,
+    taut: 9,
+    catchTime: 0.45,
+    catchTear: 15,
+    catchStrain: 0.1,
   },
   giant: {
     hip: 58,

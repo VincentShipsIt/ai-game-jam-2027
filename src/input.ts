@@ -8,6 +8,8 @@ export class Controls {
   locked = false;
   /** False while the menu is open. Stays true when a browser refuses to capture the mouse. */
   active = false;
+  /** Seconds since the player last turned the view. */
+  private still = 9;
   private readonly keys = new Set<string>();
   private readonly buttons = new Set<number>();
 
@@ -43,8 +45,17 @@ export class Controls {
     this.buttons.clear();
   }
   private turn(x: number, y: number) {
+    if (x || y) this.still = 0;
     this.yaw -= x;
     this.pitch = Math.min(1.35, Math.max(-1.1, this.pitch - y));
+  }
+  /** Ease the view toward a better one, unless the player is turning it. */
+  guide(to: Vector3, dt: number) {
+    if (this.still < 0.8) return;
+    const k = 1 - Math.exp(-3.5 * dt);
+    const yaw = Math.atan2(to.x, to.z) - this.yaw;
+    this.yaw += Math.atan2(Math.sin(yaw), Math.cos(yaw)) * k;
+    this.pitch += (Math.asin(to.y) - this.pitch) * k;
   }
   look(out: Vector3) {
     const c = Math.cos(this.pitch);
@@ -53,6 +64,7 @@ export class Controls {
 
   read(dt: number): Input {
     const input = idle();
+    this.still += dt;
     const key = (...codes: string[]) => codes.some((c) => this.keys.has(c));
     input.x = Number(key("KeyD", "ArrowRight")) - Number(key("KeyA", "ArrowLeft"));
     input.y = Number(key("KeyW", "ArrowUp")) - Number(key("KeyS", "ArrowDown"));
