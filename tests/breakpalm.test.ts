@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
+import { Vector3 } from "three";
 import { createBot } from "../src/sim/bot";
 import { type Input, idle } from "../src/sim/fighter";
 import type { Giant } from "../src/sim/giant";
 import { T } from "../src/sim/tuning";
-import { World } from "../src/sim/world";
+import { eye, World } from "../src/sim/world";
 
 /** One person alone in front of the giant, close enough to be struck. */
 function alone(x = 30) {
@@ -128,7 +129,9 @@ test("it walks on its knuckles: a hand comes down, carries weight and stays wher
     expect(giant.mood).toBe("walk");
     for (const e of giant.events) if (e.type === "impact" && e.kind === "knuckle") landings++;
     // One of them always stands still on the water.
-    const firm = giant.hands.filter((hand, n) => hand.y < 3.7 && hand.distanceTo(was[n]) < 0.01);
+    const firm = giant.hands.filter(
+      (hand, n) => hand.y < giant.hand[n].half.y + 0.2 && hand.distanceTo(was[n]) < 0.01,
+    );
     expect(firm.length).toBeGreaterThan(0);
     highest = Math.max(highest, ...giant.hands.map((hand) => hand.y));
   }
@@ -150,4 +153,39 @@ test("a walking hand is a weak step, and you cannot run up it", () => {
     for (const e of world.events) if (e.type === "hurt") hurt = Math.max(hurt, e.damage);
   }
   expect(hurt).toBeLessThanOrEqual(T.hit.step.damage);
+});
+
+test("its larger hand can still be dodged by someone who reacts late", () => {
+  for (const x of [-35, -20, 20, 35])
+    for (const z of [35, 50, 62]) {
+      const { world, me, giant, play } = alone();
+      play(1, () => ({}));
+      me.pos.set(giant.body.x + x, 0, giant.body.z + z);
+      me.health = 100;
+      giant.attack("slam", me.pos.clone());
+      play(0.8, () => ({}));
+      const events = play(4, () => {
+        const ring = world.rings.some((r) => {
+          const gap = Math.hypot(me.pos.x - r.at.x, me.pos.z - r.at.z) - r.radius;
+          return gap > 0 && gap < 4;
+        });
+        const look = new Vector3(0, 0, 1);
+        return ring ? { look, y: -1, dodge: me.dodgeWait <= 0 } : { look, y: 1 };
+      });
+      expect(events).not.toContain("hurt");
+    }
+});
+
+test("it lifts its head when it kneels, so the chest plate can be hooked from the front", () => {
+  const { world, me, giant } = alone();
+  giant.setMood("kneel");
+  for (let i = 0; i < 180; i++) giant.step(T.step);
+  let free = 0;
+  for (const x of [-20, -10, 0, 10, 20]) {
+    me.pos.set(giant.body.x + x, 0, giant.body.z + 65);
+    const from = eye(me, new Vector3());
+    const look = giant.chest.box.pos.clone().sub(from).normalize();
+    if (world.aimAt(from, look)?.plate === giant.chest) free++;
+  }
+  expect(free).toBe(5);
 });

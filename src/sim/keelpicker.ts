@@ -27,16 +27,19 @@ const turned = new Quaternion();
  */
 export class Keelpicker extends Colossus {
   readonly torso = new Box("torso", new Vector3(17, 12, 21));
-  readonly head = new Box("head", new Vector3(11, 9, 19));
-  /** The axle in the eye of the wheel. The wound is there. */
-  readonly axle = new Box("axle", new Vector3(12, 9, 9));
+  readonly head = new Box("head", new Vector3(13, 10, 24));
+  /**
+   * The winch house low in the eye of the wheel. It stays still while the wheel turns around it,
+   * and leaves the eye open. The wound is there.
+   */
+  readonly axle = new Box("axle", new Vector3(12, 7.5, 11));
   readonly rim = Array.from(
     { length: SPOKES },
-    (_, i) => new Box(`rim${i}`, new Vector3(13, 8, 17.5)),
+    (_, i) => new Box(`rim${i}`, new Vector3(13, 8, 18.5)),
   );
-  readonly upper = BOTH.map((i) => new Box(`upper${i}`, new Vector3(6.5, BONE / 2, 6.5)));
-  readonly fore = BOTH.map((i) => new Box(`fore${i}`, new Vector3(6, BONE / 2, 6)));
-  readonly foot = BOTH.map((i) => new Box(`foot${i}`, new Vector3(9, 3.5, 11)));
+  readonly upper = BOTH.map((i) => new Box(`upper${i}`, new Vector3(9.5, BONE / 2, 9.5)));
+  readonly fore = BOTH.map((i) => new Box(`fore${i}`, new Vector3(8.5, BONE / 2, 8.5)));
+  readonly foot = BOTH.map((i) => new Box(`foot${i}`, new Vector3(12, 4.5, 15)));
   /** Where the wheel stands. It stops people on the ground, and hits them when it rolls. */
   readonly track = new Box("track", new Vector3(13, 8, 24));
   readonly parts: Box[];
@@ -110,7 +113,7 @@ export class Keelpicker extends Colossus {
   }
   get solids() {
     // A rolling wheel does not push people aside. It hits them.
-    return this.mood === "roll" ? [] : [this.torso, this.track, ...this.foot];
+    return this.mood === "roll" ? [] : [this.torso, this.head, this.track, ...this.foot];
   }
   get ridge() {
     return this.torso;
@@ -240,7 +243,7 @@ export class Keelpicker extends Colossus {
     return p.applyAxisAngle(UP, this.yaw).add(this.body);
   }
   private resting(i: number, out: Vector3) {
-    return this.out(out.set(i ? 29 : -29, -this.body.y, 27));
+    return this.out(out.set(i ? 32 : -32, -this.body.y, 24));
   }
   /** Move the wheel along the ground. It turns with it. */
   private drive(metres: number) {
@@ -285,7 +288,7 @@ export class Keelpicker extends Colossus {
         }
         if (this.body.z >= T.field.town) this.setMood("arrived");
         else {
-          this.meal = this.piers.find((p) => !p.gone && p.at.z < this.body.z + 52) ?? null;
+          this.meal = this.piers.find((p) => !p.gone && p.at.z < this.body.z + 58) ?? null;
           if (this.meal && this.turn === 0) this.setMood("eat");
         }
         break;
@@ -470,8 +473,8 @@ export class Keelpicker extends Colossus {
     };
     const d = this.duck;
     put(this.torso, 0, 24 - d, 0);
-    put(this.head, 0, 24 - 7 * d, 36, 0.12 + 0.16 * d);
-    this.axle.pos.copy(this.hub);
+    put(this.head, 0, Math.max(9, 17 - 6 * d), 42, 0.04 + 0.1 * d);
+    this.axle.pos.copy(this.hub).y -= 19;
     this.axle.quat.copy(facing);
     for (const [i, box] of this.rim.entries()) {
       box.quat.setFromAxisAngle(SIDE, this.spin + (i * Math.PI * 2) / SPOKES).premultiply(facing);
@@ -482,14 +485,14 @@ export class Keelpicker extends Colossus {
     }
     for (const i of BOTH) {
       const s = i ? 1 : -1;
-      this.out(shoulder.set(s * 18, 26, 9));
+      this.out(shoulder.set(s * 20, 26, 7));
       const foot = this.feet[i];
       v.copy(foot).setY(foot.y + 5);
       bend.set(s, 0.5, 0.2).applyQuaternion(facing);
       joint(shoulder, v, BONE, BONE, bend, elbow);
       this.upper[i].setBone(shoulder, elbow, FRONT);
       this.fore[i].setBone(elbow, v, FRONT);
-      this.foot[i].pos.copy(foot).setY(Math.max(0, foot.y) + 3.5);
+      this.foot[i].pos.copy(foot).setY(Math.max(0, foot.y) + 4.5);
       this.foot[i].quat.copy(facing);
     }
     if (this.curl > 0.001)
@@ -503,5 +506,5 @@ export class Keelpicker extends Colossus {
   }
 }
 const ringHalf = new Vector3(14.4, 8.8, 11);
-const hubHalf = new Vector3(13.2, 11, 11);
+const hubHalf = new Vector3(13.2, 8.7, 12.5);
 const flat = (p: Vector3, q: Vector3) => Math.hypot(p.x - q.x, p.z - q.z);
