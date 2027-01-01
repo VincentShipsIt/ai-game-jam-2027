@@ -6,8 +6,8 @@ import { createHollowBot } from "../src/sim/hollow-bot";
 import { T } from "../src/sim/tuning";
 import { eye, World } from "../src/sim/world";
 
-function dead(spared = false) {
-  const world = new World(3);
+function dead(spared = false, map = 0) {
+  const world = new World(3, map);
   const me = world.join()!;
   for (let i = 0; i < 600; i++) world.step();
   world.giant.chest.broken = true;
@@ -25,6 +25,22 @@ test("the dead giant lies on the shore and never moves again", () => {
   const chest = world.giant.torso;
   expect(chest.pos.y - chest.half.y).toBeLessThan(5);
   expect(world.mouth(new Vector3()).y).toBeGreaterThan(30);
+});
+
+test("the second giant lies still when dead, and only breathes when spared", () => {
+  for (const spared of [false, true]) {
+    const { world } = dead(spared, 1);
+    const at = world.giant.parts.map((p) => p.pos.clone());
+    let moved = 0;
+    for (let i = 0; i < 600; i++) {
+      world.step();
+      for (const [j, p] of world.giant.parts.entries())
+        moved = Math.max(moved, p.pos.distanceTo(at[j]));
+    }
+    if (spared) expect(moved).toBeGreaterThan(0.5);
+    else expect(moved).toBe(0);
+    expect(moved).toBeLessThan(2);
+  }
 });
 
 test("a spared giant lies in the same place and breathes", () => {
@@ -51,12 +67,17 @@ test("a spared giant holds the same goods, with half the bronze", () => {
   }
 });
 
-for (const spared of [false, true]) {
-  const giant = spared ? "spared" : "dead";
+for (const [spared, map] of [
+  [false, 0],
+  [true, 0],
+  [false, 1],
+  [true, 1],
+] as const) {
+  const giant = `${map ? "second" : "first"} ${spared ? "spared" : "dead"}`;
   test(`nobody starts inside the ${giant} giant, and walking cannot take you through it`, () => {
     for (const side of [-40, -16, 0, 16, 40])
       for (const turn of [-0.5, 0, 0.5]) {
-        const { world, me } = dead(spared);
+        const { world, me } = dead(spared, map);
         for (const f of world.fighters)
           expect(!!world.touching(f.pos.clone().setY(1.2), 0.4)).toBe(false);
         me.pos.x += side;
@@ -71,7 +92,7 @@ for (const spared of [false, true]) {
   });
 
   test(`you reach the way into the ${giant} giant by hooking your way up`, () => {
-    const { world, me } = dead(spared);
+    const { world, me } = dead(spared, map);
     const mouth = world.mouth(new Vector3());
     let entered = 0;
     let seconds = 0;
@@ -86,7 +107,7 @@ for (const spared of [false, true]) {
     }
     expect(entered).toBe(1);
     expect(seconds).toBeGreaterThan(3);
-    expect(me.pos.y).toBeGreaterThan(25);
+    expect(me.pos.y).toBeGreaterThan(map ? 20 : 25);
   });
 }
 

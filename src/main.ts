@@ -1,4 +1,5 @@
 import { Vector3 } from "three";
+import { serpentGuide } from "./guide";
 import { Controls } from "./input";
 import { Sound } from "./render/audio";
 import { bestLook } from "./render/camera";
@@ -10,6 +11,8 @@ import { type Haul, Hollow } from "./sim/hollow";
 import { createHollowBot } from "./sim/hollow-bot";
 import { HEART, Inside } from "./sim/inside";
 import { createInsideBot } from "./sim/inside-bot";
+import { Serpent } from "./sim/serpent";
+import { createSerpentBot } from "./sim/serpent-bot";
 import { T } from "./sim/tuning";
 import { eye, World } from "./sim/world";
 
@@ -19,21 +22,22 @@ const query = new URLSearchParams(location.search);
 const watching = query.has("bot");
 const seed = Number(query.get("seed")) || (Math.random() * 1e9) | 0;
 
-const world = new World(seed);
+/** `?map=1` opens the second hunt. */
+const world = new World(seed, Number(query.get("map")) || 0);
 const outside = world.join()!;
 /** The hunter you control now. Going inside gives you a fresh one. */
 let me: Fighter = outside;
 let hall: Inside | null = null;
 let hallView: InsideView | null = null;
-/** What you carried out of the dead body so far. The shared goal of a map takes it from here. */
 /** The heart was left in place, so the giant sleeps on the shore instead of lying dead. */
 let spared = query.get("bot") === "spare" || query.has("spared");
+/** What you carried out of the body so far. The shared goal of a map takes it from here. */
 const spoils: Haul = { timber: 0, stone: 0, bronze: 0 };
 let visits = 0;
 const view = openView();
 const controls = new Controls($("view"));
 const sound = new Sound();
-const bot = createBot();
+const bot = world.map === 1 ? createSerpentBot() : createBot();
 const insideBot = createInsideBot(query.get("bot") === "spare" ? "spare" : "take");
 const hollowBot = createHollowBot();
 
@@ -138,7 +142,9 @@ function react() {
         end(
           e.why === "town" ? "It reached the town" : "The company is gone",
           e.why === "town"
-            ? "Break the plates on one leg first. It cannot walk on its knees."
+            ? world.map === 1
+              ? "Break the coils first. It only crawls as far as they lift it."
+              : "Break the plates on one leg first. It cannot walk on its knees."
             : "Nobody is left to take your place. Dodge through the rings on the ground.",
         );
         break;
@@ -444,7 +450,7 @@ function end(
     const total = world.time + (hall?.time ?? 0);
     const torn = world.giant.plates.filter((p) => p.broken).length;
     $("lead").textContent =
-      `${lead} ${note || `${torn} of 7 plates torn off. The hunt took ${Math.floor(total / 60)} min ${Math.floor(total % 60)} s.`}`;
+      `${lead} ${note || `${torn} of ${world.giant.plates.length} plates torn off. The hunt took ${Math.floor(total / 60)} min ${Math.floor(total % 60)} s.`}`;
     $("play").textContent = button;
     $("menu").hidden = false;
     $("hud").hidden = true;
@@ -460,8 +466,10 @@ function hud() {
     cable(
       plate.tear / plate.toughness,
       "Its step is tearing it",
-      plate.kind === "chest" && !g.low && g.mood !== "shake"
-        ? "It only gives when the giant kneels or shakes"
+      plate === g.chest && !g.gives
+        ? g instanceof Serpent
+          ? "It only gives while its head is stuck"
+          : "It only gives when the giant kneels or shakes"
         : "",
     );
   const aim = world.aimAt(view.camera.position, controls.look(from), T.hook.range);
@@ -480,6 +488,12 @@ function hud() {
         ? `Ready in ${Math.ceil(world.callWait)} s`
         : "Call the company";
 
+  if (g instanceof Serpent) {
+    const words = serpentGuide(g, me, learned);
+    $("goal").textContent = words.goal;
+    $("hint").textContent = words.hint;
+    return;
+  }
   $("goal").textContent =
     g.mood === "shake"
       ? "It is shaking you off!"
@@ -487,7 +501,7 @@ function hud() {
         ? "The chest is open. Hook into the light"
         : g.low
           ? "It is down! Climb and hook the chest plate"
-          : g.legsBroken > 0 || g.chest.tear > 30
+          : g.crippled > 0 || g.chest.tear > 30
             ? "Tear off the chest plate, or break the other leg"
             : "Break both plates on one leg";
   let hint = "";
