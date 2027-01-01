@@ -15,7 +15,7 @@ import { random } from "../../sim/boxes";
 export const tau = Math.PI * 2;
 export type Point = [number, number, number];
 type Ring = [y: number, width: number, depth: number, x?: number, z?: number];
-type Vertex = [point: Point, color: string, light?: number];
+type Vertex = [point: Point, color: string, light?: number, uv?: [number, number]];
 
 /** One indexed surface per moving piece, including the trim and small details. */
 export class Sculpt {
@@ -24,6 +24,8 @@ export class Sculpt {
   private uv: number[] = [];
   private indices: number[] = [];
   private tint = new Color();
+
+  constructor(private readonly defaultUV?: [number, number]) {}
 
   grid(
     cols: number,
@@ -36,12 +38,13 @@ export class Sculpt {
       for (let i = 0; i <= cols; i++) {
         const u = i / cols,
           v = j / rows;
-        const [p, color, light = 1] = sample(u, v, i, j);
+        const [p, color, light = 1, uv = this.defaultUV] = sample(u, v, i, j);
         const n = this.positions.length / 3;
         this.positions.push(...p);
         const c = this.tint.set(color).multiplyScalar(light);
         this.colors.push(c.r, c.g, c.b);
-        this.uv.push(u * repeat, byHeight ? p[1] / 14 : v);
+        if (uv) this.uv.push(...uv);
+        else this.uv.push(u * repeat, byHeight ? p[1] / 14 : v);
         if (i < cols && j < rows) {
           const b = n + cols + 1;
           this.indices.push(n, n + 1, b, b, n + 1, b + 1);

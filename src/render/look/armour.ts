@@ -3,17 +3,18 @@ import { random } from "../../sim/boxes";
 import type { Plate } from "../../sim/giant";
 import { glow } from "../shapes";
 import { coastRadius, halo } from "./coast";
+import { tackle } from "./foundry";
 import { type Point, Sculpt, tau } from "./sculpt";
 
 const brass = "#ffd07a",
   edge = "#ffe3a2",
   bronze = "#88643d",
-  patina = "#65aa9d";
+  patina = "#ffffff";
 const ember = new MeshBasicMaterial({ vertexColors: true, side: DoubleSide, fog: false });
 
 export function armour(p: Plate, metal: Material) {
   const group = new Group(),
-    shell = new Sculpt(),
+    shell = new Sculpt([0.5, 0.035]),
     splits = new Sculpt(),
     scar = new Sculpt();
   const h = p.box.half,
@@ -46,6 +47,8 @@ export function armour(p: Plate, metal: Material) {
       const z = depth + offset - 3.2 * x * x;
       return [(p.side ? 1 : -1) * z, y, x * width];
     }
+    if (!wrap || face === 0 || face === (p.side ? 1 : 3))
+      tackle(shell, at, width, count === 1 ? 0 : -h.y * 0.29, count === 1 ? 2.45 : 1.53);
     for (let k = 0; k < count; k++) {
       const span = (h.y * 2) / count;
       function scale(x: number, v: number, raise: number): Point {
@@ -60,43 +63,36 @@ export function armour(p: Plate, metal: Material) {
         [0, -0.7, bronze],
         [0, 0.12, bronze],
         [0.012, 0.18, edge],
-        [0.012, 0.19, brass],
         [0.012 + 0.63 / span, 0.19, brass],
         [0.012 + 0.72 / span, 0.14, edge],
         [0.012 + 0.72 / span, 0, bronze],
         [0.012 + 0.82 / span, 0, patina],
-        [0.28, 0, patina],
         [0.5, 0, patina],
-        [0.72, 0, patina],
         [0.93, 0, patina],
         [0.95, 0.05, bronze],
         [0.96, 0.1, brass],
         [1, 0.1, brass],
         [1, -0.95, bronze],
       ];
-      const columns = wrap ? 14 : 24;
-      shell.grid(
-        columns,
-        profile.length - 1,
-        (u, _v, i, j) => {
-          const [v, z, color] = profile[j];
-          const rim = !wrap && (i === 0 || i === columns);
-          const paint = color === patina;
-          const stain = 0.94 + 0.2 * Math.sin(i * 0.68 + j * 0.52) + rand() * 0.29;
-          return [
-            scale(u * 2 - 1, v, z + (rim ? 0.11 : 0)),
-            rim ? brass : paint && rand() < 0.14 ? "#8b9b77" : color,
-            paint ? stain : 1.04 + rand() * 0.39,
-          ];
-        },
-        1,
-        true,
-      );
+      const columns = wrap ? 8 : 16;
+      const field = (v: number) => (v < 0.05 ? 0.014 + v : v > 0.94 ? 0.96 : v);
+      shell.grid(columns, profile.length - 1, (u, _v, i, j) => {
+        const [v, z, color] = profile[j];
+        const rim = !wrap && (i === 0 || i === columns);
+        const paint = color === patina;
+        const stain = 0.94 + 0.2 * Math.sin(i * 0.68 + j * 0.52) + rand() * 0.29;
+        return [
+          scale(u * 2 - 1, v, z + (rim ? 0.11 : 0)),
+          rim ? brass : paint && rand() < 0.14 ? "#c4ba87" : color,
+          paint ? stain : 1.04 + rand() * 0.39,
+          [0.05 + 0.9 * u, field(v)],
+        ];
+      });
 
       // The leading edge of each pauldron turns onto the front of the upper arm.
       if (shoulder) {
         shell.grid(12, 1, (u, v) => [scale(2 * u - 1, v, -1.3), bronze]);
-        shell.grid(14, profile.length - 1, (u, _v, _i, j) => {
+        shell.grid(9, profile.length - 1, (u, _v, _i, j) => {
           const [v, z, color] = profile[j];
           const [x, y, front] = scale(1, v, z);
           const lip = Math.sin(u * Math.PI);
@@ -109,6 +105,7 @@ export function armour(p: Plate, metal: Material) {
             ],
             color,
             0.88 + rand() * 0.36,
+            [0.05 + 0.9 * u, field(v)],
           ];
         });
       }
@@ -168,7 +165,7 @@ export function armour(p: Plate, metal: Material) {
           0.7 - 8 * v + 0.34 * Math.sin(32 * v + 2 * Math.sin(a * 3)),
         ];
       };
-      scar.grid(72, 40, (u, v) => {
+      scar.grid(40, 24, (u, v) => {
         const glow = Math.sin(30 * v + u * 5);
         return [
           throat(u, v),
@@ -184,14 +181,14 @@ export function armour(p: Plate, metal: Material) {
           0.6 + rand() * 0.44 + 0.72 * v * v,
         ];
       });
-      for (let i = 0; i < 36; i++) {
-        const angle = i / 36,
+      for (let i = 0; i < 24; i++) {
+        const angle = i / 24,
           length = 0.53 + rand() * 0.47;
         for (const [w, c] of [
           [0.011, "#ff8624"],
           [0.004, "#fff4af"],
         ] as const) {
-          scar.grid(1, 28, (u, v) => [
+          scar.grid(1, 14, (u, v) => [
             throat(
               angle + 0.028 * Math.sin(v * 6 + i) + 0.12 * v + (u - 0.5) * w * (1 - v),
               v * length,
@@ -204,7 +201,7 @@ export function armour(p: Plate, metal: Material) {
       scar.oval("#fff6c1", [0, 0, -7.2], 1.1, 1.1, 0.6);
       continue;
     }
-    scar.grid(24, 12, (u, v) => {
+    scar.grid(12, 8, (u, v) => {
       const x = u * 2 - 1;
       const rim = Math.max(Math.abs(x), Math.abs(v * 2 - 1));
       return [
@@ -213,7 +210,7 @@ export function armour(p: Plate, metal: Material) {
         0.7 + rand() * 0.7,
       ];
     });
-    for (let i = 0; i < 13; i++) {
+    for (let i = 0; i < 8; i++) {
       const phase = rand() * 6;
       const y = rand() * 0.62 + 0.03;
       const curve = (u: number) =>
@@ -223,7 +220,7 @@ export function armour(p: Plate, metal: Material) {
         [0.012, "#ffc441"],
         [0.004, "#fff7b2"],
       ] as const) {
-        scar.grid(24, 1, (u, v) => [
+        scar.grid(10, 1, (u, v) => [
           wound(
             (u * 2 - 1) * 0.96,
             curve(u) + (v - 0.5) * size * Math.sin(Math.PI * u),

@@ -5,6 +5,7 @@ import { armour } from "./look/armour";
 import { bell } from "./look/bell";
 import { coastline } from "./look/coast";
 import { falls } from "./look/falls";
+import { bronze } from "./look/foundry";
 import { wrist } from "./look/limbs";
 import { quarry } from "./look/quarry";
 import { paint } from "./look/sculpt";
@@ -90,14 +91,11 @@ export class GiantLook {
 export class PlateLook {
   private readonly plates = new Map<Plate, ReturnType<typeof armour>>();
   private readonly loose: { mesh: Object3D; vel: Vector3; spin: Vector3; life: number }[] = [];
-  private readonly metal = paint().clone();
+  private readonly metal = bronze();
   constructor(
     private readonly scene: Scene,
     private readonly onLand: (at: Vector3, size: number) => void,
-  ) {
-    this.metal.roughness = 0.54;
-    this.metal.metalness = 0.18;
-  }
+  ) {}
   mount(body: Object3D, plates: Plate[], reflection: boolean) {
     for (const p of plates) {
       const piece = armour(p, this.metal);
