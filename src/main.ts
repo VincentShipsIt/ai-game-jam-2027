@@ -7,6 +7,7 @@ import { InsideView } from "./render/inside";
 import { View } from "./render/scene";
 import { createBot } from "./sim/bot";
 import { type Fighter, type Input, idle } from "./sim/fighter";
+import { Giant } from "./sim/giant";
 import { type Haul, Hollow } from "./sim/hollow";
 import { createHollowBot } from "./sim/hollow-bot";
 import { HEART, Inside } from "./sim/inside";
@@ -167,7 +168,7 @@ function react() {
         break;
       case "heard":
         view.heard(e.at, e.loud);
-        if (e.loud >= 1) sound.heard();
+        if (e.fresh && e.loud >= 1) sound.heard();
         break;
       case "enter":
         if (e.who === me.id) descend();
@@ -676,6 +677,11 @@ function frame(now: number) {
     else if (bestLook(me, goal)) goal.normalize();
     else if (world.outcome === "calm")
       goal.copy(world.mouth(new Vector3())).sub(me.pos).normalize();
+    else if (world.giant instanceof Giant && me.on && world.giant.ramp(me.on.box))
+      goal
+        .copy(world.giant.plates[4 + world.giant.attackSide].box.pos)
+        .sub(me.pos)
+        .normalize();
     else if (me.onGiant) goal.set(0.95, 0.12, -0.8);
     else goal.copy(world.giant.torso.pos).sub(me.pos).normalize();
     goal.y = Math.min(goal.y, 0.34);

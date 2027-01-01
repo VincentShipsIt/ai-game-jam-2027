@@ -33,7 +33,10 @@ export function serpentGuide(g: Serpent, me: Fighter, learned: number) {
 
 /** What the screen says about a giant that hunts by sound. Empty when nothing is urgent. */
 export function hearing(g: Colossus, me: Fighter, knowsQuiet: boolean) {
-  if (!g.listens || me.state !== "ground") return "";
+  if (!g.listens) return "";
+  if (me.state === "climb" && me.on && g.ramp(me.on.box) && g.mood !== "shake")
+    return "Stay on. When the hand rises, hold right mouse on the shoulder plate";
+  if (me.state !== "ground") return "";
   if (g.mood === "slam" && g.clock > 2 && g.clock < 4.6)
     return "Its hand is down. Run up it and hook the shoulder";
   if (g.heard.who !== me.id || g.heard.loud < 0.3) return "";

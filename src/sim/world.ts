@@ -30,7 +30,7 @@ export type WorldEvent =
   | { type: "knees" }
   | { type: "call" }
   /** A giant that hunts by sound turns toward this noise. */
-  | { type: "heard"; at: Vector3; loud: number }
+  | { type: "heard"; at: Vector3; loud: number; fresh: boolean }
   | { type: "takeover"; who: number }
   /** Someone found a way into the body on the shore. */
   | { type: "enter"; who: number }
@@ -271,6 +271,7 @@ export class World {
     }
     this.sweepHits();
     this.listen(dt);
+    this.remind();
     this.decide(dt);
     if (this.giant.mood === "arrived") this.finish("lost", "town");
   }
@@ -373,7 +374,7 @@ export class World {
     const moved = flat(at, h.at) > 12 || who !== h.who;
     if (call || this.ringWait <= 0 || (moved && loud >= 1 && this.ringWait < T.noise.ring / 2)) {
       this.ringWait = T.noise.ring;
-      this.events.push({ type: "heard", at: at.clone().setY(0), loud });
+      this.events.push({ type: "heard", at: at.clone().setY(0), loud, fresh: true });
     }
     h.at.copy(at).setY(0);
     h.loud = near;
@@ -393,6 +394,16 @@ export class World {
       // Anything faster than a quiet walk splashes.
       if (Math.hypot(f.vel.x, f.vel.z) > T.fighter.quiet + 1) this.noise(f.pos, loud, f.id);
     }
+  }
+
+  /** While it remembers a person's noise, a ring marks the spot it will strike at. */
+  private remind() {
+    const h = this.giant.heard;
+    const person = this.fighters.some((f) => f.id === h.who && f.driver === "person");
+    if (!person || h.loud < 0.15 || this.ringWait > 0) return;
+    this.ringWait = T.noise.ring;
+    const loud = h.call ? T.noise.call / 2 : T.noise.run;
+    this.events.push({ type: "heard", at: h.at.clone(), loud, fresh: false });
   }
 
   private pickTarget(people: Fighter[]): Vector3 | null {
