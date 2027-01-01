@@ -124,6 +124,16 @@ export class Sound {
     this.tone(196, 196, 1.5, 0.28, "sawtooth");
     this.tone(294, 294, 1.5, 0.16, "sawtooth");
   }
+  haul(caught: boolean) {
+    this.burst(caught ? 1500 : 800, caught ? 0.5 : 0.2, caught ? 0.7 : 0.25);
+    this.tone(
+      caught ? 240 : 150,
+      caught ? 60 : 90,
+      caught ? 0.6 : 0.2,
+      caught ? 0.5 : 0.2,
+      "sawtooth",
+    );
+  }
   strain(amount: number) {
     const ctx = this.ctx;
     if (!ctx) return;

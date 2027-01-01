@@ -28,6 +28,11 @@ export function createBot() {
     if (me.state === "tether" && me.hook) {
       face(me.hook.box.toWorld(me.hook.local, to));
       input.hook = true;
+      // It hauls about once a second and never times it well.
+      if (me.strain < 0.45 && rest <= 0) {
+        input.strike = true;
+        rest = 0.9;
+      }
       if (me.strain > 0.55) input.y = 1;
       if (me.strain > 0.9) input.hook = false;
       return input;

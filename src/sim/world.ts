@@ -20,6 +20,7 @@ export type WorldEvent =
   | { type: "snap"; who: number }
   | { type: "hurt"; who: number; damage: number }
   | { type: "fell"; who: number; at: Vector3 }
+  | { type: "haul"; who: number; at: Vector3; caught: boolean }
   | { type: "strike"; who: number; at: Vector3; hit: boolean }
   | { type: "thrown"; who: number }
   | { type: "roar" }
@@ -115,7 +116,12 @@ export class World {
   }
 
   /** What a hook thrown from `from` toward `dir` would catch. */
-  aimAt(from: Vector3, dir: Vector3, range: number = T.hook.range): Aim | null {
+  aimAt(
+    from: Vector3,
+    dir: Vector3,
+    range: number = T.hook.range,
+    assist: number = T.hook.assist,
+  ): Aim | null {
     let best: Aim | null = null;
     const face: Face = { axis: 0, sign: 1 };
     const test = (box: Box, plate: Plate | null) => {
@@ -132,10 +138,10 @@ export class World {
     for (const p of this.giant.parts) test(p, null);
     for (const p of this.giant.plates) if (!p.broken) test(p.box, p);
     const hit = best as Aim | null;
-    if (hit?.plate) return hit;
+    if (hit?.plate || assist <= 0) return hit;
     // A little help: a plate just beside the crosshair wins over bare stone.
     let helped: Aim | null = null;
-    let closest: number = T.hook.assist;
+    let closest = assist;
     for (const p of this.giant.plates) {
       if (p.broken) continue;
       a.copy(p.box.pos).sub(from);
@@ -414,7 +420,7 @@ export class World {
         this.climb(f, input, press.dodge, dt);
         break;
       case "tether":
-        this.pull(f, input, dt);
+        this.pull(f, input, press.strike, dt);
         break;
     }
     const w = T.field.halfWidth;
@@ -729,7 +735,7 @@ export class World {
   }
 
   /** Holding a plate. The giant does the work; you decide how long to hold on. */
-  private pull(f: Fighter, input: Input, dt: number) {
+  private pull(f: Fighter, input: Input, haul: boolean, dt: number) {
     const h = f.hook;
     if (!h?.plate) {
       f.state = "air";
@@ -750,6 +756,10 @@ export class World {
       pulled = c.length() * H.tearHanging;
       f.vel.y -= T.fighter.gravity * dt;
       f.vel.addScaledVector(right, input.x * 14 * dt);
+      // Feet against the armour: stay in front of the plate instead of swinging under the body.
+      h.plate.outward(f.pos, b);
+      b2.copy(at).addScaledVector(b, H.braceOut).addScaledVector(UP, -H.braceDown).sub(f.pos);
+      f.vel.addScaledVector(b2, H.braceForce * dt);
       f.pos.addScaledVector(f.vel, dt);
       b.copy(f.pos).sub(at);
       const len = b.length();
@@ -768,7 +778,7 @@ export class World {
         const into = f.vel.dot(b);
         if (into < 0) f.vel.addScaledVector(b, -into * 1.3);
       }
-      f.vel.multiplyScalar(1 - 0.35 * dt);
+      f.vel.multiplyScalar(1 - 1.8 * dt);
       if (f.pos.y < 0) {
         f.pos.y = 0;
         h.hanging = false;
@@ -791,6 +801,16 @@ export class World {
         f.state = "ground";
         return;
       }
+    }
+    // The moment the giant pulls the cable tight is the best moment to haul.
+    f.taut = pulled > H.taut ? f.taut + dt : 0;
+    if (haul && f.strike <= 0) {
+      const caught = f.taut > 0 && f.taut < H.catchTime;
+      f.strike = H.haulTime;
+      f.strain += caught ? H.catchStrain : H.haulStrain;
+      this.events.push({ type: "haul", who: f.id, at: at.clone(), caught });
+      this.tear(h.plate, caught ? H.catchTear : H.haulTear);
+      if (!f.hook) return;
     }
     const ease = Math.max(0, toward);
     const lean = Math.max(0, -toward);

@@ -111,3 +111,40 @@ test("holding too long on a fast plate snaps the cable", () => {
   expect(me.health).toBeLessThan(100);
   expect(T.hook.snapDamage).toBeGreaterThan(0);
 });
+
+test("a haul tears more when the giant has just pulled the cable tight", () => {
+  const tornBy = (caught: boolean) => {
+    const world = new World(1, 1);
+    const me = world.join()!;
+    const plate = world.giant.plates[1];
+    me.pos.set(-14, 0, world.giant.body.z - 25);
+    me.state = "tether";
+    me.held.hook = true;
+    me.hook = {
+      flight: 0,
+      box: plate.box,
+      plate,
+      local: new Vector3(),
+      length: 25,
+      hanging: false,
+    };
+    const input = { ...idle(), hook: true };
+    let waited = 0;
+    for (let i = 0; i < 60 * 9; i++) {
+      // Early in the pull, or well after it started.
+      const ready = caught ? me.taut > 0 : me.taut > T.hook.catchTime;
+      const before = plate.tear;
+      world.send(me.id, { ...input, strike: ready });
+      world.step();
+      me.strain = 0;
+      waited++;
+      const haul = world.events.find((e) => e.type === "haul");
+      if (haul?.type === "haul") {
+        expect(haul.caught).toBe(caught);
+        return plate.tear - before;
+      }
+    }
+    throw new Error(`no haul in ${waited} steps`);
+  };
+  expect(tornBy(true)).toBeGreaterThan(tornBy(false) * 2);
+});

@@ -14,7 +14,7 @@ You hunt mountain-sized giants in third person. You are far too small to break o
 
 1. The giant walks toward the town. If it arrives, the hunt is lost.
 2. Its steps and blows send out rings on the ground. Dodge through a ring to avoid it.
-3. Hook a plate and hold. The plate tears as the giant moves away from you. Tension rises at the same time: move toward the plate to ease it, or the cable snaps.
+3. Hook a plate and hold. The plate tears as the giant moves away from you. Between its movements you haul with your own strength, and a haul just as the cable pulls tight tears much more. Tension rises at the same time: move toward the plate to ease it, or the cable snaps.
 4. Two plates gone from one leg: it falls to its knees and its hands become ramps.
 5. On its body, it will try to shake you off. Brace, or hang from the cable.
 6. Tear off the chest plate and go in.
@@ -28,6 +28,7 @@ Every fighter is the same kind of object with a slot for whoever controls it: a 
 - One battle is one instance with a fixed number of fighters. When the people slots are full, the next person opens another instance of the same hunt.
 - Instances share the same world: giants that fall in one can appear on the horizon in the others.
 - The number of people per instance is set by measurement, not by promise: 4 first, then 16, then as far as it stays smooth.
+- The main version is always playable from start to finish. Unfinished work stays on its own branch.
 - The game rules run without graphics (`src/sim`), so the same code can run on a server.
 - The entry always works alone and offline.
 
