@@ -1,5 +1,4 @@
 import {
-  AmbientLight,
   ConeGeometry,
   CylinderGeometry,
   DirectionalLight,
@@ -30,10 +29,12 @@ import { GiantLook } from "./giant";
 import { HunterLook } from "./hunter";
 import { mouth } from "./look/hollow";
 import { portal } from "./look/portal";
+import { picture } from "./picture";
 import { PlainLook } from "./plain";
 import { Quality } from "./quality";
 import { glow, SKY, STONE, UP } from "./shapes";
 import { shore, sky, water } from "./shore";
+import { breakLight, rain } from "./storm";
 import { TownLook } from "./town";
 
 const v = new Vector3();
@@ -47,7 +48,10 @@ export class View {
   readonly scene = new Scene();
   private readonly chase = new ChaseCamera();
   readonly camera = this.chase.lens;
-  private readonly sun = new DirectionalLight("#ffe9c4", 2.6);
+  private readonly sun = new DirectionalLight("#fff1df", 4.1);
+  private readonly clouds = sky();
+  private readonly rain = rain();
+  private readonly fill = new HemisphereLight("#c0d3ec", "#606d83", 1.24);
   private readonly giant: GiantLook | AqueductLook | PlainLook;
   private readonly hunters: HunterLook;
   private readonly cables: InstancedMesh;
@@ -71,13 +75,10 @@ export class View {
     this.renderer.shadowMap.enabled = true;
     const s = this.scene;
     s.background = SKY;
-    s.fog = new FogExp2(SKY, 0.0023);
-    s.add(
-      new HemisphereLight("#c6d8e6", "#35434a", 1.5),
-      new AmbientLight("#8ba0b4", 0.35),
-      this.sun,
-      this.sun.target,
-    );
+    s.fog = new FogExp2("#8399b2", 0.00152);
+    const rim = new DirectionalLight("#e3ebff", 2.45);
+    rim.position.set(-1, 0.74, 0.24);
+    s.add(this.fill, rim, this.sun, this.sun.target);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
     const cam = this.sun.shadow.camera;
@@ -87,9 +88,10 @@ export class View {
     this.sun.shadow.bias = -0.0006;
     this.sun.shadow.normalBias = 0.6;
 
-    s.add(sky());
-    this.sea = water(s);
-    shore(s);
+    s.add(this.clouds, this.rain);
+    this.rain.visible = false;
+    this.sea = water(s, this.quality.hdr);
+    shore(s, this.sea);
     this.town = new TownLook(s);
     const land = (at: Vector3, size: number) => this.kick(at, size);
     this.giant =
@@ -102,7 +104,11 @@ export class View {
     this.mouth.group.visible = false;
     this.portal.group.visible = false;
     s.add(this.mouth.group, this.portal.group);
-    const rope = new MeshStandardMaterial({ color: "#10151a", roughness: 0.8 });
+    const rope = new MeshStandardMaterial({
+      color: "#162233",
+      roughness: 0.38,
+      emissive: "#101622",
+    });
     this.cables = new InstancedMesh(
       new CylinderGeometry(0.06, 0.06, 1, 5),
       rope,
@@ -135,6 +141,7 @@ export class View {
   private resize() {
     this.renderer.setPixelRatio(this.quality.pixelRatio);
     this.renderer.setSize(innerWidth, innerHeight, false);
+    picture(this.renderer, this.quality).resize();
     this.camera.aspect = innerWidth / innerHeight;
     this.camera.updateProjectionMatrix();
   }
@@ -195,8 +202,11 @@ export class View {
     this.sea.uniforms.time.value = time;
     this.sea.uniforms.eyeAt.value.copy(lens.position);
     this.sun.target.position.copy(TownLook.centre);
-    this.sun.position.copy(TownLook.centre).add(w.set(-150, 190, -90));
-    this.renderer.render(this.scene, lens);
+    this.sun.position.copy(TownLook.centre).addScaledVector(breakLight, 255);
+    this.sun.castShadow = this.quality.shadows;
+    this.clouds.material.uniforms.time.value = time;
+    this.fill.intensity = 2;
+    picture(this.renderer, this.quality).render(this.scene, lens, "outside");
   }
 
   draw(world: World, me: Fighter, look: Vector3, dt: number, time: number) {
@@ -255,8 +265,28 @@ export class View {
     this.sea.uniforms.time.value = time;
     this.sea.uniforms.eyeAt.value.copy(this.camera.position);
     this.sun.target.position.copy(me.pos).lerp(world.giant.body, 0.35).setY(0);
-    this.sun.position.copy(this.sun.target.position).add(w.set(-150, 190, 90));
+    this.sun.position.copy(this.sun.target.position).addScaledVector(breakLight, 255);
+    const calm = world.outcome === "calm";
+    this.fill.intensity = calm ? 2 : 1.24;
+    this.clouds.material.uniforms.time.value = time;
+    this.clouds.material.uniforms.calm.value = calm ? 1 : 0;
+    this.rain.visible = !calm && this.quality.bloom;
+    this.rain.material.uniforms.time.value = time;
+    this.sea.uniforms.hunter.value.set(me.pos.x, me.pos.z, me.pos.y, 1);
+    const g = world.giant;
+    if (g instanceof Giant) {
+      const feet = this.sea.uniforms.feet.value;
+      for (let i = 0; i < 4; i++) {
+        const part = i < 2 ? g.foot[i] : g.hand[i - 2];
+        feet[i].set(
+          part.pos.x,
+          part.pos.z,
+          part.half.x + 2,
+          Math.max(0, 1 - (part.pos.y - part.half.y) * 0.28),
+        );
+      }
+    }
     this.sun.castShadow = this.quality.shadows;
-    this.renderer.render(this.scene, this.camera);
+    picture(this.renderer, this.quality).render(this.scene, this.camera, "outside");
   }
 }

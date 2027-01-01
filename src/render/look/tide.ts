@@ -32,9 +32,12 @@ export function tide(fog: Color, inside = false) {
       liveReflection: { value: true },
       mirror: { value: projection },
     },
-    vertexShader: `varying vec3 p; varying vec4 reflected; uniform mat4 mirror;
-    void main(){ vec4 w=modelMatrix*vec4(position,1.);p=w.xyz; reflected=mirror*w;gl_Position=projectionMatrix*viewMatrix*w; }`,
-    fragmentShader: `varying vec3 p; varying vec4 reflected; uniform sampler2D image;uniform vec3 fog,eyeAt;uniform float time;uniform bool liveReflection;
+    vertexShader: inside
+      ? `varying vec3 p; varying vec4 reflected; uniform mat4 mirror;
+    void main(){ vec4 w=modelMatrix*vec4(position,1.);p=w.xyz; reflected=mirror*w;gl_Position=projectionMatrix*viewMatrix*w; }`
+      : swell,
+    fragmentShader: inside
+      ? `varying vec3 p; varying vec4 reflected; uniform sampler2D image;uniform vec3 fog,eyeAt;uniform float time;uniform bool liveReflection;
     ${noise}
     void main(){
       vec3 ray=p-eyeAt;
@@ -54,13 +57,14 @@ export function tide(fog: Color, inside = false) {
       vec3 bed=vec3(.029,.049,.063)*(.5+n(q*.19));
       vec3 c=mix(bed,reflection,clamp(.24+.54*shine+slope*.5,.1,.9));
       c+=vec3(.38,.47,.56)*max(.0,slope+.02)*(.4+shine);
-      float gold=abs(dir.x+(.3*slope)+${inside ? "(eyeAt.x/max(1.,eyeAt.z+224.))" : "0."});
+      float gold=abs(dir.x+(.3*slope)+(eyeAt.x/max(1.,eyeAt.z+224.)));
       float path=exp(-gold*32.)*max(0.,-dir.y)*shine;
       c+=vec3(1.,.51,.14)*path*(.06+smoothstep(.05,.25,slope)*1.5);
-      c=mix(c,fog,1.-exp(-d*d*${inside ? ".000085" : ".000005"}));
+      c=mix(c,fog,1.-exp(-d*d*.000085));
       gl_FragColor=vec4(c,1.);
       #include <colorspace_fragment>
-    }`,
+    }`
+      : surf,
   });
   // Render once before the nearest pool. Keep the main frame's counters and shadow map.
   function pool(mesh: Mesh, height: (eye: Vector3) => number = () => mesh.position.y) {
@@ -102,3 +106,65 @@ export function tide(fog: Color, inside = false) {
   }
   return { material, pool };
 }
+
+// A fine grid around the viewer stretches out to the horizon. Keep the highest crest
+// below the danger rings and sample in world space so the swell stays put as we run.
+const swell = `varying vec3 p; varying vec4 reflected; uniform mat4 mirror; uniform float time;
+void main(){
+  vec2 grid=position.xz;
+  vec2 xz=cameraPosition.xz+grid*(25.+1750.*pow(abs(grid),vec2(4.)));
+  float y=.058*sin(dot(xz,vec2(.34,.95))-time*2.1)+.035*sin(dot(xz,vec2(-.88,1.64))-time*2.6);
+  p=vec3(xz.x,y*(1.-smoothstep(25.,70.,distance(xz,cameraPosition.xz))),xz.y);
+  reflected=mirror*vec4(p,1.);
+  gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+}`;
+
+const surf = `
+varying vec3 p; varying vec4 reflected;
+uniform sampler2D image,grain,rocks;
+uniform vec3 fog,eyeAt,sun;
+uniform vec4 feet[4],hunter;
+uniform float time;
+uniform bool liveReflection;
+vec4 field(vec2 q){return texture2D(grain,q/256.);}
+void main(){
+  vec3 ray=p-eyeAt;
+  float d=length(ray);
+  vec2 dir=normalize(ray.xz+.0001);
+  vec2 q=p.xz*vec2(.92,3.8);
+  vec2 drift=time*vec2(.31,1.2);
+  vec3 broad=field(q*.44-drift*.45).rgb-.5;
+  vec3 ripple=field(q*1.72+drift+broad.rg).rgb-.5;
+  vec3 chop=field(q*5.2-drift*2.+ripple.xy).rgb-.5;
+  float slope=dot(vec3(broad.x,ripple.y,chop.z),vec3(.48,.43,.32));
+  float shine=pow(1.-clamp(-ray.y/d,0.,1.),2.);
+  vec3 reflection=fog*.38;
+  float foam=0.;
+  if(liveReflection){
+    vec2 uv=reflected.xy/reflected.w*.5+.5+vec2(.028*ripple.x,.23*slope)/(1.+d*.015);
+    reflection=texture2D(image,clamp(uv,.002,.998)).rgb;
+    float ledge=texture2D(rocks,vec2(.5,.21484375)+p.xz/vec2(512.,-1024.)).a;
+    foam=ledge*.75;
+    for(int i=0;i<4;i++){
+      vec4 foot=feet[i];
+      float gap=length((p.xz-foot.xy)*vec2(1.,.79))-foot.z;
+      foam+=foot.w*(1.-smoothstep(-2.,4.,gap+2.*broad.b));
+    }
+  }
+  vec3 bed=vec3(.014,.028,.046)*(.9+broad.y);
+  vec3 c=mix(bed,reflection,clamp(.19+.37*shine+slope*.39,.08,.72));
+  c+=vec3(.09,.13,.19)*max(0.,slope+.03);
+  // A wind-broken silver lane directly below the opening in the cloud deck.
+  float crossWind=length(dir-normalize(sun.xz)+vec2(.34*ripple.r+.21*broad.z,0.));
+  float glint=smoothstep(.04,.31,slope+chop.y*.3);
+  c+=vec3(1.,.96,.89)*exp(-crossWind*9.)*(.08+glint*3.9)*shine;
+  vec2 boot=p.xz-hunter.xy;
+  float reach=length(boot);
+  float contact=hunter.w*(1.-smoothstep(.1,1.,hunter.z));
+  c*=1.-contact*.67*(1.-smoothstep(.08,.84,reach));
+  foam+=contact*(1.-smoothstep(.18,.67,reach+ripple.y*.32));
+  c=mix(c,vec3(.56,.68,.8),smoothstep(.43,1.2,foam+ripple.x*.59+chop.y*.45)*.83);
+  c=mix(c,fog,1.-exp(-d*d*.000005));
+  gl_FragColor=vec4(c,1.);
+  #include <colorspace_fragment>
+}`;
