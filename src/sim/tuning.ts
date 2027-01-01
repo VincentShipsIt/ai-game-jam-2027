@@ -275,13 +275,27 @@ export const T = {
       /** After a slide this long you crash, and it hurts. Defenders lose their balance. */
       crash: 5,
       damage: 10,
-      /** Under a lamp: as short as the cable gets, how fast it lifts you, how soon you hang still,
-       * and how much of the usual push you have. */
-      hang: 7,
-      lift: 16,
-      calm: 2,
-      steer: 0.3,
     },
+    /**
+     * The lung, in seconds and metres. The wind carries walkers a little (`drift`), pushes who is
+     * in the air (`gust`) and takes along who is thrown (`thrown`).
+     */
+    lung: {
+      in: 8,
+      out: 6,
+      warn: 1.6,
+      rise: 0.9,
+      tall: 5.5,
+      drift: 3.5,
+      gust: 11,
+      thrown: 15,
+      fish: 15,
+    },
+    /**
+     * Under a lamp or a fish: as short as the cable gets, how fast it lifts you, how soon you
+     * hang still, and how much of the usual push you have.
+     */
+    hang: { length: 7, lift: 16, calm: 2, steer: 0.3 },
     salt: { run: 0.12, land: 0.35, thrown: 0.55, give: 0.6, back: 14, heal: 0.015 },
   },
   /** The giant lying on the shore. */

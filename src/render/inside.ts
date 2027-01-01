@@ -37,6 +37,7 @@ import { flower, heart } from "./look/heart";
 import { deposit, shaft } from "./look/hollow";
 import { paint } from "./look/sculpt";
 import { SpiritLook } from "./look/spirits";
+import { LungLook } from "./lung";
 import { picture } from "./picture";
 import type { Quality } from "./quality";
 import { SaltFloor } from "./salt";
@@ -72,6 +73,7 @@ export class InsideView {
   private readonly splash = new Debris(160, "#c9c3c9", 22, 0.6);
   private readonly salt: SaltFloor | null;
   private readonly street: StreetLook | null;
+  private readonly lung: LungLook | null;
   private readonly sun = new DirectionalLight("#ffdbb0", 3.65);
 
   constructor(
@@ -110,6 +112,7 @@ export class InsideView {
     this.breathe = land.breathe;
     this.salt = hall.salt && new SaltFloor(s, hall.salt);
     this.street = hall.street && new StreetLook(s, hall.street);
+    this.lung = hall.lung && new LungLook(s, hall.lung);
     this.buds = hall.buds.map((b) => flower(s, b));
     this.pulse = hollow ? null : heart(s);
     for (const d of hollow?.deposits ?? []) this.deposits.push(deposit(s, d));
@@ -229,6 +232,7 @@ export class InsideView {
     for (const d of this.deposits) d(dt, time);
     this.salt?.draw(time);
     this.street?.draw(time, dt);
+    this.lung?.draw(time, dt);
     if (hall instanceof Hollow) {
       this.deep.position.y = hall.tide;
       for (const [i, way] of this.shafts.entries()) {

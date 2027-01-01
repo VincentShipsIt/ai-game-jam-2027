@@ -3,6 +3,7 @@ import { Box, type Face, random, rayBox } from "./boxes";
 import { haste, ride } from "./cable";
 import { Fighter, type Input, idle } from "./fighter";
 import { Plate } from "./giant";
+import { BED, Lung } from "./lung";
 import { LANDING, Salt } from "./salt";
 import { Street } from "./street";
 import { T } from "./tuning";
@@ -18,6 +19,8 @@ export interface Floor {
   round?: boolean;
   /** Ankle-deep water instead of stone. */
   wet?: boolean;
+  /** Part of the rules only. It is drawn by whoever moves it. */
+  moves?: boolean;
 }
 /** A flower bud high on a rib. It opens, and can be hooked, once its guards are gone. */
 export interface Bud {
@@ -117,6 +120,7 @@ export class Spirit {
 
 export type InsideEvent =
   | { type: "area"; area: number }
+  | { type: "breath"; isIn: boolean }
   | { type: "strike"; who: number; at: Vector3; hit: boolean; heavy: boolean }
   | { type: "haul"; who: number; at: Vector3; caught: boolean }
   | { type: "hook"; who: number; at: Vector3; plate: boolean }
@@ -149,6 +153,7 @@ const b = new Vector3();
 const c = new Vector3();
 const n = new Vector3();
 const fwd = new Vector3();
+const STILL = new Vector3();
 const right = new Vector3();
 
 /** Where each part of the way starts. A new hunter of the company enters there. */
@@ -157,8 +162,8 @@ export const HEART = new Vector3(0, 17, -224);
 export const CHAMBER = { x: 0, z: -203, radius: 36, top: 2 };
 
 /** What is special about the second stretch, one for each giant. */
-export type Way = "salt" | "street" | null;
-export const WAYS: readonly Way[] = ["salt", "street", null];
+export type Way = "salt" | "street" | "lung" | null;
+export const WAYS: readonly Way[] = ["salt", "street", "lung"];
 
 /**
  * The country inside the giant: two guarded stretches, then the heart and its guardian. Like the
@@ -189,6 +194,7 @@ export class Inside {
   ];
   readonly salt: Salt | null;
   readonly street: Street | null;
+  readonly lung: Lung | null;
   readonly heart = new Box("heart", new Vector3(5.5, 7, 5.5));
   readonly spirits: Spirit[] = [];
   readonly fighters: Fighter[];
@@ -225,6 +231,8 @@ export class Inside {
     // The street has no stones either: its own walls take turns as the floor.
     this.street = way === "street" ? new Street() : null;
     if (this.street) this.floors.splice(4, 3, { ...LANDING });
+    this.lung = way === "lung" ? new Lung() : null;
+    if (this.lung) this.floors.splice(4, 3, { ...LANDING }, BED, ...this.lung.folds);
     this.build();
     for (const s of [...this.buds.map((x) => x.box), this.heart]) s.remember();
     this.fighters = Array.from({ length: people }, (_, i) => {
@@ -366,11 +374,13 @@ export class Inside {
     };
     for (const s of this.spirits) {
       if (!s.alive || s.area !== this.area) continue;
+      if (this.lung?.hides(from, s.box.pos)) continue;
       for (const p of s.plates) if (!p.broken) test(p.box, p, assist);
       test(s.box, null, assist * 0.9);
     }
     for (const bud of this.buds) if (bud.open) test(bud.box, null, assist * 1.6);
     if (this.area === 1) for (const box of this.street?.lamps ?? []) test(box, null, assist);
+    for (const f of this.lung?.fish ?? []) if (f.flies) test(f.box, null, assist);
     for (const box of this.targets()) test(box, null, assist);
     return best;
   }
@@ -390,7 +400,9 @@ export class Inside {
 
   /** For the camera: the hall is open, only the heart and the houses are in the way. */
   touching(p: Vector3, pad: number): Box | null {
-    return p.distanceTo(HEART) < 6 + pad ? this.heart : (this.street?.near(p, pad) ?? null);
+    return p.distanceTo(HEART) < 6 + pad
+      ? this.heart
+      : (this.street?.near(p, pad) ?? this.lung?.near(p, pad) ?? null);
   }
 
   step() {
@@ -401,6 +413,7 @@ export class Inside {
     this.sway(dt);
     this.salt?.step(dt);
     if (this.street && this.area === 1) this.roll(this.street, dt);
+    if (this.lung && this.area === 1) this.breathe(this.lung, dt);
     for (const f of this.fighters) this.person(f, this.inputs.get(f.id) ?? idle(), dt);
     for (const s of this.spirits) {
       if (s.area === this.area) this.think(s, dt);
@@ -441,10 +454,35 @@ export class Inside {
     }
   }
 
+  /** Wind on everyone who stands or flies in the lung, and walls where the floor folds. */
+  private breathe(lung: Lung, dt: number) {
+    const L = T.inside.lung;
+    const { isWarning, isIn } = lung;
+    lung.step(dt);
+    if (lung.isWarning && !isWarning) this.events.push({ type: "groan" });
+    if (isIn !== lung.isIn) this.events.push({ type: "breath", isIn: lung.isIn });
+    const back = BED.z - BED.hz;
+    const step = T.inside.step.height + 0.75;
+    for (const f of this.fighters) {
+      if (f.state === "down" || Math.abs(f.pos.z - BED.z) > BED.hz) continue;
+      if (f.state === "ground" && !this.inputs.get(f.id)?.brace)
+        f.pos.z -= L.drift * lung.wind * dt;
+      if (f.state === "air") f.vel.z = Math.max(f.vel.z - L.gust * lung.wind * dt, -L.fish);
+      lung.keep(f.pos, f.vel, f.state === "ground" ? step : 0.5);
+    }
+    for (const s of this.spirits) {
+      if (!s.alive || s.area !== 1) continue;
+      const isThrown = s.mood === "stagger";
+      if (isThrown) s.pos.z -= L.thrown * lung.wind * dt;
+      else if (s.pos.z > back + 2) s.pos.z -= L.drift * 0.4 * lung.wind * dt;
+      lung.keep(s.pos, s.vel, step);
+    }
+  }
+
   protected sway(dt: number) {
     const S = T.inside.sway;
-    // The street turns on its own clock. Both at once would be a mess.
-    if (this.street && this.area === 1) this.swayIn = S.every;
+    // The street and the lung move on their own clock. Both at once would be a mess.
+    if ((this.street || this.lung) && this.area === 1) this.swayIn = S.every;
     const before = this.swayIn;
     this.swayIn -= dt;
     if (before > S.warn && this.swayIn <= S.warn) this.events.push({ type: "groan" });
@@ -657,7 +695,7 @@ export class Inside {
     h.flight = 0;
     const at = h.box.toWorld(h.local, new Vector3());
     this.events.push({ type: "hook", who: f.id, at, plate: !!h.plate });
-    if (h.box.name === "bud" || h.box.name === "lamp") {
+    if (["bud", "lamp", "fish"].includes(h.box.name)) {
       f.state = input.hook ? "swing" : "zip";
       h.length = f.pos.distanceTo(at);
       f.airTime = 0;
@@ -686,7 +724,7 @@ export class Inside {
     f.release();
   }
 
-  /** Under a bud or a lamp you swing as outside. False once it turned into something else. */
+  /** Under a bud you swing as outside. From a lamp or a fish you hang. False once it turned into something else. */
   private swing(f: Fighter, input: Input, dt: number) {
     const S = T.swing;
     const h = f.hook;
@@ -697,26 +735,35 @@ export class Inside {
       return false;
     }
     a.set(0, 0, 0).addScaledVector(fwd, input.y).addScaledVector(right, input.x);
-    const isLamp = h.box.name === "lamp";
+    const fish = this.lung?.fish.find((x) => x.box === h.box);
+    if (fish && (!fish.flies || h.box.pos.z < BED.z - BED.hz + 8)) {
+      // It leaves over the edge. Let go in time, with the speed for a few steps.
+      f.letGo();
+      f.vel.z = Math.max(f.vel.z, -5);
+      return false;
+    }
+    const isHanging = !!fish || h.box.name === "lamp";
+    const drift = fish?.vel ?? STILL;
     let reel: number = input.dodge ? S.reel : a.lengthSq() > 0.04 ? S.take : S.idle;
-    if (isLamp) {
-      // You hang below a lamp and come to rest, instead of whirling around it.
-      const L = T.inside.street;
-      reel = h.length > L.hang ? L.lift : 0;
+    if (isHanging) {
+      // You come to rest below it, instead of whirling around it.
+      const H = T.inside.hang;
+      reel = h.length > H.length ? H.lift : 0;
       // The cable is short enough, so the way up ends here.
       c.copy(h.box.pos).sub(f.pos).normalize();
+      f.vel.sub(drift);
       if (!reel) f.vel.addScaledVector(c, -Math.max(0, f.vel.dot(c)));
-      f.vel.multiplyScalar(Math.exp(-L.calm * dt));
-      a.multiplyScalar(L.steer);
+      f.vel.multiplyScalar(Math.exp(-H.calm * dt)).add(drift);
+      a.multiplyScalar(H.steer);
     }
-    ride(f, h.box.pos, b.set(0, 0, 0), a, reel, dt);
+    ride(f, h.box.pos, drift, a, reel, dt);
     if (Math.hypot(f.vel.x, f.vel.z) > 2) f.facing = Math.atan2(f.vel.x, f.vel.z);
     const floor = this.floorAt(f.pos.x, f.pos.z, f.pos.y + 1) + 0.4;
     if (f.pos.y < floor) {
       f.pos.y = floor;
       f.vel.y = Math.max(0, f.vel.y);
     }
-    if (!isLamp && f.pos.distanceTo(h.box.pos) < 3) f.state = "zip";
+    if (!isHanging && f.pos.distanceTo(h.box.pos) < 3) f.state = "zip";
     return f.state === "swing";
   }
 
@@ -1112,6 +1159,7 @@ export class Inside {
     for (const shot of this.shots) {
       shot.life -= dt;
       shot.pos.addScaledVector(shot.vel, dt);
+      if (this.lung?.inside(shot.pos)) shot.life = 0;
       for (const f of this.fighters) {
         if (!f.alive || f.safe || shot.life <= 0) continue;
         if (eye(f, b).sub(shot.pos).length() > 1.1) continue;
