@@ -72,25 +72,17 @@ jobs:
         with: { ref: "${{ env.SHA }}", persist-credentials: false }
       - uses: actions/download-artifact@v8
         with: { name: town }
-      - name: Stop if main has moved on
-        id: newest
-        run: |
-          [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" == "$SHA" ]] && echo yes=1 >>"$GITHUB_OUTPUT" ||
-            echo "A newer commit is on main. Its own run puts it online."
       - name: Release
-        if: steps.newest.outputs.yes
         run: |
           gh release view online >/dev/null 2>&1 || gh release create online --prerelease --target "$SHA" \
             --title "The version online" --notes "What https://$SITE runs. Each change on main replaces it."
           gh release upload online town.tar.gz --clobber
       - uses: aws-actions/configure-aws-credentials@v6
-        if: steps.newest.outputs.yes
         with:
           role-to-assume: ${{ secrets.TOWN_ROLE }}
           aws-region: ${{ secrets.TOWN_REGION }}
           mask-aws-account-id: true
       - name: Point the name at the server
-        if: steps.newest.outputs.yes
         run: |
           aws route53 change-resource-record-sets --hosted-zone-id "$ZONE" --output text --query ChangeInfo.Status \
             --change-batch "$(jq -cn --arg n "$SITE" --arg a "$ADDRESS" '{Changes: [{Action: "UPSERT",
@@ -103,7 +95,6 @@ jobs:
           echo "::error::$SITE does not lead to the server yet, so nothing was changed there"
           exit 1
       - name: Start it on the server
-        if: steps.newest.outputs.yes
         run: |
           link="https://github.com/$GITHUB_REPOSITORY/releases/download/online/town.tar.gz"
           sum="$(sha256sum town.tar.gz | cut -d ' ' -f 1)"
@@ -121,5 +112,4 @@ jobs:
             --query '[StandardOutputContent, StandardErrorContent]' --output text
           [[ "$status" == Success ]]
       - name: Ask it from outside
-        if: steps.newest.outputs.yes
         run: curl -fsS --retry 20 --retry-all-errors --retry-delay 5 "https://$SITE/api/health"
