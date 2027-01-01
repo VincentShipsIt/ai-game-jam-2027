@@ -23,8 +23,9 @@ function cell(seed: Point, sites: Point[]) {
         b = ring[(i + 1) % ring.length];
       const da = a[0] * dx + a[1] * dz - mid,
         db = b[0] * dx + b[1] * dz - mid;
-      if (da <= 0) out.push(a);
-      if (da <= 0 !== db <= 0) {
+      const inside = da <= 0;
+      if (inside) out.push(a);
+      if (inside !== db <= 0) {
         const t = da / (da - db);
         out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
       }
@@ -52,7 +53,7 @@ export function fracture(pattern: number, detail: boolean) {
     const z = ring.reduce((sum, p) => sum + p[1], 0) / ring.length;
     const phase = rand();
     phasing.push(phase);
-    const steps = detail ? 3 : 1;
+    const steps = detail ? 4 : 2;
     shape.grid(ring.length * steps, 5, (_u, _v, i, j) => {
       const k = Math.floor(i / steps);
       const a = ring[k % ring.length],

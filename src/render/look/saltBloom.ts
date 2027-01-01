@@ -18,7 +18,7 @@ export function saltBloom(falling: Vector4) {
         q=uv*2.-1.;
         age=state.x;
         p=(instanceMatrix*vec4(position,1.)).xyz;
-        p.y-=.036+.29*(1.-age);
+        p.y-=.085+.26*(1.-age);
         gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
       }`,
     fragmentShader: `
@@ -29,18 +29,25 @@ export function saltBloom(falling: Vector4) {
       ${noise}
       void main(){
         if(falling.w>0. && distance(p,falling.xyz)<2.2)discard;
-        float d=1.-max(abs(q.x),abs(q.y));
+        // Slender, forked needles advance ahead of the film. Leave the dark
+        // centre and the walls readable even after the last points touch.
         vec2 st=abs(q.x)>abs(q.y)?p.zx:p.xz;
-        float r=n(st*3.);
-        float u=st.x*16.+st.y*3.+r*.85;
+        float d=1.-max(abs(q.x),abs(q.y));
+        float r=n(st*2.7);
+        float fan=n(vec2(st.x*1.83,floor(st.y*.05)));
+        float u=st.x*7.7+st.y*1.8+r*.72+fan*1.47;
+        float v=u*2.16-st.y*11.;
         float needle=1.-abs(fract(u)*2.-1.);
-        float tip=needle*(.11+.17*h(vec2(floor(u),0.)));
-        float front=age*1.21-d+.19*(r-.5);
+        float fork=1.-abs(fract(v)*2.-1.);
+        float tip=pow(needle,2.)*(.065+.32*h(vec2(floor(u),0.)))+.078*fork;
+        float front=age*age*1.16-d+.28*(r-.5)+.19*(fan-.54);
         if(front+tip<.0)discard;
-        float flower=1.-smoothstep(.0,.21,front);
-        float blade=.42+.58*needle;
-        vec3 c=mix(vec3(.77,.32,.26),vec3(1.7,1.37,1.07),blade*flower);
-        gl_FragColor=vec4(c,(.26+flower*.68)*smoothstep(.0,.1,age));
+        float edge=1.-smoothstep(.0,.11,front);
+        float frost=(.26+.43*needle+.2*fork)*edge;
+        float rim=(1.-smoothstep(.0,.16,d))*smoothstep(.29,.76,r+.31*needle);
+        float veil=.1+.048*n(p.xz*4.);
+        vec3 c=mix(vec3(.71,.21,.23),vec3(2.1,1.43,1.19),frost+rim*.24);
+        gl_FragColor=vec4(c,min(.97,veil+frost+.54*rim)*smoothstep(.0,.16,age));
         #include <colorspace_fragment>
       }`,
   });

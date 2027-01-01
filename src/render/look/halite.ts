@@ -48,23 +48,34 @@ export function halite(detail: boolean, floors: Floor[], water: ShaderMaterial) 
         "#include <begin_vertex>",
         `
       #include <begin_vertex>
-      vec2 home=orient(position.xz);
+      vec2 footprint=orient(position.xz);
+      vec2 home=footprint;
       vec2 p=instanceMatrix[3].xz+home;
-      vec2 relief=texture2D(bed,uvBed(p)).rg;
+      vec3 relief=texture2D(bed,uvBed(p)).rgb;
       float wear=state.x,fall=state.z;
       float phase=pivot.z;
       vec2 local=home-orient(pivot.xy);
       float shake=state.y>0.?sin(clock*53.+phase*40.):0.;
-      float tilt=wear*.096+shake*.11+fall*1.67;
+      float tilt=wear*wear*.088+shake*.11+fall*1.67;
       vec2 axis=vec2(sin(phase*41.),cos(phase*41.));
       float side=dot(axis,local);
-      float scale=1.-wear*(.048+wear*.15);
+      float scale=1.-wear*(.029+wear*.155);
       float y=position.y;
       // The bevel emerges with the crack. Leave the sides closed on a whole tile.
       if(y>-.15)y*=smoothstep(0.,.26,wear);
-      y+=relief.x*.064+relief.y*.102;
+      y+=relief.x*.067+relief.y*.097;
+      // Matching lips on intact neighbours. At a hole the deviation stays below 10 cm.
+      vec2 nick=vec2(relief.b-.5,0.);
+      nick.y=texture2D(bed,uvBed(p.yx+vec2(116.,-116.))).b-.5;
+      home+=nick*.126;
       transformed.xz=home+local*(scale-1.)+axis*(side*(cos(tilt)-1.)-y*sin(tilt)+shake*.054);
-      transformed.y=y*cos(tilt)+side*sin(tilt)-wear*.13*phase+shake*.096-(9.+phase*8.)*fall*fall;
+      // Stop an adjacent worn fragment pulling the playable lip into its tile.
+      // Bound the offset in both directions even at the corner of two holes.
+      if(fall==0.){
+        vec2 rim=step(vec2(${TILE.hx},${TILE.hz})-.001,abs(footprint));
+        transformed.xz=mix(transformed.xz,footprint+clamp(transformed.xz-footprint,-.1,.1),rim);
+      }
+      transformed.y=y*cos(tilt)+side*sin(tilt)-wear*wear*.12*phase+shake*.096-(9.+phase*8.)*fall*fall;
       cut=vec3(p,position.y);
       place=(instanceMatrix*vec4(transformed,1.)).xyz;
       damage=state.xy;
@@ -94,27 +105,32 @@ export function halite(detail: boolean, floors: Floor[], water: ShaderMaterial) 
         float wear=damage.x;
         float edge=clamp(vUv.x,0.,1.);
         float top=clamp(vUv.y,0.,1.);
+        if(cut.z>-.095 && wear>0.)top=mix(1.,top,smoothstep(.04,.41,wear));
         vec3 field=texture2D(bed,uvBed(p)).rgb;
         float detail=1.-smoothstep(.028,.16,length(fwidth(p)));
         float haze=n(p*.37)+.33*n(p*1.4);
-        float fine=(field.b-.5)*detail;
-        float ridge=field.r*(.64+.42*haze+.27*fine);
+        float grain=${detail ? "(.62*n(p*8.4)+.38*n(p*27.))-.5" : "field.b-.5"};
+        float fine=(grain+(field.b-.5)*.49)*detail;
+        float ridge=field.r*(.63+.42*haze+.54*fine);
+        float slope=field.r-texture2D(bed,uvBed(p+vec2(.11,-.16))).r;
         float drift=field.g*(.6+haze*.62);
-        float flood=n(p*vec2(.109,.21)+.16*haze)+.18*haze+.12*ridge+.35*drift+.04*fine;
-        float wet=(1.-smoothstep(.457,.48,flood))*top;
-        float shore=1.-smoothstep(.01,.075,abs(flood-.484));
-        float light=smoothstep(.22,.82,n(p*.136+haze*.063));
+        float flood=n(p*vec2(.109,.21)+.17*haze)+.14*haze+.095*ridge+.32*drift+.129*fine;
+        float wet=(1.-smoothstep(.507,.539,flood))*top;
+        float shore=1.-smoothstep(.01,.075,abs(flood-.553));
+        float light=smoothstep(.32,.89,n(p*.136+haze*.063));
         float vein=p.x*.51+p.y*.23+haze*.45;
         float band=smoothstep(.63,.97,sin(vein*1.84));
         vec3 salt=mix(vec3(.48,.57,.72),vec3(.94,.82,.71),haze*.7);
-        salt*=mix(vec3(.20,.33,.50),vec3(1.13,.97,.87),light);
-        salt+=vec3(.18,.034,.027)*band+vec3(.14,.08,.019)*smoothstep(.72,.97,sin(vein*3.18));
-        salt+=vec3(.47,.39,.33)*(ridge*.6+drift+shore*.68);
-        salt*=.91+.14*haze+.27*fine;
+        salt*=mix(vec3(.124,.205,.39),vec3(.94,.83,.76),light);
+        salt+=vec3(.17,.026,.027)*band+vec3(.12,.06,.008)*smoothstep(.72,.97,sin(vein*3.18));
+        salt+=vec3(.49,.39,.33)*(ridge*.49+drift*.87+shore*.81);
+        salt*=.73+.24*haze+.68*fine+.67*slope;
+        float crystals=smoothstep(.033,.26,fine)*clamp(ridge+drift+shore,0.,1.);
+        salt+=crystals*vec3(.43,.39,.32);
         vec3 sight=normalize(place-cameraPosition);
         vec2 dir=normalize(sight.xz+.0001);
         vec2 glow=normalize(heart.xz-p);
-        float path=pow(max(0.,dot(glow,dir)),48.);
+        float path=pow(max(0.,dot(glow,dir)),40.);
         float ripple=n(p*vec2(2.4,14.)+vec2(.0,clock*.67))-.5;
         vec3 brine=vec3(.088,.098,.17);
         ${
@@ -131,18 +147,23 @@ export function halite(detail: boolean, floors: Floor[], water: ShaderMaterial) 
         }`
             : ""
         }
-        float shine=path*(.18+smoothstep(-.05,.41,ripple)*1.37);
+        float shine=path*(.32+smoothstep(-.11,.41,ripple)*1.84);
         vec3 gold=vec3(1.,.44,.14);
-        float glints=smoothstep(.37,.47,fine)*path*light;
-        float hair=smoothstep(.01,.19,wear)*smoothstep(.24,.43,edge);
+        float blink=.5+.5*sin(p.x*23.+p.y*31.+clock*2.7);
+        float glints=smoothstep(.22,.37,fine)*path*light*blink;
+        vec2 fault=vec2(haze,mod(p.x,2.1))*mat2(.85,.51,-.42,.97);
+        float branch=abs(fract(fault.x+fault.y*sin(p.y*.77)+.069*fine)-.5);
+        float split=(1.-smoothstep(.003,.026,branch))*smoothstep(.07,.29,edge);
+        salt*=1.-split*smoothstep(.0,.27,wear)*.77;
+        float hair=smoothstep(.01,.25,wear)*smoothstep(.362,.46,edge+.065*fine);
         float layer=cos(cut.z*37.+haze*4.+fine);
         vec3 wall=mix(vec3(.046,.036,.076),vec3(.41,.19,.16),smoothstep(-.86,-.05,cut.z));
         wall*=.64+.35*layer+.36*smoothstep(.78,.97,layer);
-        diffuseColor.rgb=mix(wall,mix(salt,vec3(.025,.034,.059),wet)*(1.-.77*wear)*(1.-hair*.78),top);
+        diffuseColor.rgb=mix(wall,mix(salt,vec3(.025,.034,.059),wet)*(1.-.71*wear)*(1.-hair*.65),top);
         float flare=edge*edge*(wear*wear*.65+damage.y*4.3);
         flare+=.08*wear*(1.-top)*smoothstep(-.8,-.4,cut.z);
         totalEmissiveRadiance+=vec3(1.,.255,.095)*flare;
-        totalEmissiveRadiance+=(1.-wear)*(wet*(brine*.86+gold*shine*pulse)+gold*pulse*(ridge*.25*path+glints)*top);
+        totalEmissiveRadiance+=(1.-wear)*(wet*(brine*.50+gold*shine*pulse)+gold*pulse*(max(0.,slope)*path*.93+glints*1.52)*top);
     `,
         )
         .replace(
