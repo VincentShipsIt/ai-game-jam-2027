@@ -45,4 +45,5 @@ No game design document, prompts, art, music, story, levels, code or prototype f
 - `src/sim/town.ts` holds the town's rules, shared by the pages (`town.html`, `hunter.html`), the hunt and the optional server (`server/town.ts`). Pages change the town only through `src/town/store.ts`.
 - To check two copies at once on one computer, set `GAME_PORT` and `TOWN_PORT` for `bun run e2e`.
 - `src/sim/tuning.ts` holds the numbers that decide how the fight feels.
+- `site/` is the website, goliathfalls.com. `site/public/` is served as it is, without a build step, and Vercel publishes it from `main`. When `share.jpg` changes, give it a new name, because X keeps the old one for days.
 - `CREDITS.md` lists every AI tool and every reused library. Update it with each addition.
