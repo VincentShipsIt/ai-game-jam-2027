@@ -1,4 +1,4 @@
-import { GOODS, type Goods, type Town } from "./town";
+import { GOODS, type Goods } from "./goods";
 
 /**
  * The way from map to map. A giant falls, everyone gathers in its body, and the goods they give
@@ -16,9 +16,12 @@ export interface Round {
 }
 
 const RULES = {
-  /** What one person brings on the first map. */
-  share: { timber: 400, stone: 400, bronze: 150 } as Goods,
-  growth: 1.6,
+  /**
+   * What one person brings on the first map. The best hunt pays 360 bronze, so the rest has to
+   * come out of the body.
+   */
+  share: { timber: 400, stone: 400, bronze: 500 } as Goods,
+  growth: 1.25,
 };
 
 export const newRound = (map = 0): Round => ({
@@ -50,21 +53,31 @@ export function giantFell(r: Round, people: number): string {
   return "";
 }
 
-/** Moves goods from a town into the shared goal, never more than it has or the goal still needs. */
-export function give(r: Round, t: Town, offer: Goods): { given: Goods; error: string } {
+/** Moves goods from a stock into the shared goal, never more than it has or the goal still needs. */
+export function give(r: Round, stock: Goods, offer: Goods): { given: Goods; error: string } {
   const given: Goods = { timber: 0, stone: 0, bronze: 0 };
   if (r.phase !== "gather")
     return { given, error: r.phase === "hunt" ? "The giant still stands" : "The portal is open" };
   const whole = goal(r);
   for (const g of GOODS) {
     const asked = Number.isFinite(offer[g]) ? offer[g] : 0;
-    given[g] = Math.max(0, Math.floor(Math.min(asked, t.goods[g], whole[g] - r.given[g])));
-    t.goods[g] -= given[g];
+    given[g] = Math.max(0, Math.floor(Math.min(asked, stock[g], whole[g] - r.given[g])));
+    stock[g] -= given[g];
     r.given[g] += given[g];
   }
   if (GOODS.every((g) => r.given[g] >= whole[g])) r.phase = "portal";
   return { given, error: GOODS.some((g) => given[g] > 0) ? "" : "Nothing that is still needed" };
 }
+
+/** True for a saved round that was not broken or tampered with. */
+export const isRound = (r: Round | undefined): r is Round =>
+  r?.version === 1 &&
+  Number.isInteger(r.map) &&
+  r.map >= 0 &&
+  ["hunt", "gather", "portal"].includes(r.phase) &&
+  Number.isInteger(r.people) &&
+  r.people >= 1 &&
+  GOODS.every((g) => Number.isFinite(r.given?.[g]) && r.given[g] >= 0);
 
 /** Someone found the portal and walked through it. */
 export function stepThrough(r: Round): Round | null {

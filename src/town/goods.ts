@@ -1,4 +1,4 @@
-import { GOODS, type Goods } from "../sim/town";
+import { GOODS, type Goods } from "../sim/goods";
 
 /** "150 bronze and 250 stone", without what is zero. */
 export const goodsText = (goods: Goods) =>

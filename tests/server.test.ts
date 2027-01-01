@@ -106,3 +106,22 @@ test("the shore shows other towns without their keys", async () => {
   expect(JSON.parse(text).towns).toMatchObject([{ name: "Ren", levels: { sawmill: 1 } }]);
   expect(text).not.toContain(key);
 });
+
+test("the portal opens with real goods only, and leads on once", async () => {
+  const { key } = await post("new");
+  expect((await post("give", key)).error).toBe("The giant still stands");
+  expect((await post("onward", key)).status).toBe(409);
+  await post("hunt", key);
+  clock += 120_000;
+  await post("finish", key, { plates: 7, ending: "take" });
+  expect((await post("onward", key)).error).toBe("The portal is not open yet");
+  for (let i = 0; i < 4; i++) {
+    clock += 600_000;
+    await post("haul", key, { goods: { timber: 49, stone: 30, bronze: 91 } });
+    await post("give", key);
+  }
+  const { town } = await post("town", key);
+  expect(town.round.phase).toBe("portal");
+  expect((await post("onward", key)).town.round).toMatchObject({ map: 1, phase: "hunt" });
+  expect((await post("onward", key)).status).toBe(409);
+});

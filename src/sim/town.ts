@@ -2,9 +2,8 @@
  * The town behind the hunt. Time passes in it while nobody looks, so every function takes the
  * current time in milliseconds. The browser and the server run this same file.
  */
-export type Good = "timber" | "stone" | "bronze";
-export type Goods = Record<Good, number>;
-export const GOODS: Good[] = ["timber", "stone", "bronze"];
+import { GOODS, type Good, type Goods } from "./goods";
+import { giantFell, give, isRound, newRound, type Round, stepThrough } from "./round";
 
 export const DYES = {
   storm: "#213552",
@@ -121,6 +120,8 @@ export interface Town {
   hunts: number;
   taken: number;
   spared: number;
+  /** How far this town is on its way to the next map. */
+  round: Round;
 }
 
 export function newTown(now: number): Town {
@@ -134,6 +135,7 @@ export function newTown(now: number): Town {
     hunts: 0,
     taken: 0,
     spared: 0,
+    round: newRound(),
   };
 }
 
@@ -241,6 +243,7 @@ export function finishHunt(t: Town, plates: number, ending: Ending, now: number)
   t.hunts++;
   if (ending === "take") t.taken++;
   if (ending === "spare") t.spared++;
+  if (ending !== "lost") giantFell(t.round, 1);
   return won;
 }
 
@@ -257,6 +260,21 @@ export function bringHaul(t: Town, haul: Goods, now: number): Goods {
   return won;
 }
 
+/** Gives everything the portal still needs, as far as the stock goes. */
+export function giveAll(t: Town, now: number) {
+  settle(t, now);
+  return give(t.round, t.goods, t.goods);
+}
+
+/** Through the portal. The town and its stock come along. */
+export function walkOn(t: Town, now: number): string {
+  settle(t, now);
+  const next = stepThrough(t.round);
+  if (!next) return "The portal is not open yet";
+  t.round = next;
+  return "";
+}
+
 export const perks = (t: Town): Perks => ({
   reserves: t.levels.longhouse * RULES.reserves,
   tear: 1 + t.levels.forge * RULES.tear,
@@ -269,11 +287,13 @@ const count = (n: unknown) => typeof n === "number" && Number.isFinite(n) && n >
 export function readTown(text: string | null): Town | null {
   try {
     const t = JSON.parse(text ?? "null") as Town | null;
+    if (t && t.round === undefined) t.round = newRound();
     const whole =
       t?.version === 1 &&
       [t.at, t.hunts, t.taken, t.spared].every(count) &&
       GOODS.every((g) => count(t.goods[g])) &&
       BUILDING_IDS.every((id) => Number.isInteger(t.levels[id]) && count(t.levels[id])) &&
+      isRound(t.round) &&
       Array.isArray(t.queue) &&
       t.queue.every((j) => Object.hasOwn(BUILDINGS, j.id) && count(j.starts) && count(j.ends)) &&
       (t.hunter === null || setHunter({ ...t }, t.hunter.name, t.hunter.dye) === "");
