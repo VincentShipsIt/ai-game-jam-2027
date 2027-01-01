@@ -191,7 +191,11 @@ if (store.online) {
     }
   };
   const meet = async () => {
+    if (document.hidden) return setTimeout(meet, 4000);
     const towns = await store.neighbours();
+    setTimeout(meet, towns ? 20_000 : 4000);
+    // No answer says nothing about the other towns, so the list stays as it was.
+    if (!towns) return;
     $("shore").hidden = !towns.length;
     $("towns").replaceChildren(
       ...towns.map((t) => {
@@ -206,5 +210,4 @@ if (store.online) {
     );
   };
   void store.ready.then(meet);
-  setInterval(() => document.hidden || meet(), 20_000);
 }

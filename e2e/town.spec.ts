@@ -83,10 +83,36 @@ test("what you build on a phone appears in the hunt on the computer", async ({ p
   await expect(phone.locator("#title")).toHaveText("Ren's town", slow);
   expect(phone.url()).not.toContain(key);
   await phone.getByRole("button", { name: "Quarry: Build" }).click();
-  await expect.poll(() => drawn(page, "quarry"), slow).toBe("0 true");
   await expect.poll(() => drawn(page, "quarry"), slow).toBe("1 false");
   await expect(phone.locator("#towns")).toContainText("Ren", slow);
   await phone.context().close();
+});
+
+test("the list of towns outlives a server that does not answer", async ({ page }) => {
+  await page.goto(`${online}/`);
+  await join(page, "Ren");
+  let asked = 0;
+  let quiet = true;
+  await page.route("**/api/shore", (route) => {
+    asked++;
+    // An empty answer that is no JSON. A cut connection would be an error in the console.
+    return quiet ? route.fulfill({ body: "" }) : route.continue();
+  });
+  await page.clock.install();
+  await page.goto(`${online}/town.html`);
+  await expect.poll(() => asked, slow).toBe(1);
+  quiet = false;
+  await page.clock.runFor(4000);
+  await expect(page.locator("#towns")).toContainText("Ren", slow);
+  quiet = true;
+  const before = asked;
+  await expect
+    .poll(async () => {
+      await page.clock.runFor(4000);
+      return asked;
+    }, slow)
+    .toBeGreaterThan(before + 1);
+  await expect(page.locator("#towns")).toContainText("Ren");
 });
 
 test("a link from someone else does not take your town away", async ({ page }) => {

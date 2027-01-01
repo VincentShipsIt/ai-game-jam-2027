@@ -55,7 +55,8 @@ export interface TownStore {
   onward(): Promise<string>;
   /** Opens this town on another device. Empty while the town lives only in this browser. */
   link(): string;
-  neighbours(): Promise<Neighbour[]>;
+  /** Undefined when the server did not answer. */
+  neighbours(): Promise<Neighbour[] | undefined>;
   /** The names of the others who gather for the same portal now. */
   mates(): readonly string[];
 }
@@ -225,7 +226,7 @@ class OnlineTown implements TownStore {
       const r = await fetch(`${this.server}/api/shore`, { signal: AbortSignal.timeout(8000) });
       return ((await r.json()) as { towns: Neighbour[] }).towns;
     } catch {
-      return [];
+      return undefined;
     }
   }
 }
