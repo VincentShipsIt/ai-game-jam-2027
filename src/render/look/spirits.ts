@@ -350,11 +350,15 @@ export class SpiritLook {
     reflect(this.shells);
     if (big) {
       this.root.scale.setScalar(2.15);
+      this.shells.scale.set(1.38, 1.07, 1.32);
+      this.mask.scale.setScalar(1.21);
+      this.torso.scale.x = 1.12;
       const bronze = paint().clone();
       bronze.metalness = 0.19;
       bronze.roughness = 0.38;
       this.sword = blade().mesh(paint().clone());
-      this.sword.material.emissive.set("#ff9138");
+      this.sword.material.emissive.set("#ffc478");
+      this.sword.scale.y = 1.32;
       this.warning = new Mesh(
         new RingGeometry(0.973, 1, 80).rotateX(-Math.PI / 2),
         new MeshBasicMaterial({ color: "#fff0c4", transparent: true, depthWrite: false }),
@@ -425,7 +429,8 @@ export class SpiritLook {
     const leap = s.move === "leap",
       sweep = s.move === "sweep",
       shot = s.move === "shot";
-    if (this.sword) this.sword.material.emissiveIntensity = wind ** 2 * 1.03 + (strike ? 0.38 : 0);
+    if (this.sword)
+      this.sword.material.emissiveIntensity = wind ** 2 * 1.65 + (strike ? 1.04 : 0.12);
     const sink = kneel
       ? 0.78
       : stagger
@@ -446,7 +451,7 @@ export class SpiritLook {
     bdy.rotation.z += ((stagger ? 0.46 : 0.1 * Math.sin(t)) - bdy.rotation.z) * k;
     this.root.position.y -= 2 * rise ** 2;
     this.mask.rotation.x = 0.22 + 0.13 * Math.cos(t) + wind * 0.48 + (kneel ? 0.52 : 0);
-    this.mask.material.emissiveIntensity = wind ** 2 * 0.46 + (strike ? 0.16 : 0);
+    this.mask.material.emissiveIntensity = wind ** 2 * 0.46 + (strike ? 0.26 : big ? 0.095 : 0);
     this.shells.position.copy(bdy.position);
     this.shells.rotation.y = 0.35 * Math.cos(t) + 0.53 * twist;
     this.shells.rotation.x = 0.26 * speed - 0.44 * sink + 0.044 * Math.cos(2 * t);
@@ -454,7 +459,7 @@ export class SpiritLook {
       const step = Math.sin(t * 3.1) * side * speed;
       a.set(side * 0.13, 0, 0).add(bdy.position);
       b.set(
-        side * ((big ? 0.41 : 0.29) + 0.36 * sink),
+        side * ((big ? (leap && strike ? 0.94 : 0.54) : 0.29) + 0.36 * sink),
         0.069 + Math.max(0, step) * 0.22,
         kneel ? -0.65 : step * 0.42 + side * (wind * 0.58 + 0.17),
       );
@@ -471,7 +476,9 @@ export class SpiritLook {
         else b.set(-0.74, 1.35, 0.96);
       } else if (strike) {
         if (sweep) b.set(side * 1.3, 1.72, 0.05);
-        else if (leap && s.clock < T.inside.guardian.leap * 0.72) b.set(side * 0.46, 2.85, 0.13);
+        else if (leap && s.clock < T.inside.guardian.leap * 0.72)
+          b.set(side * 1.18, 2.41 + side * 0.4, 0.13);
+        else if (leap) b.set(side * 1.17, 1.65 - side * 0.59, 0.78);
         else if (side > 0 || shot) b.set(side * 0.28, 1.21, 1.52);
         else b.set(-1.07, 1.65, -0.45);
       } else if (stagger) b.set(side * 1.19, 1.04, -0.77);
@@ -479,7 +486,7 @@ export class SpiritLook {
       const hand = arm(a, b, pole.set(side, 0.57, -0.82), k);
       if (this.sword && side > 0) {
         this.sword.position.copy(hand);
-        const yaw = wind && !leap && !sweep ? -Math.PI : strike && !sweep ? -1.57 : -0.34;
+        const yaw = wind && !leap && !sweep ? -Math.PI : strike && !sweep && !leap ? -1.57 : -0.34;
         const tilt = kneel
           ? 0.16
           : sweep && (strike || wind)
