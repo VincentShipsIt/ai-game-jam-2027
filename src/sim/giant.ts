@@ -35,7 +35,17 @@ export class Plate {
 }
 
 export type Mood =
-  "walk" | "stomp" | "slam" | "sweep" | "shake" | "kneel" | "rest" | "blind" | "open" | "arrived";
+  | "walk"
+  | "stomp"
+  | "slam"
+  | "sweep"
+  | "shake"
+  | "kneel"
+  | "rest"
+  | "blind"
+  | "open"
+  | "arrived"
+  | "dead";
 
 export type GiantEvent =
   | { type: "impact"; kind: "step" | "stomp" | "slam"; at: Vector3 }
@@ -206,6 +216,13 @@ export class Giant {
     this.setMood(mood);
   }
 
+  /** Its heart is gone. It lies down where it stood and never moves again. */
+  die() {
+    this.setMood("dead");
+    for (let i = 0; i < 8 / T.step; i++) this.step(T.step);
+    this.events = [];
+  }
+
   private beginStep() {
     this.stepFoot = this.stepFoot ? 0 : 1;
     this.stepFrom.copy(this.feet[this.stepFoot]);
@@ -355,6 +372,17 @@ export class Giant {
       }
       case "arrived":
         break;
+      case "dead": {
+        // Flat on its chest in the shallows, legs trailing behind and arms reaching for the town.
+        drop = 56;
+        pitch = 0.03;
+        handSpeed = 6;
+        for (const i of [0, 1] as const) {
+          this.handGoal[i].copy(this.toField(v.set(i ? 46 : -46, 3.5, 62)));
+          this.feet[i].lerp(this.toField(v.set(i ? 34 : -34, -3, -52)), 1 - Math.exp(-3 * dt));
+        }
+        break;
+      }
     }
 
     const k = 1 - Math.exp(-quick * dt);
@@ -362,7 +390,7 @@ export class Giant {
     this.pitch += (pitch - this.pitch) * k;
     this.roll += (roll - this.roll) * k;
     this.twist += (twist - this.twist) * k;
-    const bodyK = 1 - Math.exp(-2.2 * dt);
+    const bodyK = this.mood === "dead" ? 0 : 1 - Math.exp(-2.2 * dt);
     this.body.x += ((this.feet[0].x + this.feet[1].x) / 2 - this.body.x) * bodyK;
     this.body.z += ((this.feet[0].z + this.feet[1].z) / 2 - this.body.z) * bodyK;
     this.body.y = T.giant.hip - this.drop;

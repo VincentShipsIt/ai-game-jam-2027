@@ -25,13 +25,15 @@ import {
 } from "three";
 import { random } from "../sim/boxes";
 import type { Fighter } from "../sim/fighter";
+import { Hollow } from "../sim/hollow";
 import { HEART, type Inside } from "../sim/inside";
 import { T } from "../sim/tuning";
 import { ChaseCamera } from "./camera";
 import { Debris } from "./effects";
 import { HunterLook } from "./hunter";
-import { country, dusk as DUSK } from "./look/country";
+import { country, drowned, dusk } from "./look/country";
 import { flower, heart } from "./look/heart";
+import { deposit, shaft } from "./look/hollow";
 import { SpiritLook } from "./look/spirits";
 import type { Quality } from "./quality";
 import { GOLD, glow, UP } from "./shapes";
@@ -47,10 +49,13 @@ export class InsideView {
   private readonly hunters: HunterLook;
   private readonly spirits: SpiritLook[];
   private readonly buds: ReturnType<typeof flower>[];
-  private readonly pulse: ReturnType<typeof heart>;
+  private readonly pulse: ReturnType<typeof heart> | null;
+  private readonly deposits: ReturnType<typeof deposit>[] = [];
+  private readonly shafts: ReturnType<typeof shaft>[] = [];
   private readonly heartLight = new PointLight("#ffab5a", 900, 90, 1.7);
 
   private readonly water: ShaderMaterial;
+  private readonly deep: Mesh;
 
   private readonly pollen: Points;
   private readonly shots: InstancedMesh;
@@ -67,10 +72,13 @@ export class InsideView {
   ) {
     const s = this.scene;
     const rand = random(5);
-    s.background = DUSK;
-    s.fog = new FogExp2(DUSK, 0.0105);
+    const dead = hall instanceof Hollow ? hall : null;
+    s.background = dead ? drowned : dusk;
+    s.fog = new FogExp2(dead ? drowned : dusk, dead ? 0.0125 : 0.0105);
     s.add(
-      new HemisphereLight("#f6e8ed", "#768593", 1.8),
+      dead
+        ? new HemisphereLight("#cfe4e8", "#42565c", 1.5)
+        : new HemisphereLight("#f6e8ed", "#768593", 1.8),
       new AmbientLight("#8b8fa6", 0.4),
       this.sun,
       this.sun.target,
@@ -85,9 +93,18 @@ export class InsideView {
     this.sun.shadow.bias = -0.0008;
     this.sun.shadow.normalBias = 0.15;
 
-    this.water = country(s, hall);
+    const land = country(s, hall, dead ? () => dead.tide : undefined);
+    this.water = land.water;
+    this.deep = land.deep;
     this.buds = hall.buds.map((b) => flower(s, b));
-    this.pulse = heart(s);
+    this.pulse = dead ? null : heart(s);
+    for (const d of dead?.deposits ?? []) this.deposits.push(deposit(s, d));
+    for (const way of dead?.shafts ?? []) {
+      const light = shaft(4, 46);
+      light.group.position.copy(way.at);
+      s.add(light.group);
+      this.shafts.push(light);
+    }
     this.heartLight.position.set(HEART.x, 9, HEART.z + 9);
     const dust = new Float32Array(900 * 3);
     for (let i = 0; i < 900; i++)
@@ -135,13 +152,23 @@ export class InsideView {
       s.add(ring);
     }
     this.resize();
-    window.addEventListener("resize", () => this.resize());
+    window.addEventListener("resize", this.resize);
   }
 
-  private resize() {
+  /** A hunt goes in and out more than once, so give the memory back. Materials are shared. */
+  leave() {
+    window.removeEventListener("resize", this.resize);
+    this.scene.traverse((m) => {
+      if (m instanceof Mesh || m instanceof Points) m.geometry.dispose();
+      if (m instanceof InstancedMesh) m.dispose();
+    });
+    this.sun.shadow.map?.dispose();
+  }
+
+  private readonly resize = () => {
     this.camera.aspect = innerWidth / innerHeight;
     this.camera.updateProjectionMatrix();
-  }
+  };
 
   strike(at: Vector3, hit: boolean, heavy: boolean) {
     this.hunters.strike();
@@ -170,8 +197,17 @@ export class InsideView {
     for (const bud of this.buds) bud(dt, time);
     const beat =
       Math.max(0, Math.sin(time * 2.4)) ** 6 + 0.5 * Math.max(0, Math.sin(time * 2.4 - 0.9)) ** 8;
-    this.pulse(beat, hall.cuts, time, hall.lean);
-    this.heartLight.intensity = 230 + beat * 340;
+    this.pulse?.(beat, hall.cuts, time, hall.lean);
+    this.heartLight.intensity = this.pulse ? 230 + beat * 340 : 0;
+    for (const d of this.deposits) d(dt, time);
+    if (hall instanceof Hollow) {
+      this.deep.position.y = hall.tide;
+      for (const [i, way] of this.shafts.entries()) {
+        way.group.visible = hall.shafts[i].area === hall.area;
+        way.material.uniforms.time.value = time;
+        way.material.uniforms.strength.value = 0.8 + hall.mercy * 0.8;
+      }
+    }
     this.water.uniforms.time.value = time;
     this.pollen.position.set(
       Math.sin(time * 0.13) * 3 + hall.lean * 20,

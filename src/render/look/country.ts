@@ -17,6 +17,8 @@ import { paint, Sculpt, tau } from "./sculpt";
 import { noise, reflect, tide } from "./tide";
 
 export const dusk = new Color("#8a8591");
+/** The air in a dead body: cold, and green from the sea. */
+export const drowned = new Color("#587079");
 
 function grove(s: Sculpt, x: number, y: number, z: number, side: number, rand: () => number) {
   const h = 4 + rand() * 5;
@@ -155,23 +157,26 @@ function island(f: Floor, rand: () => number) {
   return mesh;
 }
 
-export function country(scene: Scene, hall: Inside) {
+/** `tide` gives the height of the rising sea in a dead body. Without it the body still lives. */
+export function country(scene: Scene, hall: Inside, tideAt?: () => number) {
+  const air = tideAt ? drowned : dusk;
   const rand = random(57);
-  const { material: water, pool } = tide(dusk, true);
+  const { material: water, pool } = tide(air, true);
   const time = water.uniforms.time;
   const membrane = new ShaderMaterial({
     side: BackSide,
-    uniforms: { time, fog: { value: dusk } },
+    uniforms: { time, fog: { value: air }, alive: { value: tideAt ? 0 : 1 } },
     vertexShader: `varying vec3 p;void main(){vec4 w=modelMatrix*vec4(position,1.);p=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}`,
-    fragmentShader: `varying vec3 p;uniform vec3 fog;uniform float time;${noise}
+    fragmentShader: `varying vec3 p;uniform vec3 fog;uniform float time,alive;${noise}
     void main(){
       vec2 u=vec2(p.x*.101+p.y*.052,p.z*.081+p.y*.035);
       u+=vec2(n(u*.78),n(u*.69+9.))*1.36;
       float v=abs(n(u)-.51),b=abs(n(2.4*u)-.47);
       float veins=.68*(1.-smoothstep(.01,.08,v))+.35*(1.-smoothstep(.01,.05,b));
       float pulse=pow(.5+.5*sin(time*2.4+p.z*.035+u.x*.2),6.);
-      vec3 c=mix(vec3(.18,.062,.1),vec3(.95,.36,.25),n(u*.7)+pulse*.13);
+      vec3 c=mix(vec3(.18,.062,.1),vec3(.95,.36,.25),n(u*.7)+pulse*.13*alive);
       c*=.81+.27*n(u*5.)+.16*n(u*12.)-veins*.54;
+      c=mix(vec3(dot(c,vec3(.4)))*vec3(.5,.82,.86),c,alive);
       c=mix(vec3(.058,.08,.105),c,smoothstep(0.,39.,p.y));
       gl_FragColor=vec4(mix(c,fog,1.-exp(-pow(length(p-cameraPosition)*.006,2.))),1.);
       #include <colorspace_fragment>
@@ -198,7 +203,8 @@ export function country(scene: Scene, hall: Inside) {
   deep.frustumCulled = false;
   pool(
     deep,
-    (eye) => hall.floors.find((f) => f.wet && Math.abs(eye.z - f.z) < f.hz + 16)?.top ?? -10,
+    (eye) =>
+      tideAt?.() ?? hall.floors.find((f) => f.wet && Math.abs(eye.z - f.z) < f.hz + 16)?.top ?? -10,
   );
   scene.add(deep);
   for (const f of hall.floors) {
@@ -373,5 +379,5 @@ export function country(scene: Scene, hall: Inside) {
   );
   stream.castShadow = false;
   scene.add(stream);
-  return water;
+  return { water, deep };
 }
