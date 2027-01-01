@@ -1,15 +1,17 @@
+import type { Goods } from "../sim/goods";
 import {
   type BuildingId,
   bringHaul,
   build,
   type Ending,
   finishHunt,
-  type Goods,
+  giveAll,
   newTown,
   readTown,
   setHunter,
   settle,
   type Town,
+  walkOn,
 } from "../sim/town";
 import { load, save } from "./save";
 
@@ -45,6 +47,10 @@ export interface TownStore {
   finish(plates: number, ending: Ending): Promise<{ won?: Goods; error: string }>;
   /** Goods carried out of the giant's body. */
   haul(goods: Goods): Promise<{ won?: Goods; error: string }>;
+  /** Gives the portal what it still needs, as far as the stock goes. */
+  give(): Promise<string>;
+  /** Walks through the open portal to the next map. */
+  onward(): Promise<string>;
   /** Opens this town on another device. Empty while the town lives only in this browser. */
   link(): string;
   neighbours(): Promise<Neighbour[]>;
@@ -82,6 +88,12 @@ class LocalTown implements TownStore {
   }
   async haul(goods: Goods) {
     return { won: this.change((t) => bringHaul(t, goods, Date.now())), error: "" };
+  }
+  async give() {
+    return this.change((t) => giveAll(t, Date.now()).error);
+  }
+  async onward() {
+    return this.change((t) => walkOn(t, Date.now()));
   }
   link() {
     return "";
@@ -186,6 +198,12 @@ class OnlineTown implements TownStore {
       if (error !== LOST || tries === 9) return { won, error };
       await new Promise((go) => setTimeout(go, 3000));
     }
+  }
+  async give() {
+    return (await this.ask("give")).error ?? "";
+  }
+  async onward() {
+    return (await this.ask("onward")).error ?? "";
   }
   link() {
     return this.key && new URL(`./town.html#town=${this.key}`, location.href).href;

@@ -1,6 +1,7 @@
 import { Database } from "bun:sqlite";
 import { createHash, randomBytes } from "node:crypto";
 import { resolve, sep } from "node:path";
+import { GOODS, type Goods } from "../src/sim/goods";
 import {
   BUILDINGS,
   type BuildingId,
@@ -8,13 +9,13 @@ import {
   build,
   type Ending,
   finishHunt,
-  GOODS,
-  type Goods,
+  giveAll,
   newTown,
   readTown,
   setHunter,
   settle,
   type Town,
+  walkOn,
 } from "../src/sim/town";
 
 interface Options {
@@ -131,7 +132,9 @@ export function serveTowns({ data, dist, port = 0, now = Date.now }: Options) {
       const { timber, stone, bronze } = goods;
       won = bringHaul(town, { timber, stone, bronze }, t);
       fallen = t;
-    } else if (action !== "town") return no("Not found", 404);
+    } else if (action === "give") ({ given: won, error } = giveAll(town, t));
+    else if (action === "onward") error = walkOn(town, t);
+    else if (action !== "town") return no("Not found", 404);
     const strength = Object.values(town.levels).reduce((a, b) => a + b, 0) * 10 + town.hunts;
     save.run(JSON.stringify(town), hunt, fallen, strength, t, row.id);
     return error ? json({ error, town, now: t }, 409) : json({ town, won, now: t });

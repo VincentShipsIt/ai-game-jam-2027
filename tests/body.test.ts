@@ -59,11 +59,13 @@ test("a spared giant lies in the same place and breathes", () => {
   expect(world.giant.body.z).toBe(dead().world.giant.body.z);
 });
 
-test("a spared giant holds the same goods, with half the bronze", () => {
+test("a spared giant holds the same goods, with less bronze", () => {
   const taken = new Hollow(4, 1, 1).deposits;
   for (const [i, d] of new Hollow(4, 1, 1, true).deposits.entries()) {
     expect(d.box.pos.toArray()).toEqual(taken[i].box.pos.toArray());
-    expect(d.amount).toBe(d.good === "bronze" ? Math.round(taken[i].amount / 2) : taken[i].amount);
+    expect(d.amount).toBe(
+      d.good === "bronze" ? Math.round(taken[i].amount * T.hollow.spared) : taken[i].amount,
+    );
   }
 });
 

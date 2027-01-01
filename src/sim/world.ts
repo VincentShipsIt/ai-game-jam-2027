@@ -32,6 +32,8 @@ export type WorldEvent =
   | { type: "takeover"; who: number }
   /** Someone found a way into the body on the shore. */
   | { type: "enter"; who: number }
+  /** Someone walked through the portal. */
+  | { type: "onward"; who: number }
   | { type: "won" }
   | { type: "lost"; why: "town" | "company" };
 
@@ -73,12 +75,17 @@ export class World {
   private readonly rand: () => number;
   private readonly inputs = new Map<number, Input>();
 
+  /** Set from outside, once everyone has gathered enough. */
+  portalOpen = false;
+  private readonly side: number;
+
   /** `map` picks the giant: 0 walks on two legs, 1 crawls on three coils. */
   constructor(
     seed = 1,
     readonly map = 0,
     size: number = T.company.size,
   ) {
+    this.side = seed % 2 ? 1 : -1;
     this.giant = map === 1 ? new Serpent() : new Giant();
     this.rand = random(seed);
     for (let i = 0; i < size; i++) {
@@ -222,6 +229,11 @@ export class World {
     return ridge.toWorld(out.set(0, ridge.half.y, T.body.mouth), out);
   }
 
+  /** The foot of the portal. It hides on one of the two sides of the body. */
+  portal(out: Vector3) {
+    return this.giant.gate(this.side, out);
+  }
+
   step() {
     const dt = T.step;
     this.events = [];
@@ -233,6 +245,8 @@ export class World {
           this.stepPerson(f, this.inputs.get(f.id) ?? idle(), dt);
           if (f.state === "climb" && f.pos.distanceTo(this.mouth(a)) < T.body.reach)
             this.events.push({ type: "enter", who: f.id });
+          if (this.portalOpen && f.pos.distanceTo(this.portal(a)) < T.portal.reach)
+            this.events.push({ type: "onward", who: f.id });
         } else this.stepComputer(f, dt);
       }
       return;

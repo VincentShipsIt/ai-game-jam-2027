@@ -16,7 +16,7 @@ import { createSerpentBot } from "./sim/serpent-bot";
 import { DYES, type Ending, perks } from "./sim/town";
 import { T } from "./sim/tuning";
 import { eye, World } from "./sim/world";
-import { goodsText } from "./town/goods";
+import { goodsText, WAY } from "./town/goods";
 import { openTown } from "./town/store";
 
 const $ = <E extends HTMLElement>(id: string) => document.getElementById(id) as E;
@@ -26,8 +26,10 @@ const watching = query.has("bot");
 const seed = Number(query.get("seed")) || (Math.random() * 1e9) | 0;
 
 const town = openTown();
-/** `?map=1` opens the second hunt. */
-const world = new World(seed, Number(query.get("map")) || 0);
+/** Every map has its own giant. `?map=1` opens the second hunt. */
+const LAST_MAP = 1;
+const mapOf = () => Math.min(town.read().round.map, LAST_MAP);
+const world = new World(seed, query.has("map") ? Number(query.get("map")) || 0 : mapOf());
 const outside = world.join()!;
 /** The hunter you control now. Going inside gives you a fresh one. */
 let me: Fighter = outside;
@@ -86,7 +88,14 @@ function visitTown(now: number) {
   const state = town.read();
   view.town.sync(state);
   // A hunt played by the computer is the same for everyone.
-  if (!watching) world.supply(perks(state));
+  if (!watching) {
+    world.supply(perks(state));
+    world.portalOpen = state.round.phase === "portal";
+    if (!begun && state.round.phase !== "hunt") {
+      $("lead").textContent = WAY[state.round.phase];
+      $("play").textContent = "Go to the shore";
+    }
+  }
   const dye = state.hunter && DYES[state.hunter.dye];
   if (!dye || dye === dyed) return;
   dyed = dye;
@@ -157,6 +166,9 @@ function react() {
       case "enter":
         if (e.who === me.id) descend();
         return;
+      case "onward":
+        if (e.who === me.id && !ended) void walkOn();
+        return;
       case "won":
         sound.rip();
         enter();
@@ -203,6 +215,23 @@ function face(pitch: number) {
   controls.pitch = pitch;
   shown.set(0, 0, -1);
   light = 1;
+}
+/** Through the portal. The next hunt begins on another shore. */
+async function walkOn() {
+  light = 1;
+  sound.bloom();
+  end(
+    "Another shore",
+    "The water closes behind you.",
+    "Step out",
+    () => location.reload(),
+    "Something walks here too, and it is bigger.",
+  );
+  const error = await town.onward();
+  if (!error) return;
+  onward = goOut;
+  $("spoils").textContent = error;
+  $("spoils").hidden = false;
 }
 /** Back on the shore, where the giant now lies. */
 function goOut() {
@@ -400,10 +429,20 @@ function hudCalm() {
   $("cable").hidden = true;
   scale("health", me.health / 100);
   $("company").textContent = `Carried out: ${list(spoils)}`;
-  $("goal").textContent = spared ? "It lets you in. Find the way" : "Find the way into the body";
-  $("hint").textContent = me.onGiant
-    ? "Climb to the light on its back"
-    : "Hook the rock with right mouse to get up";
+  $("goal").textContent = world.portalOpen
+    ? world.map === 0
+      ? "The portal is open. Find it behind the falls"
+      : "The portal is open. Find it beside the body"
+    : spared
+      ? "It lets you in. Find the way"
+      : "Find the way into the body";
+  $("hint").textContent = world.portalOpen
+    ? world.map === 0
+      ? "Water runs off both arms. Look for the light"
+      : "Walk around the chest. Look for the light"
+    : me.onGiant
+      ? "Climb to the light on its back"
+      : "Hook the rock with right mouse to get up";
 }
 
 function hudInside(hall: Inside, view: InsideView) {
@@ -576,6 +615,11 @@ function watchInside(hall: Inside, out: Vector3) {
 
 /** The computer walks around the body to a place where it can hook its way up. */
 function calmBot(out: Input) {
+  if (world.portalOpen) {
+    out.look.copy(world.portal(from)).sub(me.pos).setY(0).normalize();
+    out.y = 1;
+    return out;
+  }
   const way = world.mouth(from);
   const at = eye(me, new Vector3());
   out.look.copy(way).sub(at).normalize();
@@ -638,7 +682,7 @@ function frame(now: number) {
       if (hall instanceof Hollow) hudHollow(hall, hallView);
       else hudInside(hall, hallView);
     }
-  } else if (!begun) view.overview(time);
+  } else if (!begun && world.outcome === "fighting") view.overview(time);
   else {
     view.draw(world, me, look, dt, time);
     if (!$("hud").hidden) {
@@ -660,7 +704,15 @@ $("play").onclick = () => {
     onward();
   }
   sound.start();
-  if (!begun) void town.hunt();
+  if (!begun) {
+    const { round } = town.read();
+    if (round.phase === "hunt") void town.hunt();
+    else {
+      // The giant of this map is down already. Go on where you left off.
+      spared = round.spared;
+      goOut();
+    }
+  }
   started = begun = true;
   controls.lock();
   $("menu").hidden = true;
@@ -676,7 +728,10 @@ document.addEventListener("pointerlockchange", () => {
 // A first visit begins with your hunter. Links with a seed or a computer player skip that.
 if (!location.search)
   void town.ready.then(() => {
-    if (!town.read().hunter && !started) location.replace("./hunter.html");
+    if (started) return;
+    if (!town.read().hunter) location.replace("./hunter.html");
+    // Another device walked through the portal since this page last saw the town.
+    else if (mapOf() !== world.map) location.reload();
   });
 if (watching) {
   $("menu").hidden = true;

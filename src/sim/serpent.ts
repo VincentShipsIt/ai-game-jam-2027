@@ -160,6 +160,13 @@ export class Serpent extends Colossus {
   override sidesOf(part: Box): readonly Axis[] {
     return this.links.includes(part) ? [0] : [2, 0];
   }
+
+  /** In the bend behind its chest, where the first coil leaves it. */
+  gate(side: number, out: Vector3) {
+    const { half } = this.torso;
+    return this.torso.toWorld(out.set(side * (half.x + 6), 0, -half.z), out).setY(0);
+  }
+
   post(f: Fighter, angle: number, calm: boolean, out: Vector3) {
     const r = (calm ? 60 : 25) + f.brain.nerve * 24;
     // One group for the head and one for each coil. Afterwards they all gather in front.

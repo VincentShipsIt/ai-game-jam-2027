@@ -26,6 +26,7 @@ import { Debris, Spray } from "./effects";
 import { GiantLook } from "./giant";
 import { HunterLook } from "./hunter";
 import { mouth } from "./look/hollow";
+import { portal } from "./look/portal";
 import { PlainLook } from "./plain";
 import { Quality } from "./quality";
 import { glow, SKY, STONE, UP } from "./shapes";
@@ -55,6 +56,7 @@ export class View {
   readonly town: TownLook;
   private readonly menuCamera = new PerspectiveCamera(46, 1, 0.5, 2600);
   private readonly mouth = mouth();
+  private readonly portal = portal();
 
   constructor(canvas: HTMLCanvasElement, world: World) {
     this.renderer = new WebGLRenderer({
@@ -92,7 +94,8 @@ export class View {
         : new PlainLook(s, world.giant, land);
     this.hunters = new HunterLook(s, world);
     this.mouth.group.visible = false;
-    s.add(this.mouth.group);
+    this.portal.group.visible = false;
+    s.add(this.mouth.group, this.portal.group);
     const rope = new MeshStandardMaterial({ color: "#10151a", roughness: 0.8 });
     this.cables = new InstancedMesh(
       new CylinderGeometry(0.06, 0.06, 1, 5),
@@ -193,6 +196,11 @@ export class View {
     if (this.mouth.group.visible) {
       world.mouth(this.mouth.group.position);
       this.mouth.material.uniforms.time.value = time;
+    }
+    this.portal.group.visible = this.mouth.group.visible && world.portalOpen;
+    if (this.portal.group.visible) {
+      world.portal(this.portal.group.position);
+      this.portal.material.uniforms.time.value = time;
     }
     this.hunters.draw(world, me, look, this.camera.position, dt, time);
     let ropes = 0;

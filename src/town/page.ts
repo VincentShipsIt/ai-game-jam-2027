@@ -1,11 +1,12 @@
 import { TownScene } from "../render/town-scene";
+import { GOODS } from "../sim/goods";
+import { goal } from "../sim/round";
 import {
   BUILDING_IDS,
   BUILDINGS,
   type BuildingId,
   buildSeconds,
   capacity,
-  GOODS,
   income,
   MAX_LEVEL,
   planned,
@@ -13,7 +14,7 @@ import {
   refusal,
   type Town,
 } from "../sim/town";
-import { clock } from "./goods";
+import { clock, WAY } from "./goods";
 import { openTown } from "./store";
 
 const $ = <E extends HTMLElement>(id: string) => document.getElementById(id) as E;
@@ -59,6 +60,35 @@ const cards = BUILDING_IDS.map((id) => {
   $("buildings").append(card);
   return { id, level, gives, costs, button };
 });
+
+const needs = GOODS.map((g) => {
+  const row = make("div");
+  const bar = make("div", "bar");
+  const fill = make("i");
+  bar.append(fill);
+  const text = make("dd");
+  row.append(make("dt", "", g[0].toUpperCase() + g.slice(1)), text, bar);
+  $("needs").append(row);
+  return { g, text, fill };
+});
+$("give").onclick = async () => {
+  write($("status"), await store.give());
+  draw();
+};
+function drawWay(town: Town) {
+  const { phase, map, given } = town.round;
+  write($("way-title"), `Map ${map + 1}`);
+  write($("way-text"), WAY[phase]);
+  $("needs").hidden = $("give").hidden = phase !== "gather";
+  const whole = goal(town.round);
+  for (const { g, text, fill } of needs) {
+    write(text, `${given[g]} of ${whole[g]}`);
+    fill.style.transform = `scaleX(${given[g] / whole[g]})`;
+  }
+  ($("give") as HTMLButtonElement).disabled = GOODS.every(
+    (g) => given[g] >= whole[g] || town.goods[g] < 1,
+  );
+}
 
 const waiting = new Set<BuildingId>();
 async function order(id: BuildingId, button: HTMLButtonElement) {
@@ -132,12 +162,13 @@ function draw() {
     write(
       rate,
       g === "bronze"
-        ? "from hunts"
+        ? "from giants"
         : town.goods[g] >= cap
           ? "store is full"
           : `+${more[g].toFixed(1)}/s`,
     );
   }
+  drawWay(town);
   drawCards(town);
   drawQueue(town);
   scene?.sync(town);
