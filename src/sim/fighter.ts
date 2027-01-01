@@ -29,7 +29,7 @@ export const idle = (): Input => ({
   call: false,
 });
 
-export type State = "ground" | "air" | "zip" | "climb" | "tether" | "down";
+export type State = "ground" | "air" | "zip" | "swing" | "climb" | "tether" | "down";
 /** Who drives this fighter. Anyone can take over a computer fighter at any time. */
 export type Driver = "computer" | "person";
 
@@ -61,6 +61,12 @@ export class Fighter {
   sinceHurt = 99;
   downFor = 0;
   airTime = 0;
+  /** Seconds since a cable let go. Hooking again quickly makes you faster. */
+  loose = 99;
+  /** Hooks in a row without touching the ground. */
+  links = 0;
+  /** Landed fast, and still sliding. */
+  isSliding = false;
   /** Ring ids that already touched this fighter. */
   lastRing = -1;
   on: { box: Box; face: Face; local: Vector3 } | null = null;
@@ -88,5 +94,13 @@ export class Fighter {
     this.hook = null;
     this.strain = 0;
     this.taut = 0;
+  }
+  /** Off the cable with all the speed there is. */
+  letGo() {
+    this.release();
+    this.state = "air";
+    // Stone is solid again at once. Only a jump off a wall needs a moment to get clear.
+    this.airTime = T.fighter.clear;
+    this.loose = 0;
   }
 }

@@ -55,6 +55,12 @@ export function watchLook(world: World, me: Fighter, out: Vector3) {
   const last = w.copy(out).setY(0).normalize();
   const g = world.giant;
   if (bestLook(me, out)) return out;
+  if (!me.hook?.plate && me.state !== "ground" && Math.hypot(me.vel.x, me.vel.z) > 14) {
+    // In flight, look where it goes, with the giant at the side of the picture.
+    v.copy(g.torso.pos).sub(me.pos).setY(0).normalize();
+    out.copy(me.vel).setY(0).normalize().addScaledVector(v, 0.45).normalize();
+    return out.setY(0.06).normalize();
+  }
   if (g instanceof Giant && me.on && g.ramp(me.on.box))
     out.copy(g.plates[4 + g.attackSide].box.pos).sub(me.pos);
   else if (me.onGiant) return out.set(0.95, 0.12, -0.8).normalize();
@@ -105,9 +111,12 @@ export class ChaseCamera {
   /** How long the hunter has been under a foot or a hand, in seconds. */
   private covered = 0;
   private shake = 0;
+  /** People who ask their system for less motion get no widening with speed and hardly any shake. */
+  private readonly isCalm =
+    globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 
   bump(amount: number, max = 1.5) {
-    this.shake = Math.min(max, this.shake + amount);
+    this.shake = Math.min(max, this.shake + amount * (this.isCalm ? 0.25 : 1));
   }
 
   /**
@@ -175,7 +184,12 @@ export class ChaseCamera {
   follow(world: Solid, me: Fighter, look: Vector3, dt: number) {
     const lens = this.lens;
     const hanging = me.state === "tether" && me.hook?.hanging;
-    const far = hanging ? 19 : me.state === "zip" || me.onGiant ? 11 : me.hook ? 8.5 : 7.5;
+    const flies = me.state === "air" || me.state === "swing" || me.state === "zip";
+    // 0 up to a fast run, 1 in the fastest flight.
+    const rush =
+      flies || me.state === "climb" ? Math.min(1, Math.max(0, me.vel.length() - 14) / 50) : 0;
+    const far =
+      (hanging ? 19 : flies ? 9 : me.onGiant ? 11 : me.hook ? 8.5 : 7.5) + (hanging ? 0 : rush * 3);
     this.want += (far - this.want) * (1 - Math.exp(-4 * dt));
     const onTop = me.state === "climb" && me.on?.face.axis === 1 && me.on.face.sign > 0;
     this.lift += ((onTop ? 3.6 : 0) - this.lift) * (1 - Math.exp(-4 * dt));
@@ -233,7 +247,7 @@ export class ChaseCamera {
     const beside = Math.abs(v.dot(right)) / ahead / lens.aspect;
     const below = Math.abs(v.dot(w.copy(right).cross(look))) / ahead;
     const fits = (2 * Math.atan(Math.max(beside, below) / 0.8)) / deg;
-    const usual = me.state === "zip" ? 78 : me.dodge > 0 ? 68 : 62;
+    const usual = me.dodge > 0 ? 68 : 62 + (this.isCalm ? 0 : rush * 20);
     const fov = Math.min(WIDEST, Math.max(usual, fits));
     lens.fov += (fov - lens.fov) * (1 - Math.exp(-7 * dt));
     lens.updateProjectionMatrix();

@@ -34,11 +34,53 @@ export const T = {
     regen: 9,
     grip: 4,
     fallSafe: 44,
+    /** Seconds after a jump before you can touch stone again. */
+    clear: 0.3,
+  },
+  /** Flying on the cable. Speeds in metres a second. */
+  swing: {
+    steer: 30,
+    /** How hard the reel pulls until it runs at full speed. */
+    winch: 110,
+    /** Speed of the reel: with Space, with your hands off the keys, and while you steer. */
+    reel: 40,
+    idle: 20,
+    take: 4,
+    /** Into place in front of a plate. */
+    settle: 52,
+    start: 28,
+    /** A hook thrown from the ground lifts you off. */
+    launch: 15,
+    lift: 9,
+    /** A press shorter than this is a tap: straight to the hook. */
+    tap: 0.16,
+    near: 8,
+    fast: 54,
+    most: 74,
+    air: 0.45,
+    /** Hook again within this time and you get up to `boost` faster. */
+    chain: 0.8,
+    boost: 7,
+    /** How fast you can turn in free flight, in radians a second. */
+    turn: 1.5,
+    /** Arriving faster than this turns into a run along the stone. */
+    flow: 17,
+    run: 34,
+    wear: 7,
+    stop: 60,
+    climbing: 9,
+    /** A run faster than this leaves the edge instead of going around it. */
+    vault: 16,
+    slide: 24,
+    /** The most a moving arm or wheel adds when you jump off it. */
+    toss: 30,
+    /** Without anything under the crosshair a hook in the air still looks this far around it. */
+    assist: 0.2,
   },
   hook: {
     range: 68,
     speed: 190,
-    zip: 52,
+    zip: 62,
     assist: 0.11,
     hang: 9,
     braceOut: 6,

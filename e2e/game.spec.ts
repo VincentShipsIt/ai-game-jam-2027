@@ -4,7 +4,10 @@ interface Hunt {
   world: {
     outcome: string;
     time: number;
-    giant: { plates: { box: { pos: { x: number; y: number; z: number } } }[] };
+    giant: {
+      torso: { pos: { x: number; y: number; z: number } };
+      plates: { box: { pos: { x: number; y: number; z: number } } }[];
+    };
   };
   hall: { outcome: string; carried?: { timber: number; stone: number; bronze: number } } | null;
   spoils: { timber: number; stone: number; bronze: number };
@@ -161,6 +164,60 @@ test("the mouse hooks the plate under the crosshair", async ({ page }) => {
   await expect(page.locator("#cable")).toBeVisible();
   await page.mouse.up({ button: "right" });
   await expect.poll(async () => (await state(page)).state, { timeout: 40_000 }).not.toBe("tether");
+});
+
+test("the game can be played with two thumbs", async ({ browser }) => {
+  const phone = await browser.newContext({
+    viewport: { width: 844, height: 390 },
+    hasTouch: true,
+    isMobile: true,
+  });
+  const page = await phone.newPage();
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto("/?seed=1");
+  await page.getByRole("button", { name: "Start the hunt" }).tap();
+  const hook = page.getByRole("button", { name: "Hook", exact: true });
+  await expect(hook).toBeVisible();
+  const touch = (type: string, id: number, x: number, y: number) =>
+    page.evaluate(
+      ([type, id, x, y]) => {
+        const at = document.elementFromPoint(x as number, y as number)!;
+        at.dispatchEvent(
+          new PointerEvent(type as string, {
+            pointerId: id as number,
+            pointerType: "touch",
+            clientX: x as number,
+            clientY: y as number,
+            bubbles: true,
+          }),
+        );
+      },
+      [type, id, x, y],
+    );
+  const before = await state(page);
+  await touch("pointerdown", 1, 150, 250);
+  await touch("pointermove", 1, 150, 180);
+  await expect
+    .poll(async () => (await state(page)).z, { timeout: 40_000 })
+    .toBeLessThan(before.z - 5);
+  await touch("pointerup", 1, 150, 180);
+
+  // In the air beside the giant, a thumb on the hook button swings.
+  const box = (await hook.boundingBox())!;
+  const at = [box.x + box.width / 2, box.y + box.height / 2] as const;
+  await page.evaluate(() => {
+    const { world, me, controls } = (window as unknown as { hunt: Hunt }).hunt;
+    const { torso } = world.giant;
+    Object.assign(me.pos, { x: torso.pos.x + 48, y: torso.pos.y - 8, z: torso.pos.z });
+    me.state = "air";
+    controls.yaw = -Math.PI / 2;
+    controls.pitch = 0.1;
+  });
+  await touch("pointerdown", 2, ...at);
+  await expect.poll(async () => (await state(page)).state, { timeout: 40_000 }).toBe("swing");
+  await touch("pointerup", 2, ...at);
+  await expect.poll(async () => (await state(page)).state, { timeout: 40_000 }).not.toBe("swing");
+  await phone.close();
 });
 
 for (const place of ["outside", "inside"])

@@ -16,6 +16,7 @@ import { HEART, Inside } from "./sim/inside";
 import { createInsideBot } from "./sim/inside-bot";
 import { Keelpicker } from "./sim/keelpicker";
 import { createKeelpickerBot } from "./sim/keelpicker-bot";
+import { createSwingBot } from "./sim/swing-bot";
 import { DYES, type Ending, perks } from "./sim/town";
 import { T } from "./sim/tuning";
 import { eye, World } from "./sim/world";
@@ -47,11 +48,13 @@ const view = openView();
 const controls = new Controls($("view"));
 const sound = new Sound();
 const bot =
-  world.map === 2
-    ? createHushbillBot()
-    : world.map === 1
-      ? createKeelpickerBot(query.get("bot") === "jam")
-      : createBot(query.get("bot") === "bait");
+  query.get("bot") === "swing"
+    ? createSwingBot()
+    : world.map === 2
+      ? createHushbillBot()
+      : world.map === 1
+        ? createKeelpickerBot(query.get("bot") === "jam")
+        : createBot(query.get("bot") === "bait");
 const insideBot = createInsideBot(query.get("bot") === "spare" ? "spare" : "take");
 const hollowBot = createHollowBot();
 
@@ -68,6 +71,8 @@ let light = 0;
 let learned = 0;
 /** Frames spent walking quietly. After a second or two the hint about it goes away. */
 let crept = 0;
+/** Frames spent swinging. */
+let swung = 0;
 let ended = false;
 /** The town is looked at once a second, so a building finished during the hunt appears in it. */
 let nextVisit = 0;
@@ -156,6 +161,9 @@ function react() {
         break;
       case "miss":
         sound.throwing();
+        break;
+      case "flow":
+        if (e.who === me.id && e.part !== "run") sound.throwing();
         break;
       case "mend":
         view.mend(e.plate);
@@ -602,7 +610,10 @@ function hud() {
             : "It only gives when the giant kneels or shakes"
         : "",
     );
-  const aim = world.aimAt(view.camera.position, controls.look(from), T.hook.range);
+  const eyes = view.camera.position;
+  const aim =
+    world.aimAt(eyes, controls.look(from), T.hook.range) ??
+    (me.state === "ground" ? null : world.grabAt(eyes, from, T.hook.range));
   $("cross").className = aim ? (aim.plate ? "plate" : "stone") : "";
   scale("health", me.health / 100);
   const standing = world.fighters.filter((f) => f.alive).length;
@@ -618,10 +629,11 @@ function hud() {
         ? `Ready in ${Math.ceil(world.callWait)} s`
         : "Call the company";
 
+  const swing = swingHint();
   if (g instanceof Keelpicker || g instanceof Hushbill) {
     const words = g instanceof Keelpicker ? keelGuide(g, me) : breathGuide(g, me);
     $("goal").textContent = words.goal;
-    $("hint").textContent = words.hint;
+    $("hint").textContent = swing || words.hint;
     return;
   }
   $("goal").textContent =
@@ -645,9 +657,11 @@ function hud() {
     const d = Math.hypot(me.pos.x - g.body.x, me.pos.z - g.body.z);
     hint = aim?.plate
       ? "Hold right mouse to hook the plate"
-      : d > 62
+      : d > 62 && me.state === "ground"
         ? "Run with the company. W to move"
-        : "Aim at a green plate";
+        : me.state === "ground"
+          ? "Aim at a green plate"
+          : "";
     if (me.state === "tether") learned = 1;
   } else if (learned === 1)
     hint =
@@ -656,7 +670,14 @@ function hud() {
         : "Dodge through the white rings with Space";
   const pace = Math.hypot(me.vel.x, me.vel.z);
   if (me.state === "ground" && pace > 2 && pace < T.fighter.quiet + 1) crept++;
-  $("hint").textContent = hearing(g, me, learned < 2 || crept > 90) || hint;
+  $("hint").textContent = swing || hearing(g, me, learned < 2 || crept > 90) || hint;
+}
+
+/** What the cable can do, for the first ten seconds you spend on it. */
+function swingHint() {
+  if (me.state !== "swing" || swung > 600) return "";
+  swung++;
+  return me.airTime < 1.4 ? "W A S D to swing, Space to reel in" : "Let go to fly, then hook again";
 }
 
 /** `?manual` draws only when asked, for smooth recordings. */

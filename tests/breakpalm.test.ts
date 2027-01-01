@@ -101,7 +101,7 @@ test("an arm without its shoulder plate gives way when that hand comes down", ()
 
 test("someone who baits the hand can ride it up and tear off a shoulder plate, and still win", () => {
   let torn = 0;
-  for (const seed of [1, 2, 3, 6]) {
+  for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
     const world = new World(seed);
     const me = world.join()!;
     const bot = createBot(true);
