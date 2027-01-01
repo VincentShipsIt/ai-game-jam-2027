@@ -1,0 +1,69 @@
+import { expect, type Page, test } from "@playwright/test";
+
+interface Hunt {
+  world: {
+    outcome: string;
+    time: number;
+    giant: { plates: { box: { pos: { x: number; y: number; z: number } } }[] };
+  };
+  me: { pos: { x: number; z: number }; state: string };
+  controls: { yaw: number; pitch: number };
+  skip(seconds: number): void;
+}
+const state = (page: Page) =>
+  page.evaluate(() => {
+    const { world, me } = (window as unknown as { hunt: Hunt }).hunt;
+    return { outcome: world.outcome, time: world.time, x: me.pos.x, z: me.pos.z, state: me.state };
+  });
+
+let errors: string[] = [];
+test.beforeEach(({ page }) => {
+  errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+});
+test.afterEach(() => expect(errors).toEqual([]));
+
+test("the game opens, starts and obeys the keyboard", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Start the hunt" }).click();
+  await expect(page.locator("#goal")).toHaveText("Break both plates on one leg");
+  const before = await state(page);
+  await page.keyboard.down("KeyW");
+  await expect
+    .poll(async () => (await state(page)).z, { timeout: 12_000 })
+    .toBeLessThan(before.z - 5);
+  await page.keyboard.up("KeyW");
+});
+
+test("a hunt can be played to the end in the browser", async ({ page }, info) => {
+  await page.goto("/?bot&seed=1");
+  await expect.poll(async () => (await state(page)).time, { timeout: 30_000 }).toBeGreaterThan(0.5);
+  for (const shot of ["charge", "hook", "fight"]) {
+    await page.evaluate(() => (window as unknown as { hunt: Hunt }).hunt.skip(14));
+    await page.waitForTimeout(400);
+    await info.attach(shot, { body: await page.screenshot(), contentType: "image/png" });
+  }
+  await page.evaluate(() => (window as unknown as { hunt: Hunt }).hunt.skip(600));
+  expect((await state(page)).outcome).toBe("won");
+  await expect(page.locator("#title")).toHaveText("You are in", { timeout: 30_000 });
+});
+
+test("the mouse hooks the plate under the crosshair", async ({ page }) => {
+  await page.goto("/?seed=1");
+  await page.getByRole("button", { name: "Start the hunt" }).click();
+  await page.evaluate(() => {
+    const { world, me, controls } = (window as unknown as { hunt: Hunt }).hunt;
+    const plate = world.giant.plates[1].box.pos;
+    me.pos.x = plate.x;
+    me.pos.z = plate.z + 30;
+    controls.yaw = Math.PI;
+    controls.pitch = Math.atan2(plate.y - 2, 32);
+  });
+  await expect(page.locator("#cross")).toHaveClass("plate", { timeout: 12_000 });
+  await page.mouse.down({ button: "right" });
+  await expect.poll(async () => (await state(page)).state, { timeout: 12_000 }).toBe("tether");
+  await expect(page.locator("#cable")).toBeVisible();
+  await page.mouse.up({ button: "right" });
+  await expect.poll(async () => (await state(page)).state, { timeout: 12_000 }).not.toBe("tether");
+});

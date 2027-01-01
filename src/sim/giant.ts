@@ -1,0 +1,404 @@
+import { Euler, Quaternion, Vector3 } from "three";
+import { Box, joint } from "./boxes";
+import { T } from "./tuning";
+
+export type PlateKind = "leg" | "shoulder" | "chest";
+
+/** A piece of armour. `tear` runs from 0 to `toughness`, then it comes off. */
+export class Plate {
+  readonly box: Box;
+  tear = 0;
+  broken = false;
+  readonly toughness: number;
+  constructor(
+    readonly name: string,
+    readonly kind: PlateKind,
+    readonly part: Box,
+    readonly local: Vector3,
+    half: Vector3,
+    readonly side: 0 | 1,
+  ) {
+    this.box = new Box(name, half);
+    this.toughness = T.plate[kind];
+  }
+  follow() {
+    this.part.toWorld(this.local, this.box.pos);
+    this.box.quat.copy(this.part.quat);
+  }
+}
+
+export type Mood =
+  "walk" | "stomp" | "slam" | "sweep" | "shake" | "kneel" | "rest" | "blind" | "open" | "arrived";
+
+export type GiantEvent =
+  | { type: "impact"; kind: "step" | "stomp" | "slam"; at: Vector3 }
+  | { type: "roar" }
+  | { type: "fall" };
+
+const FRONT = new Vector3(0, 0, 1);
+const ELBOW_BEND = new Vector3(0, 0.2, -1).normalize();
+const v = new Vector3();
+const hip = new Vector3();
+const knee = new Vector3();
+const e = new Euler();
+const q = new Quaternion();
+
+const smooth = (t: number) => {
+  const c = Math.min(1, Math.max(0, t));
+  return c * c * (3 - 2 * c);
+};
+
+/** A walking piece of coastline. It always heads for the town, toward +Z. */
+export class Giant {
+  readonly torso = new Box("torso", new Vector3(27, 15, 17));
+  readonly ridge = new Box("ridge", new Vector3(37, 12, 38));
+  readonly head = new Box("head", new Vector3(7, 12, 7));
+  readonly thigh = [0, 1].map((i) => new Box(`thigh${i}`, new Vector3(7.5, 15, 7.5)));
+  readonly shin = [0, 1].map((i) => new Box(`shin${i}`, new Vector3(7, 14, 7)));
+  readonly foot = [0, 1].map((i) => new Box(`foot${i}`, new Vector3(9, 4, 13)));
+  readonly upper = [0, 1].map((i) => new Box(`upper${i}`, new Vector3(5.5, 21, 5.5)));
+  readonly fore = [0, 1].map((i) => new Box(`fore${i}`, new Vector3(5, 21, 5)));
+  readonly hand = [0, 1].map((i) => new Box(`hand${i}`, new Vector3(8, 3.5, 11)));
+  readonly parts: Box[];
+  readonly plates: Plate[];
+
+  readonly feet = [0, 1].map(
+    (i) => new Vector3(i ? T.giant.stance : -T.giant.stance, 0, T.field.giantStart),
+  );
+  readonly hands = [new Vector3(), new Vector3()];
+  private readonly handGoal = [new Vector3(), new Vector3()];
+  readonly body = new Vector3(0, T.giant.hip, T.field.giantStart);
+  drop = 0;
+  pitch = 0.1;
+  roll = 0;
+  twist = 0;
+
+  mood: Mood = "walk";
+  clock = 0;
+  private stepFoot: 0 | 1 = 0;
+  private readonly stepFrom = new Vector3();
+  private readonly stepTo = new Vector3();
+  private stepsLeft: number = T.giant.stepsBetweenAttacks;
+  private landed = false;
+  attackSide: 0 | 1 = 0;
+  readonly aim = new Vector3();
+  kneels = 0;
+  lightHits = 0;
+  events: GiantEvent[] = [];
+
+  constructor() {
+    // Leg plates wrap the whole leg, so they can be hooked from any side.
+    const leg = (i: 0 | 1) => [
+      new Plate(
+        `thigh plate ${i}`,
+        "leg",
+        this.thigh[i],
+        new Vector3(0, -2, 0),
+        new Vector3(8.5, 9.5, 8.5),
+        i,
+      ),
+      new Plate(
+        `shin plate ${i}`,
+        "leg",
+        this.shin[i],
+        new Vector3(0, 0, 0),
+        new Vector3(8, 10, 8),
+        i,
+      ),
+    ];
+    const shoulder = (i: 0 | 1) =>
+      new Plate(
+        `shoulder plate ${i}`,
+        "shoulder",
+        this.upper[i],
+        new Vector3(i ? 6.2 : -6.2, 9, 0),
+        new Vector3(1.2, 10, 7.5),
+        i,
+      );
+    this.plates = [
+      ...leg(0),
+      ...leg(1),
+      shoulder(0),
+      shoulder(1),
+      new Plate(
+        "chest plate",
+        "chest",
+        this.torso,
+        new Vector3(0, -5, 17.6),
+        new Vector3(12, 9.5, 1.3),
+        0,
+      ),
+    ];
+    this.parts = [
+      this.torso,
+      this.ridge,
+      this.head,
+      ...this.thigh,
+      ...this.shin,
+      ...this.foot,
+      ...this.upper,
+      ...this.fore,
+      ...this.hand,
+    ];
+    this.beginStep();
+    this.restHands(1);
+    this.solve();
+    for (const p of this.parts) p.remember();
+    for (const p of this.plates) p.box.remember();
+  }
+
+  get chest() {
+    return this.plates[6];
+  }
+  get legsBroken() {
+    return [0, 1].filter((i) =>
+      this.plates.every((p) => p.kind !== "leg" || p.side !== i || p.broken),
+    ).length;
+  }
+  get low() {
+    return this.mood === "kneel" || this.mood === "rest" || this.mood === "open";
+  }
+  /** Progress from its start to the town, 0 to 1. */
+  get progress() {
+    return (this.body.z - T.field.giantStart) / (T.field.town - T.field.giantStart);
+  }
+  get canAct() {
+    return this.mood === "walk" && this.stepsLeft <= 0;
+  }
+
+  setMood(mood: Mood) {
+    this.mood = mood;
+    this.clock = 0;
+    this.landed = false;
+    if (mood === "kneel" || mood === "rest" || mood === "open") this.events.push({ type: "fall" });
+    if (mood === "shake") this.events.push({ type: "roar" });
+    if (mood === "walk") {
+      this.stepsLeft = T.giant.stepsBetweenAttacks;
+      this.beginStep();
+    }
+  }
+
+  attack(mood: "stomp" | "slam" | "sweep", at: Vector3) {
+    this.attackSide = at.x > this.body.x ? 1 : 0;
+    this.aim.copy(at);
+    this.stepFrom.copy(this.feet[this.attackSide]);
+    this.setMood(mood);
+  }
+
+  private beginStep() {
+    this.stepFoot = this.stepFoot ? 0 : 1;
+    this.stepFrom.copy(this.feet[this.stepFoot]);
+    const other = this.feet[this.stepFoot ? 0 : 1];
+    const stride = T.giant.stride * (1 - 0.22 * this.legsBroken);
+    this.stepTo.set(this.stepFoot ? T.giant.stance : -T.giant.stance, 0, other.z + stride);
+    this.clock = 0;
+    this.landed = false;
+  }
+
+  private impact(kind: "step" | "stomp" | "slam", at: Vector3) {
+    this.landed = true;
+    this.events.push({ type: "impact", kind, at: at.clone().setY(0) });
+  }
+
+  private restHands(blend: number) {
+    const swing = (this.feet[0].z - this.feet[1].z) * 0.45;
+    for (const i of [0, 1] as const) {
+      v.set(i ? 37 : -37, 13, 15 + (i ? swing : -swing));
+      this.toField(v);
+      this.handGoal[i].lerp(v, blend);
+    }
+  }
+
+  private toField(p: Vector3) {
+    p.x += this.body.x;
+    p.z += this.body.z;
+    return p;
+  }
+
+  step(dt: number) {
+    for (const p of this.parts) p.remember();
+    for (const p of this.plates) p.box.remember();
+    this.events = [];
+    this.clock += dt;
+    const t = this.clock;
+    const G = T.giant;
+    let drop = 2;
+    let pitch = 0.1;
+    let roll = 0;
+    let twist = 0;
+    let quick = 3.2;
+    let handSpeed = 3.4;
+    const slow = this.plates[4 + this.attackSide].broken ? 1.45 : 1;
+    const s = this.attackSide ? 1 : -1;
+
+    this.restHands(1);
+    switch (this.mood) {
+      case "walk": {
+        const k = smooth(t / G.swing);
+        const f = this.feet[this.stepFoot];
+        f.lerpVectors(this.stepFrom, this.stepTo, k);
+        f.y = Math.sin(Math.PI * Math.min(1, t / G.swing)) * G.lift;
+        roll = (this.stepFoot ? 1 : -1) * 0.05 * Math.sin(Math.PI * Math.min(1, t / G.swing));
+        if (t >= G.swing && !this.landed) {
+          f.y = 0;
+          this.impact("step", f);
+          this.stepsLeft--;
+        }
+        if (t >= G.swing + G.settle && this.stepsLeft > 0) this.beginStep();
+        // Nothing to attack: the world would normally choose here, so keep walking.
+        if (t >= G.swing + G.settle + 0.6) {
+          this.stepsLeft = 1;
+          this.beginStep();
+        }
+        if (this.body.z >= T.field.town) this.setMood("arrived");
+        break;
+      }
+      case "stomp": {
+        const f = this.feet[this.attackSide];
+        const up = smooth(t / 1.25);
+        const down = smooth((t - 1.5) / 0.24);
+        f.y = 25 * up * (1 - down);
+        roll = -s * 0.13 * up * (1 - down);
+        if (down >= 1 && !this.landed) this.impact("stomp", f);
+        if (t > 3) this.setMood("walk");
+        break;
+      }
+      case "slam": {
+        const up = smooth(t / (1.35 * slow));
+        const t2 = t - 1.55 * slow;
+        const down = smooth(t2 / 0.3);
+        const back = smooth((t2 - 3.4) / 1.3);
+        const held = down * (1 - back);
+        drop = 2 + 19 * held;
+        pitch = 0.1 - 0.16 * up * (1 - down) + 0.36 * held;
+        twist = -s * 0.2 * held;
+        quick = t2 > 0 ? 9 : 3.2;
+        handSpeed = t2 > 0 && back <= 0 ? 15 : 4;
+        const g = this.handGoal[this.attackSide];
+        if (t2 < 0) g.lerp(this.toField(v.set(s * 40, 106, 34)), up);
+        else if (back < 1) g.lerp(v.copy(this.aim).setY(3.5), 1 - back);
+        if (t2 > 0.34 && !this.landed) this.impact("slam", this.hands[this.attackSide]);
+        if (back >= 1) this.setMood("walk");
+        break;
+      }
+      case "sweep": {
+        const ready = smooth(t / (1.3 * slow));
+        const swing = smooth((t - 1.5 * slow) / 1.25);
+        const back = smooth((t - 1.5 * slow - 1.5) / 1.1);
+        drop = 2 + 19 * ready * (1 - back);
+        pitch = 0.1 + 0.33 * ready * (1 - back);
+        twist = s * (0.5 - swing) * ready * (1 - back);
+        const a = s * (1.25 - 2.5 * swing);
+        const g = this.handGoal[this.attackSide];
+        g.lerp(this.toField(v.set(Math.sin(a) * 52, 4, 12 + Math.cos(a) * 50)), ready * (1 - back));
+        handSpeed = 10;
+        quick = 5;
+        if (back >= 1) this.setMood("walk");
+        break;
+      }
+      case "shake": {
+        const warn = t < G.shakeWarn;
+        const power = warn ? 0 : Math.sin((Math.PI * (t - G.shakeWarn)) / G.shake);
+        pitch = warn ? -0.12 : 0.1 + Math.sin(t * 5.2) * 0.16 * power;
+        roll = Math.sin(t * 3.7) * 0.16 * power;
+        twist = Math.sin(t * 4.3) * 0.3 * power;
+        quick = 9;
+        if (t > G.shakeWarn + G.shake) this.setMood("walk");
+        break;
+      }
+      case "kneel":
+      case "rest":
+      case "open": {
+        const time = this.mood === "kneel" ? G.kneel : this.mood === "rest" ? G.rest : 1e9;
+        const down = smooth(t / 1.1) * (1 - smooth((t - time + 1.6) / 1.6));
+        // It claws at the ground while it is down. That motion is what tears the chest plate.
+        const heave = this.mood === "open" ? 0 : Math.sin(t * 1.9) * down;
+        drop = 2 + 30 * down + heave * 2.5;
+        pitch = 0.1 + 0.2 * down + heave * 0.09;
+        roll = heave * 0.05;
+        for (const i of [0, 1] as const)
+          this.handGoal[i].lerp(this.toField(v.set(i ? 33 : -33, 3.5, 48)), down);
+        quick = 5;
+        handSpeed = 7;
+        if (t > 0.9 && !this.landed) this.impact("slam", this.hands[0]);
+        if (t > time) this.setMood("walk");
+        break;
+      }
+      case "blind": {
+        pitch = -0.1 + Math.sin(t * 2.2) * 0.07;
+        twist = Math.sin(t * 1.7) * 0.2;
+        for (const i of [0, 1] as const)
+          this.handGoal[i].copy(this.toField(v.set(i ? 16 : -16, 86, 40)));
+        if (t > G.blind) this.setMood("walk");
+        break;
+      }
+      case "arrived":
+        break;
+    }
+
+    const k = 1 - Math.exp(-quick * dt);
+    this.drop += (drop - this.drop) * k;
+    this.pitch += (pitch - this.pitch) * k;
+    this.roll += (roll - this.roll) * k;
+    this.twist += (twist - this.twist) * k;
+    const bodyK = 1 - Math.exp(-2.2 * dt);
+    this.body.x += ((this.feet[0].x + this.feet[1].x) / 2 - this.body.x) * bodyK;
+    this.body.z += ((this.feet[0].z + this.feet[1].z) / 2 - this.body.z) * bodyK;
+    this.body.y = T.giant.hip - this.drop;
+    const handK = 1 - Math.exp(-handSpeed * dt);
+    for (const i of [0, 1] as const) this.hands[i].lerp(this.handGoal[i], handK);
+    this.solve();
+  }
+
+  /** Place every box from the body, the feet and the hands. */
+  private solve() {
+    if (this.hands[0].lengthSq() === 0)
+      for (const i of [0, 1] as const) this.hands[i].copy(this.handGoal[i]);
+    q.setFromEuler(e.set(this.pitch, this.twist, this.roll, "YXZ"));
+    const place = (box: Box, x: number, y: number, z: number, tilt = 0) => {
+      box.pos.set(x, y, z).applyQuaternion(q).add(this.body);
+      box.quat.copy(q);
+      if (tilt) box.quat.multiply(tiltQ.setFromAxisAngle(X, tilt));
+    };
+    place(this.torso, 0, 14, 6);
+    place(this.ridge, 0, 24, -22, -0.3);
+    place(this.head, 0, 21, 31, 0.1);
+    for (const i of [0, 1] as const) {
+      const sx = i ? 1 : -1;
+      hip
+        .set(sx * 13, 2, 0)
+        .applyQuaternion(q)
+        .add(this.body);
+      const ankle = v.copy(this.feet[i]);
+      ankle.y += 6;
+      joint(hip, ankle, 30, 28, FRONT, knee);
+      this.thigh[i].setBone(hip, knee, FRONT);
+      this.shin[i].setBone(knee, ankle, FRONT);
+      this.foot[i].pos.copy(this.feet[i]);
+      this.foot[i].pos.y += 4;
+      this.foot[i].pos.z += 3;
+      this.foot[i].quat.identity();
+
+      const shoulder = hip
+        .set(sx * 28, 25, 6)
+        .applyQuaternion(q)
+        .add(this.body);
+      const wrist = ankle.copy(this.hands[i]);
+      const far = wrist.distanceTo(shoulder);
+      if (far > 83)
+        wrist
+          .sub(shoulder)
+          .multiplyScalar(83 / far)
+          .add(shoulder);
+      joint(shoulder, wrist, 42, 42, ELBOW_BEND, knee);
+      this.upper[i].setBone(shoulder, knee, FRONT);
+      this.fore[i].setBone(knee, wrist, FRONT);
+      this.hand[i].pos.copy(wrist);
+      this.hand[i].pos.z += 5;
+      this.hand[i].quat.identity();
+    }
+    for (const p of this.plates) p.follow();
+  }
+}
+const X = new Vector3(1, 0, 0);
+const tiltQ = new Quaternion();

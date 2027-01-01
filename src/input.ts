@@ -1,0 +1,80 @@
+import type { Vector3 } from "three";
+import { type Input, idle } from "./sim/fighter";
+
+/** Keyboard, mouse and controller. Turns them into what the sim understands. */
+export class Controls {
+  yaw = Math.PI;
+  pitch = -0.08;
+  locked = false;
+  /** False while the menu is open. Stays true when a browser refuses to capture the mouse. */
+  active = false;
+  private readonly keys = new Set<string>();
+  private readonly buttons = new Set<number>();
+
+  constructor(private readonly target: HTMLElement) {
+    window.addEventListener("keydown", (e) => {
+      if (e.code === "Space" && this.active) e.preventDefault();
+      this.keys.add(e.code);
+    });
+    window.addEventListener("keyup", (e) => this.keys.delete(e.code));
+    window.addEventListener("mousedown", (e) => this.active && this.buttons.add(e.button));
+    window.addEventListener("mouseup", (e) => this.buttons.delete(e.button));
+    window.addEventListener("contextmenu", (e) => e.preventDefault());
+    window.addEventListener("blur", () => this.clear());
+    window.addEventListener("mousemove", (e) => {
+      if (this.active) this.turn(e.movementX * 0.0022, e.movementY * 0.0022);
+    });
+    document.addEventListener("pointerlockchange", () => {
+      this.locked = document.pointerLockElement === target;
+      if (!this.locked) {
+        this.active = false;
+        this.clear();
+      }
+    });
+  }
+
+  lock() {
+    this.active = true;
+    // When a browser refuses, the game still plays: the mouse then works until the window edge.
+    Promise.resolve(this.target.requestPointerLock()).catch(() => {});
+  }
+  private clear() {
+    this.keys.clear();
+    this.buttons.clear();
+  }
+  private turn(x: number, y: number) {
+    this.yaw -= x;
+    this.pitch = Math.min(1.35, Math.max(-1.1, this.pitch - y));
+  }
+  look(out: Vector3) {
+    const c = Math.cos(this.pitch);
+    return out.set(Math.sin(this.yaw) * c, Math.sin(this.pitch), Math.cos(this.yaw) * c);
+  }
+
+  read(dt: number): Input {
+    const input = idle();
+    const key = (...codes: string[]) => codes.some((c) => this.keys.has(c));
+    input.x = Number(key("KeyD", "ArrowRight")) - Number(key("KeyA", "ArrowLeft"));
+    input.y = Number(key("KeyW", "ArrowUp")) - Number(key("KeyS", "ArrowDown"));
+    input.hook = this.buttons.has(2) || key("KeyE");
+    input.strike = this.buttons.has(0);
+    input.dodge = key("Space");
+    input.brace = key("ShiftLeft", "ShiftRight");
+    input.call = key("KeyQ");
+    const pad = navigator.getGamepads?.().find((p) => p?.mapping === "standard");
+    if (pad) {
+      const dead = (v: number) => (Math.abs(v) < 0.16 ? 0 : v);
+      input.x = Math.max(-1, Math.min(1, input.x + dead(pad.axes[0])));
+      input.y = Math.max(-1, Math.min(1, input.y - dead(pad.axes[1])));
+      this.turn(dead(pad.axes[2]) * 2.8 * dt, dead(pad.axes[3]) * 2.1 * dt);
+      const on = (i: number) => pad.buttons[i]?.pressed ?? false;
+      input.hook ||= on(7);
+      input.strike ||= on(2);
+      input.dodge ||= on(0);
+      input.brace ||= on(6);
+      input.call ||= on(3);
+    }
+    this.look(input.look);
+    return input;
+  }
+}
