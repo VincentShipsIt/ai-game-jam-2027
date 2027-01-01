@@ -11,7 +11,11 @@ docker run -d --name gateway --network rehearsal -p 443:443 \
   -v /etc/caddy/Caddyfile:/etc/caddy/Caddyfile:ro caddy:2-alpine >/dev/null
 
 put() { bash host.sh "$1" "file://$2" "$(sha256sum "$2" | cut -d ' ' -f 1)" gateway "${3:-$site}"; }
-ask() { curl -fsSk --retry 10 --retry-all-errors --retry-delay 1 --resolve "$1:443:127.0.0.1" "https://$1$2"; }
+ask() {
+  local host="$1" path="$2"
+  shift 2
+  curl -fsSk --retry 10 --retry-all-errors --retry-delay 1 --resolve "$host:443:127.0.0.1" "$@" "https://$host$path"
+}
 must() { [[ "$2" == *"$3"* ]] && echo "ok: $1" || { echo "FAILED: $1 (got: $2)" >&2; exit 1; }; }
 running() { docker inspect -f '{{.Config.Image}} {{.State.Running}}' goliath-falls-town; }
 
