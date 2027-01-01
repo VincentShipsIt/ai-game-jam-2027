@@ -1,9 +1,11 @@
 import {
+  CanvasTexture,
   DoubleSide,
   Group,
   InstancedMesh,
   type Material,
   MeshBasicMaterial,
+  type MeshStandardMaterial,
   Object3D,
 } from "three";
 import { random } from "../../sim/boxes";
@@ -49,20 +51,76 @@ function barrel(skin: Material, rump: boolean) {
         [28, 0, 0],
       ];
   s.grid(
-    48,
+    32,
     stations.length - 1,
     (u, v, i, j) => {
       const [z, w, h] = stations[j],
         a = tau * u;
-      const r = 1 + 0.013 * Math.sin(13 * a + v * 7) + (i % 48 ? rand() - 0.5 : 0) * 0.024;
+      const r = 1 + 0.013 * Math.sin(13 * a + v * 7) + (i % 32 ? rand() - 0.5 : 0) * 0.024;
       return [
         [Math.sin(a) * w * r, Math.min(h, Math.cos(a) * h * r), z],
         "#42383a",
-        0.6 + 0.57 * rand(),
+        (0.47 + 0.56 * rand()) * (0.66 + 0.32 * Math.cos(a)),
       ];
     },
     9,
   );
+
+  if (rump) {
+    // Worn belly hoops disappear into the edges of the rain cape.
+    for (const z of [-14, -6, 3, 12]) {
+      const r = z === -14 ? 0.93 : 1;
+      s.grid(18, 5, (u, _v, _i, j) => {
+        const angle = Math.PI * (0.39 + u * 1.22);
+        const offset = [-0.42, 0.38, 0.73, 0.7, 0.38, -0.44][j];
+        return [
+          [
+            (17 * r + offset) * Math.sin(angle),
+            (15 * r + offset) * Math.cos(angle),
+            z + [-1.81, -1.45, -1.24, 0.94, 1.12, 1.46][j],
+          ],
+          j === 2 || j === 4 ? brass : j === 3 ? "#63574b" : soot,
+          0.72 + 0.38 * rand(),
+        ];
+      });
+    }
+  } else {
+    for (const side of sides) {
+      // Service lines join the inspection lamps underneath the pressure bands.
+      for (let j = 0; j < 3; j++) {
+        const z = j * 14 - 21;
+        const x = side * 14.2;
+        for (const offset of [0, 1.37]) {
+          s.grid(4, 8, (u, v) => [
+            [
+              x + side * (0.22 * Math.sin(tau * u) + offset * 0.51),
+              -12.4 - (6.4 - offset) * Math.sin(Math.PI * v) + 0.23 * Math.cos(tau * u),
+              z + 14 * v,
+            ],
+            offset ? "#96703d" : "#57463f",
+          ]);
+        }
+        s.sweep(
+          steel,
+          [
+            [x, -11.9, z, 0.81],
+            [x, -14.5, z, 0.88],
+            [x, -15.08, z, 0.53],
+          ],
+          6,
+        );
+        for (const y of [-15.05, -16.43])
+          s.loft(
+            brass,
+            [
+              [y - 0.22, 0.77, 0.77, x, z],
+              [y + 0.22, 0.91, 0.91, x, z],
+            ],
+            6,
+          );
+      }
+    }
+  }
   return s.mesh(skin);
 }
 
@@ -87,7 +145,7 @@ export function lung(skin: Material) {
     [4.6, -1.8, soot],
   ];
   ribs.grid(
-    32,
+    24,
     section.length - 1,
     (u, _v, _i, j) => {
       const [z, r, c] = section[j],
@@ -95,7 +153,9 @@ export function lung(skin: Material) {
       return [
         [Math.sin(a) * (20 + r), Math.cos(a) * (19 + r), z],
         c,
-        0.85 + 0.21 * Math.sin(a * 7 + j),
+        (0.8 + 0.18 * Math.sin(a * 7 + j)) *
+          (0.8 + 0.35 * Math.cos(a)) *
+          (j === 0 || j === 11 ? 0.17 : 1),
       ];
     },
     10,
@@ -111,7 +171,7 @@ export function lung(skin: Material) {
       const first = piston.vertexCount;
       const x = side * 20.8;
       piston.loft(
-        "#78706a",
+        "#857156",
         [
           [1, 1, 1, x, z],
           [10, 1, 1, x, z],
@@ -131,7 +191,7 @@ export function lung(skin: Material) {
             [y + 0.82, r, r, x, z],
             [y + 1, r - 0.33, r - 0.33, x, z],
           ],
-          16,
+          10,
         );
         piston.loft(
           brass,
@@ -139,17 +199,40 @@ export function lung(skin: Material) {
             [y + 0.4, r + 0.05, r + 0.05, x, z],
             [y + 0.66, r + 0.05, r + 0.05, x, z],
           ],
-          16,
+          10,
         );
       }
+      piston.loft(
+        "#62402a",
+        [
+          [10.42, 2.38, 2.38, x, z],
+          [10.78, 2.41, 2.41, x, z],
+          [11.74, 2.21, 2.21, x, z],
+        ],
+        10,
+      );
       piston.tilt(first, x, 1, side * 0.49);
-      heat.oval("#ffb037", [side * 16.96, 10.37, z], 2.05, 2.13, 2.09, 12);
+      heat.oval("#ffa62d", [side * 16.88, 10.52, z], 1.99, 1.9, 2.12, 9);
+    }
+  const lamps = new Sculpt();
+  for (const side of sides)
+    for (const z of [-21, -7, 7]) {
+      const x = side * 14.2;
+      lamps.loft(
+        "#ffb241",
+        [
+          [-16.41, 0.58, 0.58, x, z],
+          [-15, 0.57, 0.57, x, z],
+        ],
+        6,
+      );
     }
   const pumps = piston.mesh(skin),
     light = heat.mesh(new MeshBasicMaterial({ vertexColors: true }));
-  light.castShadow = false;
+  const bulbs = lamps.mesh(light.material);
+  bulbs.castShadow = light.castShadow = false;
   pumps.castShadow = false;
-  group.add(pumps, light);
+  group.add(pumps, light, bulbs);
   return {
     group,
     rump: barrel(skin, true),
@@ -169,10 +252,32 @@ export function lung(skin: Material) {
   };
 }
 
+/** Map the whole casting in metres so a rust streak can cross several slats.
+ * The two caged lamps sit above the maintenance ledge. */
+export function shutterMetal(material: MeshStandardMaterial) {
+  const lamps = document.createElement("canvas");
+  lamps.width = lamps.height = 512;
+  const c = lamps.getContext("2d")!;
+  c.fillStyle = "black";
+  c.fillRect(0, 0, 512, 512);
+  for (const x of [70, 442]) {
+    const a = c.createRadialGradient(x, 41, 0, x, 41, 108);
+    a.addColorStop(0, "#ffbc5c");
+    a.addColorStop(0.12, "#c65f1a");
+    a.addColorStop(0.52, "#381801");
+    a.addColorStop(1, "#000000");
+    c.fillStyle = a;
+    c.fillRect(x - 108, 0, 216, 160);
+  }
+  material.emissiveMap = new CanvasTexture(lamps);
+  material.emissive.set(0xffffff);
+  return material;
+}
+
 const lit = new MeshBasicMaterial({ side: DoubleSide, vertexColors: true });
 /** Build both types of cover in front elevation. Turn the shutters onto the
  * sides when mounting them. The dark recess stays when the cover falls. */
-export function valve(reed: boolean) {
+export function valve(reed: boolean, metal: MeshStandardMaterial) {
   const group = new Group(),
     seat = new Group(),
     s = new Sculpt(),
@@ -196,7 +301,7 @@ export function valve(reed: boolean) {
     [-0.49, 0, soot],
   ];
   recess.grid(
-    32,
+    24,
     casting.length - 1,
     (u, _v, _i, j) => {
       const [z, r, c] = casting[j],
@@ -209,7 +314,7 @@ export function valve(reed: boolean) {
   if (!reed) {
     for (let i = -3; i <= 3; i++) {
       const y = i * 2.39;
-      recess.grid(12, 4, (u, v) => [
+      recess.grid(1, 4, (u, v) => [
         [
           (u - 0.5) * (w * 1.93 - 0.18 * i * i),
           y + 0.38 * Math.sin(tau * v),
@@ -278,18 +383,34 @@ export function valve(reed: boolean) {
         [3.8, 0.49, "#254641"],
       ];
       s.grid(
-        14,
+        10,
         slat.length - 1,
-        (u, _v, _i, j) => {
+        (u, _v, i, j) => {
           const [dy, z, c] = slat[j];
           return [
-            [(2 * u - 1) * 10.68, y + dy + 0.91 * Math.abs(2 * u - 1) ** 2, z],
+            [
+              (2 * u - 1) * 10.68,
+              y + dy + 0.91 * Math.abs(2 * u - 1) ** 2,
+              z - ((k * 13 + i * 7) % 17 === 3 ? 0.35 : 0),
+            ],
             c,
-            0.63 + 0.61 * rand(),
+            (0.57 + 0.61 * rand()) * (j === 5 ? 0.57 : 1),
           ];
         },
         3,
       );
+    }
+    // Thick tread at box height with a dark return and two ladder rails.
+    block(s, steel, 0, 9.52, 0, 21.82, 0.96, 3);
+    block(s, lip, 0, 9.76, 1.52, 21.78, 0.38, 0.14);
+    for (const side of sides) {
+      const x = side * 8;
+      block(s, soot, x, 8.48, 1.88, 0.97, 1.92, 0.83);
+      block(s, lip, x, 8.48, 2.35, 0.59, 1.07, 0.23);
+      for (const y of [7.77, 9.21]) block(s, brass, x, y, 2.16, 1.21, 0.25, 1.08);
+      for (const dx of [-0.85, 0.85]) block(s, steel, x + dx, 0.3, 1.65, 0.18, 13.3, 0.34);
+      for (let j = 0; j < 10; j++)
+        block(s, j % 3 ? brass : lip, x, 6.37 - j * 1.36, 1.85, 1.86, 0.15, 0.21);
     }
     // Salt worn through to the brass along the exposed lips.
     for (let i = 0; i < 64; i++) {
@@ -306,7 +427,7 @@ export function valve(reed: boolean) {
       });
     }
     for (const side of sides) {
-      s.grid(4, 10, (u, v) => [
+      s.grid(4, 2, (u, v) => [
         [
           side * (9.85 + 0.48 * Math.sin(tau * u)),
           (v - 0.5) * 19.98,
@@ -314,11 +435,19 @@ export function valve(reed: boolean) {
         ],
         brass,
       ]);
-      for (let j = -2; j <= 2; j++) s.oval(lip, [side * 9.85, j * 3.93, 1.69], 0.33, 0.33, 0.26, 5);
+      for (let j = -2; j <= 2; j++)
+        s.grid(5, 1, (u, v) => [
+          [
+            side * 9.85 + 0.33 * v * Math.sin(tau * u),
+            j * 3.93 + 0.33 * v * Math.cos(tau * u),
+            1.96 - 0.31 * v,
+          ],
+          lip,
+        ]);
     }
   }
   // A cast lifting ring and two stops give the hook a clear seat.
-  s.grid(20, 6, (u, v) => {
+  s.grid(20, 5, (u, v) => {
     const a = tau * u,
       r = 2.77 + 0.42 * Math.cos(tau * v);
     return [
@@ -346,8 +475,12 @@ export function valve(reed: boolean) {
   const housing = recess.mesh(paint());
   housing.castShadow = false;
   seat.add(housing, light);
-  const cover = s.mesh(paint());
+  const cover = s.mesh(reed ? paint() : metal);
   if (!reed) {
+    const { position, uv } = cover.geometry.attributes;
+    for (let i = 0; i < position.count; i++) {
+      uv.setXY(i, 0.5 + position.getX(i) / 22, 0.5 + position.getY(i) / 20);
+    }
     for (const mesh of [cover, cracks, light, housing]) {
       const pos = mesh.geometry.attributes.position;
       for (let i = 0; i < pos.count; i++) {
@@ -355,9 +488,9 @@ export function valve(reed: boolean) {
           y = pos.getY(i) / h;
         pos.setXYZ(
           i,
-          w * x * (1 - 0.12 * y * y + 0.07 * y),
-          h * y * (1 - 0.12 * x ** 4),
-          pos.getZ(i) - 0.94 * x * x - 1.42 * y * y,
+          w * x * (1 - 0.049 * y * y + 0.022 * y),
+          h * y * (1 - 0.046 * x ** 4 * (1 - Math.max(0, y))),
+          pos.getZ(i) - 0.51 * x * x - 0.48 * y * y,
         );
       }
     }

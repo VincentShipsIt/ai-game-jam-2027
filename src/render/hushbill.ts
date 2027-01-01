@@ -2,17 +2,20 @@ import { type Object3D, type Scene, Vector3 } from "three";
 import type { Box } from "../sim/boxes";
 import type { Plate } from "../sim/giant";
 import type { Hushbill } from "../sim/hushbill";
-import { lung, valve } from "./look/bellows";
+import { lung, shutterMetal, valve } from "./look/bellows";
+import { weathered } from "./look/hushbill-paint";
 import { rainCape, station } from "./look/pumping-station";
 import { mandible, mask, sails } from "./look/split-bill";
 import { reflect } from "./look/tide";
-import { plumage, roots, stilt, swan } from "./look/wader";
+import { roots, stilt, swan } from "./look/wader";
 
 type Valve = ReturnType<typeof valve>;
 
 export class HushbillLook {
-  private readonly skin = plumage();
-  private readonly face = mask(this.skin);
+  private readonly skin = weathered("scale");
+  private readonly horn = weathered("horn");
+  private readonly metal = shutterMetal(weathered("shutter"));
+  private readonly face = mask(this.horn);
   private readonly lining = sails(this.skin);
   private readonly neck;
   private readonly body = lung(this.skin);
@@ -31,8 +34,8 @@ export class HushbillLook {
     this.face.group.add(this.lining.fan);
     this.parts.push(
       [g.head, this.face.group],
-      [g.bill, mandible(this.skin, true)],
-      [g.jaw, mandible(this.skin, false)],
+      [g.bill, mandible(this.horn, true)],
+      [g.jaw, mandible(this.horn, false)],
       [g.torso, this.body.group],
       [g.rump, this.body.rump],
       [g.cape, this.cape.group],
@@ -52,7 +55,7 @@ export class HushbillLook {
       scene.add(mesh);
     }
     for (const p of g.plates) {
-      const cover = valve(p === g.reed);
+      const cover = valve(p === g.reed, this.metal);
       cover.seat.position.copy(p.local);
       cover.seat.rotation.y = p === g.reed ? 0 : p.side ? Math.PI / 2 : -Math.PI / 2;
       this.body.group.add(cover.seat);
@@ -86,8 +89,9 @@ export class HushbillLook {
     this.neck.draw();
     this.lining.open(g.gape);
     this.face.light.visible = !dead;
-    this.face.light.material.color.setScalar(g.lying ? 0.44 : 1.55);
+    this.face.light.material.color.setScalar(g.lying ? 0.44 : 1.16);
     this.body.draw(g.air, dead);
+    this.metal.emissiveIntensity = dead ? 0 : 0.29;
     this.town.draw(time, dead);
     this.cape.draw(time);
 
