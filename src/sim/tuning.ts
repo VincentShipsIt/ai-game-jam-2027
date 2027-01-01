@@ -251,6 +251,8 @@ export const T = {
       armour: 0.25,
       tearPerMetre: 2.1,
     },
+    /** How much higher than a normal step a stone may be to get onto it, and how fast. Metres. */
+    step: { height: 1.7, rise: 18 },
     /** The giant tries to get up, and its whole inside leans over. */
     sway: { every: 15, warn: 1.6, time: 3.4, push: 17, lean: 0.24 },
     heart: { reach: 11, cuts: 3, spare: 2.6 },

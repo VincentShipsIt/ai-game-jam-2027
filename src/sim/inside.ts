@@ -312,6 +312,19 @@ export class Inside {
     return top;
   }
 
+  /**
+   * Where the feet are after this step. A raised stone here, or `ahead` where they go, lifts
+   * them onto it: quickly, but not at once.
+   */
+  private footing(p: Vector3, dt: number, ahead?: Vector3) {
+    const { height, rise } = T.inside.step;
+    let top = this.floorAt(p.x, p.z, p.y + height);
+    const speed = ahead ? Math.hypot(ahead.x, ahead.z) : 0;
+    if (ahead && speed > 1)
+      top = Math.max(top, this.floorAt(p.x + ahead.x / speed, p.z + ahead.z / speed, p.y + height));
+    return top > p.y ? Math.min(top, p.y + rise * dt) : this.floorAt(p.x, p.z, p.y);
+  }
+
   /** What a hook or a blade pointed along `dir` would reach. */
   aimAt(
     from: Vector3,
@@ -527,7 +540,7 @@ export class Inside {
       if (Math.hypot(f.vel.x, f.vel.z) > 1) f.facing = Math.atan2(f.vel.x, f.vel.z);
       f.pos.addScaledVector(f.vel, dt);
       if (!input.brace) f.pos.x += this.slide * dt;
-      const floor = this.floorAt(f.pos.x, f.pos.z, f.pos.y);
+      const floor = this.footing(f.pos, dt, f.vel);
       const speed = Math.hypot(f.vel.x, f.vel.z);
       if (speed > F.quiet + 1 && floor === this.salt?.top)
         this.salt.press(f.pos.x, f.pos.z, speed * T.inside.salt.run * dt);
@@ -775,7 +788,7 @@ export class Inside {
     if (d > h.length + 1) f.pos.addScaledVector(n, Math.min(d - h.length, 22 * dt));
     if (d < h.length) h.length = Math.max(5, d);
     if (!input.brace) f.pos.x += this.slide * dt;
-    const floor = this.floorAt(f.pos.x, f.pos.z, f.pos.y);
+    const floor = this.footing(f.pos, dt);
     if (floor < f.pos.y - 0.9) {
       f.release();
       f.state = "air";
@@ -1025,7 +1038,12 @@ export class Inside {
     }
     s.pos.x = a.x;
     s.pos.z = a.z;
-    if (s.pos.y > ground + 0.01 || s.vel.y > 0) {
+    // Off balance they go where they are thrown, so only those on their feet step up.
+    const up = free ? ground : this.footing(s.pos, dt);
+    if (up > s.pos.y && s.vel.y <= 0) {
+      s.pos.y = up;
+      s.vel.y = 0;
+    } else if (s.pos.y > ground + 0.01 || s.vel.y > 0) {
       s.vel.y -= T.fighter.gravity * dt;
       s.pos.y = Math.max(ground, s.pos.y + s.vel.y * dt);
       if (s.pos.y <= ground) {
