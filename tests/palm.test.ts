@@ -11,8 +11,8 @@ test("both hand backs carry a hunter at the exact height of the climbable box", 
     const mesh = palm(hand.half, material, i ? 1 : -1);
     mesh.geometry.computeBoundingBox();
     expect(mesh.geometry.boundingBox?.max.y).toBe(hand.half.y);
-    for (const z of [-10.99, -8, -4, 0, 3, 5, 7])
-      for (const x of [-7, -5, -2.7, 0, 2.7, 5, 7]) {
+    for (const z of [-hand.half.z + 0.01, -10, -5, 0, 5, 7, 9])
+      for (const x of [-11, -8, -4, 0, 4, 8, 11]) {
         ray.set(new Vector3(x, 10, z), new Vector3(0, -1, 0));
         const [hit] = ray.intersectObject(mesh);
         expect(hit?.point.y).toBeCloseTo(hand.half.y, 5);
@@ -41,5 +41,25 @@ test("the forearm leaves room for a rider who boards at the rear edge after a sl
       const ray = new Raycaster(feet, new Vector3(0, 1, 0), 0, 3);
       expect(ray.intersectObject(mesh)).toHaveLength(0);
     }
+  }
+});
+
+test("each of the three finger pads fills the end of the hand with a recess on either side", () => {
+  const material = new MeshBasicMaterial({ side: DoubleSide });
+  for (const [i, hand] of new Giant().hand.entries()) {
+    const h = hand.half;
+    const mesh = palm(h, material, i ? 1 : -1);
+    const reach = (x: number) => {
+      const ray = new Raycaster(new Vector3(x, 0, 2 * h.z), new Vector3(0, 0, -1));
+      return ray.intersectObject(mesh, false)[0]?.point.z ?? -h.z;
+    };
+    const radius = h.x / 3;
+    for (const finger of [-1, 0, 1]) {
+      const center = 2 * finger * radius;
+      for (const offset of [-0.5, 0, 0.5]) {
+        expect(reach(center + offset * radius)).toBeGreaterThan(0.8 * h.z);
+      }
+    }
+    for (const x of [-radius, radius]) expect(reach(x)).toBeLessThan(0.4 * h.z);
   }
 });
