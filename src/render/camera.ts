@@ -19,11 +19,16 @@ export function bestLook(me: Fighter, out: Vector3): Vector3 | null {
   return out.negate().applyAxisAngle(UP, 0.2).setY(0.16).normalize();
 }
 
+/** What the camera must not enter. The battle outside and the hall inside both offer this. */
+export type Solid = Pick<World, "aimAt" | "touching">;
+
 /** Follows the player from behind and stays out of the giant. */
 export class ChaseCamera {
   readonly lens = new PerspectiveCamera(62, 1, 0.3, 2600);
   private readonly eyeAt = new Vector3();
   private want = 7;
+  /** Sideways roll, for when the ground leans. */
+  roll = 0;
   /** What is really used: it moves in at once and eases back out, so the view does not jump. */
   private distance = 7;
   private shake = 0;
@@ -32,7 +37,7 @@ export class ChaseCamera {
     this.shake = Math.min(max, this.shake + amount);
   }
 
-  follow(world: World, me: Fighter, look: Vector3, dt: number) {
+  follow(world: Solid, me: Fighter, look: Vector3, dt: number) {
     const lens = this.lens;
     const hanging = me.state === "tether" && me.hook?.hanging;
     const far = hanging
@@ -74,6 +79,6 @@ export class ChaseCamera {
     lens.position.x += (Math.random() - 0.5) * s;
     lens.position.y += (Math.random() - 0.5) * s;
     lens.lookAt(w.copy(want).addScaledVector(look, 60));
-    lens.rotateZ((Math.random() - 0.5) * s * 0.03);
+    lens.rotateZ(this.roll + (Math.random() - 0.5) * s * 0.03);
   }
 }

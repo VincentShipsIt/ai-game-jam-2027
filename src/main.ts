@@ -2,9 +2,12 @@ import { Vector3 } from "three";
 import { Controls } from "./input";
 import { Sound } from "./render/audio";
 import { bestLook } from "./render/camera";
+import { InsideView } from "./render/inside";
 import { View } from "./render/scene";
 import { createBot } from "./sim/bot";
-import type { Input } from "./sim/fighter";
+import type { Fighter, Input } from "./sim/fighter";
+import { HEART, Inside } from "./sim/inside";
+import { createInsideBot } from "./sim/inside-bot";
 import { T } from "./sim/tuning";
 import { eye, World } from "./sim/world";
 
@@ -15,11 +18,16 @@ const watching = query.has("bot");
 const seed = Number(query.get("seed")) || (Math.random() * 1e9) | 0;
 
 const world = new World(seed);
-const me = world.join()!;
+const outside = world.join()!;
+/** The hunter you control now. Going inside gives you a fresh one. */
+let me: Fighter = outside;
+let hall: Inside | null = null;
+let hallView: InsideView | null = null;
 const view = openView();
 const controls = new Controls($("view"));
 const sound = new Sound();
 const bot = createBot();
+const insideBot = createInsideBot(query.get("bot") === "spare" ? "spare" : "take");
 
 let started = watching;
 let time = 0;
@@ -27,6 +35,8 @@ let last = performance.now();
 let behind = 0;
 let freeze = 0;
 let flash = 0;
+/** Golden light that fills the screen when you pass through the wound. */
+let light = 0;
 let learned = 0;
 let ended = false;
 const look = new Vector3(0, 0, -1);
@@ -52,10 +62,11 @@ const scale = (id: string, k: number) => {
 
 /** Point the throw at what the crosshair covers, even though the camera sits behind the player. */
 function aimed(input: Input) {
-  const aim = world.aimAt(view.camera.position, input.look, T.hook.range + 12);
+  const camera = (hallView ?? view).camera;
+  const aim = (hall ?? world).aimAt(camera.position, input.look, T.hook.range + 12);
   const target = aim
     ? aim.point
-    : from.copy(view.camera.position).addScaledVector(input.look, T.hook.range);
+    : from.copy(camera.position).addScaledVector(input.look, T.hook.range);
   input.look = target.clone().sub(eye(me, new Vector3())).normalize();
   return input;
 }
@@ -107,10 +118,8 @@ function react() {
         sound.horn();
         break;
       case "won":
-        end(
-          "You are in",
-          "The chest is open. Inside waits the country that lives in it. That part is being built next.",
-        );
+        sound.rip();
+        enter();
         break;
       case "lost":
         end(
@@ -124,16 +133,173 @@ function react() {
   }
 }
 
+/** Through the wound: the battle outside stops and the country inside begins. */
+function enter() {
+  const standing = world.fighters.filter((f) => f.alive).length;
+  hall = new Inside(seed, 1, Math.max(1, standing + world.reserves));
+  hallView = new InsideView(view.renderer, hall);
+  me = hall.fighters[0];
+  controls.yaw = Math.PI;
+  controls.pitch = -0.1;
+  shown.set(0, 0, -1);
+  light = 1;
+  sound.inside();
+  $("town").hidden = true;
+  $("call").hidden = true;
+}
+
+function reactInside(hall: Inside, view: InsideView) {
+  for (const e of hall.events) {
+    if ("who" in e && e.who !== me.id) continue;
+    switch (e.type) {
+      case "strike":
+        view.strike(e.at, e.hit, e.heavy);
+        sound.strike(e.hit);
+        if (e.hit) freeze = e.heavy ? 0.07 : 0.03;
+        break;
+      case "haul":
+        view.haul(e.at, e.caught);
+        sound.haul(e.caught);
+        if (e.caught) freeze = 0.05;
+        break;
+      case "hook":
+        sound.hook(e.plate);
+        break;
+      case "miss":
+        sound.throwing();
+        break;
+      case "warn":
+        sound.warn(e.spirit.kind === "guardian");
+        break;
+      case "gone":
+        view.burst(e.at, 26);
+        sound.gone();
+        break;
+      case "rip":
+        view.burst(e.at, 34);
+        view.rumble(0.8);
+        sound.rip();
+        freeze = 0.1;
+        break;
+      case "snap":
+        sound.snap();
+        break;
+      case "hurt":
+        flash = Math.min(0.8, 0.3 + e.damage / 70);
+        sound.hurt();
+        break;
+      case "bloom":
+        sound.bloom();
+        break;
+      case "groan":
+        sound.roar();
+        view.rumble(0.45);
+        break;
+      case "sway":
+        view.rumble(0.6);
+        break;
+      case "land":
+        view.land(e.at);
+        sound.impact(0.7);
+        break;
+      case "kneel":
+        sound.bloom();
+        break;
+      case "cut":
+        sound.haul(true);
+        sound.roar();
+        light = 0.35;
+        view.rumble(0.8);
+        break;
+      case "end":
+        light = 0.8;
+        if (e.choice === "take") {
+          sound.rip();
+          end(
+            "The heart is yours",
+            "The mountain lies down where it stood. Nobody lives inside it now.",
+          );
+        } else {
+          sound.bloom();
+          end(
+            "You let it live",
+            "You leave its country as you found it. Behind you, the mountain turns back to the sea.",
+          );
+        }
+        break;
+      case "lost":
+        end("The company is gone", "Nobody is left to follow you in.");
+        break;
+    }
+  }
+}
+
+function hudInside(hall: Inside, view: InsideView) {
+  const plate = me.hook?.plate;
+  const pulling = me.state === "tether" && plate;
+  $("cable").hidden = !pulling;
+  if (pulling) cable(plate.tear / plate.toughness, "Its dance is tearing it");
+  const aim = hall.aimAt(view.camera.position, controls.look(from), T.hook.range);
+  const gold = aim && (aim.plate || aim.box.name === "bud");
+  $("cross").className = aim ? (gold ? "plate" : "stone") : "";
+  scale("health", me.health / 100);
+  $("company").textContent = `Company: ${hall.company}`;
+  const g = hall.guardian;
+  const inReach = Math.hypot(me.pos.x - HEART.x, me.pos.z - HEART.z) < T.inside.heart.reach;
+  const bud = hall.buds.some((b) => b.open && b.area === hall.area);
+  const met = hall.area === 2 && g.alive && g.mood !== "wait";
+  $("foe").hidden = !met;
+  if (met) scale("foe-health", g.health / g.full);
+  $("mercy").hidden = !(hall.choosing && inReach);
+  scale("mercy-bar", hall.mercy);
+  $("goal").textContent = hall.choosing
+    ? inReach
+      ? "Take the heart, or spare it"
+      : "It kneels. Go to the heart"
+    : hall.swayIn < T.inside.sway.warn
+      ? "It is trying to get up!"
+      : hall.area === 2
+        ? g.bare
+          ? "Its armour is gone. Strike!"
+          : "Tear off both shoulder plates of the guardian"
+        : bud
+          ? "The bud is open. Hook it"
+          : "Cross the country inside the giant";
+  $("hint").textContent =
+    me.state === "down"
+      ? "Another hunter follows you in"
+      : hall.swayIn < T.inside.sway.warn && !hall.choosing
+        ? "Hold Shift to plant your lance"
+        : hall.area === 2 && !hall.choosing && !g.bare && me.state !== "tether"
+          ? "Aim at a shoulder plate and hold right mouse"
+          : hall.area === 0 && hall.time < 9
+            ? "Left mouse to strike. Hook a defender to pull it close"
+            : hall.area === 0 && hall.time < 18
+              ? "When a mask glows, dodge with Space"
+              : "";
+}
+
+function cable(torn: number, tearing: string, useless = "") {
+  const now = !useless && me.taut > 0 && me.taut < T.hook.catchTime;
+  $("cable-text").textContent =
+    me.strain > 0.72
+      ? "Too tight: move toward it or let go"
+      : useless || (now ? "Now! Left mouse" : me.taut > 0 ? tearing : "Haul with left mouse");
+  $("cable").className = now ? "now" : "";
+  scale("tear", torn);
+  scale("strain", me.strain);
+}
+
 function end(title: string, lead: string) {
   ended = true;
   setTimeout(() => {
     started = false;
     document.exitPointerLock?.();
     $("title").textContent = title;
-    const minutes = Math.floor(world.time / 60);
-    const seconds = Math.floor(world.time % 60);
+    const total = world.time + (hall?.time ?? 0);
     const torn = world.giant.plates.filter((p) => p.broken).length;
-    $("lead").textContent = `${lead} ${torn} of 7 plates torn off in ${minutes} min ${seconds} s.`;
+    $("lead").textContent =
+      `${lead} ${torn} of 7 plates torn off. The hunt took ${Math.floor(total / 60)} min ${Math.floor(total % 60)} s.`;
     $("play").textContent = "Hunt again";
     $("menu").hidden = false;
     $("hud").hidden = true;
@@ -145,21 +311,14 @@ function hud() {
   const plate = me.hook?.plate;
   const pulling = me.state === "tether" && plate;
   $("cable").hidden = !pulling;
-  if (pulling) {
-    $("cable-text").textContent =
-      me.strain > 0.72
-        ? "Too tight: move toward it or let go"
-        : plate.kind === "chest" && !g.low && g.mood !== "shake"
-          ? "It only gives when the giant kneels or shakes"
-          : me.taut > 0 && me.taut < T.hook.catchTime
-            ? "Now! Left mouse"
-            : me.taut > 0
-              ? "Its step is tearing it"
-              : "Haul with left mouse";
-    $("cable").className = me.taut > 0 && me.taut < T.hook.catchTime ? "now" : "";
-    scale("tear", plate.tear / plate.toughness);
-    scale("strain", me.strain);
-  }
+  if (pulling)
+    cable(
+      plate.tear / plate.toughness,
+      "Its step is tearing it",
+      plate.kind === "chest" && !g.low && g.mood !== "shake"
+        ? "It only gives when the giant kneels or shakes"
+        : "",
+    );
   const aim = world.aimAt(view.camera.position, controls.look(from), T.hook.range);
   $("cross").className = aim ? (aim.plate ? "plate" : "stone") : "";
   scale("health", me.health / 100);
@@ -205,6 +364,31 @@ function hud() {
 /** `?manual` draws only when asked, for smooth recordings. */
 const manual = query.has("manual");
 
+/** Where the camera points while the computer plays inside. */
+function watchInside(hall: Inside, out: Vector3) {
+  const near = hall.spirits
+    .filter((s) => s.alive && s.area === hall.area)
+    .sort((a, b) => a.pos.distanceTo(me.pos) - b.pos.distanceTo(me.pos))[0];
+  const bud = hall.buds.find((b) => b.open && b.area === hall.area);
+  out.copy(hall.choosing ? HEART : (near?.box.pos ?? bud?.box.pos ?? HEART)).sub(me.pos);
+  if (!near && !hall.choosing && me.state === "air") out.set(0, -0.1, -1);
+  out.normalize();
+  if (near) out.setY(-0.14).normalize();
+}
+
+/** One step of whichever part of the hunt is being played. */
+function advance(computer: boolean) {
+  if (hall && hallView) {
+    hall.send(me.id, computer ? insideBot(hall, me) : aimed(controls.read(T.step)));
+    hall.step();
+    reactInside(hall, hallView);
+    return;
+  }
+  world.send(me.id, computer ? bot(world, me) : aimed(controls.read(T.step)));
+  world.step();
+  react();
+}
+
 function frame(now: number) {
   if (!manual) requestAnimationFrame(frame);
   const dt = Math.min(0.1, (now - last) / 1000);
@@ -215,17 +399,15 @@ function frame(now: number) {
     else behind += dt;
     while (behind >= T.step) {
       behind -= T.step;
-      const input = watching ? bot(world, me) : aimed(controls.read(T.step));
-      world.send(me.id, input);
-      world.step();
-      react();
+      advance(watching);
     }
     time += dt;
   } else time += dt * 0.25;
   if (watching) {
     // The camera eases toward what the bot looks at.
     const goal = from;
-    if (bestLook(me, goal)) goal.normalize();
+    if (hall) watchInside(hall, goal);
+    else if (bestLook(me, goal)) goal.normalize();
     else if (me.onGiant) goal.set(0.95, 0.12, -0.8);
     else goal.copy(world.giant.torso.pos).sub(me.pos).normalize();
     goal.y = Math.min(goal.y, 0.34);
@@ -236,8 +418,15 @@ function frame(now: number) {
     if (better) controls.guide(better, dt);
     controls.look(look);
   }
-  view.draw(world, me, look, dt, time);
-  if (!$("hud").hidden) hud();
+  if (hall && hallView) {
+    hallView.draw(hall, me, look, dt, time);
+    if (!$("hud").hidden) hudInside(hall, hallView);
+  } else {
+    view.draw(world, me, look, dt, time);
+    if (!$("hud").hidden) hud();
+  }
+  light = Math.max(0, light - dt * 0.55);
+  $("light").style.opacity = String(light);
   flash = Math.max(0, flash - dt * 1.4);
   $("flash").style.opacity = String(flash);
   sound.strain(me.state === "tether" ? me.strain : 0);
@@ -267,13 +456,22 @@ if (watching) {
 }
 // Lets the automatic check read the state of the fight.
 const skip = (seconds: number) => {
-  for (let i = 0; i < seconds * 60 && world.outcome === "fighting"; i++) {
-    world.send(me.id, bot(world, me));
-    world.step();
-    react();
-  }
+  for (let i = 0; i < seconds * 60 && !ended; i++) advance(true);
 };
+if (query.has("inside")) enter();
 Object.assign(window, {
-  hunt: { world, me, view, controls, skip, draw: (ms: number) => frame(last + ms) },
+  hunt: {
+    world,
+    view,
+    controls,
+    skip,
+    draw: (ms: number) => frame(last + ms),
+    get me() {
+      return me;
+    },
+    get hall() {
+      return hall;
+    },
+  },
 });
 requestAnimationFrame(frame);

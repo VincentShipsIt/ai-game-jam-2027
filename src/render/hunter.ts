@@ -52,7 +52,7 @@ export class HunterLook {
   private stride = 0;
   private swing = 0;
 
-  constructor(scene: Scene, world: World) {
+  constructor(scene: Scene, world: Pick<World, "fighters">) {
     const count = world.fighters.length;
     const coat = new MeshStandardMaterial({ color: "#27394c", flatShading: true, roughness: 0.9 });
     const skin = new MeshStandardMaterial({ color: "#1b2026", flatShading: true });
@@ -155,7 +155,14 @@ export class HunterLook {
     this.swing = 1;
   }
 
-  draw(world: World, me: Fighter, look: Vector3, camera: Vector3, dt: number, time: number) {
+  draw(
+    world: Pick<World, "fighters">,
+    me: Fighter,
+    look: Vector3,
+    camera: Vector3,
+    dt: number,
+    time: number,
+  ) {
     const lights = this.lanterns.geometry.getAttribute("position") as BufferAttribute;
     for (const [i, f] of world.fighters.entries()) {
       // Nobody may stand between the camera and the player.

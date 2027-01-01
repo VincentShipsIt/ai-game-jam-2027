@@ -72,7 +72,7 @@ export const T = {
     patienceOnBody: 4.5,
     blind: 6,
   },
-  plate: { leg: 150, shoulder: 130, chest: 260 },
+  plate: { leg: 150, shoulder: 130, chest: 260, guardian: 90 },
   hit: {
     step: { radius: 11, damage: 55, ring: 24, ringDamage: 12 },
     stomp: { radius: 15, damage: 80, ring: 46, ringDamage: 28 },
@@ -81,4 +81,31 @@ export const T = {
     ringSpeed: 30,
   },
   call: { time: 8, cooldown: 24 },
+  inside: {
+    /** Three strikes in a row. The last one is heavy and throws light defenders back. */
+    strike: { reach: 4.6, width: 0.3, damage: [10, 10, 22], chain: 0.95, time: 0.34, throw: 17 },
+    fall: 15,
+    dancer: { health: 54, speed: 7, near: 6.5, windup: 0.8, damage: 15, dash: 23, recover: 1 },
+    singer: { health: 30, speed: 5, near: 17, windup: 1.1, damage: 12, shot: 15, recover: 2 },
+    /** How many defenders may attack at the same moment. */
+    attackers: 2,
+    stagger: 1.4,
+    guardian: {
+      health: 330,
+      speed: 6,
+      near: 9,
+      windup: 0.95,
+      damage: 24,
+      recover: 1.15,
+      reach: 7.5,
+      leap: 1.05,
+      ring: 20,
+      /** Share of a strike that gets through while it still wears its shoulder plates. */
+      armour: 0.25,
+      tearPerMetre: 2.1,
+    },
+    /** The giant tries to get up, and its whole inside leans over. */
+    sway: { every: 15, warn: 1.6, time: 3.4, push: 17, lean: 0.24 },
+    heart: { reach: 11, cuts: 3, spare: 2.6 },
+  },
 } as const;

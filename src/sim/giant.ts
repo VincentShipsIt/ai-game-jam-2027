@@ -2,7 +2,7 @@ import { Euler, Quaternion, Vector3 } from "three";
 import { Box, joint } from "./boxes";
 import { T } from "./tuning";
 
-export type PlateKind = "leg" | "shoulder" | "chest";
+export type PlateKind = "leg" | "shoulder" | "chest" | "guardian";
 
 /** A piece of armour. `tear` runs from 0 to `toughness`, then it comes off. */
 export class Plate {

@@ -6,6 +6,7 @@ interface Hunt {
     time: number;
     giant: { plates: { box: { pos: { x: number; y: number; z: number } } }[] };
   };
+  hall: { outcome: string } | null;
   me: { pos: { x: number; z: number }; state: string };
   controls: { yaw: number; pitch: number };
   skip(seconds: number): void;
@@ -44,9 +45,20 @@ test("a hunt can be played to the end in the browser", async ({ page }, info) =>
     await page.waitForTimeout(400);
     await info.attach(shot, { body: await page.screenshot(), contentType: "image/png" });
   }
-  await page.evaluate(() => (window as unknown as { hunt: Hunt }).hunt.skip(600));
+  await page.evaluate(() => (window as unknown as { hunt: Hunt }).hunt.skip(900));
   expect((await state(page)).outcome).toBe("won");
-  await expect(page.locator("#title")).toHaveText("You are in", { timeout: 40_000 });
+  await expect(page.locator("#title")).toHaveText("The heart is yours", { timeout: 40_000 });
+});
+
+test("the inside can be played to the end, and the heart can be spared", async ({ page }, info) => {
+  await page.goto("/?bot=spare&inside&seed=2");
+  for (const shot of ["shallows", "terrace", "guardian"]) {
+    await page.evaluate(() => (window as unknown as { hunt: Hunt }).hunt.skip(22));
+    await page.waitForTimeout(400);
+    await info.attach(shot, { body: await page.screenshot(), contentType: "image/png" });
+  }
+  await page.evaluate(() => (window as unknown as { hunt: Hunt }).hunt.skip(900));
+  await expect(page.locator("#title")).toHaveText("You let it live", { timeout: 40_000 });
 });
 
 test("the mouse hooks the plate under the crosshair", async ({ page }) => {
