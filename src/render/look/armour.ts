@@ -17,21 +17,19 @@ export function armour(p: Plate, metal: Material) {
     splits = new Sculpt(),
     scar = new Sculpt();
   const h = p.box.half,
-    band = p.kind === "coil" || p.kind === "collar",
-    wrap = p.kind === "leg" || band,
+    wrap = p.kind === "leg",
     shoulder = p.kind === "shoulder";
   const fractures: ((step: number) => void)[] = [];
   const rand = random(361 + p.side);
   const width = shoulder ? h.z : h.x;
   const depth = shoulder ? h.x : h.z;
-  const seat = p.part.half.x - width;
-  const count = band || p.kind === "chest" ? 1 : 2;
+  const count = p.kind === "chest" ? 1 : 2;
   for (let face = 0; face < (wrap ? 4 : 1); face++) {
-    // A band wraps all four faces. The other plates curve back into the cliff.
+    // Leg armour wraps all four faces. The other plates curve back into the cliff.
     function at(x: number, y: number, offset: number): Point {
       if (wrap) {
         const angle = face * Math.PI * 0.5 + Math.atan(x);
-        const r = coastRadius(angle, band ? 10 : 6) * (width + offset);
+        const r = coastRadius(angle, 6) * (width + offset);
         return [r * Math.sin(angle), y, r * Math.cos(angle)];
       }
       // The breastplate curves down to a central keel, recessed under the head.
@@ -51,17 +49,15 @@ export function armour(p: Plate, metal: Material) {
     for (let k = 0; k < count; k++) {
       const span = (h.y * 2) / count;
       function scale(x: number, v: number, raise: number): Point {
-        const notch = band ? 0.55 : 1.6 * Math.min(1, Math.abs(x) * 4) - 1.2 * x * x;
+        const notch = 1.6 * Math.min(1, Math.abs(x) * 4) - 1.2 * x * x;
         const crown = wrap ? 0 : (1 - 2 * x * x) * 1.1 * v;
         const y = -h.y + span * (k + v) + (notch - 0.55) * (1 - v * 0.7) + crown;
-        const swell = band
-          ? 0.1 * Math.sin(v * Math.PI)
-          : 0.38 * Math.sin(v * Math.PI) + 0.24 - v * 0.54;
+        const swell = 0.38 * Math.sin(v * Math.PI) + 0.24 - v * 0.54;
         return at(x, y, swell + raise);
       }
       // Rolled lip, bright bevel, narrow dark reveal, field and upper return.
       const profile: [number, number, string][] = [
-        [0, band ? seat : -0.7, bronze],
+        [0, -0.7, bronze],
         [0, 0.12, bronze],
         [0.012, 0.18, edge],
         [0.012, 0.19, brass],
@@ -72,13 +68,13 @@ export function armour(p: Plate, metal: Material) {
         [0.28, 0, patina],
         [0.5, 0, patina],
         [0.72, 0, patina],
-        [band ? 1 - 0.97 / span : 0.93, 0, patina],
-        [band ? 1 - 0.86 / span : 0.95, 0.05, bronze],
-        [band ? 1 - 0.74 / span : 0.96, 0.1, brass],
+        [0.93, 0, patina],
+        [0.95, 0.05, bronze],
+        [0.96, 0.1, brass],
         [1, 0.1, brass],
-        [1, band ? seat : -0.95, bronze],
+        [1, -0.95, bronze],
       ];
-      const columns = p.kind === "leg" ? 14 : 24;
+      const columns = wrap ? 14 : 24;
       shell.grid(
         columns,
         profile.length - 1,
@@ -89,7 +85,7 @@ export function armour(p: Plate, metal: Material) {
           const stain = 0.94 + 0.2 * Math.sin(i * 0.68 + j * 0.52) + rand() * 0.29;
           return [
             scale(u * 2 - 1, v, z + (rim ? 0.11 : 0)),
-            rim ? brass : paint && rand() < 0.14 ? "#8b9b77" : band && paint ? "#438e8d" : color,
+            rim ? brass : paint && rand() < 0.14 ? "#8b9b77" : color,
             paint ? stain : 1.04 + rand() * 0.39,
           ];
         },
@@ -97,10 +93,6 @@ export function armour(p: Plate, metal: Material) {
         true,
       );
 
-      if (band) {
-        // Close the inside of a ring, visible as it peels away and tumbles.
-        shell.grid(24, 1, (u, v) => [scale(2 * u - 1, v, seat), bronze]);
-      }
       // The leading edge of each pauldron turns onto the front of the upper arm.
       if (shoulder) {
         shell.grid(12, 1, (u, v) => [scale(2 * u - 1, v, -1.3), bronze]);
@@ -161,11 +153,7 @@ export function armour(p: Plate, metal: Material) {
     function wound(x: number, v: number, z: number) {
       const lip = 0.87 + 0.085 * Math.cos(8 * x + face * 2) + 0.048 * Math.sin(16 * x);
       const width = 0.95 - (v - 0.5) ** 2 * 0.67 + 0.033 * Math.sin(v * 18);
-      return at(
-        x * width,
-        h.y * (2 * v - 1) * lip,
-        (band ? seat + 0.59 : wrap ? -0.44 : shoulder ? -1.82 : -0.85) + z,
-      );
+      return at(x * width, h.y * (2 * v - 1) * lip, (wrap ? -0.44 : shoulder ? -1.82 : -0.85) + z);
     }
     if (p.kind === "chest") {
       // A throat of concentric folds narrows into a distant, backlit slit.
@@ -225,28 +213,6 @@ export function armour(p: Plate, metal: Material) {
         0.7 + rand() * 0.7,
       ];
     });
-    if (p.kind === "collar") {
-      // A torn, glowing slit on each approach to the exposed neck.
-      scar.grid(48, 12, (u, v) => {
-        const a = tau * u;
-        const radius = (1 - v) * (0.94 + 0.05 * Math.sin(7 * a));
-        const x = Math.sin(a) * radius * 0.76;
-        return [
-          wound(x, 0.5 + 0.36 * Math.cos(a) * radius, 0.14 + 0.41 * Math.sin(v * Math.PI)),
-          v > 0.82
-            ? "#fff8cd"
-            : v > 0.64
-              ? "#ffaf31"
-              : v > 0.55
-                ? "#bc4430"
-                : v > 0.24
-                  ? "#30151c"
-                  : "#844536",
-          0.74 + rand() * 0.43,
-        ];
-      });
-      continue;
-    }
     for (let i = 0; i < 13; i++) {
       const phase = rand() * 6;
       const y = rand() * 0.62 + 0.03;
