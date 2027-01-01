@@ -66,7 +66,17 @@ export class Keelpicker extends Colossus {
   private turnsLeft: number = K.turnsBetweenAttacks;
   private was = 0;
   private rolls = 0;
+  /** Plates torn off so far, also those it has replaced. */
+  private ripped = 0;
+  private wasTorn = 0;
+  /** What it eats on its way. `gone` once it is eaten or crushed. */
+  readonly piers = K.piers.map(([x, z]) => ({ at: new Vector3(x, 0, z), gone: false }));
+  private meal: { at: Vector3; gone: boolean } | null = null;
+  /** True while cables from both sides hold the wheel. */
+  jammed = false;
   private braced = false;
+  private shook = false;
+  private provoked = false;
 
   constructor() {
     super();
@@ -99,7 +109,8 @@ export class Keelpicker extends Colossus {
     return this.rings;
   }
   get solids() {
-    return [this.torso, this.track, ...this.foot];
+    // A rolling wheel does not push people aside. It hits them.
+    return this.mood === "roll" ? [] : [this.torso, this.track, ...this.foot];
   }
   get ridge() {
     return this.torso;
@@ -109,11 +120,16 @@ export class Keelpicker extends Colossus {
   }
   /** The wheel loses its grip with every second plate. */
   get crippled() {
-    return Math.floor(this.torn / 2);
+    return Math.floor(this.ripped / 2);
   }
   /** It owes you one roll for each plate. */
   get angry() {
-    return this.rolls < this.torn;
+    return this.rolls < this.ripped;
+  }
+  /** The ground it is about to roll over. */
+  get lane() {
+    if (this.mood !== "roll" || this.clock > K.curl + this.far / K.speed) return null;
+    return { far: this.far, sure: this.clock > K.curl - K.fair };
   }
   get canAct() {
     const settled = this.turnsLeft < K.turnsBetweenAttacks;
@@ -148,9 +164,9 @@ export class Keelpicker extends Colossus {
   ramp(part: Box) {
     return this.foot.includes(part);
   }
-  /** Between its shoulder and the wheel. */
+  /** Beside its shoulder, clear of the claw in front of it. */
   gate(side: number, out: Vector3) {
-    return this.toField(out.set(side * 36, 0, -22)).setY(0);
+    return this.toField(out.set(side * 60, 0, 0)).setY(0);
   }
   post(f: Fighter, angle: number, calm: boolean, out: Vector3) {
     const r = (calm ? 64 : 34) + f.brain.nerve * 24;
@@ -159,8 +175,17 @@ export class Keelpicker extends Colossus {
     out.x += Math.sin(angle) * r;
   }
 
+  /** Whoever still hangs on after one shake is rolled off. */
+  override answerRiders(people: Fighter[]) {
+    if (!this.shook || !people.some((f) => f.onGiant)) return false;
+    if (this.angry) this.rolls++;
+    this.provoked = true;
+    this.setMood("roll");
+    return true;
+  }
   answer(target: Vector3, rand: () => number) {
     this.aim.copy(target);
+    this.provoked = this.angry;
     if (this.angry) {
       this.rolls++;
       this.setMood("roll");
@@ -175,14 +200,32 @@ export class Keelpicker extends Colossus {
     this.clock = 0;
     this.landed = false;
     this.was = 0;
+    this.jammed = false;
     if (mood === "brace") this.braced = true;
-    if (mood === "roll") this.braced = false;
+    if (mood === "shake") this.shook = true;
+    if (mood === "roll") this.braced = this.shook = false;
     if (mood === "kneel" || mood === "rest" || mood === "open") this.events.push({ type: "fall" });
     if (mood === "shake" || mood === "roll" || mood === "brace") this.events.push({ type: "roar" });
     if (mood === "walk") {
       this.turnsLeft = K.turnsBetweenAttacks;
       this.nextTurn();
     }
+  }
+  override feel(fighters: Fighter[], called: boolean) {
+    if (this.mood !== "brace" || this.clock < K.warn + 0.4 || this.clock > K.warn + K.pull) return;
+    let person = 0;
+    const pulling = [0, 0];
+    for (const f of fighters) {
+      if (f.state !== "tether" || f.hook?.plate?.kind !== "ring") continue;
+      const side = f.pos.x > this.hub.x ? 1 : 0;
+      if (f.driver === "person") {
+        pulling[side] += K.jam;
+        person |= 1 << side;
+      } else if (called) pulling[side]++;
+    }
+    if (!person || Math.min(...pulling) < K.jam) return;
+    this.setMood("rest");
+    this.jammed = true;
   }
   private nextTurn() {
     this.turn = (this.turn + 1) % 3;
@@ -217,6 +260,8 @@ export class Keelpicker extends Colossus {
     this.events = [];
     this.clock += dt;
     const t = this.clock;
+    if (this.torn > this.wasTorn) this.ripped += this.torn - this.wasTorn;
+    this.wasTorn = this.torn;
     let sink = 0;
     let duck = 0;
     let quick = 4;
@@ -239,6 +284,10 @@ export class Keelpicker extends Colossus {
           if (t > K.reach + K.settle) this.endTurn();
         }
         if (this.body.z >= T.field.town) this.setMood("arrived");
+        else {
+          this.meal = this.piers.find((p) => !p.gone && p.at.z < this.body.z + 52) ?? null;
+          if (this.meal && this.turn === 0) this.setMood("eat");
+        }
         break;
       }
       case "brace": {
@@ -260,6 +309,25 @@ export class Keelpicker extends Colossus {
         }
         break;
       }
+      case "eat": {
+        const meal = this.meal;
+        if (!meal) {
+          this.setMood("walk");
+          break;
+        }
+        const to = Math.atan2(meal.at.x - this.hub.x, Math.max(20, meal.at.z - this.hub.z));
+        const k = smooth(t / 1) * (1 - smooth((t - K.eat + 1) / 1));
+        this.yaw = to * k;
+        duck = 2 * smooth((t - 0.9) / 0.6) * (1 - smooth((t - 2.4) / 1));
+        quick = 8;
+        if (t > 2 && !this.landed) {
+          this.impact("stomp", meal.at);
+          meal.gone = true;
+          this.wear();
+        }
+        if (t > K.eat) this.setMood("walk");
+        break;
+      }
       case "bite": {
         const up = smooth(t / 1.1);
         const down = smooth((t - 1.35) / 0.25);
@@ -273,7 +341,9 @@ export class Keelpicker extends Colossus {
         if (t < K.curl) {
           // It follows you until just before it starts.
           if (t < K.curl - K.fair) {
-            const to = Math.atan2(this.aim.x - this.hub.x, this.aim.z - this.hub.z);
+            let to = Math.atan2(this.aim.x - this.hub.x, this.aim.z - this.hub.z);
+            // You can lead a roll you provoked out to sea. On its own it always gains ground.
+            if (!this.provoked) to = Math.min(K.ahead, Math.max(-K.ahead, to));
             const gap = Math.atan2(Math.sin(to - this.yaw), Math.cos(to - this.yaw));
             this.yaw += gap * (1 - Math.exp(-4.5 * dt));
           }
@@ -288,6 +358,7 @@ export class Keelpicker extends Colossus {
         const run = Math.min(1, ((t - K.curl) * K.speed) / this.far);
         this.yaw = this.heading;
         this.drive(this.far * this.part(run));
+        for (const p of this.piers) if (!p.gone && flat(p.at, this.hub) < 22) this.crush(p);
         if (run < 1) break;
         // It uncurls and turns back to the town.
         const rest = t - K.curl - this.far / K.speed;
@@ -338,7 +409,7 @@ export class Keelpicker extends Colossus {
         break;
     }
     // Whatever interrupts a roll, it uncurls and turns back.
-    if (this.mood !== "roll" && !this.lying) {
+    if (this.mood !== "roll" && this.mood !== "eat" && !this.lying) {
       this.curl *= Math.exp(-4 * dt);
       this.yaw *= Math.exp(-4 * dt);
     }
@@ -353,6 +424,19 @@ export class Keelpicker extends Colossus {
       this.feet[i].lerp(this.goals[i], 1 - Math.exp(-claws * dt));
     }
     this.solve();
+  }
+  /** The wood becomes armour: a new plate for a lost one, or the worst one mended. */
+  private wear() {
+    const plate =
+      this.rings.find((p) => p.broken) ?? [...this.rings].sort((p, q) => q.tear - p.tear)[0];
+    plate.tear = 0;
+    plate.broken = false;
+    this.wasTorn = this.torn;
+    this.events.push({ type: "mend", plate });
+  }
+  private crush(pier: { at: Vector3; gone: boolean }) {
+    pier.gone = true;
+    this.events.push({ type: "impact", kind: "step", at: pier.at.clone() });
   }
   private endTurn() {
     this.turnsLeft--;

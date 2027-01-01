@@ -79,6 +79,14 @@ export abstract class Colossus {
     return false;
   }
 
+  /** It feels who pulls at it. `called` while the company answers a call. */
+  feel(_fighters: Fighter[], _called: boolean) {}
+
+  /** Some giants strike back at whoever stands on them. True when this one does so now. */
+  answerRiders(_people: Fighter[]) {
+    return false;
+  }
+
   get low() {
     return this.mood === "kneel" || this.mood === "rest" || this.mood === "open";
   }

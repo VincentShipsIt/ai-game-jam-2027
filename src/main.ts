@@ -1,5 +1,5 @@
 import { Vector3 } from "three";
-import { hearing, serpentGuide } from "./guide";
+import { hearing, keelGuide, serpentGuide } from "./guide";
 import { Controls } from "./input";
 import { Sound } from "./render/audio";
 import { bestLook } from "./render/camera";
@@ -12,6 +12,7 @@ import { type Haul, Hollow } from "./sim/hollow";
 import { createHollowBot } from "./sim/hollow-bot";
 import { HEART, Inside } from "./sim/inside";
 import { createInsideBot } from "./sim/inside-bot";
+import { Keelpicker } from "./sim/keelpicker";
 import { createKeelpickerBot } from "./sim/keelpicker-bot";
 import { Serpent } from "./sim/serpent";
 import { createSerpentBot } from "./sim/serpent-bot";
@@ -47,7 +48,7 @@ const controls = new Controls($("view"));
 const sound = new Sound();
 const bot =
   world.map === 2
-    ? createKeelpickerBot()
+    ? createKeelpickerBot(query.get("bot") === "jam")
     : world.map === 1
       ? createSerpentBot()
       : createBot(query.get("bot") === "bait");
@@ -155,6 +156,10 @@ function react() {
         break;
       case "miss":
         sound.throwing();
+        break;
+      case "mend":
+        view.mend(e.plate);
+        sound.rip();
         break;
       case "rip":
         view.rip(e.plate);
@@ -581,7 +586,9 @@ function hud() {
       plate === g.chest && !g.gives
         ? g instanceof Serpent
           ? "It only gives while its head is stuck"
-          : "It only gives when the giant kneels or shakes"
+          : g instanceof Keelpicker
+            ? "It only gives when the wheel is down"
+            : "It only gives when the giant kneels or shakes"
         : "",
     );
   const aim = world.aimAt(view.camera.position, controls.look(from), T.hook.range);
@@ -600,8 +607,8 @@ function hud() {
         ? `Ready in ${Math.ceil(world.callWait)} s`
         : "Call the company";
 
-  if (g instanceof Serpent) {
-    const words = serpentGuide(g, me, learned);
+  if (g instanceof Serpent || g instanceof Keelpicker) {
+    const words = g instanceof Keelpicker ? keelGuide(g, me) : serpentGuide(g, me, learned);
     $("goal").textContent = words.goal;
     $("hint").textContent = words.hint;
     return;
@@ -711,7 +718,13 @@ function frame(now: number) {
         .sub(me.pos)
         .normalize();
     else if (me.onGiant) goal.set(0.95, 0.12, -0.8);
-    else goal.copy(world.giant.torso.pos).sub(me.pos).normalize();
+    else {
+      const g = world.giant;
+      goal
+        .copy(g instanceof Keelpicker ? g.hub : g.torso.pos)
+        .sub(me.pos)
+        .normalize();
+    }
     goal.y = Math.min(goal.y, 0.34);
     shown.lerp(goal.normalize(), 1 - Math.exp(-2.5 * dt)).normalize();
     look.copy(shown);

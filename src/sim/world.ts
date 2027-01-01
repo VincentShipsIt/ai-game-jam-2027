@@ -21,6 +21,7 @@ export type WorldEvent =
   | { type: "hook"; at: Vector3; plate: boolean }
   | { type: "miss" }
   | { type: "rip"; plate: Plate; at: Vector3 }
+  | { type: "mend"; plate: Plate }
   | { type: "snap"; who: number }
   | { type: "hurt"; who: number; damage: number }
   | { type: "fell"; who: number; at: Vector3 }
@@ -275,6 +276,7 @@ export class World {
     this.sweepHits();
     this.listen(dt);
     this.remind();
+    this.giant.feel(this.fighters, this.callLeft > 0);
     this.decide(dt);
     if (this.giant.mood === "arrived") this.finish("lost", "town");
   }
@@ -289,6 +291,7 @@ export class World {
     for (const e of this.giant.events) {
       if (e.type === "roar") this.events.push({ type: "roar" });
       else if (e.type === "fall") this.events.push({ type: "knees" });
+      else if (e.type === "mend") this.events.push(e);
       else {
         const h = T.hit[e.kind];
         this.events.push({ type: "impact", at: e.at, size: h.ring });
@@ -352,6 +355,7 @@ export class World {
       return;
     }
     if (!g.canAct) return;
+    if (g.answerRiders(people)) return;
     if (this.onBody > T.giant.patienceOnBody) {
       this.onBody = 0;
       g.setMood("shake");

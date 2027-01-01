@@ -47,6 +47,7 @@ export type Mood =
   | "crash"
   | "brace"
   | "roll"
+  | "eat"
   | "shake"
   | "kneel"
   | "rest"
@@ -59,7 +60,9 @@ export type Mood =
 export type GiantEvent =
   | { type: "impact"; kind: "step" | "knuckle" | "stomp" | "slam" | "coil"; at: Vector3 }
   | { type: "roar" }
-  | { type: "fall" };
+  | { type: "fall" }
+  /** It put on new armour. */
+  | { type: "mend"; plate: Plate };
 
 const FRONT = new Vector3(0, 0, 1);
 const ELBOW_BEND = new Vector3(0, 0.2, -1).normalize();

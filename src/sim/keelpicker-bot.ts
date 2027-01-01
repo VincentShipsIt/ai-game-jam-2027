@@ -8,7 +8,7 @@ const to = new Vector3();
 const arm = new Vector3();
 
 /** Plays the hunt for the giant with the wheel like an average person. */
-export function createKeelpickerBot() {
+export function createKeelpickerBot(jam = false) {
   let rest = 0;
   return (world: World, me: Fighter): Input => {
     const input = idle();
@@ -58,6 +58,8 @@ export function createKeelpickerBot() {
       face(me.hook.box.toWorld(me.hook.local, to));
       input.hook = !!me.hook.plate;
       if (me.state !== "tether") return input;
+      // The company takes the other side.
+      input.call = jam && g.mood === "brace" && g.clock < 2 && !me.held.call;
       // It hauls about once a second and never times it well.
       if (me.strain < 0.45 && rest <= 0) {
         input.strike = true;

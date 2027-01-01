@@ -115,7 +115,9 @@ export const T = {
     back: 4,
     slip: 1.15,
     /** How often it rolls although nobody tore anything. */
-    whim: 0.35,
+    whim: 0.25,
+    /** How far such a roll may turn away from the town. */
+    ahead: 1,
     /** It curls up, and stops following you shortly before it rolls. */
     curl: 2.2,
     fair: 0.55,
@@ -124,6 +126,16 @@ export const T = {
     edge: 95,
     uncurl: 1.8,
     hit: { radius: 17, damage: 60 },
+    /** Piers on its way to the town. It eats them, unless it rolled over them first. */
+    piers: [
+      [-26, -430],
+      [30, -310],
+      [-30, -190],
+      [26, -70],
+    ],
+    eat: 4.2,
+    /** This many cables from the other side, together with yours, jam the wheel. */
+    jam: 3,
     fallen: 15,
     rest: 9,
   },
@@ -135,7 +147,7 @@ export const T = {
     coil: 150,
     collar: 260,
     ring: 150,
-    hub: 380,
+    hub: 320,
   },
   hit: {
     step: { radius: 11, damage: 55, ring: 24, ringDamage: 12 },
