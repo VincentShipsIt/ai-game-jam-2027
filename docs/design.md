@@ -176,19 +176,19 @@ The goal on the first map is 400 timber, 400 stone and 500 bronze, and grows by 
 
 Somebody who knows none of the rules can answer three things at every moment: where am I, what do I do now, and where is it. A pointer shows the next target with its distance, also when it is behind you.
 
-| Moment | What to do now | The pointer |
-| --- | --- | --- |
-| The giant goes down | Watch. Its name, and "You go in through the wound. Find its heart, past the guards inside" | |
-| Parts 1 and 2 | Beat the guards to open the way to the heart: N left | Nearest guard |
-| The guards are gone | The way is open. Hook the glowing bud | Bud |
-| Past the bud | Go on toward the heart | The next part |
-| The guardian | Tear off its shoulder plates: N left. Then strike it until it gives up | Plate, guardian |
-| It gives up | Go to the heart | Heart |
-| At the heart | Take it or spare it, with what each one means and brings | |
-| On the shore | What the portal still needs | Way in |
-| On the shore with goods | Bring what you have to the portal | Portal |
-| In the body | Beat the guards, break loose what shines: N left. Then go up or leave | Guard, goods, then both ways |
-| The portal is open | Walk through it | Portal |
+| Moment                  | What to do now                                                                             | The pointer                  |
+| ----------------------- | ------------------------------------------------------------------------------------------ | ---------------------------- |
+| The giant goes down     | Watch. Its name, and "You go in through the wound. Find its heart, past the guards inside" |                              |
+| Parts 1 and 2           | Beat the guards to open the way to the heart: N left                                       | Nearest guard                |
+| The guards are gone     | The way is open. Hook the glowing bud                                                      | Bud                          |
+| Past the bud            | Go on toward the heart                                                                     | The next part                |
+| The guardian            | Tear off its shoulder plates: N left. Then strike it until it gives up                     | Plate, guardian              |
+| It gives up             | Go to the heart                                                                            | Heart                        |
+| At the heart            | Take it or spare it, with what each one means and brings                                   |                              |
+| On the shore            | What the portal still needs                                                                | Way in                       |
+| On the shore with goods | Bring what you have to the portal                                                          | Portal                       |
+| In the body             | Beat the guards, break loose what shines: N left. Then go up or leave                      | Guard, goods, then both ways |
+| The portal is open      | Walk through it                                                                            | Portal                       |
 
 Warnings never replace the goal. They stand in the line below it. A hook on a bud always carries you across, whether you tap or hold.
 
