@@ -1,4 +1,5 @@
 import {
+  AdditiveBlending,
   BufferGeometry,
   CanvasTexture,
   Color,
@@ -14,6 +15,7 @@ import {
 } from "three";
 import { random } from "../../sim/boxes";
 import { glow } from "../shapes";
+import { weathered } from "./hushbill-paint";
 import { block } from "./masonry";
 import { type Point, paint, Sculpt } from "./sculpt";
 
@@ -29,43 +31,59 @@ export function rainCape() {
     rand = random(328);
   const group = new Group();
   for (let k = 0; k < 3; k++) {
-    const front = 21 - 12.5 * k;
+    const front = 21 - 13 * k;
     for (const side of [-1, 1]) {
+      // The centre is a broad, level causeway. The rolled bronze returns
+      // overlap down the flanks, with a folded dark underside at each rim.
       function at(u: number, v: number, drop = 0): Point {
-        const overhang = Math.max(0, 2 * v - 1);
-        const x = side * u * (18.5 + overhang * 0.52 - 0.8 * k);
-        const y =
-          3.5 -
-          0.28 * k -
-          u ** 4 * (9 + 1.4 * k) -
-          0.58 * Math.sin(Math.PI * v) +
-          overhang * 0.66 * u;
-        return [x, y - drop, front - (16 + u * 1.1) * v + u ** 3 * 1.35];
+        // Beyond the walking surface the skirt follows the rump underneath.
+        // Tuck the leading edge of each course under the plate ahead of it.
+        const edge = Math.max(0, (u - 0.39) / 0.61);
+        const fold = edge * Math.PI * 0.53;
+        const tuck = k === 0 ? 0 : Math.max(0, 1 - 3.1 * v);
+        const roll = 1 - 0.12 * tuck - 0.037 * k;
+        const x =
+          (Math.min(u / 0.39, 1) * 11.9 + 7.1 * Math.sin(fold) - drop * 0.78 * Math.sin(fold)) *
+          roll;
+        const depth = 22 - k * 4.3 + 1.65 * v;
+        const y = 3.5 - depth * (1 - Math.cos(fold)) - 3.02 * tuck - drop * Math.cos(fold);
+        return [side * x, y, front - 16 * v + 1.5 * edge * edge * v];
       }
-      shell.grid(
-        15,
-        10,
-        (u, v, i, j) => [
-          at(u, v),
-          j === 10 || i === 15
-            ? "#dab373"
-            : j === 9 || i === 14
-              ? brass
-              : k === 1
-                ? "#507262"
-                : "#637261",
-          0.67 + 0.54 * rand(),
-        ],
-        3,
-      );
-      for (const end of [true, false]) {
-        shell.grid(15, 1, (u, v) => [
-          end ? at(u, 1, 1.04 * v) : at(1, u, 1.04 * v),
-          v === 0 ? brass : iron,
+      shell.grid(12, 8, (u, v, i, j) => [
+        at(u, v),
+        j === 8 || i === 12
+          ? "#e5bd7a"
+          : j === 7 || i === 11
+            ? "#8f653d"
+            : k === 1
+              ? "#447269"
+              : "#4f7062",
+        (0.73 + 0.44 * rand()) * (j < 2 && k > 0 ? 0.36 : 1),
+      ]);
+      const lip = [0, 0.42, 0.59, 1.87, 2.14, 2.53, 2.86];
+      for (const end of [0, 1, 2]) {
+        shell.grid(end === 2 ? 8 : 12, end === 0 ? 1 : lip.length - 1, (u, _v, _i, j) => [
+          end === 2 ? at(1, u, lip[j]) : at(u, end, end === 0 ? j * 2.86 : lip[j]),
+          ["#dfb36c", brass, "#3d2920", "#315047", "#a17945", "#63422c", "#231e21"][j],
+          0.73 + rand() * 0.49,
         ]);
+        if (end === 0) continue;
+        for (let i = 0; i < 6; i++) {
+          const t = (i + 0.5) / 6;
+          const [x, y, z] = end === 1 ? at(t, 1, 1.25) : at(1, t, 1.25);
+          shell.loft(
+            brass,
+            [
+              [y - 0.33, 0, 0, x, z],
+              [y, 0.38, 0.38, x, z],
+              [y + 0.33, 0, 0, x, z],
+            ],
+            5,
+          );
+        }
       }
-      shell.grid(7, 4, (u, v) => [at(u, v, 1.04), iron]);
-      const [x, y, z] = at(1, 0.84);
+      shell.grid(12, 2, (u, v) => [at(u, v, 2.86), "#211d1f"]);
+      const [x, y, z] = at(1, 0.72);
       for (let i = 0; i < 5; i++) {
         const w = rand() * 0.72 + 0.21,
           offset = rand() * 3,
@@ -101,7 +119,7 @@ export function rainCape() {
     }),
   );
   water.castShadow = false;
-  group.add(shell.mesh(paint()), water);
+  group.add(shell.mesh(weathered("bronze")), water);
   return {
     group,
     draw(time: number) {
@@ -113,6 +131,8 @@ export function rainCape() {
 export function station() {
   const group = new Group(),
     works = new Sculpt(),
+    walls = new Sculpt(),
+    spill = new Sculpt(),
     truss = new Sculpt(),
     pane = new Sculpt(),
     stamp = new Object3D();
@@ -166,13 +186,14 @@ export function station() {
     for (let k = 0; k < 6; k++) {
       const z = 30 - k * 12;
       const h = k === 2 || k === 4 ? 5.7 : 3;
-      block(works, brick, x, 5 + h / 2, z, 3.62, h, 10.96);
+      block(walls, brick, x, 5 + h / 2, z, 3.62, h, 10.96);
       for (const e of [-1, 1]) {
-        works.grid(1, 1, (u, v) => [
+        works.grid(2, 10, (u, v, _i, j) => [
           [x + e * 2.15 * u, 5 + h + 1.46 * (1 - u), z + (v - 0.5) * 11.5],
-          slate,
+          j % 2 === 0 ? "#585256" : slate,
+          Math.min(1, 0.29 + Math.hypot(u * 1.65, (v - 0.5) * 11.5 - 3 * side) * 0.27),
         ]);
-        works.grid(2, 1, (u, v) => [
+        walls.grid(2, 1, (u, v) => [
           [x + (u - 0.5) * 3.62 * (1 - v), 5 + h + v * 1.46, z + e * 5.48],
           brick,
         ]);
@@ -182,7 +203,7 @@ export function station() {
       }
       block(works, iron, x, 6.46 + h, z, 0.26, 0.31, 11.67);
       if (k % 2 === 0) {
-        block(works, brick, x, 6.52 + h, z - 1.6 * side, 1.68, 1.85, 1.69);
+        block(walls, brick, x, 6.52 + h, z - 1.6 * side, 1.68, 1.85, 1.69);
         block(works, slate, x, 7.53 + h, z - 1.6 * side, 2.11, 0.36, 2.14);
       }
       for (let j = 0; j < h - 1; j += 2.7)
@@ -192,10 +213,23 @@ export function station() {
           lamps.setMatrixAt(lamps.count, stamp.matrix);
           stampColor.setScalar(rand() < 0.19 ? 0.035 : 0.64 + rand() * 0.67);
           lamps.setColorAt(lamps.count++, stampColor);
+          if (!j && stampColor.r > 0.1) {
+            // Light pools on the walk and draws the outlines of the piers.
+            spill.grid(1, 1, (u, v) => [
+              [x - side * (1.79 + u * 3.35), 5.03, z + i * 1.5 + (v - 0.5) * 3.2],
+              "#fe8c31",
+              stampColor.r,
+            ]);
+            spill.grid(1, 1, (u, v) => [
+              [x - side * 1.995, 5 + u * 2.9, z + i * 1.5 + (v - 0.5) * 2.21],
+              "#ff943e",
+              stampColor.r * 0.68,
+            ]);
+          }
         }
       const top = 5 + h + 3.1 + 4 * rand(),
         dz = z + 3 * side;
-      works.loft(
+      walls.loft(
         "#843d2b",
         [
           [5, 1, 1, x, dz],
@@ -214,6 +248,18 @@ export function station() {
         ],
         10,
       );
+      works.loft(
+        "#36292a",
+        [
+          [top - 1.15, 0.58, 0.58, x, dz],
+          [top - 0.8, 0.78, 0.78, x, dz],
+          [top - 0.44, 0.76, 0.76, x, dz],
+        ],
+        10,
+      );
+      for (const d of [-1, 1]) block(works, iron, x + d * 0.31, 5 + h / 2, z + 5.57, 0.09, h, 0.09);
+      for (let y = 5.28; y < 5 + h; y += 0.43)
+        block(works, brass, x, y, z + 5.58, 0.68, 0.062, 0.07);
       stacks.push([x, top, dz]);
     }
   }
@@ -232,11 +278,24 @@ export function station() {
     }),
   );
   plumes.frustumCulled = false;
-  group.add(works.mesh(paint()), trestle, lamps, plumes);
+  const pools = spill.mesh(
+    new MeshBasicMaterial({
+      map: glow(),
+      blending: AdditiveBlending,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.39,
+      depthWrite: false,
+      side: DoubleSide,
+      forceSinglePass: true,
+    }),
+  );
+  pools.castShadow = false;
+  group.add(works.mesh(paint()), walls.mesh(weathered("brick")), trestle, lamps, plumes, pools);
   return {
     group,
     draw(time: number, dead: boolean) {
-      lamps.visible = plumes.visible = !dead;
+      pools.visible = lamps.visible = plumes.visible = !dead;
       if (dead) return;
       for (let i = 0; i < pos.count; i++) {
         const [x, y, z] = stacks[Math.floor(i / 29)],
