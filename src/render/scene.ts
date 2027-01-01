@@ -110,7 +110,6 @@ export class View {
     const g = world.giant;
     if (!(g instanceof Giant || g instanceof Hushbill || g instanceof Keelpicker))
       throw new Error("Missing giant model");
-    this.breakers = new Breakers(s, g.foot, this.sea.uniforms.wakes.value, this.quality.hdr);
     if (g instanceof Giant) this.runoff = new Runoff(s, g);
     this.contacts =
       g instanceof Giant
@@ -118,8 +117,14 @@ export class View {
         : g instanceof Keelpicker
           ? [...g.foot, g.track]
           : g.foot;
+    this.breakers = new Breakers(
+      s,
+      g instanceof Giant ? this.contacts : g.foot,
+      this.sea.uniforms.wakes.value,
+      this.quality.hdr,
+    );
     this.town = new TownLook(s);
-    const land = (at: Vector3, size: number) => this.kick(at, size);
+    const land = (at: Vector3, size: number) => this.kick(at, size, true);
     if (world.giant instanceof Keelpicker) this.ground = new KeelShore(s, world.giant);
     if (world.giant instanceof Hushbill) this.ground = new BreathShore(s, world.giant);
     if (g instanceof Giant) this.giant = new GiantLook(s, g, land);
@@ -176,10 +181,10 @@ export class View {
   }
 
   /** Something heavy landed. Returns how close it was, 0 to 1. */
-  kick(at: Vector3, size: number) {
+  kick(at: Vector3, size: number, plate = false) {
     const near = Math.max(0, 1 - at.distanceTo(this.camera.position) / 230);
     this.chase.bump(near * size * 0.022);
-    this.breakers.burst(at, size, this.world.time);
+    this.breakers.burst(at, size, this.world.time, plate);
     this.stones.burst(at, 5, 10 + size * 0.24, 0.31, 9);
     return near;
   }

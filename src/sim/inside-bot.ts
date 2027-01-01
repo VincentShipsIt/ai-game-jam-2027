@@ -27,6 +27,22 @@ export function createInsideBot(choice: "take" | "spare" = "take", skill = 0.7) 
       else input.strike = !me.held.strike;
       return input;
     }
+    // When the street is about to turn, hang from a lamp until it is done. Not every time.
+    const { street } = hall;
+    const held = me.hook?.box.name === "lamp";
+    if (street && hall.area === 1 && (held || street.turns % 3 < 2)) {
+      const lamp = [...street.lamps].sort(
+        (p, q) => p.pos.distanceTo(me.pos) - q.pos.distanceTo(me.pos),
+      )[0];
+      if (held || (street.isWarning && me.state === "ground" && !me.hook && wait <= 0)) {
+        if (held && me.state === "swing") input.look.set(0, 0, -1);
+        else face(lamp.pos);
+        input.hook = street.isWarning || street.isTurning;
+        input.brace = false;
+        wait = 0.4;
+        return input;
+      }
+    }
     const near = hall.spirits
       .filter((s) => s.alive && s.area === hall.area)
       .sort((p, q) => p.pos.distanceTo(me.pos) - q.pos.distanceTo(me.pos));

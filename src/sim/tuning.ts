@@ -260,6 +260,28 @@ export const T = {
      * Breakpalm's salt. How much of a tile breaks for each metre you run, when you land, and when a
      * defender is thrown on it. `give` is the warning, `back` the time it takes to grow again.
      */
+    /**
+     * The turning street, in seconds and metres. `grip` and `hold` are how level the ground must
+     * be to stand on it, walking and with a planted lance: 1 is flat, 0 upright.
+     */
+    street: {
+      first: 7,
+      every: 9,
+      warn: 2,
+      time: 4,
+      slide: 32,
+      grip: 0.94,
+      hold: 0.64,
+      /** After a slide this long you crash, and it hurts. Defenders lose their balance. */
+      crash: 5,
+      damage: 10,
+      /** Under a lamp: as short as the cable gets, how fast it lifts you, how soon you hang still,
+       * and how much of the usual push you have. */
+      hang: 7,
+      lift: 16,
+      calm: 2,
+      steer: 0.3,
+    },
     salt: { run: 0.12, land: 0.35, thrown: 0.55, give: 0.6, back: 14, heal: 0.015 },
   },
   /** The giant lying on the shore. */

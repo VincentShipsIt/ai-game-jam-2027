@@ -548,7 +548,18 @@ function hudInside(hall: Inside, view: InsideView) {
             ? "Left mouse to strike. Hook a defender to pull it close"
             : hall.area === 0 && hall.time < 18
               ? "When a mask glows, dodge with Space"
-              : saltHint(hall);
+              : hall.street
+                ? streetHint(hall)
+                : saltHint(hall);
+}
+
+/** What the houses around you are about to do. */
+function streetHint({ street, area }: Inside) {
+  if (!street || area !== 1) return "";
+  if (me.state === "swing") return "Hang on until the street lies still";
+  if (street.isWarning) return "The street turns! Run to the lit wall, or hook a lamp";
+  if (street.isTurning) return "Hold Shift to plant your lance";
+  return street.turns === 1 ? "Who slides into the gutter loses balance. Strike them there" : "";
 }
 
 /** What the white floor under you is about to do. */
