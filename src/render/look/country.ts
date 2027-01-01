@@ -94,6 +94,7 @@ export function country(scene: Scene, hall: Inside, living: boolean, tideAt?: ()
     #include <colorspace_fragment>
   }`;
   const time = water.uniforms.time;
+  const falling = new Vector4(0, 0, 0, 0);
   const garden = undergrowth(scene, time);
   const falls = new Sculpt();
   const rays = vault(scene, air, living, time, rand, falls);
@@ -137,7 +138,7 @@ export function country(scene: Scene, hall: Inside, living: boolean, tideAt?: ()
           ];
         });
       }
-    scene.add(island(f, rand, garden, hall));
+    scene.add(island(f, rand, garden, hall, falling));
     if (!f.wet) continue;
     if (f.round) {
       const sprout = random(364);
@@ -200,7 +201,9 @@ export function country(scene: Scene, hall: Inside, living: boolean, tideAt?: ()
         return;
       impacts[nextImpact++ % impacts.length].set(at.x, at.z, time.value, strength);
     },
-    breathe(lean: number, detail: boolean, eye: Vector3) {
+    breathe(lean: number, detail: boolean, eye: Vector3, fall?: Vector3) {
+      if (fall) falling.set(fall.x, fall.y + 1, fall.z, 1);
+      else falling.w = 0;
       sway(lean, detail, eye);
       rays.visible = fringe.visible = detail;
     },

@@ -301,7 +301,12 @@ export class InsideView {
     }
     for (const bud of this.buds) bud(dt, time, eye, me.pos);
     this.pulse?.(beat, hall.cuts, time, hall.lean, hall.outcome === "spare", eye);
-    this.breathe(hall.lean, this.quality.shadows, eye);
+    this.breathe(
+      hall.lean,
+      this.quality.shadows,
+      eye,
+      me.state === "air" && !Number.isFinite(floor) ? me.pos : undefined,
+    );
     this.sparks.update(dt);
     this.wood.update(dt, eye);
     this.splash.update(dt, eye);

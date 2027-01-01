@@ -1,3 +1,4 @@
+import type { Vector4 } from "three";
 import type { Floor, Inside } from "../../sim/inside";
 import { paint, Sculpt, tau } from "./sculpt";
 import { noise } from "./tide";
@@ -31,11 +32,13 @@ const paving = `
 `;
 
 /** Project the same broken brush strokes across the rock and down its flutes. */
-export function rock(s: Sculpt, dryTop?: number) {
+export function rock(s: Sculpt, dryTop?: number, falling?: Vector4) {
   const finish = paint().clone();
-  finish.customProgramCacheKey = () => (dryTop === undefined ? "country" : "paving");
+  finish.customProgramCacheKey = () =>
+    falling ? (dryTop === undefined ? "pool" : "paving") : "country";
   // Broad wet stains cut across faces. The light pools on the upper edge of the moss.
   finish.onBeforeCompile = (shader) => {
+    if (falling) shader.uniforms.falling = { value: falling };
     if (dryTop !== undefined) shader.uniforms.dryTop = { value: dryTop };
     shader.vertexShader =
       "varying vec3 stoneAt;\n" +
@@ -44,7 +47,7 @@ export function rock(s: Sculpt, dryTop?: number) {
         "#include <begin_vertex>\n stoneAt=position;",
       );
     shader.fragmentShader =
-      "varying vec3 stoneAt; uniform float dryTop;\n" +
+      "varying vec3 stoneAt; uniform float dryTop; uniform vec4 falling;\n" +
       noise +
       "\n" +
       shader.fragmentShader
@@ -52,6 +55,17 @@ export function rock(s: Sculpt, dryTop?: number) {
           "#include <color_fragment>",
           `
       #include <color_fragment>
+      ${
+        falling
+          ? `if(falling.w>0.){
+        // A hunter can fall back under a ledge. Cut only the rock between them and the lens.
+        vec3 axis=falling.xyz-cameraPosition;
+        vec3 toRock=stoneAt-cameraPosition;
+        float t=clamp(dot(axis,toRock)/max(.01,dot(axis,axis)),0.,1.);
+        if(t<1. && length(toRock-axis*t)<1.86)discard;
+      }`
+          : ""
+      }
       vec2 grain=stoneAt.xz+stoneAt.y*vec2(.26,.41);
       float stain=n(grain*.48)+.62*n(grain*1.7)+.39*n(grain*5.);
       float canopy=n(grain*.18);
@@ -140,7 +154,13 @@ function stone(
 }
 
 /** Erode the wall below the lip. The walkable top still goes all the way to each corner. */
-export function island(f: Floor, rand: () => number, garden: Garden, hall: Inside) {
+export function island(
+  f: Floor,
+  rand: () => number,
+  garden: Garden,
+  hall: Inside,
+  falling: Vector4,
+) {
   const s = new Sculpt();
   const n = f.round ? 168 : 8 * Math.ceil((f.hx + f.hz) / 2.3);
   const edge = Array.from({ length: n }, (_, i) => {
@@ -396,7 +416,7 @@ export function island(f: Floor, rand: () => number, garden: Garden, hall: Insid
         garden.fern(x, 0.2, z, 0.48 + rand() * 1.08, rand() * tau);
       }
   }
-  return rock(s, f.wet ? undefined : f.top);
+  return rock(s, f.wet ? undefined : f.top, falling);
 }
 
 /** Vary the shelf profile continuously along the gorge. Plant trees and waterfalls at its crests. */
