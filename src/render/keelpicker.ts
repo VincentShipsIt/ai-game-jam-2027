@@ -68,6 +68,8 @@ export class KeelpickerLook {
   private mount(p: Plate, model: Cover) {
     const piece = model.clone();
     piece.material = model.material.clone();
+    // Until it is torn it looks the same as the others made from this one.
+    piece.material.userData.like = model.material.uuid;
     this.plates.set(p, piece);
     this.scene.add(piece);
   }

@@ -1,6 +1,7 @@
 import { Group, type Object3D, type Scene, type Vector3 } from "three";
 import type { Friend } from "../sim/friend";
 import { Giant } from "../sim/giant";
+import { batch } from "./batch";
 import { GiantLook } from "./giant";
 import { KeelpickerLook } from "./keelpicker";
 
@@ -10,6 +11,7 @@ export class FriendsLook {
     friend: Friend;
     space: Object3D;
     look: GiantLook | KeelpickerLook;
+    stone: ReturnType<typeof batch>;
   }[] = [];
 
   constructor(
@@ -33,18 +35,25 @@ export class FriendsLook {
         part.castShadow = false;
       });
       space.visible = false;
-      this.scene.add(space);
-      this.all.push({ friend, space, look });
+      // Nobody tears their armour here, so nothing ever has to leave the batch.
+      const stone = batch(space);
+      for (const mesh of stone.meshes) mesh.visible = false;
+      this.scene.add(space, ...stone.meshes);
+      this.all.push({ friend, space, look, stone });
     }
   }
 
   draw(dt: number, time: number) {
-    for (const { friend, space, look } of this.all) {
+    for (const { friend, space, look, stone } of this.all) {
       space.visible = friend.state !== "away";
-      if (!space.visible) continue;
+      if (!space.visible) {
+        stone.follow();
+        continue;
+      }
       space.position.copy(friend.at);
       space.quaternion.copy(friend.quat);
       look.draw(dt, time);
+      stone.follow();
     }
   }
 }
