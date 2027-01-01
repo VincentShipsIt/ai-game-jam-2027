@@ -107,7 +107,10 @@ export class PlateLook {
     this.plates.delete(plate);
     this.loose.push({
       mesh,
-      vel: new Vector3((Math.random() - 0.5) * 9, 7, 15),
+      vel:
+        plate.kind === "coil" || plate.kind === "collar"
+          ? new Vector3(plate.side ? -20 : 20, 12, 4)
+          : new Vector3((Math.random() - 0.5) * 9, 7, 15),
       spin: new Vector3(1.1, 0.4, 0.7),
       life: 9,
     });

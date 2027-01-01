@@ -24,6 +24,7 @@ export function armour(p: Plate, metal: Material) {
   const rand = random(361 + p.side);
   const width = shoulder ? h.z : h.x;
   const depth = shoulder ? h.x : h.z;
+  const seat = p.part.half.x - width;
   const count = band || p.kind === "chest" ? 1 : 2;
   for (let face = 0; face < (wrap ? 4 : 1); face++) {
     // A band wraps all four faces. The other plates curve back into the cliff.
@@ -60,7 +61,7 @@ export function armour(p: Plate, metal: Material) {
       }
       // Rolled lip, bright bevel, narrow dark reveal, field and upper return.
       const profile: [number, number, string][] = [
-        [0, -0.7, bronze],
+        [0, band ? seat : -0.7, bronze],
         [0, 0.12, bronze],
         [0.012, 0.18, edge],
         [0.012, 0.19, brass],
@@ -71,11 +72,11 @@ export function armour(p: Plate, metal: Material) {
         [0.28, 0, patina],
         [0.5, 0, patina],
         [0.72, 0, patina],
-        [0.93, 0, patina],
-        [0.95, 0.05, bronze],
-        [0.96, 0.1, brass],
+        [band ? 1 - 0.97 / span : 0.93, 0, patina],
+        [band ? 1 - 0.86 / span : 0.95, 0.05, bronze],
+        [band ? 1 - 0.74 / span : 0.96, 0.1, brass],
         [1, 0.1, brass],
-        [1, -0.95, bronze],
+        [1, band ? seat : -0.95, bronze],
       ];
       shell.grid(
         24,
@@ -87,13 +88,17 @@ export function armour(p: Plate, metal: Material) {
           const stain = 0.94 + 0.2 * Math.sin(i * 0.68 + j * 0.52) + rand() * 0.29;
           return [
             scale(u * 2 - 1, v, z + (rim ? 0.11 : 0)),
-            rim ? brass : paint && rand() < 0.14 ? "#8b9b77" : color,
+            rim ? brass : paint && rand() < 0.14 ? "#8b9b77" : band && paint ? "#438e8d" : color,
             paint ? stain : 1.04 + rand() * 0.39,
           ];
         },
         1,
         true,
       );
+      if (band) {
+        // Close the inside of a ring, visible as it peels away and tumbles.
+        shell.grid(24, 1, (u, v) => [scale(2 * u - 1, v, seat), bronze]);
+      }
       // The leading edge of each pauldron turns onto the front of the upper arm.
       if (shoulder) {
         shell.grid(14, profile.length - 1, (u, _v, _i, j) => {
@@ -156,7 +161,7 @@ export function armour(p: Plate, metal: Material) {
       return at(
         x * width,
         h.y * (2 * v - 1) * lip,
-        (band ? -0.68 : wrap ? -0.44 : shoulder ? -0.48 : -0.85) + z,
+        (band ? seat + 0.59 : wrap ? -0.44 : shoulder ? -0.48 : -0.85) + z,
       );
     }
     if (p.kind === "chest") {
@@ -217,6 +222,28 @@ export function armour(p: Plate, metal: Material) {
         0.7 + rand() * 0.7,
       ];
     });
+    if (p.kind === "collar") {
+      // A torn, glowing slit on each approach to the exposed neck.
+      scar.grid(48, 12, (u, v) => {
+        const a = tau * u;
+        const radius = (1 - v) * (0.94 + 0.05 * Math.sin(7 * a));
+        const x = Math.sin(a) * radius * 0.76;
+        return [
+          wound(x, 0.5 + 0.36 * Math.cos(a) * radius, 0.14 + 0.41 * Math.sin(v * Math.PI)),
+          v > 0.82
+            ? "#fff8cd"
+            : v > 0.64
+              ? "#ffaf31"
+              : v > 0.55
+                ? "#bc4430"
+                : v > 0.24
+                  ? "#30151c"
+                  : "#844536",
+          0.74 + rand() * 0.43,
+        ];
+      });
+      continue;
+    }
     for (let i = 0; i < 13; i++) {
       const phase = rand() * 6;
       const y = rand() * 0.62 + 0.03;
