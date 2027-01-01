@@ -2,13 +2,13 @@ import { Vector3 } from "three";
 import { breathGuide, hearing, keelGuide } from "./guide";
 import { Controls } from "./input";
 import { Sound } from "./render/audio";
-import { bestLook } from "./render/camera";
+import { bestLook, watchLook } from "./render/camera";
 import { InsideView } from "./render/inside";
 import { View } from "./render/scene";
 import { createBot } from "./sim/bot";
 import type { Colossus } from "./sim/colossus";
 import { type Fighter, type Input, idle } from "./sim/fighter";
-import { Giant } from "./sim/giant";
+import { rig } from "./sim/gear";
 import { type Haul, Hollow } from "./sim/hollow";
 import { createHollowBot } from "./sim/hollow-bot";
 import { Hushbill } from "./sim/hushbill";
@@ -101,6 +101,7 @@ function visitTown(now: number) {
   // A hunt played by the computer is the same for everyone.
   if (!watching) {
     world.supply(perks(state));
+    outside.rig = me.rig = rig(state.gear);
     world.portalOpen = state.round.phase === "portal";
     if (!begun && state.round.phase !== "hunt") {
       $("lead").textContent = WAY[state.round.phase];
@@ -138,10 +139,10 @@ const scale = (id: string, k: number) => {
 /** Point the throw at what the crosshair covers, even though the camera sits behind the player. */
 function aimed(input: Input) {
   const camera = (hallView ?? view).camera;
-  const aim = (hall ?? world).aimAt(camera.position, input.look, T.hook.range + 12);
+  const aim = (hall ?? world).aimAt(camera.position, input.look, me.rig.range + 12);
   const target = aim
     ? aim.point
-    : from.copy(camera.position).addScaledVector(input.look, T.hook.range);
+    : from.copy(camera.position).addScaledVector(input.look, me.rig.range);
   input.look = target.clone().sub(eye(me, new Vector3())).normalize();
   return input;
 }
@@ -248,6 +249,7 @@ function goInto(place: Inside) {
   hall = place;
   hallView = new InsideView(view.renderer, view.quality, place);
   me = place.fighters[0];
+  me.rig = outside.rig;
   face(-0.1);
   $("call").hidden = true;
 }
@@ -423,7 +425,7 @@ function bring(title: string, lead: string) {
 }
 
 function hudHollow(hall: Hollow, view: InsideView) {
-  const aim = hall.aimAt(view.camera.position, controls.look(from), T.hook.range);
+  const aim = hall.aimAt(view.camera.position, controls.look(from), me.rig.range);
   const gold = aim && /bud|deposit/.test(aim.box.name);
   $("cross").className = aim ? (gold ? "plate" : "stone") : "";
   $("cable").hidden = true;
@@ -465,7 +467,7 @@ function hudHollow(hall: Hollow, view: InsideView) {
 
 /** On the shore, after the hunt. */
 function hudCalm() {
-  const aim = world.aimAt(view.camera.position, controls.look(from), T.hook.range);
+  const aim = world.aimAt(view.camera.position, controls.look(from), me.rig.range);
   const way = world.mouth(new Vector3());
   $("cross").className = aim
     ? aim.point.distanceTo(way) < T.body.reach + 3
@@ -498,7 +500,7 @@ function hudInside(hall: Inside, view: InsideView) {
   const pulling = me.state === "tether" && plate;
   $("cable").hidden = !pulling;
   if (pulling) cable(plate.tear / plate.toughness, "Its dance is tearing it");
-  const aim = hall.aimAt(view.camera.position, controls.look(from), T.hook.range);
+  const aim = hall.aimAt(view.camera.position, controls.look(from), me.rig.range);
   const gold = aim && (aim.plate || aim.box.name === "bud");
   $("cross").className = aim ? (gold ? "plate" : "stone") : "";
   scale("health", me.health / 100);
@@ -618,7 +620,7 @@ function hud() {
             : "It only gives when the giant kneels or shakes"
         : "",
     );
-  const aim = world.aimAt(view.camera.position, controls.look(from), T.hook.range);
+  const aim = world.aimAt(view.camera.position, controls.look(from), me.rig.range);
   $("cross").className = aim ? (aim.plate ? "plate" : "stone") : "";
   scale("health", me.health / 100);
   const standing = world.fighters.filter((f) => f.alive).length;
@@ -741,23 +743,10 @@ function frame(now: number) {
     // The camera eases toward what the bot looks at.
     const goal = from;
     if (hall) watchInside(hall, goal);
-    else if (bestLook(me, goal)) goal.normalize();
     else if (world.outcome === "calm")
       goal.copy(world.mouth(new Vector3())).sub(me.pos).normalize();
-    else if (world.giant instanceof Giant && me.on && world.giant.ramp(me.on.box))
-      goal
-        .copy(world.giant.plates[4 + world.giant.attackSide].box.pos)
-        .sub(me.pos)
-        .normalize();
-    else if (me.onGiant) goal.set(0.95, 0.12, -0.8);
-    else {
-      const g = world.giant;
-      goal
-        .copy(g instanceof Keelpicker ? g.hub : g.torso.pos)
-        .sub(me.pos)
-        .normalize();
-    }
-    goal.y = Math.min(goal.y, 0.34);
+    else watchLook(world, me, goal.copy(shown));
+    goal.y = Math.min(goal.y, 0.35);
     shown.lerp(goal.normalize(), 1 - Math.exp(-2.5 * dt)).normalize();
     look.copy(shown);
   } else {

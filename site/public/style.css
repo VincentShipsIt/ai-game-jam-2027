@@ -1,0 +1,192 @@
+:root {
+  --deep: #16222c;
+  --paper: #f1ede2;
+  --mist: #b9c5cc;
+  --gold: #f0b954;
+  color-scheme: dark;
+}
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+body {
+  background: var(--deep);
+  color: var(--paper);
+  font:
+    400 clamp(17px, 1.3vw, 21px) / 1.5 "Avenir Next",
+    Avenir,
+    "Segoe UI",
+    system-ui,
+    sans-serif;
+}
+img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+h1,
+h2 {
+  text-wrap: balance;
+  line-height: 1.04;
+  letter-spacing: -0.02em;
+}
+.hero {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  min-height: 100svh;
+}
+.hero img {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  object-fit: cover;
+  object-position: 62% 30%;
+}
+.hero::after {
+  content: "";
+  position: absolute;
+  inset: 45% 0 0;
+  background: linear-gradient(#16222c00, #16222cd9 62%, var(--deep));
+}
+.hero > div {
+  position: relative;
+  z-index: 1;
+  padding: 0 clamp(20px, 6vw, 96px) clamp(48px, 9vh, 96px);
+}
+h1 {
+  font-size: clamp(56px, 11vw, 176px);
+  font-weight: 800;
+}
+.hero p {
+  max-width: 34ch;
+  margin-top: 18px;
+  font-size: clamp(19px, 1.9vw, 28px);
+  line-height: 1.35;
+}
+.play {
+  display: inline-block;
+  margin-top: 22px;
+  padding: 13px 26px;
+  background: var(--gold);
+  color: var(--deep);
+  font-size: 20px;
+  font-weight: 700;
+  text-decoration: none;
+}
+.play:hover {
+  background: var(--paper);
+}
+.hero .touch {
+  display: none;
+}
+/* The game needs a mouse and keyboard or a controller. */
+@media (hover: none) and (pointer: coarse) {
+  .play {
+    display: none;
+  }
+  .hero .touch {
+    display: block;
+    color: var(--gold);
+  }
+}
+small,
+figcaption {
+  position: absolute;
+  z-index: 1;
+  right: 14px;
+  bottom: 12px;
+  padding: 3px 9px;
+  background: #0e1820b8;
+  color: var(--mist);
+  font-size: 14px;
+}
+.hero small {
+  top: 14px;
+  bottom: auto;
+}
+main {
+  display: grid;
+  gap: clamp(72px, 13vh, 150px);
+  padding-block: clamp(56px, 10vh, 120px);
+}
+section {
+  display: grid;
+  grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(24px, 5vw, 80px);
+  padding-right: clamp(20px, 6vw, 96px);
+}
+section:nth-child(even) {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.75fr);
+  padding: 0 0 0 clamp(20px, 6vw, 96px);
+}
+section:nth-child(even) figure {
+  order: 1;
+}
+figure {
+  position: relative;
+}
+h2 {
+  max-width: 13ch;
+  font-size: clamp(32px, 3.9vw, 62px);
+  font-weight: 750;
+}
+section p {
+  max-width: 36ch;
+  margin-top: 16px;
+  color: var(--mist);
+}
+footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 32px;
+  padding: 32px clamp(20px, 6vw, 96px) 48px;
+  color: var(--mist);
+}
+a {
+  color: var(--gold);
+  text-underline-offset: 4px;
+}
+a:focus-visible {
+  outline: 3px solid var(--paper);
+  outline-offset: 4px;
+}
+@media (max-width: 760px) {
+  section,
+  section:nth-child(even) {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 0;
+  }
+  section:nth-child(even) figure {
+    order: 0;
+  }
+  section > div {
+    padding-inline: 20px;
+  }
+}
+
+/* On a wide screen the words stay low, so the hunter in the picture is not covered. */
+@media (min-width: 1000px) {
+  .hero > div {
+    display: flex;
+    flex: 1;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 5vw;
+    padding-bottom: clamp(28px, 5vh, 56px);
+  }
+  h1 {
+    flex: none;
+    font-size: clamp(88px, 9vw, 168px);
+    line-height: 0.95;
+  }
+  .hero img {
+    height: 92%;
+  }
+  .hero::after {
+    inset: 55% 0 0;
+    background: linear-gradient(#16222c00, #16222cd9 58%, var(--deep) 82%);
+  }
+}

@@ -1,3 +1,4 @@
+import type { PartId } from "../sim/gear";
 import type { Goods } from "../sim/goods";
 import {
   type BuildingId,
@@ -6,6 +7,7 @@ import {
   type Ending,
   finishHunt,
   giveAll,
+  improve,
   newTown,
   readTown,
   setHunter,
@@ -45,6 +47,8 @@ export interface TownStore {
   read(): Town;
   build(id: BuildingId): Promise<string>;
   hunter(name: string, dye: string): Promise<string>;
+  /** Improves one part of the hook in hand. */
+  improve(id: PartId): Promise<string>;
   hunt(): Promise<string>;
   finish(plates: number, ending: Ending): Promise<{ won?: Goods; error: string }>;
   /** Goods carried out of the giant's body. */
@@ -83,6 +87,9 @@ class LocalTown implements TownStore {
   }
   async hunter(name: string, dye: string) {
     return this.change((t) => setHunter(t, name, dye));
+  }
+  async improve(id: PartId) {
+    return this.change((t) => improve(t, id, Date.now()));
   }
   async hunt() {
     return "";
@@ -190,6 +197,9 @@ class OnlineTown implements TownStore {
   }
   async hunter(name: string, dye: string) {
     return (await this.ask("hunter", { name, dye })).error ?? "";
+  }
+  async improve(id: PartId) {
+    return (await this.ask("improve", { id })).error ?? "";
   }
   async hunt() {
     return (await this.ask("hunt")).error ?? "";

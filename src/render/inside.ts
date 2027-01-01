@@ -34,11 +34,13 @@ import { T } from "../sim/tuning";
 import { ChaseCamera } from "./camera";
 import { Debris } from "./effects";
 import { HunterLook } from "./hunter";
+import { clash } from "./look/clash";
 import { country, drowned, dusk } from "./look/country";
 import { flower, heart } from "./look/heart";
 import { deposit, shaft } from "./look/hollow";
 import { paint } from "./look/sculpt";
 import { SpiritLook } from "./look/spirits";
+import { picture } from "./picture";
 import type { Quality } from "./quality";
 import { SaltFloor } from "./salt";
 import { GOLD, glow, UP } from "./shapes";
@@ -66,11 +68,13 @@ export class InsideView {
   private readonly pollen: Points;
   private readonly shots: InstancedMesh;
   private readonly rings: Mesh[] = [];
+  private readonly sparks = clash(this.scene);
+  private readonly ripple: ReturnType<typeof country>["ripple"];
   private readonly wood = new Debris(140, "#8c6453", 15, 1, true);
   private readonly splash = new Debris(160, "#c9c3c9", 22, 0.6);
   private readonly cable: Mesh;
   private readonly salt: SaltFloor | null;
-  private readonly sun = new DirectionalLight("#ffe0bd", 2.96);
+  private readonly sun = new DirectionalLight("#ffdbb0", 3.65);
 
   constructor(
     private readonly renderer: WebGLRenderer,
@@ -82,12 +86,12 @@ export class InsideView {
     const hollow = hall instanceof Hollow ? hall : null;
     const dead = !!hollow && !hollow.living;
     s.background = dead ? drowned : dusk;
-    s.fog = new FogExp2(dead ? drowned : dusk, dead ? 0.0125 : 0.0069);
+    s.fog = new FogExp2(dead ? drowned : dusk, dead ? 0.0125 : 0.0083);
     s.add(
       dead
         ? new HemisphereLight("#cfe4e8", "#42565c", 1.5)
-        : new HemisphereLight("#f6d5e0", "#647da2", 1.39),
-      new AmbientLight("#8b8fa6", 0.4),
+        : new HemisphereLight("#c8bcdb", "#6583a4", 1.1),
+      new AmbientLight("#7995ba", 0.31),
       this.sun,
       this.sun.target,
       this.heartLight,
@@ -103,6 +107,7 @@ export class InsideView {
 
     const land = country(s, hall, !dead, hollow ? () => hollow.tide : undefined);
     this.water = land.water;
+    this.ripple = land.ripple;
     this.deep = land.deep;
     this.breathe = land.breathe;
     this.salt = hall.salt && new SaltFloor(s, hall.salt);
@@ -115,7 +120,7 @@ export class InsideView {
       s.add(light.group);
       this.shafts.push(light);
     }
-    this.heartLight.position.set(HEART.x, 9, HEART.z + 9);
+    this.heartLight.position.set(HEART.x, 14, HEART.z + 3);
     const dust = new Float32Array(900 * 3);
     for (let i = 0; i < 900; i++)
       dust.set([(rand() - 0.5) * 80, rand() * 34 - 2, 24 - rand() * 270], i * 3);
@@ -197,7 +202,12 @@ export class InsideView {
   strike(at: Vector3, hit: boolean, heavy: boolean) {
     this.hunters.strike();
     if (!hit) return;
-    this.wood.burst(at, heavy ? 12 : 5, heavy ? 11 : 7, 0.08, 0.3);
+    // The event reports the centre of the struck box. Bring the flash to its facing surface.
+    const tip = this.hunters.lance.localToWorld(v.set(0, 1.7, 0));
+    const contact = w.copy(at).lerp(tip, Math.min(0.62, 1.56 / Math.max(0.01, tip.distanceTo(at))));
+    this.sparks.strike(contact, heavy);
+    this.ripple(at, heavy ? 1.25 : 0.84);
+    this.wood.burst(contact, heavy ? 16 : 9, heavy ? 11 : 7, 0.11, 0.15);
     this.chase.bump(heavy ? 0.5 : 0.26, 0.7);
   }
   haul(at: Vector3, caught: boolean) {
@@ -209,7 +219,8 @@ export class InsideView {
     this.wood.burst(at, count, 6, 0.075, 0.5);
   }
   land(at: Vector3) {
-    this.splash.burst(at, 50, 13, 0.3, 3);
+    this.ripple(at, 1.6);
+    this.splash.burst(at, 85, 11, 0.125, 2.7);
     this.chase.bump(0.85);
   }
   rumble(amount: number) {
@@ -220,7 +231,7 @@ export class InsideView {
     this.hunters.draw(hall, me, look, this.camera.position, dt, time);
     const beat =
       Math.max(0, Math.sin(time * 2.4)) ** 6 + 0.5 * Math.max(0, Math.sin(time * 2.4 - 0.9)) ** 8;
-    this.heartLight.intensity = this.pulse ? (298 + beat * 426) * (1 - hall.cuts / 3) : 0;
+    this.heartLight.intensity = this.pulse ? (365 + beat * 395) * (1 - hall.cuts / 3) : 0;
     for (const d of this.deposits) d(dt, time);
     this.salt?.draw(time);
     if (hall instanceof Hollow) {
@@ -294,7 +305,13 @@ export class InsideView {
     }
     for (const bud of this.buds) bud(dt, time, eye, me.pos);
     this.pulse?.(beat, hall.cuts, time, hall.lean, hall.outcome === "spare", eye);
-    this.breathe(hall.lean, this.quality.shadows, eye);
+    this.breathe(
+      hall.lean,
+      this.quality.shadows,
+      eye,
+      me.state === "air" && !Number.isFinite(floor) ? me.pos : undefined,
+    );
+    this.sparks.update(dt);
     this.wood.update(dt, eye);
     this.splash.update(dt, eye);
     for (const s of this.spirits) s.draw(dt, time, eye, me.pos);
@@ -302,6 +319,6 @@ export class InsideView {
     this.sun.target.position.copy(me.pos);
     this.sun.position.copy(me.pos).add(w.set(-41, 54, -24));
     this.sun.castShadow = this.quality.shadows;
-    this.renderer.render(this.scene, this.camera);
+    picture(this.renderer, this.quality).render(this.scene, this.camera, "inside");
   }
 }

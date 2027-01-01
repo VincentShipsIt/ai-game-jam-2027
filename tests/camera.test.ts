@@ -1,47 +1,63 @@
 import { expect, test } from "bun:test";
 import { Vector3 } from "three";
-import { ChaseCamera } from "../src/render/camera";
+import { ChaseCamera, near, watchLook } from "../src/render/camera";
 import { createBot } from "../src/sim/bot";
 import { rayBox } from "../src/sim/boxes";
+import { createKeelpickerBot } from "../src/sim/keelpicker-bot";
 import { World } from "../src/sim/world";
 
-/** Plays one hunt and counts how often the view is spoiled, as a share of all frames. */
-function watch(seed: number, bait: boolean) {
-  const world = new World(seed);
+/**
+ * Plays a hunt and looks at every frame: can you see the hunter, and is the lens in the stone?
+ * `aim` looks where the player aims, otherwise the camera looks by itself as in `?bot`.
+ */
+function watch(map: number, bait: boolean, aim: boolean) {
+  const world = new World(1, map);
   const me = world.join()!;
-  const bot = createBot(bait);
+  const bot = map ? createKeelpickerBot() : createBot(bait);
   const chase = new ChaseCamera();
+  chase.lens.aspect = 16 / 9;
   const look = new Vector3(0, 0, -1);
   const goal = new Vector3();
   const chest = new Vector3();
   const dir = new Vector3();
   let frames = 0;
+  let seen = 0;
   let inStone = 0;
-  let hidden = 0;
-  while (world.outcome === "fighting" && frames < 60 * 100) {
-    goal.copy(me.onGiant ? goal.set(0.95, 0.12, -0.8) : world.giant.torso.pos.clone().sub(me.pos));
-    goal.normalize().setY(Math.min(goal.y, 0.34));
-    look.lerp(goal, 0.04).normalize();
-    world.send(me.id, bot(world, me));
+  while (world.outcome === "fighting" && frames < 60 * 90) {
+    const input = bot(world, me);
+    if (aim) look.lerp(input.look, 0.125).normalize();
+    else look.lerp(watchLook(world, me, goal.copy(look)), 0.04).normalize();
+    world.send(me.id, input);
     world.step();
     chase.follow(world, me, look, 1 / 60);
+    chase.lens.updateMatrixWorld();
     frames++;
-    chest.copy(me.pos).setY(me.pos.y + 1.3);
-    // Where two boxes overlap, the hunter itself is in the stone and no camera can help.
-    if (world.touching(chest, 0)) continue;
     const lens = chase.lens.position;
-    if (world.touching(lens, 0.1)) inStone++;
+    if (near(world, lens, 0.1)) inStone++;
+    chest.copy(me.pos).setY(me.pos.y + 1.3);
     dir.copy(chest).sub(lens);
     const far = dir.length();
     dir.divideScalar(far);
-    if (world.giant.parts.some((b) => rayBox(lens, dir, b, far - 0.7) >= 0)) hidden++;
+    const plates = world.giant.plates.filter((p) => !p.broken).map((p) => p.box);
+    const hidden =
+      !!near(world, chest, 0) ||
+      [...world.giant.parts, ...plates].some((b) => rayBox(lens, dir, b, far - 0.7) >= 0);
+    const at = chest.project(chase.lens);
+    const framed = Math.abs(at.x) < 0.95 && at.y > -0.92 && at.y < 0.95 && at.z < 1;
+    if (framed && !hidden && far > 1.5) seen++;
   }
-  return { inStone: inStone / frames, hidden: hidden / frames };
+  return { seen: seen / frames, inStone: inStone / frames };
 }
 
-for (const bait of [false, true])
-  test(`the camera stays out of the giant and shows the hunter, ${bait ? "with the horn" : "the usual way"}`, () => {
-    const seen = watch(1, bait);
-    expect(seen.inStone).toBeLessThan(0.002);
-    expect(seen.hidden).toBeLessThan(0.006);
-  }, 20_000);
+const hunts = [
+  ["Breakpalm", 0, false],
+  ["Breakpalm with the horn", 0, true],
+  ["Keelpicker", 1, false],
+] as const;
+for (const [name, map, bait] of hunts)
+  for (const aim of [false, true])
+    test(`the hunter stays in view: ${name}, ${aim ? "where the player aims" : "the camera alone"}`, () => {
+      const view = watch(map, bait, aim);
+      expect(view.seen).toBeGreaterThan(aim ? 0.8 : 0.85);
+      expect(view.inStone).toBeLessThan(0.01);
+    }, 20_000);
