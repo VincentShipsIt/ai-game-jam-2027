@@ -150,6 +150,7 @@ export class HunterLook {
   private swing = 0;
   private pace = 0;
   private readonly cable: Cable;
+  private readonly outline: ReturnType<typeof ghost>;
   private readonly reduced = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)");
   private vault = 0;
   private kick = 0;
@@ -201,16 +202,10 @@ export class HunterLook {
     this.hero.traverse((m) => {
       if (m instanceof Mesh && m.material === this.material) solid.push(m);
     });
-    const outline = ghost();
-    for (const m of solid) {
-      // After all the stone, so that stone in front has already won its pixels.
-      m.renderOrder = 4;
-      const copy = new Mesh(m.geometry, outline);
-      copy.name = "ghost";
-      copy.renderOrder = 5;
-      m.add(copy);
-    }
-    scene.add(this.coats, this.lanterns, this.hero);
+    // After all the stone, so that stone in front has already won its pixels.
+    for (const m of solid) m.renderOrder = 4;
+    this.outline = ghost(solid);
+    scene.add(this.coats, this.lanterns, this.hero, this.outline.mesh);
   }
 
   /** Colours the cloth of the player's own coat. */
@@ -265,6 +260,8 @@ export class HunterLook {
     const edge: { value: number } = this.material.userData.rush;
     const bright = me.state === "ground" ? 0 : Math.max(0, Math.min(1, fast));
     edge.value += (bright - edge.value) * (1 - Math.exp(-6 * dt));
+    this.hero.updateMatrixWorld();
+    this.outline.follow(this.hero.visible);
     this.cable.draw(me, this.lance, dt, time, reduced);
     this.lamp.getWorldPosition(at);
     this.cable.trail(at, reduced ? 0 : edge.value, dt);
