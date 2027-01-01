@@ -67,7 +67,7 @@ Asked for on January 1, 2027: an online part where you gather and build in a web
 - The entry keeps the town in the browser and needs no server.
 - `bun run online` starts the same game with a small server (`server/town.ts`, one SQLite file). The town then opens on any device with its secret link, and other towns on the shore are listed.
 - The browser only sends wishes. Goods, building times and rewards are worked out on the server, and a hunt that ended faster than it can be played pays nothing. It does not prove that a person played it.
-- Not decided yet: where the server runs and what it costs.
+- The server runs as one small container next to other services on a machine we already have, so it adds no cost. `deploy/town.sh` puts main there. Its data is one file on that machine, without a backup.
 
 ## Order of work
 

@@ -195,3 +195,20 @@ test("a camp holds eight towns", async () => {
   await post("town", keys[8]);
   expect((await see(await arrive("New"))).mates).toEqual(["Hunter i"]);
 });
+
+test("behind a gateway, the limit on new towns counts each visitor", async () => {
+  const many = async (url: string, from: (i: number) => string) => {
+    const codes = new Set<number>();
+    for (let i = 0; i < 31; i++) {
+      const headers = { "x-forwarded-for": from(i) };
+      codes.add((await fetch(`${url}/api/new`, { method: "POST", headers })).status);
+    }
+    return codes.has(429);
+  };
+  const gate = serveTowns({ data: ":memory:", proxy: true, now: () => clock });
+  expect(await many(gate.url, (i) => `10.0.0.${i}`)).toBe(false);
+  // Only the last address is from the gateway, so making up others does not help.
+  expect(await many(gate.url, (i) => `1.1.1.${i}, 20.0.0.1`)).toBe(true);
+  gate.stop();
+  expect(await many(server.url, (i) => `10.0.0.${i}`)).toBe(true);
+});
