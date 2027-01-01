@@ -94,6 +94,30 @@ html:has(.page) {
   color: var(--gold);
   font-weight: 600;
 }
+/* All lines lie in one cell, so the page never moves when the next one comes. */
+#talk {
+  display: grid;
+  margin: 0 clamp(16px, 3vw, 40px) 14px;
+}
+#talk figure {
+  grid-area: 1 / 1;
+  max-width: 68ch;
+  margin: 0;
+  visibility: hidden;
+}
+#talk figure.on {
+  visibility: visible;
+}
+#talk blockquote {
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.45;
+}
+#talk figcaption {
+  margin-top: 4px;
+  font-size: 15px;
+  color: #c5cfd3;
+}
 #buildings {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));

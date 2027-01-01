@@ -14,6 +14,7 @@ import {
   refusal,
   type Town,
 } from "../sim/town";
+import { TALK } from "../words";
 import { make, pips, write } from "./dom";
 import { canGive, clock, DONE, together, WAY } from "./goods";
 import { openTown } from "./store";
@@ -81,6 +82,25 @@ function drawWay(town: Town) {
   }
   ($("give") as HTMLButtonElement).disabled = !canGive(town.round, town.goods);
 }
+
+const talk = TALK.map(({ who, at, says }) => {
+  const figure = make("figure");
+  figure.append(
+    make("blockquote", "", `\u201c${says}\u201d`),
+    make("figcaption", "", `${who}, ${at}`),
+  );
+  $("talk").append(figure);
+  return figure;
+});
+let speaker = Math.floor(Math.random() * talk.length);
+talk[speaker].className = "on";
+setInterval(() => {
+  // Nobody is interrupted while you point at the words.
+  if ($("talk").matches(":hover")) return;
+  talk[speaker].className = "";
+  speaker = (speaker + 1) % talk.length;
+  talk[speaker].className = "on";
+}, 15_000);
 
 const waiting = new Set<BuildingId>();
 async function order(id: BuildingId, button: HTMLButtonElement) {

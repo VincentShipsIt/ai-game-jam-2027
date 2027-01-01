@@ -25,6 +25,7 @@ import { eye, World } from "./sim/world";
 import { canGive, DONE, goodsText, needText, WAY } from "./town/goods";
 import { openTown } from "./town/store";
 import { choices, hollowStep, insideStep, type Mark, type Step, shoreStep } from "./way";
+import { INTRO_TIME, INTROS, lineFor } from "./words";
 
 const $ = <E extends HTMLElement>(id: string) => document.getElementById(id) as E;
 /** Only the online version is built with the address of its website. The ZIP has no outside links. */
@@ -174,6 +175,16 @@ $("give").onclick = async () => {
   $("spoils").textContent = error;
   $("spoils").hidden = false;
 };
+
+/** A line to read where the game waits anyway. */
+function tell(land: number) {
+  const isPhone = document.body.classList.contains("touched");
+  $("line").textContent = lineFor(land, isPhone, Math.random());
+  $("line").hidden = false;
+}
+if (!watching) tell(world.map);
+$("intro").querySelector("strong")!.textContent = LANDS[world.map];
+$("intro").querySelector("p")!.textContent = INTROS[world.map];
 
 const scale = (id: string, k: number) => {
   $(id).style.transform = `scaleX(${Math.min(1, Math.max(0, k))})`;
@@ -351,6 +362,7 @@ async function walkOn() {
       next,
       "It is bigger than the last one.",
     );
+  if (round.map < LANDS.length - 1) tell(round.map + 1);
   const error = await town.onward();
   if (!error) return;
   onward = goOut;
@@ -678,6 +690,7 @@ function end(
 ) {
   ended = true;
   onward = next;
+  $("line").hidden = true;
   setTimeout(() => {
     started = false;
     document.exitPointerLock?.();
@@ -890,7 +903,8 @@ function advance(computer: boolean) {
 function frame(now: number) {
   if (!manual) next = requestAnimationFrame(frame);
   if (!manual) view.pace((now - last) / 1000);
-  const dt = Math.min(0.1, (now - last) / 1000);
+  // The first picture can carry a time from before the page was ready.
+  const dt = Math.min(0.1, Math.max(0, now - last) / 1000);
   last = now;
   visitTown(now);
   const live = started && (watching || controls.active || ended);
@@ -933,6 +947,7 @@ function frame(now: number) {
       else hud();
     }
   }
+  $("intro").hidden = !!hall || world.outcome !== "fighting" || world.time > INTRO_TIME;
   light = Math.max(0, light - dt * 0.55);
   $("light").style.opacity = String(light);
   flash = Math.max(0, flash - dt * 1.4);
