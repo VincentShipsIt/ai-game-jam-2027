@@ -74,7 +74,7 @@ test("a town goes from a fallen giant to the next map", () => {
   expect(t.round.phase).toBe("gather");
   expect(walkOn(t, 0)).toBe("The portal is not open yet");
   for (let i = 0; i < 20 && t.round.phase === "gather"; i++) {
-    bringHaul(t, { timber: 50, stone: 30, bronze: 90 }, 0);
+    for (const g of ["timber", "stone", "bronze"] as const) t.goods[g] += 90;
     giveAll(t, 0);
   }
   expect(t.round.phase).toBe("portal");
@@ -89,24 +89,20 @@ test("a town saved before there were maps starts on the first one", () => {
   expect(readTown(JSON.stringify({ ...old, round: { ...round, map: -1 } }))).toBeNull();
 });
 
-test("even the best hunt does not open a portal without a few runs through the body", () => {
-  const runs = (map: number, ending: "take" | "spare", bronze: number) => {
-    const t = newTown(0);
-    t.round = newRound(map);
-    finishHunt(t, 7, ending, 0);
-    // Timber and stone also come in by themselves, so bronze decides.
-    let n = 0;
-    for (; n < 50; n++) {
-      t.goods.timber = t.goods.stone = 1e6;
-      giveAll(t, 0);
-      if (t.round.phase === "portal") break;
-      bringHaul(t, { timber: 49, stone: 30, bronze }, 0);
+test("one trip into the body opens the portal on every land, also with empty hands", () => {
+  for (const map of [0, 1, 2])
+    for (const n of [0, 7]) {
+      const t = newTown(0);
+      t.round = newRound(map);
+      bringHaul(t, { timber: n, stone: 0, bronze: 0 }, 0);
+      expect(t.round.phase).toBe("hunt");
+      finishHunt(t, 0, "take", 0);
+      const { bronze, timber } = t.goods;
+      bringHaul(t, { timber: n, stone: 0, bronze: n }, 0);
+      expect(t.round.phase).toBe("portal");
+      // What you carried out stays yours.
+      expect(t.goods).toMatchObject({ timber: timber + n, bronze: bronze + n });
     }
-    return n;
-  };
-  // One run as measured with the computer player: 91 bronze, or 68 when the giant was spared.
-  expect([0, 1, 2].map((map) => runs(map, "take", 91))).toEqual([2, 3, 5]);
-  expect([0, 1, 2].map((map) => runs(map, "spare", 68))).toEqual([5, 7, 9]);
 });
 
 for (const map of [0, 1, 2])

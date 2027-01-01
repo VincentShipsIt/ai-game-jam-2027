@@ -105,10 +105,9 @@ let falling = 0;
 /** The town is looked at once a second, so a building finished during the hunt appears in it. */
 let nextVisit = 0;
 let home = town.read();
-/** What the portal just said about your goods, and how long it stays on the screen. */
-let said = "";
-let saidFor = 0;
-let isGiving = false;
+/** You came out for the first time, so the company fills the portal before your eyes. */
+let isFirstTrip = false;
+let isFilling = false;
 let dyed = "";
 /** What the button in the menu does after something ended. */
 let onward = () => location.reload();
@@ -140,8 +139,9 @@ function visitTown(now: number) {
   if (!watching) {
     world.supply(perks(state));
     outside.rig = me.rig = rig(state.gear);
-    world.portalOpen = state.round.phase === "portal";
-    view.isWaiting = state.round.phase === "gather";
+    const { phase } = state.round;
+    world.portalOpen = phase === "portal" && !isFilling;
+    view.isWaiting = phase === "gather" || isFilling;
     if (!begun && state.round.phase !== "hunt") {
       $("lead").textContent = WAY[state.round.phase];
       $("play").textContent = "Go to the shore";
@@ -365,6 +365,15 @@ function goOut() {
   if (world.outcome === "calm") world.stepOut(outside);
   else world.rest(spared);
   face(0.16);
+  if (isFirstTrip) {
+    isFirstTrip = false;
+    isFilling = true;
+    world.fillPortal();
+    // Look at the portal, where they arrive.
+    const way = world.portal(new Vector3()).sub(me.pos);
+    controls.yaw = Math.atan2(way.x, way.z);
+    controls.pitch = 0;
+  }
   sound.outside();
   for (const id of ["foe", "mercy", "leave", "town", "call"]) $(id).hidden = true;
 }
@@ -498,13 +507,17 @@ const list = (goods: Haul) =>
 function bring(title: string, lead: string) {
   const { carried } = hall as Hollow;
   for (const g of ["timber", "stone", "bronze"] as const) spoils[g] += carried[g];
+  isFirstTrip = !watching && town.read().round.phase === "gather";
   if (!watching) void bringHome(town.haul({ ...carried }));
+  const isLast = world.map === LANDS.length - 1;
   end(
     title,
     `${lead} ${list(carried)}.`,
-    spared ? "Back to the giant" : "Back to the body",
+    isFirstTrip ? "To the portal" : spared ? "Back to the giant" : "Back to the body",
     goOut,
-    `So far: ${list(spoils)}.`,
+    isFirstTrip
+      ? `${list(carried) === "nothing" ? "" : "That is for your town. "}Meanwhile the company found all that the portal${isLast ? "" : " to the next land"} needs.`
+      : `So far: ${list(spoils)}.`,
   );
 }
 
@@ -541,24 +554,10 @@ function hudCalm() {
   $("cable").hidden = true;
   scale("health", me.health / 100);
   $("company").textContent = `Carried out: ${list(spoils)}`;
-  const step = shoreStep(world, me, spared, home.round, home.goods);
-  if (saidFor > 0) step.hint = said;
+  const step = shoreStep(world, me, spared, home.round.phase);
   // Through the portal already.
   if (ended) Object.assign(step, { goal: "You walk through", hint: "", marks: [] });
   show(step, view.camera);
-}
-
-/** Close to the portal with goods it still needs: they go in. */
-async function fillPortal() {
-  const near = me.pos.distanceTo(world.portal(new Vector3())) < T.portal.reach + 3;
-  if (!near || isGiving || watching || !canGive(home.round, home.goods)) return;
-  isGiving = true;
-  const error = await town.give();
-  nextVisit = 0;
-  said = error || "The portal takes what you brought";
-  saidFor = 5;
-  sound.bloom();
-  isGiving = false;
 }
 
 function hudInside(hall: Inside, view: InsideView) {
@@ -882,8 +881,10 @@ function advance(computer: boolean) {
   world.step();
   react();
   if (world.outcome !== "calm" || hall) return;
-  saidFor -= T.step;
-  void fillPortal();
+  if (!isFilling || world.filled < 1) return;
+  isFilling = false;
+  nextVisit = 0;
+  sound.bloom();
 }
 
 function frame(now: number) {

@@ -21,6 +21,7 @@ import { T } from "../sim/tuning";
 import type { Flow, World } from "../sim/world";
 import { Cable } from "./cable";
 import { dyeCloth } from "./look/dye";
+import { Loads } from "./look/loads";
 import {
   coat,
   extremity,
@@ -151,6 +152,7 @@ export class HunterLook {
   private swing = 0;
   private pace = 0;
   private readonly cable: Cable;
+  private readonly loads: Loads;
   private readonly outline: ReturnType<typeof ghost>;
   private readonly reduced = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)");
   private vault = 0;
@@ -167,6 +169,7 @@ export class HunterLook {
     private readonly splash?: (at: Vector3, speed: number) => void,
   ) {
     this.cable = new Cable(scene);
+    this.loads = new Loads(scene);
     const count = world.fighters.length;
     this.coats = new InstancedMesh(
       soldier(),
@@ -247,6 +250,7 @@ export class HunterLook {
       at.set(0.411, 2.71, 0.3).applyMatrix4(o.matrix);
       lights.setXYZ(count++, at.x, down ? -100 : at.y, at.z);
     }
+    this.loads.draw(world.fighters);
     this.coats.count = count;
     this.coats.instanceMatrix.needsUpdate = true;
     this.lanterns.geometry.setDrawRange(0, count);

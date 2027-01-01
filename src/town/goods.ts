@@ -4,7 +4,8 @@ import { goal, type Phase, type Round } from "../sim/round";
 /** What to do next on this map. */
 export const WAY: Record<Phase, string> = {
   hunt: "A giant walks toward your town. Bring it down first.",
-  gather: "The giant lies on the shore. Gather in its body, and give the goods to open the portal.",
+  gather:
+    "The giant lies on the shore. Go into its body once, and the company fills the portal meanwhile. Or give these goods to open it at once.",
   portal: "The portal is open. Go to the shore and find it.",
 };
 

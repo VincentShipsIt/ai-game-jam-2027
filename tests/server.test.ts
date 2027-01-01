@@ -116,11 +116,11 @@ test("the portal opens with real goods only, and leads on once", async () => {
   clock += 120_000;
   await post("finish", key, { plates: 7, ending: "take" });
   expect((await post("onward", key)).error).toBe("The portal is not open yet");
-  for (let i = 0; i < 4; i++) {
-    clock += 600_000;
-    await post("haul", key, { goods: { timber: 49, stone: 30, bronze: 91 } });
-    await post("give", key);
-  }
+  // Each gift is real, and too little. One trip into the body is enough.
+  await post("give", key);
+  expect((await post("town", key)).town.round.phase).toBe("gather");
+  clock += 60_000;
+  await post("haul", key, { goods: { timber: 4, stone: 0, bronze: 3 } });
   const { town } = await post("town", key);
   expect(town.round.phase).toBe("portal");
   expect((await post("onward", key)).town.round).toMatchObject({ map: 1, phase: "hunt" });
@@ -140,26 +140,24 @@ const see = async (key: string) => {
   const { town, mates } = await post("town", key);
   return { ...town.round, mates };
 };
-async function work(key: string) {
-  clock += 200_000;
-  await post("haul", key, { goods: { timber: 150, stone: 150, bronze: 150 } });
-  return post("give", key);
+/** Comes back out of the body, with next to nothing. */
+async function trip(key: string) {
+  clock += 60_000;
+  return post("haul", key, { goods: { timber: 3, stone: 0, bronze: 2 } });
 }
 
-test("towns on the same map fill one goal, and the portal opens for all of them", async () => {
+test("towns on the same map share one portal, and anyone's trip opens it for all of them", async () => {
   const ren = await arrive("Ren");
   const ash = await arrive("Ash");
-  expect(await see(ren)).toMatchObject({ people: 2, mates: ["Ash"] });
-  const { won } = await work(ren);
+  expect(await see(ren)).toMatchObject({ people: 2, mates: ["Ash"], phase: "gather" });
+  // What one gives from the town is there for both.
+  const { won } = await post("give", ren);
   expect((await see(ash)).given).toEqual(won!);
-  let rounds = 0;
-  while ((await see(ash)).phase === "gather" && rounds++ < 10) {
-    await work(ren);
-    await work(ash);
-  }
-  // Both gave, and together they needed more than one person alone.
-  expect((await see(ren)).given).toEqual({ timber: 800, stone: 800, bronze: 1000 });
-  expect((await see(ren)).phase).toBe("portal");
+  expect((await see(ash)).phase).toBe("gather");
+  const back = await trip(ren);
+  expect(back.won).toEqual({ timber: 3, stone: 0, bronze: 2 });
+  expect(back.town.round.phase).toBe("portal");
+  expect((await see(ash)).phase).toBe("portal");
   expect((await post("onward", ren)).town.round).toMatchObject({ map: 1, phase: "hunt" });
   // The one who stayed can still follow, and someone new starts a goal of their own.
   expect((await see(ash)).phase).toBe("portal");
@@ -168,14 +166,14 @@ test("towns on the same map fill one goal, and the portal opens for all of them"
   expect((await post("onward", ash)).town.round.map).toBe(1);
 });
 
-test("nobody waits for someone who left, and their gifts stay", async () => {
+test("nobody waits for a crowd or for someone who left, and gifts stay", async () => {
   const gone = await arrive("Gone");
   const ren = await arrive("Ren");
-  const { won } = await work(gone);
+  const { won } = await post("give", gone);
   expect(await see(ren)).toMatchObject({ people: 2 });
   clock += 601_000;
   expect(await see(ren)).toMatchObject({ people: 1, given: won!, mates: [] });
-  for (let i = 0; i < 2; i++) await work(ren);
+  await trip(ren);
   expect((await see(ren)).phase).toBe("portal");
   // Once open it stays open, also when the other one is back.
   expect((await see(gone)).phase).toBe("portal");

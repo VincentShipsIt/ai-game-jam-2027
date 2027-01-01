@@ -71,6 +71,16 @@ export function openIfFull(r: Round) {
   if (r.phase === "gather" && GOODS.every((g) => r.given[g] >= whole[g])) r.phase = "portal";
 }
 
+/**
+ * Somebody came back out of the body. One trip is enough, however it went: meanwhile the company,
+ * or everyone who gathers here, has brought all that was missing.
+ */
+export function fillUp(r: Round) {
+  if (r.phase !== "gather") return;
+  r.given = goal(r);
+  openIfFull(r);
+}
+
 /** Moves goods from a stock into the shared goal, never more than it has or the goal still needs. */
 export function give(r: Round, stock: Goods, offer: Goods): { given: Goods; error: string } {
   const given: Goods = { timber: 0, stone: 0, bronze: 0 };

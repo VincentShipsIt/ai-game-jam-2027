@@ -343,6 +343,11 @@ export const T = {
   body: { out: 92, mouth: -6, reach: 4.5 },
   /** The portal to the next map: under an arm, where the falls meet the sea. */
   portal: { side: 49, front: 3.5, reach: 4 },
+  /**
+   * The company fills the portal. The first of them is `near` it, the last one starts `ahead` of
+   * where you step out. They run faster than you, so nobody waits. `most` is in seconds.
+   */
+  carry: { people: 14, near: 16, ahead: 7, wide: 4, speed: 15.5, drop: 7, most: 14 },
   /** The small dungeon in the body. The sea rises in it, so it cannot take long. */
   hollow: {
     tide: { start: -7, speed: 0.088, hurt: 16, deep: 0.5 },

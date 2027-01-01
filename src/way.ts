@@ -1,9 +1,8 @@
 import { Vector3 } from "three";
 import type { Fighter } from "./sim/fighter";
-import { GOODS, type Goods } from "./sim/goods";
 import type { Hollow } from "./sim/hollow";
 import { HEART, type Inside } from "./sim/inside";
-import { goal, LANDS, type Round } from "./sim/round";
+import { LANDS, type Phase } from "./sim/round";
 import { HEART_PAYS } from "./sim/town";
 import { T } from "./sim/tuning";
 import type { World } from "./sim/world";
@@ -174,63 +173,37 @@ export function hollowStep(hall: Hollow, me: Fighter, land: number): Step {
   };
 }
 
-/** As many goods as are worth a walk to the portal. */
-const LOAD = 60;
-/** How much of a stock the portal would take. */
-const worth = (round: Round, goods: Goods) =>
-  GOODS.reduce((n, g) => n + Math.min(Math.floor(goods[g]), goal(round)[g] - round.given[g]), 0);
-
-/** What the portal to the next land still needs beyond your stock, such as "120 timber and 400 stone". */
-export function missing(round: Round, goods: Goods = { timber: 0, stone: 0, bronze: 0 }) {
-  const whole = goal(round);
-  const parts = GOODS.map((g) => [Math.ceil(whole[g] - round.given[g] - goods[g]), g] as const)
-    .filter(([n]) => n > 0)
-    .map(([n, g]) => `${n} ${g}`);
-  return parts.join(", ").replace(/, ([^,]*)$/, " and $1");
-}
-
-/** On the shore beside the fallen giant. Without a town there is no portal to fill. */
-export function shoreStep(
-  world: World,
-  me: Fighter,
-  spared: boolean,
-  round: Round,
-  goods: Goods,
-): Step {
+/** On the shore beside the fallen giant. */
+export function shoreStep(world: World, me: Fighter, spared: boolean, phase: Phase): Step {
   const name = LANDS[world.map];
   const where = `On the shore. ${name} ${spared ? "sleeps" : "is dead"}`;
-  const portal = above(world.portal(new Vector3()), 5);
-  if (world.portalOpen)
+  const portal = { at: above(world.portal(new Vector3()), 5), label: "Portal" };
+  const way = { at: above(world.mouth(new Vector3()), 2), label: "Way in" };
+  const isLast = world.map === LANDS.length - 1;
+  if (world.filled < 1)
     return {
       where,
-      goal:
-        world.map === LANDS.length - 1
-          ? "The portal is open. Walk through it"
-          : "The portal to the next land is open. Walk through it",
+      goal: "The company brings the rest to the portal. Go there",
       hint: "",
-      marks: [{ at: portal, label: "Portal" }],
+      marks: [portal],
     };
-  const left = missing(round, goods);
-  // The few goods your hands make meanwhile are not worth the walk. Near the portal they go in anyway.
-  if (round.phase === "gather" && (!left || worth(round, goods) >= LOAD))
+  if (world.portalOpen || phase === "portal")
     return {
       where,
-      goal: "Bring what you have to the portal. It leads to the next land",
-      hint: "",
-      marks: [{ at: portal, label: "Portal" }],
+      goal: `The portal${isLast ? "" : " to the next land"} is open. Walk through it`,
+      hint: "Your town can always use more goods from the body",
+      marks: [portal, way],
     };
-  const needs = round.phase === "gather" ? left : "";
   return {
     where,
-    goal: needs
-      ? `The portal to the next land still needs ${needs}`
-      : "Climb its back and go in where it glows",
+    goal:
+      phase === "gather"
+        ? `Go into the body once. It holds the goods that open the portal${isLast ? "" : " to the next land"}`
+        : "Climb its back and go in where it glows",
     hint: me.onGiant
       ? "Climb to the light on its back and step in"
-      : needs
-        ? "Find it in the body: hook the rock with right mouse and climb to the light"
-        : "Hook the rock with right mouse to get up",
-    marks: [{ at: above(world.mouth(new Vector3()), 2), label: "Way in" }],
+      : "Hook the rock with right mouse to get up",
+    marks: [way],
   };
 }
 

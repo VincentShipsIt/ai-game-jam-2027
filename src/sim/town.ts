@@ -4,7 +4,16 @@
  */
 import { type Gear, isGear, MAX_PART, newGear, type PartId, partPrice } from "./gear";
 import { GOODS, type Good, type Goods } from "./goods";
-import { giantFell, give, isDone, isRound, newRound, type Round, stepThrough } from "./round";
+import {
+  fillUp,
+  giantFell,
+  give,
+  isDone,
+  isRound,
+  newRound,
+  type Round,
+  stepThrough,
+} from "./round";
 
 export const DYES = {
   storm: "#213552",
@@ -276,7 +285,7 @@ export function finishHunt(t: Town, plates: number, ending: Ending, now: number)
 
 /** More than any run through the body holds. */
 const FULL_HAUL = 400;
-/** What people carry out of the giant's body after the hunt. */
+/** What people carry out of the giant's body after the hunt. It is theirs, and the first trip also opens the portal. */
 export function bringHaul(t: Town, haul: Goods, now: number): Goods {
   settle(t, now);
   const won = { ...haul };
@@ -284,6 +293,7 @@ export function bringHaul(t: Town, haul: Goods, now: number): Goods {
     won[g] = Math.max(0, Math.min(FULL_HAUL, Math.floor(haul[g]) || 0));
     t.goods[g] += won[g];
   }
+  fillUp(t.round);
   return won;
 }
 
