@@ -86,13 +86,13 @@ export function wrist(mesh: Mesh, fore: Box, hand: Box) {
 
 function limpet() {
   const s = new Sculpt();
-  s.grid(6, 3, (u, _v, i, j) => {
+  s.grid(5, 2, (u, _v, i, j) => {
     const a = tau * u,
-      r = [1, 0.72, 0.44, 0.28][j];
+      r = [1, 0.62, 0.31][j];
     return [
-      [r * Math.sin(a), r * Math.cos(a), [0, 0.77, 0.94, 0.46][j]],
-      j === 3 ? "#171f20" : j === 0 ? "#82755a" : ivory,
-      i % 2 ? 0.72 : 1.1,
+      [r * Math.sin(a), r * Math.cos(a), [-0.18, 0.87, 0.58][j]],
+      j === 2 ? "#171f20" : j === 0 ? "#9e865e" : ivory,
+      i % 2 ? 0.69 : 1.06,
     ];
   });
   return s.geometry();
@@ -104,110 +104,123 @@ const shell = limpet();
 export function palm(h: Vector3, material: Material, side: number) {
   const s = new Sculpt(),
     rand = random(side > 0 ? 731 : 51);
-  const shells = new InstancedMesh(shell, material, 54);
+  const colonies = 28,
+    end = new Vector3();
+  const shells = new InstancedMesh(shell, material, 3 * colonies);
   const o = new Object3D();
   let count = 0;
-  // Each cross section runs from one edge of the flat back around to the other.
-  // The web narrows into a dark crease as the digits separate.
-  // Length, spread and radius. Only the heel bevel and finger ends turn down.
+  // Distances along the hand and radii at each cut. The end follows a quarter
+  // ellipse all the way to the box edge, even when the length changes.
   const sections = [
-    [-h.z, 0.95, 1],
-    [-10.6, 0.97, 1],
-    [-9.7, 0.99, 1],
-    [-6, 0.98, 1],
-    [-3, 1, 1],
-    [0, 1, 1],
-    [2, 1, 1],
-    [4.3, 1, 1],
-    [6, 1, 1],
-    [7.7, 1, 1],
-    [8.4, 1, 0.97],
-    [9.37, 1, 0.86],
-    [10.23, 1, 0.66],
-    [10.8, 1, 0.34],
-    [h.z, 1, 0],
+    [-1, 1],
+    [-0.88, 1],
+    [-0.62, 1],
+    [-0.38, 1],
+    [-0.15, 1],
+    [0.07, 1],
+    [0.26, 1],
+    [0.44, 1],
+    [0.58, 1],
+    [0.66, 1],
+    [0.75, 0.97],
+    [0.84, 0.88],
+    [0.92, 0.72],
+    [0.97, 0.5],
+    [0.993, 0.27],
+    [1, 0],
   ];
+  // From the flat back around the pad to the opposite side.
   const profile = [
     [-1, 1],
-    [-0.81, 1],
-    [-0.45, 1],
+    [-0.87, 1],
+    [-0.58, 1],
+    [-0.28, 1],
     [0, 1],
-    [0.43, 1],
-    [0.84, 1],
+    [0.28, 1],
+    [0.58, 1],
+    [0.87, 1],
     [1, 1],
-    [1, 0.68],
-    [1, 0.3],
-    [1, -0.15],
-    [0.9, -0.63],
-    [0.64, -0.91],
-    [0.24, -1],
-    [-0.21, -1],
-    [-0.67, -0.94],
-    [-0.92, -0.62],
-    [-1, -0.22],
-    [-1, 0.3],
-    [-1, 0.67],
+    [1, 0.56],
+    [1, 0.14],
+    [1, -0.24],
+    [0.91, -0.6],
+    [0.67, -0.92],
+    [0.32, -1],
+    [0, -1],
+    [-0.32, -1],
+    [-0.67, -0.92],
+    [-0.91, -0.6],
+    [-1, -0.24],
+    [-1, 0.14],
+    [-1, 0.56],
     [-1, 1],
   ];
   for (const finger of [-1, 0, 1]) {
     function at(i: number, j: number): Point {
-      const [z, w, d] = sections[j],
+      const [z, r] = sections[j],
         [x, y] = profile[i];
-      const tip = Math.max(0, (z + 3) / 14);
-      const round = Math.min(1, Math.max(0, (z - 1) / 7));
-      const length = Math.abs(finger) * 0.46 + finger * side * 0.17;
-      const angle = ((i - 3) * tau) / (profile.length - 1);
-      const flat = y === 1 && z <= 7.7;
-      const outside = Math.abs(x + 2 * finger) >= 2.99;
-      const bevel = outside ? Math.max(0, y) * 0.16 : 0;
-      const shoulder = outside ? 0.14 * (1 - round) * Math.max(0, y) ** 2 : 0;
-      const px = flat ? x : x + (Math.sin(angle) - x) * round;
-      const py = flat ? 1 : y + (Math.cos(angle) - y) * round;
+      const tip = smooth((z - 0.38) / 0.62);
+      const split = smooth((z + 0.36) / 0.94);
+      const angle = ((i - 4) * tau) / (profile.length - 1);
+
+      const round = y === 1 ? smooth((z - 0.66) / 0.23) : split;
+      // The web stays at the height of the palm as the flutes open underneath.
+      const px = x + (Math.sin(angle) * 0.86 - x) * round;
+      const edge = Math.abs(x + 2 * finger) === 3;
+      const bevel = edge && y === 1 ? 0.31 + 0.09 * Math.cos(7 * z) : 0;
+      const py = y - bevel + (Math.cos(angle) - y + bevel) * round;
+      const stagger = Math.abs(finger) * 0.073 + finger * side * 0.035;
+      // Tuck the underside of the heel into the wrist, leaving the rear lip
+      // level for hunters who board from behind.
+      const heel = smooth((-z - 0.55) / 0.45) * (1 - Math.max(0, py) ** 3);
+      const grain = Math.sin(z * 13 + side) * Math.cos(y * 6);
+      const width = 1 - heel * 0.08 - (edge ? 0.012 * (1 + grain) : 0);
       return [
-        ((finger * 2 + px * (1 - bevel) * d * (flat ? 1 : 1 - 0.09 * tip)) * w * h.x) / 3,
-        h.y * ((py - shoulder) * d - (1 - d) * 0.31),
-        z - tip ** 3 * (length + 0.93 * Math.max(0, py) * d),
+        ((2 * finger + px * r) * h.x * width) / 3,
+        h.y * (py * r - (1 - r) * 0.34 + 0.18 * heel) - 0.36 * smooth(-py) * r,
+        h.z * (z + 0.09 * heel - tip * (stagger + 0.072 * Math.max(0, py) * r)),
       ];
     }
     s.grid(profile.length - 1, sections.length - 1, (_u, _v, i, j) => {
       const p = at(i, j);
       const [x, y] = profile[i];
       const cleft = Math.abs(x + 2 * finger) < 2.5 && Math.abs(x) > 0.8;
-      const seam = cleft ? Math.max(0, Math.min(1, (p[2] + 3) / 10)) * sections[j][2] ** 2 : 0;
+      const seam = cleft ? smooth((sections[j][0] + 0.34) / 0.95) * sections[j][1] ** 2 : 0;
       const stain = p[1] + rand() * 0.83;
-      const color = stain < -2.05 ? wet : stain < -1.35 ? "#777348" : y < 0 ? ash : ivory;
-      return [p, color, (0.81 + rand() * 0.29) * (1 - seam * (y === 1 ? 0.78 : 0.97))];
+      const color =
+        stain < -0.55 * h.y ? wet : stain < -0.27 * h.y ? "#777348" : y < 0 ? ash : ivory;
+      return [p, color, (0.69 + rand() * 0.49) * (1 - seam * (y === 1 ? 0.94 : 0.97))];
     });
     // The rear edge is the first place a hunter can board after calling a slam.
     s.grid(profile.length - 1, 1, (_u, v, i) => [
-      v ? [(finger * 2 * h.x * 0.95) / 3, 0, -h.z] : at(i, 0),
+      v ? [(finger * 2 * h.x) / 3, 0, -h.z] : at(i, 0),
       ash,
     ]);
-    // Encrustations grow from the actual cut faces at the tide mark.
-    for (let i = 0; i < 18; i++) {
-      const t = rand() * 6,
-        k = 9 + Math.floor(t),
-        f = t % 1;
-      const row = 11 + Math.floor(rand() * 3);
+    // Scatter colonies across the bottom arc of each cut. Interpolating on
+    // an edge keeps each shell rooted on a facet when the hand changes size.
+    for (let i = 0; i < colonies; i++) {
+      const t = 11 + (8 * (i + rand())) / colonies;
+      const k = Math.floor(t);
+      const row = sections.length - 2 - Math.floor(rand() * 4 + Math.abs(15 - t) * 0.6);
       const a = at(k, row),
         b = at(k + 1, row);
-      const x = a[0] + (b[0] - a[0]) * f,
-        y = a[1] + (b[1] - a[1]) * f,
-        z = a[2] + (b[2] - a[2]) * f;
-      const size = 0.1 + rand() * 0.23;
-      o.position.set(x, y + 0.02, z - 0.02);
+      o.position.fromArray(a).lerp(end.fromArray(b), t - k);
+      const size = h.y * (0.038 + 0.062 * rand());
+      const yaw = (15 - t) * 0.27;
       o.scale.setScalar(size);
-      o.rotation.set(0.49, (3 - t) * 0.37, rand() * tau);
+      o.rotation.set(0.27 + 0.13 * (sections.length - 2 - row), yaw, rand() * tau);
       o.updateMatrix();
       shells.setMatrixAt(count++, o.matrix);
-      const length = 0.47 + rand() * 1.64;
+      const { x, y, z } = o.position;
+      const length = h.y * (0.26 + rand() * 0.44);
+      const lean = Math.sin(yaw) * size + (rand() - 0.5) * 0.72;
       s.grid(1, 3, (u, v) => [
         [
-          x + u * 0.17 * (1 - v) + v * (3 - t) * 0.12,
+          x + u * size * (1 - v) + v * lean + size * Math.sin(6 * v) * 0.29,
           y + v * length,
-          z + Math.sin(v * Math.PI) * 0.33 + 0.23 * v,
+          z + Math.sin(v * Math.PI) * size * 1.55 + 0.21 * v,
         ],
-        v > 0.6 ? "#928645" : "#485134",
+        v > 0.6 ? "#d3b965" : "#697139",
       ]);
     }
   }
