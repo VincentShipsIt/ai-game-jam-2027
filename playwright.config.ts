@@ -28,7 +28,7 @@ export default defineConfig({
       reuseExistingServer: !process.env.CI,
     },
     {
-      command: "bun server/town.ts",
+      command: "bun --preload ./e2e/first.ts server/town.ts",
       stdout: "pipe",
       env: { PORT: TOWNS, TOWN_DATA: ":memory:" },
       url: `http://localhost:${TOWNS}/api/health`,
