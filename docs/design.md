@@ -38,12 +38,12 @@ Every fighter is the same kind of object with a slot for whoever controls it: a 
 
 ## From map to map
 
-Direction given on January 1, 2027. Built for one person with the first giant. A goal shared between people and the second giant are still open.
+Direction given on January 1, 2027. Built for one person and for people online, with the first two giants. The third giant and the ending are still open.
 
 1. A giant walks toward the town. The big fight is an event for everyone: online, people hunt it together; alone, the computer fills the company.
 2. It falls, and its body stays on the map. Take the heart and the body is dead. Spare it and the giant lies down alive and lets people in: the same dungeons and portal, less bronze, and it may help in the last battle.
 3. The body holds small dungeons of a few minutes each, for one person or a small group. They give the goods that the town and the way onward need.
-4. Everyone fills one shared goal. It grows with the number of people, so one person can fill it alone.
+4. Everyone fills one shared goal. It grows with the number of people, so one person can fill it alone. Online, up to eight towns on the same map gather in one camp. Only people seen in the last ten minutes count, so nobody waits for someone who left, and what they gave stays.
 5. Full, it opens a portal behind the falls. People have to find it.
 6. The portal leads to another map with another, bigger giant.
 

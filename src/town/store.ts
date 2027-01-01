@@ -28,6 +28,8 @@ interface Answer {
   won?: Goods;
   error?: string;
   key?: string;
+  /** Who gathers for the same portal now. */
+  mates?: string[];
   now?: number;
 }
 
@@ -54,6 +56,8 @@ export interface TownStore {
   /** Opens this town on another device. Empty while the town lives only in this browser. */
   link(): string;
   neighbours(): Promise<Neighbour[]>;
+  /** The names of the others who gather for the same portal now. */
+  mates(): readonly string[];
 }
 
 const TOWN = "town";
@@ -101,6 +105,9 @@ class LocalTown implements TownStore {
   async neighbours() {
     return [];
   }
+  mates() {
+    return [];
+  }
 }
 
 const SWITCH = "Open the town from this link? It replaces the town on this device.";
@@ -112,6 +119,7 @@ class OnlineTown implements TownStore {
   readonly ready: Promise<unknown>;
   private town: Town;
   private key: string;
+  private others: string[] = [];
   /** Server clock minus this computer's clock. */
   private ahead = 0;
   /** Requests go out one after another, so an old answer never replaces a newer one. */
@@ -165,13 +173,14 @@ class OnlineTown implements TownStore {
     return next;
   }
 
-  private accept({ key, town, now }: Answer) {
+  private accept({ key, town, mates, now }: Answer) {
     if (key) {
       this.key = key;
       save(KEY, key);
     }
     if (!town || now === undefined) return;
     this.town = town;
+    this.others = mates ?? [];
     this.ahead = now - Date.now();
     save(TOWN, JSON.stringify(town));
   }
@@ -204,6 +213,9 @@ class OnlineTown implements TownStore {
   }
   async onward() {
     return (await this.ask("onward")).error ?? "";
+  }
+  mates() {
+    return this.others;
   }
   link() {
     return this.key && new URL(`./town.html#town=${this.key}`, location.href).href;

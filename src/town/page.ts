@@ -14,7 +14,7 @@ import {
   refusal,
   type Town,
 } from "../sim/town";
-import { clock, WAY } from "./goods";
+import { clock, together, WAY } from "./goods";
 import { openTown } from "./store";
 
 const $ = <E extends HTMLElement>(id: string) => document.getElementById(id) as E;
@@ -79,11 +79,16 @@ function drawWay(town: Town) {
   const { phase, map, given } = town.round;
   write($("way-title"), `Map ${map + 1}`);
   write($("way-text"), WAY[phase]);
+  const mates = phase === "gather" ? store.mates() : [];
+  $("mates").hidden = !mates.length;
+  write($("mates"), together(mates));
   $("needs").hidden = $("give").hidden = phase !== "gather";
   const whole = goal(town.round);
   for (const { g, text, fill } of needs) {
-    write(text, `${given[g]} of ${whole[g]}`);
-    fill.style.transform = `scaleX(${given[g] / whole[g]})`;
+    // When someone leaves, the goal shrinks and there can be more than it needs.
+    const there = Math.min(given[g], whole[g]);
+    write(text, `${there} of ${whole[g]}`);
+    fill.style.transform = `scaleX(${there / whole[g]})`;
   }
   ($("give") as HTMLButtonElement).disabled = GOODS.every(
     (g) => given[g] >= whole[g] || town.goods[g] < 1,

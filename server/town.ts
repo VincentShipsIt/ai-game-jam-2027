@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { createHash, randomBytes } from "node:crypto";
 import { resolve, sep } from "node:path";
 import { GOODS, type Goods } from "../src/sim/goods";
+import { openIfFull } from "../src/sim/round";
 import {
   BUILDINGS,
   type BuildingId,
@@ -33,6 +34,12 @@ interface Row {
   /** When the giant fell, or when the last goods came out of its body. */
   body: number | null;
 }
+interface Camp {
+  id: number;
+  map: number;
+  given: string;
+  open: number;
+}
 interface Body {
   id?: unknown;
   name?: unknown;
@@ -47,6 +54,10 @@ const SHORTEST_WIN = 60_000;
 const PER_PLATE = 4_000;
 /** Nobody carries goods out of the body faster than this, each second. */
 const HAUL_SPEED = 3;
+/** How many towns fill one goal together. The next one starts a new camp. */
+const CAMP_SIZE = 8;
+/** Whoever was not seen for this long no longer counts, so nobody has to wait for someone who left. */
+const GONE = 600_000;
 const NEW_TOWNS_PER_HOUR = 30;
 const BODY_LIMIT = 2_000;
 
@@ -71,6 +82,12 @@ export function serveTowns({ data, dist, port = 0, now = Date.now }: Options) {
     id INTEGER PRIMARY KEY, secret TEXT NOT NULL UNIQUE, state TEXT NOT NULL,
     hunt INTEGER, body INTEGER, strength INTEGER NOT NULL DEFAULT 0, seen INTEGER NOT NULL)`);
   db.run("CREATE INDEX IF NOT EXISTS strongest ON towns (strength DESC, id)");
+  // Towns on the same map whose giant has fallen gather in one camp and fill its goal together.
+  db.run(`CREATE TABLE IF NOT EXISTS camps (
+    id INTEGER PRIMARY KEY, map INTEGER NOT NULL, given TEXT NOT NULL,
+    open INTEGER NOT NULL DEFAULT 0)`);
+  db.run("CREATE TABLE IF NOT EXISTS gatherers (town INTEGER PRIMARY KEY, camp INTEGER NOT NULL)");
+  db.run("CREATE INDEX IF NOT EXISTS together ON gatherers (camp)");
   const find = db.query<Row, [string]>("SELECT id, state, hunt, body FROM towns WHERE secret = ?");
   const add = db.query("INSERT INTO towns (secret, state, seen) VALUES (?, ?, ?)");
   const save = db.query(
@@ -78,6 +95,25 @@ export function serveTowns({ data, dist, port = 0, now = Date.now }: Options) {
   );
   const top = db.query<{ id: number; state: string }, []>(
     "SELECT id, state FROM towns WHERE strength > 0 ORDER BY strength DESC, id LIMIT 12",
+  );
+  const campOf = db.query<Camp, [number]>(
+    "SELECT camps.* FROM camps JOIN gatherers ON camp = camps.id WHERE town = ?",
+  );
+  /** The camp with the most people in it now, as long as there is room. */
+  const room = db.query<{ id: number }, [number, number, number]>(
+    `SELECT id, (SELECT COUNT(*) FROM gatherers JOIN towns ON towns.id = town
+      WHERE camp = camps.id AND seen > ?) AS here
+      FROM camps WHERE map = ? AND open = 0 AND here < ? ORDER BY here DESC, id LIMIT 1`,
+  );
+  const pitch = db.query<{ id: number }, [number, string]>(
+    "INSERT INTO camps (map, given) VALUES (?, ?) RETURNING id",
+  );
+  const join = db.query("INSERT OR REPLACE INTO gatherers (town, camp) VALUES (?, ?)");
+  const leave = db.query("DELETE FROM gatherers WHERE town = ?");
+  const fill = db.query("UPDATE camps SET given = ?, open = ? WHERE id = ?");
+  const others = db.query<{ state: string }, [number, number, number]>(
+    `SELECT state FROM gatherers JOIN towns ON towns.id = town
+      WHERE camp = ? AND town <> ? AND seen > ? ORDER BY town`,
   );
   const made = new Map<string, number[]>();
 
@@ -93,6 +129,27 @@ export function serveTowns({ data, dist, port = 0, now = Date.now }: Options) {
     return json({ key, town, now: t }, 201);
   }
 
+  /** Puts what the camp has reached into the town, and says who else gathers there now. */
+  function gather(town: Town, id: number, t: number): string[] {
+    if (town.round.phase === "hunt") return [];
+    let camp = campOf.get(id);
+    if (!camp) {
+      const { map, given } = town.round;
+      const spot = room.get(t - GONE, map, CAMP_SIZE) ?? pitch.get(map, JSON.stringify(given))!;
+      join.run(id, spot.id);
+      camp = campOf.get(id)!;
+    }
+    const mates = others.all(camp.id, id, t - GONE);
+    town.round.given = JSON.parse(camp.given);
+    town.round.people = mates.length + 1;
+    town.round.phase = camp.open ? "portal" : "gather";
+    openIfFull(town.round);
+    keep(town, camp.id);
+    return mates.map(({ state }) => readTown(state)!.hunter?.name ?? "Someone");
+  }
+  const keep = ({ round }: Town, camp: number) =>
+    fill.run(JSON.stringify(round.given), round.phase === "portal" ? 1 : 0, camp);
+
   /** Each request reads, changes and saves without a pause in between, so none can be lost. */
   function act(action: string, key: string, body: Body) {
     const row = find.get(secret(key));
@@ -100,6 +157,7 @@ export function serveTowns({ data, dist, port = 0, now = Date.now }: Options) {
     const t = now();
     const town = settle(readTown(row.state)!, t);
     let { hunt, body: fallen } = row;
+    let mates = gather(town, row.id, t);
     let error = "";
     let won: Town["goods"] | undefined;
     if (action === "build") {
@@ -121,7 +179,10 @@ export function serveTowns({ data, dist, port = 0, now = Date.now }: Options) {
         return no("That hunt was too short", 409);
       won = finishHunt(town, plates as number, ending as Ending, t);
       hunt = null;
-      if (ending !== "lost") fallen = t;
+      if (ending !== "lost") {
+        fallen = t;
+        mates = gather(town, row.id, t);
+      }
     } else if (action === "haul") {
       const goods = body.goods as Goods | undefined;
       if (!goods || !GOODS.every((g) => Number.isInteger(goods[g]) && goods[g] >= 0))
@@ -132,12 +193,20 @@ export function serveTowns({ data, dist, port = 0, now = Date.now }: Options) {
       const { timber, stone, bronze } = goods;
       won = bringHaul(town, { timber, stone, bronze }, t);
       fallen = t;
-    } else if (action === "give") ({ given: won, error } = giveAll(town, t));
-    else if (action === "onward") error = walkOn(town, t);
-    else if (action !== "town") return no("Not found", 404);
+    } else if (action === "give") {
+      ({ given: won, error } = giveAll(town, t));
+      const camp = campOf.get(row.id);
+      if (camp) keep(town, camp.id);
+    } else if (action === "onward") {
+      error = walkOn(town, t);
+      if (!error) {
+        leave.run(row.id);
+        mates = [];
+      }
+    } else if (action !== "town") return no("Not found", 404);
     const strength = Object.values(town.levels).reduce((a, b) => a + b, 0) * 10 + town.hunts;
     save.run(JSON.stringify(town), hunt, fallen, strength, t, row.id);
-    return error ? json({ error, town, now: t }, 409) : json({ town, won, now: t });
+    return error ? json({ error, town, mates, now: t }, 409) : json({ town, won, mates, now: t });
   }
 
   /** The other towns on the shore. Nothing here leads back to a key. */
