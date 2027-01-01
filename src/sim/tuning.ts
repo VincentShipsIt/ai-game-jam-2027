@@ -13,6 +13,8 @@ export const T = {
   },
   fighter: {
     run: 12,
+    /** Walking without a sound. */
+    quiet: 5,
     accel: 70,
     airAccel: 16,
     gravity: 24,
@@ -92,7 +94,7 @@ export const T = {
     pullFree: 2.6,
     fallen: 8,
   },
-  plate: { leg: 150, shoulder: 130, chest: 260, guardian: 90, coil: 150, collar: 260 },
+  plate: { leg: 150, shoulder: 90, chest: 260, guardian: 90, coil: 150, collar: 260 },
   hit: {
     step: { radius: 11, damage: 55, ring: 24, ringDamage: 12 },
     stomp: { radius: 15, damage: 80, ring: 46, ringDamage: 28 },
@@ -102,6 +104,22 @@ export const T = {
     ringSpeed: 30,
   },
   call: { time: 8, cooldown: 24 },
+  /** How loud things are to a giant that hunts by sound. Someone who runs is 1. */
+  noise: {
+    run: 1,
+    dodge: 1.3,
+    haul: 1.1,
+    strike: 1.2,
+    call: 5,
+    /** The company splashes about all the time. It hears them when nobody else makes a sound. */
+    company: 0.2,
+    /** At this distance a sound is half as loud. */
+    half: 60,
+    /** Seconds until it has half forgotten what it heard. */
+    forget: 3.5,
+    /** Seconds between two rings at the same noise. */
+    ring: 0.8,
+  },
   inside: {
     /** Three strikes in a row. The last one is heavy and throws light defenders back. */
     strike: { reach: 4.6, width: 0.3, damage: [10, 10, 22], chain: 0.95, time: 0.34, throw: 17 },

@@ -1,5 +1,5 @@
 import { Vector3 } from "three";
-import { serpentGuide } from "./guide";
+import { hearing, serpentGuide } from "./guide";
 import { Controls } from "./input";
 import { Sound } from "./render/audio";
 import { bestLook } from "./render/camera";
@@ -43,7 +43,7 @@ let visits = 0;
 const view = openView();
 const controls = new Controls($("view"));
 const sound = new Sound();
-const bot = world.map === 1 ? createSerpentBot() : createBot();
+const bot = world.map === 1 ? createSerpentBot() : createBot(query.get("bot") === "bait");
 const insideBot = createInsideBot(query.get("bot") === "spare" ? "spare" : "take");
 const hollowBot = createHollowBot();
 
@@ -58,6 +58,8 @@ let flash = 0;
 /** Golden light that fills the screen when you pass through the wound. */
 let light = 0;
 let learned = 0;
+/** Frames spent walking quietly. After a second or two the hint about it goes away. */
+let crept = 0;
 let ended = false;
 /** The town is looked at once a second, so a building finished during the hunt appears in it. */
 let nextVisit = 0;
@@ -162,6 +164,10 @@ function react() {
         break;
       case "call":
         sound.horn();
+        break;
+      case "heard":
+        view.heard(e.at, e.loud);
+        if (e.loud >= 1) sound.heard();
         break;
       case "enter":
         if (e.who === me.id) descend();
@@ -578,9 +584,11 @@ function hud() {
         ? "The chest is open. Hook into the light"
         : g.low
           ? "It is down! Climb and hook the chest plate"
-          : g.crippled > 0 || g.chest.tear > 30
-            ? "Tear off the chest plate, or break the other leg"
-            : "Break both plates on one leg";
+          : g.plates.some((p) => p.kind === "shoulder" && p.broken)
+            ? "One arm is weak. Draw that hand down with the horn and it falls"
+            : g.crippled > 0 || g.chest.tear > 30
+              ? "Tear off the chest plate, or break the other leg"
+              : "Break both plates on one leg";
   let hint = "";
   if (me.state === "down") hint = "Another fighter takes your place";
   else if (g.mood === "shake" && me.state === "climb") hint = "Hold Shift to hang on";
@@ -594,7 +602,9 @@ function hud() {
       me.state === "tether"
         ? "Keep holding. Left mouse to haul, best just as its leg pulls away"
         : "Dodge through the white rings with Space";
-  $("hint").textContent = hint;
+  const pace = Math.hypot(me.vel.x, me.vel.z);
+  if (me.state === "ground" && pace > 2 && pace < T.fighter.quiet + 1) crept++;
+  $("hint").textContent = hearing(g, me, learned < 2 || crept > 90) || hint;
 }
 
 /** `?manual` draws only when asked, for smooth recordings. */

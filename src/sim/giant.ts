@@ -103,6 +103,8 @@ export class Giant extends Colossus {
   pitch = 0.1;
   roll = 0;
   twist = 0;
+  /** Its head turns toward what it hears. */
+  turn = 0;
 
   private stepFoot: 0 | 1 = 0;
   private readonly stepFrom = new Vector3();
@@ -198,14 +200,20 @@ export class Giant extends Colossus {
   tired(attacks: number) {
     return this.legsBroken === 2 && attacks % 3 === 0;
   }
+  /** It has no eyes. The bell it has for a head catches every sound. */
+  override get listens() {
+    return this.mood !== "blind";
+  }
   reaches(p: Vector3) {
     return flat(p, this.body) < 72;
   }
   answer(target: Vector3, rand: () => number) {
     const near = Math.min(flat(target, this.feet[0]), flat(target, this.feet[1]));
-    if (near < 30) this.attack("stomp", target);
-    else if (target.z > this.body.z + 12 && flat(target, this.body) < 72) {
-      const mood = rand() < 0.55 ? "slam" : "sweep";
+    const ahead = target.z > this.body.z + 12 && flat(target, this.body) < 72;
+    if (near < 30 && !(ahead && this.heard.call)) this.attack("stomp", target);
+    else if (ahead) {
+      // It sweeps after running feet and brings its whole hand down on the horn.
+      const mood = this.heard.call || rand() < 0.25 ? "slam" : "sweep";
       const x = Math.min(this.body.x + 50, Math.max(this.body.x - 50, target.x));
       this.attack(mood, v.copy(target).setX(x));
     }
@@ -340,7 +348,9 @@ export class Giant extends Colossus {
         if (t2 < 0) g.lerp(this.toField(v.set(s * 40, 106, 34)), up);
         else if (back < 1) g.lerp(v.copy(this.aim).setY(3.5), 1 - back);
         if (t2 > 0.34 && !this.landed) this.impact("slam", this.hands[this.attackSide]);
-        if (back >= 1) this.setMood("walk");
+        // An arm without its shoulder plate cannot carry it back up.
+        if (t2 > 1 && this.plates[4 + this.attackSide].broken) this.setMood("rest");
+        else if (back >= 1) this.setMood("walk");
         break;
       }
       case "sweep": {
@@ -416,6 +426,10 @@ export class Giant extends Colossus {
     this.pitch += (pitch - this.pitch) * k;
     this.roll += (roll - this.roll) * k;
     this.twist += (twist - this.twist) * k;
+    const { at, loud } = this.heard;
+    const side =
+      loud > 0.02 && !this.lying ? Math.atan2(at.x - this.body.x, at.z - this.body.z) : 0;
+    this.turn += (Math.min(1.1, Math.max(-1.1, side)) - this.turn) * (1 - Math.exp(-4 * dt));
     const bodyK = this.lying ? 0 : 1 - Math.exp(-2.2 * dt);
     this.body.x += ((this.feet[0].x + this.feet[1].x) / 2 - this.body.x) * bodyK;
     this.body.z += ((this.feet[0].z + this.feet[1].z) / 2 - this.body.z) * bodyK;
@@ -439,6 +453,7 @@ export class Giant extends Colossus {
     place(this.ridge, 0, 31, -1, 0.06);
     place(this.back, 0, 7, -50, -0.61);
     place(this.head, 0, 21, 31, 0.1);
+    this.head.quat.multiply(tiltQ.setFromAxisAngle(UP, this.turn));
     for (const i of [0, 1] as const) {
       const sx = i ? 1 : -1;
       // Each ledge shares the torso's motion, with a fixed local gradient.
@@ -490,5 +505,6 @@ export class Giant extends Colossus {
 }
 const flat = (p: Vector3, q: Vector3) => Math.hypot(p.x - q.x, p.z - q.z);
 const X = new Vector3(1, 0, 0);
+const UP = new Vector3(0, 1, 0);
 const Z = new Vector3(0, 0, 1);
 const tiltQ = new Quaternion();

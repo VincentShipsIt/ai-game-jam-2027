@@ -1,3 +1,4 @@
+import type { Colossus } from "./sim/colossus";
 import type { Fighter } from "./sim/fighter";
 import type { Serpent } from "./sim/serpent";
 
@@ -28,4 +29,14 @@ export function serpentGuide(g: Serpent, me: Fighter, learned: number) {
         : "Hook a green band while the coil lies low";
   else if (g.crippled > 0 && !g.stuck) hint = "Stand in front of its head and dodge the bite";
   return { goal, hint };
+}
+
+/** What the screen says about a giant that hunts by sound. Empty when nothing is urgent. */
+export function hearing(g: Colossus, me: Fighter, knowsQuiet: boolean) {
+  if (!g.listens || me.state !== "ground") return "";
+  if (g.mood === "slam" && g.clock > 2 && g.clock < 4.6)
+    return "Its hand is down. Run up it and hook the shoulder";
+  if (g.heard.who !== me.id || g.heard.loud < 0.3) return "";
+  if (g.heard.call) return "It heard the horn. Its hand comes down where you blew it";
+  return knowsQuiet ? "" : "It is blind, but it hears you run. Hold Shift to walk quietly";
 }

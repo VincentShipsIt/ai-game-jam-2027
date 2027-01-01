@@ -29,6 +29,8 @@ export type WorldEvent =
   | { type: "roar" }
   | { type: "knees" }
   | { type: "call" }
+  /** A giant that hunts by sound turns toward this noise. */
+  | { type: "heard"; at: Vector3; loud: number }
   | { type: "takeover"; who: number }
   /** Someone found a way into the body on the shore. */
   | { type: "enter"; who: number }
@@ -71,6 +73,7 @@ export class World {
   private perks: Perks = NO_PERKS;
   private ringId = 0;
   private onBody = 0;
+  private ringWait = 0;
   private attacks = 0;
   private readonly rand: () => number;
   private readonly inputs = new Map<number, Input>();
@@ -267,6 +270,7 @@ export class World {
       else this.stepComputer(f, dt);
     }
     this.sweepHits();
+    this.listen(dt);
     this.decide(dt);
     if (this.giant.mood === "arrived") this.finish("lost", "town");
   }
@@ -358,7 +362,42 @@ export class World {
     if (target) g.answer(target, this.rand);
   }
 
+  /** A noise only counts when it is louder than what the giant still remembers. */
+  private noise(at: Vector3, loud: number, who: number, call = false) {
+    const g = this.giant;
+    if (!g.listens) return;
+    const near = loud / (1 + flat(at, g.body) / T.noise.half);
+    const h = g.heard;
+    // The same one again only has to keep it up. Another one has to drown it out.
+    if (near < h.loud * (who === h.who ? 1 : 1.2)) return;
+    const moved = flat(at, h.at) > 12 || who !== h.who;
+    if (call || this.ringWait <= 0 || (moved && loud >= 1 && this.ringWait < T.noise.ring / 2)) {
+      this.ringWait = T.noise.ring;
+      this.events.push({ type: "heard", at: at.clone().setY(0), loud });
+    }
+    h.at.copy(at).setY(0);
+    h.loud = near;
+    h.who = who;
+    h.call = call;
+  }
+
+  private listen(dt: number) {
+    const h = this.giant.heard;
+    this.ringWait -= dt;
+    h.loud *= 0.5 ** (dt / T.noise.forget);
+    if (!this.giant.listens) h.loud = 0;
+    for (const f of this.fighters) {
+      if (f.state !== "ground") continue;
+      const loud =
+        f.driver === "computer" ? T.noise.company : f.dodge > 0 ? T.noise.dodge : T.noise.run;
+      // Anything faster than a quiet walk splashes.
+      if (Math.hypot(f.vel.x, f.vel.z) > T.fighter.quiet + 1) this.noise(f.pos, loud, f.id);
+    }
+  }
+
   private pickTarget(people: Fighter[]): Vector3 | null {
+    const g = this.giant;
+    if (g.listens) return g.heard.loud > 0.02 && g.reaches(g.heard.at) ? b.copy(g.heard.at) : null;
     const pool =
       this.callLeft > 0 || this.rand() < 0.3 || people.length === 0
         ? this.fighters.filter((f) => f.alive && f.driver === "computer")
@@ -455,6 +494,7 @@ export class World {
       this.callLeft = T.call.time;
       this.callWait = T.call.cooldown - this.perks.cooldown;
       this.events.push({ type: "call" });
+      this.noise(f.pos, T.noise.call, f.id, true);
     }
     if (press.hook && f.state !== "tether") this.throwHook(f, input);
     if (f.hook && f.hook.flight > 0) {
@@ -545,6 +585,7 @@ export class World {
     const aim = this.aimAt(eye(f, a), input.look, T.fighter.strikeReach);
     const at = aim?.point ?? eye(f, new Vector3()).addScaledVector(input.look, 3);
     this.events.push({ type: "strike", who: f.id, at, hit: !!aim });
+    if (aim) this.noise(f.pos, T.noise.strike, f.id);
     if (!aim) return;
     if (aim.plate) this.tear(aim.plate, T.fighter.strikeTear);
     else if (aim.box === this.giant.head) {
@@ -586,7 +627,7 @@ export class World {
       if (a.lengthSq() < 0.01) a.copy(fwd).negate();
       f.vel.copy(a.normalize()).multiplyScalar(F.dodgeSpeed);
     } else if (f.dodge <= 0) {
-      a.multiplyScalar(f.strike > 0 ? F.run * 0.45 : F.run);
+      a.multiplyScalar(input.brace ? F.quiet : f.strike > 0 ? F.run * 0.45 : F.run);
       b.copy(a).sub(f.vel).setY(0);
       const max = F.accel * dt;
       if (b.length() > max) b.setLength(max);
@@ -909,6 +950,7 @@ export class World {
       f.strike = H.haulTime;
       f.strain += caught ? H.catchStrain : H.haulStrain;
       this.events.push({ type: "haul", who: f.id, at: at.clone(), caught });
+      this.noise(f.pos, T.noise.haul, f.id);
       this.tear(h.plate, caught ? H.catchTear : H.haulTear);
       if (!f.hook) return;
     }

@@ -24,6 +24,7 @@ import { T } from "../sim/tuning";
 import { eye, type World } from "../sim/world";
 import { AqueductLook } from "./aqueduct";
 import { ChaseCamera } from "./camera";
+import { Echoes } from "./echoes";
 import { Debris, Spray } from "./effects";
 import { GiantLook } from "./giant";
 import { HunterLook } from "./hunter";
@@ -59,6 +60,7 @@ export class View {
   private readonly menuCamera = new PerspectiveCamera(46, 1, 0.5, 2600);
   private readonly mouth = mouth();
   private readonly portal = portal();
+  private readonly echoes = new Echoes(this.scene);
 
   constructor(canvas: HTMLCanvasElement, world: World) {
     this.renderer = new WebGLRenderer({
@@ -167,6 +169,10 @@ export class View {
     this.hunters.dye(color);
   }
 
+  heard(at: Vector3, loud: number) {
+    this.echoes.add(at, loud);
+  }
+
   /** Cable from a fighter's hands to a point. */
   private rope(i: number, from: Vector3, to: Vector3) {
     o.position.copy(from).add(to).multiplyScalar(0.5);
@@ -242,6 +248,7 @@ export class View {
       mesh.scale.set(r.radius, 1, r.radius);
       (mesh.material as MeshBasicMaterial).opacity = 0.85 * (1 - (r.radius / r.max) ** 3);
     }
+    this.echoes.draw(dt);
     this.spray.update(dt);
     this.stones.update(dt);
     this.chase.follow(world, me, look, dt);
