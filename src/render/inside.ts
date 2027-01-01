@@ -9,6 +9,7 @@ import {
   FogExp2,
   HemisphereLight,
   InstancedMesh,
+  type Material,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
@@ -20,6 +21,8 @@ import {
   Scene,
   type ShaderMaterial,
   SphereGeometry,
+  Sprite,
+  Texture,
   Vector3,
   type WebGLRenderer,
 } from "three";
@@ -34,6 +37,7 @@ import { HunterLook } from "./hunter";
 import { country, drowned, dusk } from "./look/country";
 import { flower, heart } from "./look/heart";
 import { deposit, shaft } from "./look/hollow";
+import { paint } from "./look/sculpt";
 import { SpiritLook } from "./look/spirits";
 import type { Quality } from "./quality";
 import { GOLD, glow, UP } from "./shapes";
@@ -56,6 +60,7 @@ export class InsideView {
 
   private readonly water: ShaderMaterial;
   private readonly deep: Mesh;
+  private readonly breathe: ReturnType<typeof country>["breathe"];
 
   private readonly pollen: Points;
   private readonly shots: InstancedMesh;
@@ -63,7 +68,7 @@ export class InsideView {
   private readonly wood = new Debris(140, "#8c6453", 15, 1, true);
   private readonly splash = new Debris(160, "#c9c3c9", 22, 0.6);
   private readonly cable: Mesh;
-  private readonly sun = new DirectionalLight("#ffebd4", 2.08);
+  private readonly sun = new DirectionalLight("#ffe0bd", 2.96);
 
   constructor(
     private readonly renderer: WebGLRenderer,
@@ -75,11 +80,11 @@ export class InsideView {
     const hollow = hall instanceof Hollow ? hall : null;
     const dead = !!hollow && !hollow.living;
     s.background = dead ? drowned : dusk;
-    s.fog = new FogExp2(dead ? drowned : dusk, dead ? 0.0125 : 0.0105);
+    s.fog = new FogExp2(dead ? drowned : dusk, dead ? 0.0125 : 0.0069);
     s.add(
       dead
         ? new HemisphereLight("#cfe4e8", "#42565c", 1.5)
-        : new HemisphereLight("#f6e8ed", "#768593", 1.8),
+        : new HemisphereLight("#f6d5e0", "#647da2", 1.39),
       new AmbientLight("#8b8fa6", 0.4),
       this.sun,
       this.sun.target,
@@ -97,6 +102,7 @@ export class InsideView {
     const land = country(s, hall, !dead, hollow ? () => hollow.tide : undefined);
     this.water = land.water;
     this.deep = land.deep;
+    this.breathe = land.breathe;
     this.buds = hall.buds.map((b) => flower(s, b));
     this.pulse = hollow ? null : heart(s);
     for (const d of hollow?.deposits ?? []) this.deposits.push(deposit(s, d));
@@ -115,7 +121,7 @@ export class InsideView {
       new PointsMaterial({
         map: glow(),
         color: "#ffc46b",
-        size: 0.5,
+        size: 0.32,
         transparent: true,
         depthWrite: false,
         blending: AdditiveBlending,
@@ -124,7 +130,10 @@ export class InsideView {
     s.add(this.pollen);
 
     this.spirits = hall.spirits.map((x) => new SpiritLook(x));
-    for (const x of this.spirits) s.add(x.root);
+    for (const x of this.spirits) {
+      s.add(x.root);
+      if (x.warning) s.add(x.warning);
+    }
     this.hunters = new HunterLook(s, hall);
     this.shots = new InstancedMesh(
       new SphereGeometry(0.42, 8, 6),
@@ -156,14 +165,25 @@ export class InsideView {
     window.addEventListener("resize", this.resize);
   }
 
-  /** A hunt goes in and out more than once, so give the memory back. Materials are shared. */
+  /** The paint and its brush tile are also used on shore. Everything else belongs to this visit. */
   leave() {
     window.removeEventListener("resize", this.resize);
+    const owned = new Set<Material>();
     this.scene.traverse((m) => {
+      if (m instanceof Mesh || m instanceof Points || m instanceof Sprite) {
+        for (const mat of Array.isArray(m.material) ? m.material : [m.material])
+          if (mat !== paint()) owned.add(mat);
+      }
       if (m instanceof Mesh || m instanceof Points) m.geometry.dispose();
       if (m instanceof InstancedMesh) m.dispose();
     });
-    this.sun.shadow.map?.dispose();
+    for (const mat of owned) {
+      if ("map" in mat && mat.map instanceof Texture && mat.map !== paint().map) mat.map.dispose();
+      mat.dispose();
+    }
+    const mirror = this.water.uniforms.image.value as Texture;
+    mirror.renderTarget?.dispose();
+    this.sun.shadow.dispose();
   }
 
   private readonly resize = () => {
@@ -195,11 +215,9 @@ export class InsideView {
 
   draw(hall: Inside, me: Fighter, look: Vector3, dt: number, time: number) {
     this.hunters.draw(hall, me, look, this.camera.position, dt, time);
-    for (const bud of this.buds) bud(dt, time);
     const beat =
       Math.max(0, Math.sin(time * 2.4)) ** 6 + 0.5 * Math.max(0, Math.sin(time * 2.4 - 0.9)) ** 8;
-    this.pulse?.(beat, hall.cuts, time, hall.lean);
-    this.heartLight.intensity = this.pulse ? 230 + beat * 340 : 0;
+    this.heartLight.intensity = this.pulse ? (298 + beat * 426) * (1 - hall.cuts / 3) : 0;
     for (const d of this.deposits) d(dt, time);
     if (hall instanceof Hollow) {
       this.deep.position.y = hall.tide;
@@ -210,6 +228,9 @@ export class InsideView {
       }
     }
     this.water.uniforms.time.value = time;
+    this.water.uniforms.hunter.value.copy(me.pos);
+    this.water.uniforms.pulse.value = this.pulse ? (1 + 0.45 * beat) * (1 - hall.cuts / 3) : 0;
+
     this.pollen.position.set(
       Math.sin(time * 0.13) * 3 + hall.lean * 20,
       Math.sin(time * 0.2) * 1.5,
@@ -267,12 +288,15 @@ export class InsideView {
         eye.y = Math.max(eye.y, base + (top + 0.48 - base) / t);
       }
     }
+    for (const bud of this.buds) bud(dt, time, eye, me.pos);
+    this.pulse?.(beat, hall.cuts, time, hall.lean, hall.outcome === "spare", eye);
+    this.breathe(hall.lean, this.quality.shadows, eye);
     this.wood.update(dt, eye);
     this.splash.update(dt, eye);
     for (const s of this.spirits) s.draw(dt, time, eye, me.pos);
     this.water.uniforms.eyeAt.value.copy(this.camera.position);
     this.sun.target.position.copy(me.pos);
-    this.sun.position.copy(me.pos).add(w.set(-22, 62, -30));
+    this.sun.position.copy(me.pos).add(w.set(-41, 54, -24));
     this.sun.castShadow = this.quality.shadows;
     this.renderer.render(this.scene, this.camera);
   }

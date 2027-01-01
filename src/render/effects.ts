@@ -1,125 +1,126 @@
 import {
-  BufferAttribute,
-  BufferGeometry,
-  type CanvasTexture,
   DodecahedronGeometry,
-  DoubleSide,
   DynamicDrawUsage,
+  InstancedBufferAttribute,
+  InstancedBufferGeometry,
   InstancedMesh,
+  Mesh,
   MeshStandardMaterial,
   Object3D,
-  Points,
-  PointsMaterial,
+  PlaneGeometry,
   ShaderMaterial,
   Vector3,
 } from "three";
-import { Sculpt, tau } from "./look/sculpt";
-import { noise } from "./look/tide";
+import { tau } from "./look/sculpt";
 import { STONE } from "./shapes";
+import { weather } from "./storm";
 
 const v = new Vector3();
 const o = new Object3D();
 
-/** Soft water spray. */
+/** Throw fans of water from a contact. The GPU follows each arc, stretching the
+ * spray along its projected velocity. Broad, slow wisps fall away before the tips. */
 export class Spray {
-  private readonly max = 700;
-  private next = 0;
-  private readonly vel = new Float32Array(this.max * 3);
-  private readonly life = new Float32Array(this.max);
-  private readonly pos = new BufferAttribute(new Float32Array(this.max * 3).fill(-99), 3);
-  readonly mesh: Points;
-  private readonly crowns = Array.from({ length: 3 }, () => {
-    const s = new Sculpt();
-    s.grid(128, 8, (u, v) => {
-      const a = u * tau;
-      const r = 12 + v * (10 + 5 * Math.sin(a * 17));
-      return [
-        [
-          Math.cos(a) * r,
-          v * (12 + 5 * Math.sin(11 * a) + 4 * Math.cos(21 * a) + Math.random() * 4),
-          Math.sin(a) * r,
-        ],
-        "#ffffff",
-      ];
-    });
-    const m = new ShaderMaterial({
-      transparent: true,
-      side: DoubleSide,
-      forceSinglePass: true,
-      depthWrite: false,
-      uniforms: { age: { value: 0 } },
-      vertexShader: `varying vec2 q;void main(){q=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-      fragmentShader: `varying vec2 q;uniform float age;${noise}
-      void main(){
-       vec2 p=q*vec2(210.,7.);
-       float foam=.62*n(p-vec2(0.,age*6.))+.38*n(p*4.);
-       float a=smoothstep(.19,.62,foam+.32-q.y*.45)*(1.-smoothstep(.41,1.,age))*(1.-smoothstep(.68,1.,q.y));
-       gl_FragColor=vec4(mix(vec3(.33,.51,.68),vec3(.98),foam),a);
-       #include <colorspace_fragment>
-      }`,
-    });
-    const sheet = s.mesh(m);
-    sheet.visible = sheet.castShadow = false;
-    return { sheet, m, scale: 1 };
-  });
-  private crown = 0;
-  constructor(map: CanvasTexture) {
-    this.mesh = new Points(
-      new BufferGeometry().setAttribute("position", this.pos),
-      new PointsMaterial({
-        map,
-        color: "#e6eef1",
-        size: 2.6,
-        transparent: true,
-        opacity: 0.73,
+  private readonly origin: InstancedBufferAttribute;
+  private readonly launch: InstancedBufferAttribute;
+  private cursor = 0;
+  readonly mesh: Mesh<InstancedBufferGeometry, ShaderMaterial>;
+
+  constructor(private readonly capacity: number) {
+    const geo = new InstancedBufferGeometry();
+    const card = new PlaneGeometry(2, 2);
+    geo.index = card.index;
+    geo.setAttribute("position", card.attributes.position);
+    const stream = () =>
+      new InstancedBufferAttribute(new Float32Array(capacity * 4), 4).setUsage(DynamicDrawUsage);
+    this.origin = stream();
+    this.launch = stream();
+    geo.setAttribute("origin", this.origin);
+    geo.setAttribute("launch", this.launch);
+    geo.instanceCount = 0;
+    this.mesh = new Mesh(
+      geo,
+      new ShaderMaterial({
         depthWrite: false,
+        transparent: true,
+        uniforms: { time: { value: 0 }, grain: { value: weather } },
+        vertexShader: `attribute vec4 origin,launch;
+        uniform float time;
+        varying vec2 q;
+        varying float opacity,seed,light;
+        void main(){
+          float t=time-origin.w;
+          vec3 p=origin.xyz+launch.xyz*t;
+          p.y-=12.*t*t;
+          if(p.y<-.01||t>1.42){
+            gl_Position=vec4(2.,2.,2.,1.);
+            return;
+          }
+          vec4 view=viewMatrix*vec4(p,1.);
+          vec2 vel=(mat3(viewMatrix)*(launch.xyz-vec3(0.,24.*t,0.))).xy;
+          vec2 axis=normalize(vel+vec2(.0001));
+          float width=launch.w*(1.+t*.88);
+          float extent=width+min(width*2.35,length(vel)*.031);
+          q=position.xy;
+          view.xy+=axis*q.y*extent+vec2(axis.y,-axis.x)*q.x*width;
+          float life=min(1.,t*12./launch.y);
+          float clearance=smoothstep(.55+width*6.,1.8+width*16.,-view.z);
+          opacity=clearance*(1.-smoothstep(.26,1.,life))*(1.-smoothstep(.55,1.42,t));
+          seed=origin.x*7.+origin.z;
+          light=.55+.65*max(0.,normalize(launch.xyz).y)-life*.3;
+          gl_Position=projectionMatrix*view;
+        }`,
+        fragmentShader: `varying vec2 q;varying float opacity,seed,light;uniform sampler2D grain;
+        void main(){
+          vec2 p=q*vec2(4.,2.)+seed;
+          float fleck=texture2D(grain,p/256.).x*.65+texture2D(grain,p*3.2/256.).y*.35;
+          float feather=1.-smoothstep(.03,1.,dot(q,q));
+          float a=opacity*feather*smoothstep(.24,.76,fleck);
+          gl_FragColor=vec4(mix(vec3(.29,.44,.64),vec3(1.48,1.5,1.51),fleck)*light,a);
+          #include <colorspace_fragment>
+        }`,
       }),
     );
     this.mesh.frustumCulled = false;
-    for (const c of this.crowns) this.mesh.add(c.sheet);
   }
+
   burst(at: Vector3, count: number, speed: number, spread: number) {
-    const c = this.crowns[this.crown++ % this.crowns.length];
-    c.sheet.position.copy(at);
-    c.sheet.visible = true;
-    c.m.uniforms.age.value = 0;
-    c.scale = speed / 24;
-    for (let n = 0; n < count * 2; n++) {
-      const i = this.next;
-      this.next = (this.next + 1) % this.max;
-      const a = Math.random() * Math.PI * 2;
-      const s = speed * (0.3 + Math.random() * 0.7);
-      this.pos.setXYZ(i, at.x + Math.cos(a) * spread, 0.3, at.z + Math.sin(a) * spread);
-      this.vel.set(
-        [Math.cos(a) * s * 0.7, s * (0.4 + Math.random() * 0.7), Math.sin(a) * s * 0.7],
-        i * 3,
-      );
-      this.life[i] = 1.6;
+    const rand = Math.random;
+    const stride = spread < 1;
+    const fans = stride ? 9 : 37;
+    const scale = stride ? 0.097 : speed * 0.052;
+    const n = Math.ceil(count / fans);
+    for (let i = 0; i < fans; i++) {
+      const angle = ((i + rand()) * tau) / fans;
+      const x = Math.cos(angle),
+        z = Math.sin(angle);
+      const lift = (stride ? 0.72 : 0.48) + rand() * 0.65;
+      for (let j = 0; j < n; j++) {
+        const s = speed * (stride ? 0.54 + rand() * 0.45 : 0.21 + rand() * 0.78);
+        const r = spread * (0.91 + 0.25 * rand());
+        const width = scale * (0.15 + 1.23 * rand() ** 3) * (1.43 - s / speed);
+        const k = this.cursor++ % this.capacity;
+        this.origin.setXYZW(
+          k,
+          at.x + x * r,
+          0.035,
+          at.z + z * r,
+          this.mesh.material.uniforms.time.value,
+        );
+        this.launch.setXYZW(
+          k,
+          (x + rand() * 0.28 - 0.14) * s * 0.83,
+          s * lift,
+          (z + rand() * 0.28 - 0.14) * s * 0.83,
+          width,
+        );
+      }
     }
+    this.mesh.geometry.instanceCount = Math.min(this.cursor, this.capacity);
+    this.origin.needsUpdate = this.launch.needsUpdate = true;
   }
   update(dt: number) {
-    for (const { sheet, m, scale } of this.crowns) {
-      if (!sheet.visible) continue;
-      m.uniforms.age.value += dt / 1.26;
-      const age = m.uniforms.age.value;
-      const width = 0.8 + age * scale;
-      sheet.scale.set(width, Math.max(0.01, scale * 4 * age * (1 - age)), width);
-      sheet.visible = age < 1;
-    }
-    for (let i = 0; i < this.max; i++) {
-      if (this.life[i] <= 0) continue;
-      this.life[i] -= dt;
-      this.vel[i * 3 + 1] -= 24 * dt;
-      const y = this.pos.getY(i) + this.vel[i * 3 + 1] * dt;
-      if (y < 0) this.life[i] = 0;
-      this.pos.setXYZ(
-        i,
-        this.pos.getX(i) + this.vel[i * 3] * dt,
-        this.life[i] > 0 ? y : -99,
-        this.pos.getZ(i) + this.vel[i * 3 + 2] * dt,
-      );
-    }
-    this.pos.needsUpdate = true;
+    this.mesh.material.uniforms.time.value += dt;
   }
 }
 

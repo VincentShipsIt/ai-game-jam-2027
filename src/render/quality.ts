@@ -39,6 +39,15 @@ export class Quality {
     this.level = light ? LIGHTEST : 0;
     this.smooth = !light;
   }
+  get hdr() {
+    return this.level < LIGHTEST;
+  }
+  get bloom() {
+    return this.level < 2;
+  }
+  get contact() {
+    return this.level === 0;
+  }
   get shadows() {
     return LEVELS[this.level].shadows;
   }

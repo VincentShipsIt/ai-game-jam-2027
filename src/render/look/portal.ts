@@ -14,7 +14,7 @@ export function portal() {
         float r=length(q);
         float turn=atan(q.y,q.x);
         float swirl=.5+.5*sin(turn*3.+r*11.-time*1.7+sin(turn*5.+time)*.6);
-        float edge=smoothstep(1.,.9,r);
+        float edge=(1.-smoothstep(.9,1.,r));
         float rim=smoothstep(.62,.94,r)*edge;
         vec3 deep=mix(vec3(.004,.03,.06),vec3(.03,.34,.42),swirl*smoothstep(.1,.9,r));
         gl_FragColor=vec4(deep+vec3(.35,.9,1.)*rim*(.6+.4*swirl),edge*.96);
