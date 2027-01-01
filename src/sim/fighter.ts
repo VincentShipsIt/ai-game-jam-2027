@@ -1,5 +1,6 @@
 import { Vector3 } from "three";
 import type { Box, Face } from "./boxes";
+import { PLAIN_RIG, type Rig } from "./gear";
 import type { Plate } from "./giant";
 import { T } from "./tuning";
 
@@ -51,6 +52,8 @@ export class Fighter {
   readonly vel = new Vector3();
   facing = Math.PI;
   hook: Hook | null = null;
+  /** What the hook in hand can do. */
+  rig: Rig = PLAIN_RIG;
   strain = 0;
   /** Seconds since the giant pulled the cable tight. Zero while it hangs loose. */
   taut = 0;

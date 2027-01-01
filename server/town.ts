@@ -1,6 +1,7 @@
 import { Database } from "bun:sqlite";
 import { createHash, randomBytes } from "node:crypto";
 import { resolve, sep } from "node:path";
+import { PARTS, type PartId } from "../src/sim/gear";
 import { GOODS, type Goods } from "../src/sim/goods";
 import { openIfFull } from "../src/sim/round";
 import {
@@ -11,6 +12,7 @@ import {
   type Ending,
   finishHunt,
   giveAll,
+  improve,
   newTown,
   readTown,
   setHunter,
@@ -166,6 +168,9 @@ export function serveTowns({ data, dist, port = 0, proxy = false, now = Date.now
       if (typeof body.id !== "string" || !Object.hasOwn(BUILDINGS, body.id))
         return no("Unknown building");
       error = build(town, body.id as BuildingId, t);
+    } else if (action === "improve") {
+      if (typeof body.id !== "string" || !Object.hasOwn(PARTS, body.id)) return no("Unknown part");
+      error = improve(town, body.id as PartId, t);
     } else if (action === "hunter") error = setHunter(town, String(body.name), String(body.dye));
     else if (action === "hunt") {
       hunt = t;

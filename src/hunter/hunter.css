@@ -5,7 +5,7 @@
 #menu {
   right: auto;
   width: min(480px, 100%);
-  justify-content: center;
+  justify-content: safe center;
   gap: 12px;
   background: none;
   pointer-events: none;
@@ -32,8 +32,14 @@ legend {
   font-size: 15px;
   font-weight: 600;
 }
-label {
+#who {
+  display: grid;
+  gap: 12px;
   margin-top: 12px;
+}
+#who label {
+  display: block;
+  margin-bottom: 12px;
 }
 input#name {
   width: min(300px, 100%);
@@ -51,7 +57,7 @@ input:focus-visible {
   outline-offset: 2px;
 }
 fieldset {
-  margin: 8px 0 0;
+  margin: 0;
   padding: 0;
   border: 0;
 }
@@ -60,7 +66,7 @@ fieldset {
   gap: 18px;
   margin-top: 10px;
 }
-#dyes label {
+#who #dyes label {
   position: relative;
   display: grid;
   justify-items: center;
@@ -86,9 +92,126 @@ fieldset {
   margin: 0;
   color: #ffb3a3;
 }
+.known #menu {
+  width: min(560px, 100%);
+  gap: 8px;
+  padding-block: 24px;
+}
+.known h1 {
+  font-size: 32px;
+}
+.known #who {
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px 24px;
+  width: 100%;
+  margin-top: 0;
+}
+.known #who label {
+  margin-bottom: 8px;
+}
+.known #dyes {
+  gap: 14px;
+  margin-top: 8px;
+}
+.known #dyes input {
+  width: 32px;
+  height: 32px;
+}
+.known #who #dyes label {
+  gap: 4px;
+  margin: 0;
+  font-size: 14px;
+}
+.known #status:empty {
+  display: none;
+}
+.known #go {
+  position: sticky;
+  bottom: 0;
+  flex: none;
+}
+.known #lead {
+  display: none;
+}
+#gear {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  margin-top: 6px;
+}
+#gear[hidden] {
+  display: none;
+}
+#gear ol,
+#gear ul {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+#weapons {
+  grid-template-columns: 1fr 1fr;
+}
+#weapons li,
+#parts li {
+  padding: 9px 14px;
+  border-radius: 4px;
+  background: #0e1820cc;
+  font-size: 15px;
+  line-height: 1.35;
+}
+#weapons b,
+#weapons span {
+  display: block;
+}
+#weapons span,
+#parts .cost {
+  color: #c5cfd3;
+}
+#weapons .empty {
+  border: 1px dashed #ffffff55;
+  background: none;
+}
+#purse {
+  margin: 0;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+#parts li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 2px 14px;
+}
+#parts header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+#parts .level i {
+  background: #ffffff33;
+}
+#parts .level i.on {
+  background: var(--gold);
+}
+#parts .cost {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  font-variant-numeric: tabular-nums;
+}
+#parts button {
+  grid-column: 2;
+  grid-row: 1 / span 3;
+  max-width: 130px;
+  padding: 12px 14px;
+  font-size: 15px;
+  line-height: 1.2;
+}
 @media (max-width: 620px) {
   #menu {
-    justify-content: flex-end;
+    justify-content: safe flex-end;
   }
   body::after {
     background: linear-gradient(0deg, #0d1720f2 35%, #0d172000);

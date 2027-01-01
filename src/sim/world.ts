@@ -2,6 +2,7 @@ import { Vector3 } from "three";
 import { type Box, type Face, faceNormal, nearestFace, random, rayBox } from "./boxes";
 import type { Colossus } from "./colossus";
 import { Fighter, type Input, idle } from "./fighter";
+import { PLAIN_RIG } from "./gear";
 import { Giant, type Plate } from "./giant";
 import { Hushbill } from "./hushbill";
 import { Keelpicker } from "./keelpicker";
@@ -124,6 +125,7 @@ export class World {
   leave(id: number) {
     const f = this.fighters[id];
     f.driver = "computer";
+    f.rig = PLAIN_RIG;
     f.release();
     if (f.state === "tether") f.state = "air";
     this.inputs.delete(id);
@@ -568,7 +570,7 @@ export class World {
 
   private throwHook(f: Fighter, input: Input) {
     const from = eye(f, a).clone();
-    const aim = this.aimAt(from, input.look);
+    const aim = this.aimAt(from, input.look, f.rig.range);
     if (!aim) {
       this.events.push({ type: "miss" });
       return;
@@ -965,7 +967,7 @@ export class World {
       f.pos.y = 0;
       this.keepOut(f);
       if (f.state !== "tether") return;
-      if (d > H.range * 1.5) {
+      if (d > f.rig.range * 1.5) {
         f.release();
         f.state = "ground";
         return;
@@ -976,10 +978,10 @@ export class World {
     if (haul && f.strike <= 0) {
       const caught = f.taut > 0 && f.taut < H.catchTime;
       f.strike = H.haulTime;
-      f.strain += caught ? H.catchStrain : H.haulStrain;
+      f.strain += (caught ? H.catchStrain : H.haulStrain) * f.rig.strain;
       this.events.push({ type: "haul", who: f.id, at: at.clone(), caught });
       this.noise(f.pos, T.noise.haul, f.id);
-      this.tear(h.plate, caught ? H.catchTear : H.haulTear);
+      this.tear(h.plate, (caught ? H.catchTear : H.haulTear) * f.rig.haul);
       if (!f.hook) return;
     }
     const ease = Math.max(0, toward);
@@ -987,7 +989,7 @@ export class World {
     this.tear(h.plate, (pulled * (1 - 0.45 * ease) * (1 + 0.35 * lean) + 1.2 + lean * 2.5) * dt);
     if (!f.hook) return;
     f.strain +=
-      pulled * H.strain * (1 + 0.4 * lean) * dt -
+      pulled * H.strain * f.rig.strain * (1 + 0.4 * lean) * dt -
       (H.ease + ease * H.easeIn) * dt * (pulled > 6 ? 0.55 : 1);
     f.strain = Math.max(0, f.strain);
     if (f.strain < 1) return;

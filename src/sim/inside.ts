@@ -561,7 +561,7 @@ export class Inside {
 
   private throwHook(f: Fighter, input: Input) {
     const from = eye(f, b).clone();
-    const aim = this.aimAt(from, input.look);
+    const aim = this.aimAt(from, input.look, f.rig.range);
     if (!aim) {
       this.events.push({ type: "miss", who: f.id });
       return;
@@ -737,14 +737,14 @@ export class Inside {
     if (haul && f.strike <= 0) {
       const caught = f.taut > 0 && f.taut < H.catchTime;
       f.strike = H.haulTime;
-      f.strain += caught ? H.catchStrain : H.haulStrain;
-      torn += caught ? H.catchTear : H.haulTear;
+      f.strain += (caught ? H.catchStrain : H.haulStrain) * f.rig.strain;
+      torn += (caught ? H.catchTear : H.haulTear) * f.rig.haul;
       this.events.push({ type: "haul", who: f.id, at: at.clone(), caught });
     }
     p.tear += torn;
     f.strain = Math.max(
       0,
-      f.strain + pulled * H.strain * 0.8 * dt - (H.ease + ease * H.easeIn) * dt,
+      f.strain + pulled * H.strain * f.rig.strain * 0.8 * dt - (H.ease + ease * H.easeIn) * dt,
     );
     if (p.tear >= p.toughness) {
       p.tear = p.toughness;
