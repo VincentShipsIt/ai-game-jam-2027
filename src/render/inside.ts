@@ -117,7 +117,7 @@ export class InsideView {
       s.add(light.group);
       this.shafts.push(light);
     }
-    this.heartLight.position.set(HEART.x, 9, HEART.z + 9);
+    this.heartLight.position.set(HEART.x, 14, HEART.z + 3);
     const dust = new Float32Array(900 * 3);
     for (let i = 0; i < 900; i++)
       dust.set([(rand() - 0.5) * 80, rand() * 34 - 2, 24 - rand() * 270], i * 3);
@@ -228,7 +228,7 @@ export class InsideView {
     this.hunters.draw(hall, me, look, this.camera.position, dt, time);
     const beat =
       Math.max(0, Math.sin(time * 2.4)) ** 6 + 0.5 * Math.max(0, Math.sin(time * 2.4 - 0.9)) ** 8;
-    this.heartLight.intensity = this.pulse ? (475 + beat * 495) * (1 - hall.cuts / 3) : 0;
+    this.heartLight.intensity = this.pulse ? (365 + beat * 395) * (1 - hall.cuts / 3) : 0;
     for (const d of this.deposits) d(dt, time);
     if (hall instanceof Hollow) {
       this.deep.position.y = hall.tide;

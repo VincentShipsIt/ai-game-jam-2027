@@ -193,8 +193,8 @@ function entrance(crown: Sculpt) {
     }
   }
   branch([
-    [-10, -0.6, 6, 0.87],
-    [-8, 2.1, 5.6, 0.59],
+    [-10, -0.6, 6.72, 0.87],
+    [-8, 2.1, 6.4, 0.59],
     [-5.65, 3.54, 4.87, 0.4],
     [-4.67, 4.46, 4.55, 0.29],
     [-4.32, 4.91, 4.44, 0.22],
@@ -246,6 +246,11 @@ function entrance(crown: Sculpt) {
   return s;
 }
 
+// Keep the lens and the space between it and the hunter clear on a turn.
+const clearLens = `
+  #include <alphatest_fragment>
+  if(length(vViewPosition)<1.9||(length(vViewPosition.xy)<1.46&&vViewPosition.z<7.))discard;`;
+
 /** Instance the silhouettes and bend the tips only, so the roots never slide. */
 export function undergrowth(scene: Scene, time: { value: number }) {
   const lean = { value: 0 },
@@ -280,14 +285,9 @@ export function undergrowth(scene: Scene, time: { value: number }) {
         transformed.x+=wind*max(0.,position.y);
         transformed.y+=.012*sin(time*2.4+instanceMatrix[3].x)*position.y;`,
         );
-      // Keep the eye clear if the chase camera swings through an overhanging bough.
       shader.fragmentShader = shader.fragmentShader.replace(
         "#include <alphatest_fragment>",
-        `
-        #include <alphatest_fragment>
-        float radius=length(vViewPosition.xy);
-        if(length(vViewPosition)<1.9||(radius<1.46&&vViewPosition.z<7.))discard;
-      `,
+        clearLens,
       );
     };
     const mesh = new InstancedMesh(s.geometry(), material, list.length);
@@ -310,6 +310,17 @@ export function undergrowth(scene: Scene, time: { value: number }) {
         }),
       );
       for (const m of [bark, pad]) {
+        m.material.onBeforeCompile = (shader) => {
+          shader.vertexShader =
+            "varying vec3 vViewPosition;\n" +
+            shader.vertexShader.replace(
+              "#include <project_vertex>",
+              "#include <project_vertex>\n vViewPosition=-mvPosition.xyz;",
+            );
+          shader.fragmentShader =
+            "varying vec3 vViewPosition;\n" +
+            shader.fragmentShader.replace("#include <alphatest_fragment>", clearLens);
+        };
         m.castShadow = false;
         m.position.set(0.5, -0.51, 0);
       }
@@ -344,8 +355,8 @@ export function undergrowth(scene: Scene, time: { value: number }) {
       }
       return (roll: number, detail: boolean, eye: Vector3) => {
         lean.value = roll;
-        visible(trees, crowns, eye, detail ? 166 : 95);
-        visible(pads, lilies, eye, detail ? 58 : 21);
+        visible(trees, crowns, eye, detail ? 154 : 86);
+        visible(pads, lilies, eye, detail ? 46 : 20);
         visible(plants, flowers, eye, detail ? 68 : 32);
       };
     },

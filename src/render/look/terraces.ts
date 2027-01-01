@@ -55,7 +55,8 @@ export function rock(s: Sculpt, dryTop?: number) {
       vec2 grain=stoneAt.xz+stoneAt.y*vec2(.26,.41);
       float stain=n(grain*.48)+.62*n(grain*1.7)+.39*n(grain*5.);
       float canopy=n(grain*.18);
-      float grit=.63*n(grain*12.)+.37*n(grain*32.);
+      float fine=1.-smoothstep(.05,.18,length(fwidth(grain)));
+      float grit=mix(.5,.63*n(grain*12.)+.37*n(grain*32.),fine);
       float puddle=0.;
       diffuseColor.rgb*=(.22+.43*stain+.48*canopy)*(.52+.92*grit);
       float moss=smoothstep(.78,1.17,stain)*smoothstep(.0,.04,diffuseColor.g-diffuseColor.r*.9)*smoothstep(.0,.032,diffuseColor.g-diffuseColor.b);
@@ -65,6 +66,7 @@ export function rock(s: Sculpt, dryTop?: number) {
       // Slanting pools of sunlight cross the ribs, banks and broken stones.
       float windowLight=n((stoneAt.xz+stoneAt.y*vec2(.61,.26))*.115);
       diffuseColor.rgb*=mix(vec3(.33,.48,.68),vec3(1.35,1.19,1.04),smoothstep(.22,.77,windowLight));
+      diffuseColor.rgb*=mix(vec3(1.),vec3(.48,.8,.93),smoothstep(215.,250.,-stoneAt.z));
     `,
         )
         .replace(
@@ -98,7 +100,7 @@ function stone(
   const tilt = rand() - 0.5;
   s.grid(9, 4, (u, _v, i, j) => {
     const a = u * tau,
-      scale = cuts[i % 9] * [0.78, 1, 0.92, 0.72, 0][j];
+      scale = cuts[i % 9] * [0.78, 1, 0.9, 0.68, 0][j];
     const dx = Math.sin(a) * r * scale,
       dz = Math.cos(a) * d * scale;
     return [
@@ -106,7 +108,10 @@ function stone(
         x + dx + dz * tilt,
         y +
           h * [-1, -0.28, -0.057, 0, 0.048][j] +
-          (j === 4 ? 0 : (moss ? 0.07 : 0.022) * cuts[i % 9]),
+          (j === 4
+            ? 0
+            : (moss ? 0.07 : 0.022) * cuts[i % 9] +
+              (moss ? 0.05 * Math.sin(5 * a + x) : 0.014 * Math.cos(a * 4 + z))),
         z + dz,
       ],
       (moss
@@ -117,8 +122,8 @@ function stone(
   });
   // A ragged fringe of shoots breaks up the bevel of each cushion.
   if (moss && r < 1.6) {
-    for (let i = 0; i < 9; i++) {
-      const angle = Math.sin(x * 5 + z * 4) + i * 0.61;
+    for (let i = 0; i < 6; i++) {
+      const angle = Math.sin(x * 5 + z * 4) + i * 1.03;
       const dx = Math.cos(angle) * r * 0.62,
         dz = Math.sin(angle) * d * 0.62;
       const height = 0.07 + 0.14 * Math.cos(i * 13.8 + x) ** 2;
@@ -155,7 +160,7 @@ export function island(f: Floor, rand: () => number, garden: Garden, hall: Insid
     const setback = [
       3.7 - b * 2.7,
       1.75 - b * 2.2,
-      step ? -0.19 * b : b * 0.28,
+      step ? -0.47 * b : b * 0.28,
       -0.21 * b,
       0,
       b * 0.43,
@@ -177,7 +182,7 @@ export function island(f: Floor, rand: () => number, garden: Garden, hall: Insid
       [
         "#252836",
         "#343746",
-        "#454149",
+        step ? "#847668" : "#454149",
         moss ? "#445132" : "#665c57",
         moss ? "#93a344" : "#a69882",
         moss ? "#617336" : "#74665c",
@@ -209,6 +214,21 @@ export function island(f: Floor, rand: () => number, garden: Garden, hall: Insid
           garden.fern(bx + rx * 0.74, floor + 0.052, bz + rz * 0.74, 0.82, rand() * tau);
       }
     }
+    if (step && i % 2 === 0) {
+      // Split the exposed vertical band into outcrops, tapering before the walking edge.
+      const bx = f.x + x,
+        bz = f.z + z;
+      s.sweep(
+        moss ? "#617043" : "#857266",
+        [
+          [bx, f.top - 2, bz, 0.35],
+          [bx + 0.21 * rx, f.top - 1.11, bz + 0.21 * rz, 0.33 + 0.24 * b],
+          [bx + 0.28 * rx, f.top - 0.45 * b - 0.28, bz + 0.28 * rz, 0.28 + 0.16 * b],
+          [bx - 0.13 * rx, f.top + 0.06, bz - 0.13 * rz, 0.094],
+        ],
+        6,
+      );
+    }
     if (!step && !f.wet && i % 3 === 0) {
       const bx = f.x + x,
         bz = f.z + z;
@@ -223,10 +243,10 @@ export function island(f: Floor, rand: () => number, garden: Garden, hall: Insid
         6,
       );
     }
-    if (!step && moss && i % 2) {
+    if (moss && i % 2) {
       const bx = f.x + x,
         bz = f.z + z;
-      const drop = 1.7 + b * 4.3;
+      const drop = step ? 0.83 + b * 0.93 : 1.7 + b * 4.3;
       s.sweep(
         "#354535",
         [
@@ -294,8 +314,8 @@ export function island(f: Floor, rand: () => number, garden: Garden, hall: Insid
       // These small pines cling to the cliff face, outside the approach down the centre.
       for (const side of [-1, 1]) {
         for (const [offset, height] of [
-          [0.82, 5.6],
-          [0.64, 3.8],
+          [0.82, 6.4],
+          [0.64, 4.65],
         ]) {
           const x = f.x + side * f.hx * offset,
             z = f.z + f.hz;

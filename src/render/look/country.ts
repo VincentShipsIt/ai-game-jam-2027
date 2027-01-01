@@ -62,10 +62,12 @@ export function country(scene: Scene, hall: Inside, living: boolean, tideAt?: ()
     for(int i=0;i<3;i++){
       vec4 hit=impacts[i];
       float age=time-hit.z;
+      if(age>1.17)continue;
       float radius=distance(p.xz,hit.xy);
       float band=radius-age*5.7+low*.23;
       ripples.y+=hit.w*cos(10.*band)*exp(-abs(band)*2.1)*(1.-smoothstep(.17,1.17,age));
     }
+    ripples.y*=.63+.55*ripple+.32*crossWave;
     float slope=(.32*low+.56*ripple+.26*silk+.23*crossWave+.16*ripples.y)/(1.+d*.018);
     float shine=pow(1.-clamp(-ray.y/d,0.,1.),2.);
     vec3 reflection=fog*(.34+.44*n(q*.12+low*.13));
@@ -83,10 +85,10 @@ export function country(scene: Scene, hall: Inside, living: boolean, tideAt?: ()
     glow+=exp(-ring*.46)*(.69+.26*cos(wave*6.)*exp(-abs(wave)));
     float rose=smoothstep(.04,.31,reflection.r-reflection.b*.74);
     c+=pulse*vec3(1.,.388,.117)*glow;
-    c+=vec3(.69,.19,.102)*rose*(.09+.83*smoothstep(.11,.34,slope));
+    c+=vec3(.62,.19,.13)*rose*(.06+.69*smoothstep(.11,.34,slope));
     c+=vec3(.49,.208,.114)*pulse*smoothstep(.21,.41,slope)*(.31+n(q*.24));
     c+=vec3(.29,.32,.4)*smoothstep(.18,.48,slope)*.3;
-    c+=vec3(.59,.43,.33)*smoothstep(.57,1.36,ripples.y);
+    c+=vec3(.46,.29,.16)*smoothstep(.41,1.13,ripples.y);
     c*=1.-.56*clamp(ripples.x,0.,1.);
     gl_FragColor=vec4(mix(c,fog,1.-exp(-d*d*.000061)),1.);
     #include <colorspace_fragment>
@@ -180,8 +182,9 @@ export function country(scene: Scene, hall: Inside, living: boolean, tideAt?: ()
       fragmentShader: `varying vec2 q; uniform float time;${noise}
     void main(){float a=n(vec2(q.x*34.,sqrt(q.y)*10.-time*2.3));
       a*=.47+.83*n(vec2(q.x*17.,q.y-time*.43));
-      float edge=smoothstep(.0,.19,min(q.x,1.-q.x))*(1.-smoothstep(.61,1.,q.y));
-      gl_FragColor=vec4(vec3(.67,.74,.85),edge*(.11+.78*a));
+      float fringe=.092*n(vec2(31.*q.x,sqrt(q.y)*6.-time*1.3));
+      float edge=smoothstep(.0,.19,min(q.x,1.-q.x)-fringe)*(1.-smoothstep(.61,1.,q.y));
+      gl_FragColor=vec4(vec3(.67,.74,.85),edge*(.12+1.01*a));
       #include <colorspace_fragment>
     }`,
     }),
@@ -192,14 +195,8 @@ export function country(scene: Scene, hall: Inside, living: boolean, tideAt?: ()
     water,
     deep,
     ripple(at: Vector3, strength: number) {
-      if (
-        !hall.floors.some(
-          (f) =>
-            f.wet &&
-            Math.abs(hall.floorAt(at.x, at.z, Infinity) - f.top) < 0.01 &&
-            Math.abs(at.y - f.top) < 3.2,
-        )
-      )
+      const floor = hall.floorAt(at.x, at.z, Infinity);
+      if (Math.abs(at.y - floor) > 3.2 || !hall.floors.some((f) => f.wet && f.top === floor))
         return;
       impacts[nextImpact++ % impacts.length].set(at.x, at.z, time.value, strength);
     },
