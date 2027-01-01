@@ -94,7 +94,7 @@ export class View {
     s.add(this.clouds, this.rain);
     this.rain.visible = false;
     this.sea = water(s, this.quality.hdr);
-    shore(s, this.quality.hdr ? this.sea : undefined);
+    shore(s, this.sea, this.quality.hdr);
     const g = world.giant;
     this.contacts =
       g instanceof Giant
@@ -290,6 +290,7 @@ export class View {
     this.clouds.material.uniforms.calm.value = calm ? 1 : 0;
     this.rain.visible = !calm && this.quality.bloom;
     this.rain.material.uniforms.time.value = time;
+    this.hunters.lampPosition(this.sea.uniforms.lamp.value);
     this.sea.uniforms.hunter.value.set(me.pos.x, me.pos.z, me.pos.y, 1);
     for (const [i, part] of this.contacts.entries()) {
       this.sea.uniforms.feet.value[i].set(
