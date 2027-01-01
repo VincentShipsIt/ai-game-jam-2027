@@ -60,17 +60,25 @@ export function sky() {
           vec2 p=d.xz*4.2/(.18+max(.0,d.y))+vec2(time*.019,0.);
           p+=field(p*.78).rg*.91+field(p*2.7).ba*.29;
           float cloud=dot(vec4(field(p).x,field(p*2.27).y,field(p*5.6).b,field(p*14.).a),vec4(.45,.28,.18,.09));
-          float edge=field(p*27.).r-.5;
-          float gap=length((d-sun)*vec3(.87,1.36,1.))+.31*(cloud-.47)+.046*edge;
-          float shine=exp(-max(.0,gap)*6.);
-          float rim=smoothstep(.35,.8,cloud+.09*edge);
-          vec3 base=mix(vec3(.016,.029,.048),vec3(.115,.155,.224),rim*rim);
-          base+=vec3(.76,.81,.94)*shine*(.54+rim*1.35);
-          base+=vec3(2.65,2.44,2.28)*(1.-smoothstep(.002,.086,gap));
+          // The high deck glows through the opening. A slower, nearer bank
+          // cuts across it, catching light on the side facing the gap.
+          vec2 q=vec2(d.x,d.y)*vec2(9.,14.)+vec2(time*.031,2.4);
+          q+=field(q*.7).ba*.69;
+          float veil=.47*field(q).r+.27*field(q*2.4).g+.17*field(q*5.3).b+.09*field(q*12.).a;
+          float gap=length((d-sun)*vec3(.87,1.22,1.));
+          float edge=gap+.24*(veil-.5)+.117*(cloud-.5);
+          float openSky=1.-smoothstep(.006,.138,edge);
+          float shine=exp(-gap*6.4);
+          float bank=smoothstep(.22,.74,.72*cloud+.28*veil);
+          float rim=exp(-24.*abs(edge-.142))*(.25+.75*bank);
+          vec3 base=mix(vec3(.012,.023,.039),vec3(.124,.167,.234),bank*bank);
+          base+=vec3(.57,.65,.79)*shine*(.15+bank*1.22)+vec3(.31,.33,.38)*rim;
+          base=mix(base,vec3(1.84,1.67,1.49)*(1.-.49*veil),openSky);
           // Hanging veils of silver rain fan out from the gap.
-          float x=(d.x-sun.x+.23*(sun.y-d.y))/(.16+abs(sun.y-d.y));
+          float x=(d.x-sun.x+.23*(sun.y-d.y))/(.21+abs(sun.y-d.y));
           float shafts=smoothstep(.15,.55,-d.z)*(field(vec2(x*13.,time*.075)).x*.58+field(vec2(x*39.,time*.12)).y*.22+.2);
-          base+=vec3(.36,.43,.53)*shafts*exp(-abs(x)*2.8)*smoothstep(0.,.21,sun.y-d.y);
+          base+=vec3(.61,.65,.73)*shafts*exp(-abs(x)*2.9)*smoothstep(0.,.19,sun.y-d.y);
+          base*=.74+.45*veil;
           base+=calm*vec3(.11,.14,.16);
           gl_FragColor=vec4(mix(fog,base,smoothstep(.0,.32,d.y+.07*(cloud-.5))),1.);
           #include <colorspace_fragment>
