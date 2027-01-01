@@ -1,5 +1,5 @@
 import { Vector3 } from "three";
-import type { Axis, Box } from "./boxes";
+import type { Box } from "./boxes";
 import type { Fighter } from "./fighter";
 import type { GiantEvent, Mood, Plate } from "./giant";
 import { T } from "./tuning";
