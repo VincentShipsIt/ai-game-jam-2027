@@ -44,6 +44,10 @@ export class Controls {
     // Phones have no mouse to capture at all.
     Promise.resolve(this.target.requestPointerLock?.()).catch(() => {});
   }
+  /** Tells the buttons on a touch screen whether the hunter hangs on the cable. */
+  cable(isOn: boolean) {
+    this.touch.cable(isOn);
+  }
   private clear() {
     this.keys.clear();
     this.buttons.clear();

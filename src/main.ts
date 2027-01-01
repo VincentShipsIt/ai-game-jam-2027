@@ -755,14 +755,31 @@ function hud() {
   $("hint").textContent = swing || hearing(g, me, learned < 2 || crept > 90) || hint;
 }
 
-/** What the cable can do, for the first ten seconds you spend on it. */
+const isHanging = () => me.state === "swing" || (me.state === "tether" && !!me.hook?.hanging);
+
+/** What the cable can do, until you have swung three times. On a plate it makes room for the plate. */
 function swingHint() {
-  const isSwinging = me.state === "swing";
+  const isSwinging = isHanging();
   if (wasSwinging && !isSwinging && me.airTime > 0.6) swung++;
   wasSwinging = isSwinging;
-  // Three real swings, and you know it.
   if (!isSwinging || swung >= 3) return "";
-  return me.airTime < 1.4 ? "W A S D to swing, Space to reel in" : "Let go to fly, then hook again";
+  // What the giant is about to do matters more than how the cable works.
+  const g = world.giant;
+  const isBusy =
+    ["shake", "roll"].includes(g.mood) ||
+    (g instanceof Hushbill && ["hush", "stab"].includes(g.breath));
+  if (me.hook?.plate && (me.airTime > 6 || isBusy)) return "";
+  const at = me.airTime % 9;
+  const isPhone = document.body.classList.contains("touched");
+  if (at < 3)
+    return isPhone
+      ? "Push left or right to swing. Let go of the stick and you hang still"
+      : "Hold A or D to swing. Hands off, and you hang still";
+  if (at < 6)
+    return isPhone
+      ? "Slide your thumb from Hook to Up or Down"
+      : "Space takes you up, Shift lets you down";
+  return "Let go to fly, then hook again";
 }
 
 /** `?manual` draws only when asked, for smooth recordings. */
@@ -832,6 +849,7 @@ function frame(now: number) {
     }
     time += dt;
   } else time += dt * 0.25;
+  controls.cable(!hall && isHanging());
   if (watching) {
     // The camera eases toward what the bot looks at.
     const goal = from;

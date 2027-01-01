@@ -36,6 +36,8 @@ export function createBot(bait = false) {
         input.strike = true;
         rest = 0.9;
       }
+      // Up close, where it sees what it pulls.
+      input.dodge = me.hook.hanging && me.hook.length > 13;
       if (me.strain > 0.55) input.y = 1;
       if (me.strain > 0.9) input.hook = false;
       return input;

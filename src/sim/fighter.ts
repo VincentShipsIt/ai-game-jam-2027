@@ -64,6 +64,16 @@ export class Fighter {
   sinceHurt = 99;
   downFor = 0;
   airTime = 0;
+  /** Seconds on the cable with the hands off the steering keys. */
+  calm = 0;
+  /** Seconds the steering keys push the same way. */
+  push = 0;
+  /** On the way down to where you can hang still. */
+  isSinking = false;
+  /** Speed of the reel right now. Positive draws the cable in, negative pays it out. */
+  reel = 0;
+  /** Seconds the reel key is held. */
+  wound = 0;
   /** Seconds since a cable let go. Hooking again quickly makes you faster. */
   loose = 99;
   /** Hooks in a row without touching the ground. */
@@ -95,6 +105,11 @@ export class Fighter {
   }
   release() {
     this.hook = null;
+    this.calm = 0;
+    this.push = 0;
+    this.isSinking = false;
+    this.reel = 0;
+    this.wound = 0;
     this.strain = 0;
     this.taut = 0;
   }

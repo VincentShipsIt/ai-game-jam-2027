@@ -16,6 +16,10 @@ export class Touch {
   private readonly stick = { id: -1, x: 0, y: 0, dx: 0, dy: 0 };
   private readonly held = new Map<number, Held>();
   private readonly last = new Map<number, { x: number; y: number }>();
+  private readonly buttons = new Map<Held, HTMLButtonElement>();
+  /** The finger on Hook slides onto Up or Down without letting go of the cable. */
+  private readonly slid = new Map<number, Held>();
+  private isCabled = false;
 
   constructor(
     target: HTMLElement,
@@ -30,6 +34,7 @@ export class Touch {
       button.className = name;
       button.addEventListener("pointerdown", (e) => this.down(e, name));
       pad.append(button);
+      this.buttons.set(name, button);
     }
     document.getElementById("hud")?.append(pad);
     if (matchMedia("(pointer: coarse)").matches) document.body.classList.add("touched");
@@ -37,6 +42,22 @@ export class Touch {
     window.addEventListener("pointermove", (e) => this.move(e));
     window.addEventListener("pointerup", (e) => this.up(e));
     window.addEventListener("pointercancel", (e) => this.up(e));
+  }
+  /** On the cable, the leap and the hold become Up and Down, above and below the Hook. */
+  cable(isOn: boolean) {
+    if (isOn === this.isCabled) return;
+    this.isCabled = isOn;
+    document.body.classList.toggle("cabled", isOn);
+    this.buttons.get("dodge")!.textContent = isOn ? "Up" : "Leap";
+    this.buttons.get("brace")!.textContent = isOn ? "Down" : "Hold on";
+    this.slid.clear();
+  }
+  private under(e: PointerEvent) {
+    for (const name of ["dodge", "brace"] as const) {
+      const r = this.buttons.get(name)!.getBoundingClientRect();
+      if (e.clientY > r.top && e.clientY < r.bottom && Math.abs(e.clientX - r.x - r.width / 2) < 70)
+        return name;
+    }
   }
   private down(e: PointerEvent, button?: Held) {
     if (e.pointerType !== "touch") return;
@@ -59,18 +80,25 @@ export class Touch {
     }
     const was = this.last.get(e.pointerId);
     if (!was) return;
-    this.turn((e.clientX - was.x) * 0.006, (e.clientY - was.y) * 0.006);
+    const isSliding = this.isCabled && this.held.get(e.pointerId) === "hook";
+    const over = isSliding && this.under(e);
+    if (over) this.slid.set(e.pointerId, over);
+    else this.slid.delete(e.pointerId);
+    // Up and down with that finger is for the cable, so it only turns the view sideways.
+    if (!over) this.turn((e.clientX - was.x) * 0.006, isSliding ? 0 : (e.clientY - was.y) * 0.006);
     was.x = e.clientX;
     was.y = e.clientY;
   }
   private up(e: PointerEvent) {
     if (e.pointerId === this.stick.id) this.stick.id = -1;
     this.held.delete(e.pointerId);
+    this.slid.delete(e.pointerId);
     this.last.delete(e.pointerId);
   }
   clear() {
     this.stick.id = -1;
     this.held.clear();
+    this.slid.clear();
     this.last.clear();
   }
   read(input: Input) {
@@ -81,5 +109,6 @@ export class Touch {
       input.y = Math.max(-1, Math.min(1, input.y - dy / long));
     }
     for (const name of this.held.values()) input[name] = true;
+    for (const name of this.slid.values()) input[name] = true;
   }
 }

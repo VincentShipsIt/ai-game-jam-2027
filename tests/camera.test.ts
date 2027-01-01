@@ -87,11 +87,14 @@ for (const [name, map, bait] of hunts)
 
 for (const [map, name] of ["Breakpalm", "Keelpicker", "Hushbill"].entries())
   test(`the hunter stays in view while swinging around ${name}`, () => {
-    const view = watch(map, false, false, 1, true);
+    // Single flights differ a lot, so it takes more of them than for the hunts above.
+    const seeds = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+    const views = seeds.map((seed) => watch(map, false, false, seed, true));
+    const mean = (of: "lost" | "seen" | "inStone" | "tall") =>
+      views.reduce((sum, v) => sum + v[of], 0) / views.length;
     // Flying past a corner must not push the hunter out of the picture.
-    const lost = [1, 2, 3, 4].map((seed) => watch(map, false, false, seed, true).lost);
-    expect(lost.reduce((a, b) => a + b) / 4).toBeLessThan([0.012, 0.03, 0.045][map]);
-    expect(view.seen).toBeGreaterThan(0.8);
-    expect(view.inStone).toBeLessThan(0.02);
-    expect(view.tall).toBeGreaterThan(0.1);
+    expect(mean("lost")).toBeLessThan([0.012, 0.03, 0.045][map]);
+    expect(mean("seen")).toBeGreaterThan(0.8);
+    expect(mean("inStone")).toBeLessThan(0.02);
+    expect(mean("tall")).toBeGreaterThan(0.1);
   }, 20_000);
