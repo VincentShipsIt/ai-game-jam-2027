@@ -38,6 +38,7 @@ import { T } from "../sim/tuning";
 import { ChaseCamera } from "./camera";
 import { Debris } from "./effects";
 import { HunterLook } from "./hunter";
+import type { Quality } from "./quality";
 import { BRONZE, GOLD, glow, rock, UP } from "./shapes";
 
 const DUSK = new Color("#8a6f78");
@@ -217,6 +218,7 @@ export class InsideView {
 
   constructor(
     private readonly renderer: WebGLRenderer,
+    private readonly quality: Quality,
     hall: Inside,
   ) {
     const s = this.scene;
@@ -639,6 +641,7 @@ export class InsideView {
     this.chase.follow(hall, me, look, dt);
     this.sun.target.position.copy(me.pos);
     this.sun.position.copy(me.pos).add(w.set(-22, 62, -30));
+    this.sun.castShadow = this.quality.shadows;
     this.renderer.render(this.scene, this.camera);
   }
 }

@@ -25,6 +25,7 @@ import { ChaseCamera } from "./camera";
 import { Debris, Spray } from "./effects";
 import { GiantLook } from "./giant";
 import { HunterLook } from "./hunter";
+import { Quality } from "./quality";
 import { glow, SKY, STONE, UP } from "./shapes";
 import { shore, sky, water } from "./shore";
 import { TownLook } from "./town";
@@ -36,6 +37,7 @@ const o = new Object3D();
 /** Draws one battle. It only reads the world and never changes it. */
 export class View {
   readonly renderer: WebGLRenderer;
+  readonly quality = new Quality();
   readonly scene = new Scene();
   private readonly chase = new ChaseCamera();
   readonly camera = this.chase.lens;
@@ -54,7 +56,7 @@ export class View {
   constructor(canvas: HTMLCanvasElement, world: World) {
     this.renderer = new WebGLRenderer({
       canvas,
-      antialias: true,
+      antialias: this.quality.smooth,
       powerPreference: "high-performance",
     });
     this.renderer.shadowMap.enabled = true;
@@ -113,10 +115,15 @@ export class View {
   }
 
   private resize() {
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.6));
+    this.renderer.setPixelRatio(this.quality.pixelRatio);
     this.renderer.setSize(innerWidth, innerHeight, false);
     this.camera.aspect = innerWidth / innerHeight;
     this.camera.updateProjectionMatrix();
+  }
+
+  /** Tell the picture how long the last frame took, so a slow computer gets a lighter one. */
+  pace(seconds: number) {
+    if (this.quality.frame(seconds)) this.resize();
   }
 
   /** Something heavy landed. Returns how close it was, 0 to 1. */
@@ -216,6 +223,7 @@ export class View {
     this.sea.uniforms.eyeAt.value.copy(this.camera.position);
     this.sun.target.position.copy(me.pos).lerp(world.giant.body, 0.35).setY(0);
     this.sun.position.copy(this.sun.target.position).add(w.set(-150, 190, 90));
+    this.sun.castShadow = this.quality.shadows;
     this.renderer.render(this.scene, this.camera);
   }
 }
