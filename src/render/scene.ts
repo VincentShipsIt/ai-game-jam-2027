@@ -29,6 +29,7 @@ import { Echoes } from "./echoes";
 import { Debris, Spray } from "./effects";
 import { GiantLook } from "./giant";
 import { HunterLook } from "./hunter";
+import { HushbillLook } from "./hushbill";
 import { KeelShore } from "./keel";
 import { mouth } from "./look/hollow";
 import { portal } from "./look/portal";
@@ -56,7 +57,7 @@ export class View {
   private readonly clouds = sky();
   private readonly rain = rain();
   private readonly fill = new HemisphereLight("#c0d3ec", "#606d83", 1.24);
-  private readonly giant: GiantLook | PlainLook;
+  private readonly giant: GiantLook | HushbillLook | PlainLook;
   private readonly hunters: HunterLook;
   private readonly cables: InstancedMesh;
   private readonly hookHead: Mesh;
@@ -111,7 +112,9 @@ export class View {
     this.giant =
       world.giant instanceof Giant
         ? new GiantLook(s, world.giant, land)
-        : new PlainLook(s, world.giant, land);
+        : world.giant instanceof Hushbill
+          ? new HushbillLook(s, world.giant, land)
+          : new PlainLook(s, world.giant, land);
     this.hunters = new HunterLook(s, world, (at, speed) =>
       this.spray.burst(at, this.quality.hdr ? 117 : 27, speed, 0.14),
     );
