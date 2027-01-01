@@ -304,7 +304,7 @@ async function walkOn() {
       farewell(round.spared ? [...round.friends, round.map] : round.friends),
       "Home",
       next,
-      "Your town stands.",
+      "Your town is safe.",
     );
   else
     end(
