@@ -149,6 +149,10 @@ test("the mouse hooks the plate under the crosshair", async ({ page }) => {
   await page.mouse.down({ button: "right" });
   await expect.poll(async () => (await state(page)).state, { timeout: 40_000 }).toBe("tether");
   await expect(page.locator("#cable")).toBeVisible();
+  const bars = await page.locator("#cable").boundingBox();
+  const hint = await page.locator("#hint").boundingBox();
+  expect(bars!.y + bars!.height).toBeLessThan(hint!.y);
+  await expect(page.locator("#cable")).toBeVisible();
   await page.mouse.up({ button: "right" });
   await expect.poll(async () => (await state(page)).state, { timeout: 40_000 }).not.toBe("tether");
 });
