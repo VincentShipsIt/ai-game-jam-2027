@@ -102,7 +102,7 @@ export class Sculpt {
     return g;
   }
 
-  mesh(material: Material) {
+  mesh<M extends Material>(material: M) {
     const m = new Mesh(this.geometry(), material);
     m.castShadow = m.receiveShadow = true;
     return m;

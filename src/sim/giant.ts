@@ -57,8 +57,16 @@ const smooth = (t: number) => {
 
 /** A walking piece of coastline. It always heads for the town, toward +Z. */
 export class Giant {
-  readonly torso = new Box("torso", new Vector3(27, 15, 17));
-  readonly ridge = new Box("ridge", new Vector3(37, 12, 38));
+  readonly torso = new Box("torso", new Vector3(12, 14, 17));
+  readonly ridge = new Box("ridge", new Vector3(16, 6, 21));
+  readonly flanks = [0, 1].map((i) => new Box(`flank${i}`, new Vector3(42, 6, 19)));
+  readonly back = new Box("back", new Vector3(18, 6, 40));
+  readonly haunches = [0, 1].map((i) => new Box(`haunch${i}`, new Vector3(14, 5, 35)));
+  readonly stacks = [0, 1].map((i) => new Box(`stack${i}`, new Vector3(6, 14, 9)));
+  readonly arches = [0, 1].flatMap((i) => [
+    new Box(`rib${i}`, new Vector3(22, 2.5, 3)),
+    new Box(`spur${i}`, new Vector3(15, 2.3, 3)),
+  ]);
   readonly head = new Box("head", new Vector3(7, 12, 7));
   readonly thigh = [0, 1].map((i) => new Box(`thigh${i}`, new Vector3(7.5, 15, 7.5)));
   readonly shin = [0, 1].map((i) => new Box(`shin${i}`, new Vector3(7, 14, 7)));
@@ -146,6 +154,11 @@ export class Giant {
       ...this.upper,
       ...this.fore,
       ...this.hand,
+      ...this.flanks,
+      this.back,
+      ...this.arches,
+      ...this.stacks,
+      ...this.haunches,
     ];
     this.beginStep();
     this.restHands(1);
@@ -368,10 +381,22 @@ export class Giant {
       if (tilt) box.quat.multiply(tiltQ.setFromAxisAngle(X, tilt));
     };
     place(this.torso, 0, 14, 6);
-    place(this.ridge, 0, 24, -22, -0.3);
+    place(this.ridge, 0, 29, -1, 0.06);
+    place(this.back, 0, 7, -50, -0.61);
     place(this.head, 0, 21, 31, 0.1);
     for (const i of [0, 1] as const) {
       const sx = i ? 1 : -1;
+      // Each ledge shares the torso's motion, with a fixed local gradient.
+      const slope = (box: Box, x: number, y: number, z: number, roll: number) => {
+        place(box, sx * x, y, z);
+        box.quat.multiply(tiltQ.setFromAxisAngle(Z, sx * roll));
+      };
+      slope(this.flanks[i], 48, 8.5, -13, -0.48);
+      place(this.haunches[i], sx * 34, -1, -44);
+      this.haunches[i].quat.multiply(tiltQ.setFromEuler(e.set(-0.63, -sx * 0.42, 0, "YXZ")));
+      slope(this.stacks[i], 78, -17, -11, 0.38);
+      slope(this.arches[2 * i], 32, -6, -8, 0.46);
+      slope(this.arches[2 * i + 1], 61, -6, -8, -0.7);
       hip
         .set(sx * 13, 2, 0)
         .applyQuaternion(q)
@@ -408,4 +433,5 @@ export class Giant {
   }
 }
 const X = new Vector3(1, 0, 0);
+const Z = new Vector3(0, 0, 1);
 const tiltQ = new Quaternion();
