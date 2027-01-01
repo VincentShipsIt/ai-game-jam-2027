@@ -132,7 +132,7 @@ function landing(detail: boolean) {
     block(x - 1.6 * s, -6, z, 7 * s, 6 + y, 8 * s, stone);
     for (const side of [-1, 1]) {
       beam(p(0, 0, side * 3), p(-1, 15, 0), s * 0.8, timber);
-      beam(p(-1, 15, 0), p(-3, 0, side * 3), s * 0.35, iron);
+      beam(p(-1, 15, 0), p(-3, 0, side * 3), s * 0.35, timber);
     }
     beam(p(1, 5, 5), p(-5, 12, -16), s * 0.9, bronze);
     beam(p(-1, 15, 0), p(-5, 12, -16), s * 0.14);
@@ -212,9 +212,9 @@ export function quay(scene: Scene, detail: boolean) {
       side: DoubleSide,
       vertexColors: true,
       uniforms: { grain: { value: weather }, sun: { value: breakLight }, fog: { value: SKY } },
-      vertexShader: `varying vec3 p,tint;
-   void main(){p=position;tint=color;gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);}`,
-      fragmentShader: `varying vec3 p,tint;
+      vertexShader: `varying vec3 p,tint; varying vec2 grainUV;
+   void main(){p=position;tint=color;grainUV=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);}`,
+      fragmentShader: `varying vec3 p,tint; varying vec2 grainUV;
    uniform sampler2D grain;uniform vec3 sun,fog;
    void main(){
      vec3 n=normalize(cross(dFdx(p),dFdy(p)));
@@ -228,15 +228,19 @@ export function quay(scene: Scene, detail: boolean) {
      float joint=(1.-smoothstep(.01,.046+fwidth(course),abs(fract(course)-.5)))*(1.-smoothstep(.1,.45,fwidth(course)));
      float rust=smoothstep(.57,.84,streak.x+.21*(fleck.x-.5))*(1.-smoothstep(20.,72.,d));
      vec3 c=mix(tint,vec3(.23,.071,.022),rust*.71);
-     float wood=smoothstep(.03,.07,tint.r-tint.b);
-     float fibres=texture2D(grain,q*vec2(23.,.69)/256.).b;
+     float wood=smoothstep(.025,.055,tint.r-tint.b)*(1.-step(.16,tint.r));
+     float fibres=texture2D(grain,(grainUV*vec2(63.,4.)+.39*fleck.xy)/256.).b;
      c*=.43+.64*streak.z+.37*fleck.y+mix(-.49*joint,(fibres-.5)*.81,wood);
      c*=mix(vec3(.32,.43,.58),vec3(1.52,1.38,1.16),max(0.,dot(n,sun)))*(.8+.45*n.y);
      // Smoke trapped under the eaves and lime deposited at high water.
      float soot=smoothstep(.03,.16,tint.g-tint.r)*smoothstep(19.,23.,p.y)*(1.-smoothstep(26.,29.,p.y));
      c*=1.-soot*(.4+.55*streak.g);
      c+=vec3(.23,.28,.31)*salt*fleck.r;
-     c+=vec3(.47,.51,.57)*pow(max(0.,dot(n,normalize(sun-ray/d))),32.)*streak.r;
+     float shine=max(0.,dot(n,normalize(sun-ray/d)));
+     vec3 metal=vec3(.47,.51,.57)*pow(shine,32.)*streak.r;
+     vec3 damp=vec3(.065,.067,.067)*pow(shine,7.)*(.25+.75*fibres);
+     c*=mix(1.,.62+.38*streak.g,wood);
+     c+=mix(metal,damp,wood);
      if(tint.r>.94)c=vec3(3.2,1.14,.24)*(.81+.4*fleck.r);
      gl_FragColor=vec4(mix(c,fog,1.-exp(-d*d*.0000024)),1.);
      #include <colorspace_fragment>
