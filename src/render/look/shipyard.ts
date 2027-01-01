@@ -13,6 +13,7 @@ import {
 import { random } from "../../sim/boxes";
 import { T } from "../../sim/tuning";
 import { block } from "./masonry";
+import { hullWood } from "./salt";
 import { type Point, paint, Sculpt, tau } from "./sculpt";
 
 const tar = "#302830",
@@ -45,13 +46,15 @@ function band(s: Sculpt, x: number, r: number, w: number, h: number, color: stri
   );
 }
 
-function repeat(s: Sculpt, count: number, offset = 0) {
-  const m = new InstancedMesh(s.geometry(), paint(), count),
+function repeat(s: Sculpt, count: number, offset = 0, wood = false) {
+  const mesh = wood ? hullWood(s) : s.mesh(paint());
+  const m = new InstancedMesh(mesh.geometry, mesh.material, count),
     o = new Object3D();
   for (let i = 0; i < count; i++) {
     o.rotation.x = (tau * (i + offset)) / count;
     o.updateMatrix();
     m.setMatrixAt(i, o.matrix);
+    if (wood) m.setColorAt(i, new Color().setScalar(0.72 + 0.34 * Math.sin(7.23 * i)));
   }
   m.receiveShadow = true;
   return m;
@@ -173,24 +176,38 @@ export function harbour() {
       block(rib, iron, side * 13.34, r, 0, 0.52, 0.62, 3.1);
       rib.grid(1, 1, (u, v) => [[side * 13.65, r + (u - 0.5) * 0.37, (v - 0.5) * 0.65], brass]);
     }
+    // A hawser sags between successive ribs. The lamp hangs from the
+    // iron clamp, clear of the cargo deck and the hunter's running line.
+    rib.grid(8, 3, (u, v) => {
+      const a = (tau * u) / 27;
+      return [
+        polar(
+          side * (13.66 + 0.097 * Math.cos(tau * v)),
+          37 - 0.85 * Math.sin(u * Math.PI) + 0.097 * Math.sin(tau * v),
+          a,
+        ),
+        "#bb8b55",
+      ];
+    });
+    block(rib, iron, side * 13.8, 37.24, 0, 0.81, 0.19, 0.98);
+    block(rib, iron, side * 13.8, 36.41, 0, 0.73, 0.16, 0.74);
     // The narrow gallery rails are continuous between the upright posts.
     for (const r of [31.13, 35.18]) {
       hull.grid(72, 1, (u, v) => [polar(side * 13.37, r + 0.15 * v, u * tau), brass], 16);
       for (const z of [-2, 2]) block(rib, oak, side * 13.36, r + 0.43, z, 0.15, 1.06, 0.16);
     }
   }
-  for (let i = -5; i <= 5; i++) {
-    const x = 2.2 * i,
-      y = 44.45 + rand() * 0.32;
-    const light = 0.62 + rand() * 0.58;
-    plank.grid(1, 2, (u, v, _i, j) => [
-      [x + 2.12 * (u - 0.5), j === 0 ? 44.26 : y, j === 0 ? -1.88 : 7.52 * (v - 0.75)],
-      i % 3 ? "#755341" : oak,
-      light,
-    ]);
+  // The barrel is built of twelve curved staves per sector with sunk
+  // caulking between them. The iron running strips ride just above the wood.
+  plank.grid(24, 10, (u, v, i, j) => [
+    polar((u - 0.5) * 25.4, radius + (i % 2 ? 0.02 : -0.32), (tau * v) / 8),
+    i % 2 ? "#ffeede" : "#b9aaa1",
+    j === 0 || j === 10 ? 0.72 : 0.83 + 0.35 * rand(),
+  ]);
+  for (const x of [-10.2, -4.5, 4.5, 10.2]) {
+    hull.grid(72, 1, (u, v) => [polar(x + (v - 0.5) * 0.72, radius + 0.12, u * tau), iron], 16);
+    hull.grid(72, 1, (u, v) => [polar(x + 0.25 + v * 0.11, radius + 0.145, u * tau), brass], 16);
   }
-  for (const x of [-10.2, -4.5, 4.5, 10.2])
-    hull.grid(72, 1, (u, v) => [polar(x + v * 0.68, radius + 0.12, u * tau), iron], 16);
   // Curved ribs pass across the ceiling between the two rows of lanterns.
   for (const z of [-0.32, 0.32])
     rib.sweep(
@@ -227,6 +244,20 @@ export function harbour() {
       ]);
     }
   }
+  const glass = new Sculpt();
+  for (let i = 0; i < 27; i++)
+    for (const side of [-1, 1]) {
+      glass.grid(4, 1, (u, v) => [
+        polar(
+          side * (13.8 + 0.32 * Math.cos(u * tau)),
+          36.47 + 0.71 * v,
+          (tau * (i + 0.5)) / 27 + 0.008 * Math.sin(u * tau),
+        ),
+        v ? "#fff1c6" : "#ff8b22",
+      ]);
+    }
+  const lanterns = glass.mesh(new MeshBasicMaterial({ vertexColors: true, side: DoubleSide }));
+  lanterns.castShadow = false;
   const shell = hull.mesh(paint()),
     lamps = galleries(),
     cloth = flags.mesh(paint());
@@ -234,9 +265,10 @@ export function harbour() {
   group.add(
     core.mesh(paint()),
     shell,
-    repeat(plank, 72),
+    repeat(plank, 8, 0, true),
     repeat(rib, 27, 0.5),
     lamps,
+    lanterns,
     derrick(),
     cloth,
   );
@@ -246,6 +278,7 @@ export function harbour() {
     group,
     draw(dead: boolean) {
       lamps.material.color.copy(dead ? dark : live);
+      lanterns.material.color.setScalar(dead ? 0.03 : 2.5);
     },
   };
 }

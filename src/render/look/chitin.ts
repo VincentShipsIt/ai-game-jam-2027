@@ -9,12 +9,13 @@ import {
 import { random } from "../../sim/boxes";
 import { smooth } from "../../sim/giant";
 import type { Keelpicker } from "../../sim/keelpicker";
+import { hullWood } from "./salt";
 import { paint, Sculpt, tau } from "./sculpt";
 
-const violet = "#4b4050",
+const violet = "#58485a",
   black = "#17141a",
   worn = "#c29873",
-  plum = "#352d38";
+  plum = "#42343e";
 type Section = [z: number, width: number, height: number, y: number];
 
 /** Fine, flaking scales under the much larger overlapping plates. Project in local
@@ -100,11 +101,55 @@ export function chitin() {
     c.lineWidth = 3.4;
     c.stroke();
   }
-  const map = new CanvasTexture(tile);
+  // Overlapping growth lines pick up salt on one edge and shade the other.
+  // Leave quieter patches between clusters so the large shell plates still read.
+  const relief = document.createElement("canvas");
+  relief.width = relief.height = 1024;
+  const g = relief.getContext("2d")!;
+  g.drawImage(tile, 0, 0, 1024, 1024);
+  g.globalCompositeOperation = "multiply";
+  g.globalAlpha = 0.68;
+  g.drawImage(tile, 0, 0, 1024, 1024);
+  g.globalCompositeOperation = "source-over";
+  for (let i = 0; i < 175; i++) {
+    const x = 75 + rand() * 874,
+      y = 75 + rand() * 874;
+    const r = 10 + rand() ** 2 * 53;
+    g.save();
+    g.translate(x, y);
+    g.rotate(rand() * 0.7 - 0.83);
+    for (let n = 0; n < 6; n++) {
+      const d = (n - 3) * r * 0.23;
+      g.beginPath();
+      g.moveTo(-r * 0.76, d);
+      g.lineTo(-r * 0.29, d + r * 0.16);
+      g.lineTo(-r * 0.26, d + r * 0.23);
+      g.lineTo(r * 0.21, d + r * 0.28);
+      g.lineTo(r * 0.8, d - r * 0.11);
+      g.strokeStyle = "#20141a";
+      g.lineWidth = 2 + rand() * 4;
+      g.globalAlpha = 0.14 + rand() * 0.36;
+      g.stroke();
+      g.translate(0, 2);
+      g.strokeStyle = "#fdb971";
+      g.lineWidth = 1 + rand() * 1.7;
+      g.stroke();
+    }
+    g.restore();
+  }
+  g.globalAlpha = 0.45;
+  for (let i = 0; i < 32000; i++) {
+    const w = rand() ** 3 * 3 + 0.4;
+    g.fillStyle = i % 3 ? "#130e19" : "#ffdcac";
+    g.fillRect(rand() * 1024, rand() * 1024, w, w * (0.5 + rand()));
+  }
+  const map = new CanvasTexture(relief);
+  map.anisotropy = 4;
+
   map.wrapS = map.wrapT = RepeatWrapping;
   skin.map = skin.bumpMap = map;
-  skin.bumpScale = 0.43;
-  skin.roughness = 0.57;
+  skin.bumpScale = 1.12;
+  skin.roughness = 0.66;
   return skin;
 }
 
@@ -157,7 +202,7 @@ function scute(
       const wave = Math.cos(lobe) + 0.39 * Math.sin(5 * a + seed);
       const ridge = 1 + 0.028 * wave + 0.024 * Math.cos(9 * a + v) - 0.038 * cut;
       const edge = Math.max(0, 1 - Math.abs(j - lip) * 0.42);
-      const light = (0.69 + rand() * 0.44) * (0.9 + 0.21 * c) * (j <= 1 ? 0.54 : 1);
+      const light = (0.62 + rand() * 0.62) * (0.9 + 0.21 * c) * (j <= 1 ? 0.54 : 1);
       const flare = 1 + edge * (0.037 * wave - 0.095 * cut);
       const px = x + b * w * ridge * flare,
         py = y + c * h * ridge * flare;
@@ -542,7 +587,7 @@ export function beak(material: Material) {
       dy = rand() * 3.4 - 1.6;
     const r = 0.41 + rand() * 0.76;
     splinters.sweep(
-      i % 3 ? "#906147" : "#ca9766",
+      i % 3 ? "#e5d6c3" : "#fff3ca",
       [
         [x, y, -9, r],
         [x + dx, y + dy, z - 3, r],
@@ -554,7 +599,7 @@ export function beak(material: Material) {
     for (let j = 0; j < 3; j++) {
       const a = x + dx + rand() - 0.5;
       splinters.sweep(
-        "#e2b37c",
+        "#ffebae",
         [
           [a, y + dy, z - 1, 0.24],
           [a + rand() - 0.5, y + dy + rand() - 0.5, z + rand() * 4, 0],
@@ -569,7 +614,7 @@ export function beak(material: Material) {
       const x = side * (4 + i * 0.87),
         z = 18 + rand() * 5;
       splinters.sweep(
-        i % 2 ? "#976141" : "#d39b66",
+        i % 2 ? "#e4d3bc" : "#ffe1aa",
         [
           [x, 0.12, -7, 1.14],
           [x, -1.7, 6, 0.83],
@@ -591,7 +636,7 @@ export function beak(material: Material) {
   lens.castShadow = false;
   const pivot = new Group(),
     lower = shellMesh(jaw, material),
-    wood = splinters.mesh(paint());
+    wood = hullWood(splinters, true);
   pivot.position.z = -9;
   lower.position.z = wood.position.z = 9;
   pivot.add(lower, wood);
