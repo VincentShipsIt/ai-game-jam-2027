@@ -1,7 +1,7 @@
 import { DoubleSide, type Scene, ShaderMaterial } from "three";
 import { random } from "../../sim/boxes";
 import { SKY } from "../shapes";
-import { weather } from "../storm";
+import { breakLight, weather } from "../storm";
 import { paint, Sculpt, tau } from "./sculpt";
 import { reflect } from "./tide";
 
@@ -88,10 +88,11 @@ export function headlands(scene: Scene, clock?: { value: number }) {
         grain: { value: weather },
         strokes: { value: paint().map },
         fog: { value: SKY },
+        sun: { value: breakLight },
       },
       vertexShader: `varying vec3 p,tint;
     void main(){p=position;tint=color;gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);}`,
-      fragmentShader: `varying vec3 p,tint;uniform float time;uniform sampler2D strokes,grain;uniform vec3 fog;
+      fragmentShader: `varying vec3 p,tint;uniform float time;uniform sampler2D strokes,grain;uniform vec3 fog,sun;
     void main(){
       vec3 n=normalize(cross(dFdx(p),dFdy(p)));
       float d=distance(cameraPosition,p);
@@ -103,6 +104,8 @@ export function headlands(scene: Scene, clock?: { value: number }) {
       float fissure=smoothstep(.21,.56,joints.x+strata*.23-.15);
       rock*=(.37+1.25*strata)*(.37+fissure*.97);
       rock+=.063*brush*smoothstep(.61,.86,joints.y)*smoothstep(.0,.54,n.y+.16);
+      float side=pow(max(0.,dot(n,sun)),3.);
+      rock=rock*vec3(.68,.76,.89)+vec3(.39,.27,.15)*side*brush*(.4+fissure);
       vec2 drift=vec2(p.x+.81*p.z+time*4.,p.y-time*.88);
       float bank=texture2D(grain,drift*vec2(.018,.054)/256.).x;
       float haze=smoothstep(183.,921.,d)*.87;
