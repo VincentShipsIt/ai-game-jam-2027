@@ -106,7 +106,7 @@ export class InsideView {
     this.ripple = land.ripple;
     this.deep = land.deep;
     this.breathe = land.breathe;
-    this.salt = hall.salt && new SaltFloor(s, hall.salt, quality.shadows);
+    this.salt = hall.salt && new SaltFloor(s, hall.salt, quality.shadows, this.deep.position.y);
     this.buds = hall.buds.map((b) => flower(s, b));
     this.pulse = hollow ? null : heart(s);
     for (const d of hollow?.deposits ?? []) this.deposits.push(deposit(s, d));

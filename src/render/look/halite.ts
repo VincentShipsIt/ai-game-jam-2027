@@ -23,6 +23,15 @@ export function halite(detail: boolean, count: number) {
     ];
   });
   const geometry = shape.geometry();
+  // The two cap rings collapse to a point. Keep one triangle of each pair there.
+  const indices = geometry.getIndex()!;
+  const faces = [];
+  for (let i = 0; i < indices.count; i += 3) {
+    const row = Math.floor(i / (6 * sides));
+    if ((row === 0 && i % 6 === 0) || (row === 4 && i % 6 === 3)) continue;
+    faces.push(indices.getX(i), indices.getX(i + 1), indices.getX(i + 2));
+  }
+  geometry.setIndex(faces);
   const bed = new InstancedBufferAttribute(new Float32Array(count * 4), 4);
   geometry.setAttribute("bed", bed);
   const material = new MeshStandardMaterial({ flatShading: true });
@@ -50,6 +59,8 @@ export function halite(detail: boolean, count: number) {
       float chip=h(floor(p*9.));
       transformed.xz*=1.-.094*chip*chip*uv.x*uv.y;
       transformed.y-=uv.x*chip*chip*.084;
+      // Tall facets on the growing front catch the cold light under the ledge.
+      transformed.y+=max(0.,-bed.w)*chip*uv.x*.62;
       cut=vec3((bed.xy+transformed.xz)*vec2(${(TILE.hx * 2) / 3},${(TILE.hz * 2) / 3}),position.y);
       place=(instanceMatrix*vec4(transformed,1.)).xyz;
       damage=bed.zw; bedAt=bed.xy;
@@ -71,7 +82,7 @@ export function halite(detail: boolean, count: number) {
         }
         vec2 p=cut.xy;
         float wear=damage.x;
-        float edge=vUv.x;
+        float edge=clamp(vUv.x,0.,1.);
         float cloudy=n(p*.52)+.42*n(p*1.7);
         float grit=${detail ? "n(p*17.)*.6+.4*n(p*49.)" : "n(p*12.)"};
         float light=smoothstep(.32,.77,n(p*.136+cloudy*.09));
@@ -90,7 +101,10 @@ export function halite(detail: boolean, count: number) {
             ? `vec2 fleck=p*33.+cloudy*1.9;
         float grain=h(floor(fleck));
         float salt=smoothstep(.75,.99,grain)*(1.-smoothstep(.01,.06,length(fwidth(p))));
-        crystal+=vec3(.29,.26,.23)*salt*smoothstep(.57,.82,grit+edge*.65);`
+        crystal+=vec3(.29,.26,.23)*salt*smoothstep(.57,.82,grit+edge*.65);
+        // Hairline splits reach across the broad faces as the bed loosens.
+        float split=abs(fract(p.x*.68+p.y*.41+cloudy*.68+grit*.054)-.5);
+        crystal*=1.-wear*.87*(1.-smoothstep(.0,.026,split));`
             : ""
         }
         vec3 sight=normalize(place-cameraPosition);
@@ -100,16 +114,16 @@ export function halite(detail: boolean, count: number) {
         vec3 wall=mix(vec3(.046,.036,.076),vec3(.41,.19,.16),smoothstep(-.86,-.05,cut.z));
         wall*=.64+.35*layer+.36*smoothstep(.78,.97,layer);
         diffuseColor.rgb=mix(wall,crystal*(1.-.82*wear),vUv.y);
-        float flare=edge*edge*(.038+wear*.58+max(0.,damage.y)*4.3);
-        flare+=.13*wear*(1.-vUv.y)*smoothstep(-.8,-.4,cut.z);
-        totalEmissiveRadiance+=vec3(1.,.255,.095)*flare+vec3(.28,.65,1.)*max(0.,-damage.y)*edge;
+        float flare=edge*edge*(.038+wear*wear*.53+max(0.,damage.y)*4.3);
+        flare+=.08*wear*(1.-vUv.y)*smoothstep(-.8,-.4,cut.z);
+        totalEmissiveRadiance+=vec3(1.,.255,.095)*flare+vec3(.32,1.31,1.72)*max(0.,-damage.y)*(.18+edge);
       `,
         )
         .replace(
           "#include <roughnessmap_fragment>",
           `
         #include <roughnessmap_fragment>
-        roughnessFactor=mix(.76,.14,wet);
+        roughnessFactor=mix(.76,.25,wet);
       `,
         );
   };
