@@ -1,9 +1,11 @@
 import {
+  DepthStencilFormat,
   DepthTexture,
   HalfFloatType,
   type PerspectiveCamera,
   type Scene,
   ShaderMaterial,
+  UnsignedInt248Type,
   Vector2,
   type WebGLRenderer,
   WebGLRenderTarget,
@@ -35,7 +37,8 @@ class Picture {
   private readonly size = new Vector2();
   private readonly frame = new WebGLRenderTarget(1, 1, {
     type: HalfFloatType,
-    depthTexture: new DepthTexture(1, 1),
+    stencilBuffer: true,
+    depthTexture: new DepthTexture(1, 1, UnsignedInt248Type),
   });
   private readonly bright = new WebGLRenderTarget(1, 1, {
     type: HalfFloatType,
@@ -128,6 +131,7 @@ class Picture {
     private readonly renderer: WebGLRenderer,
     private readonly quality: Quality,
   ) {
+    if (this.frame.depthTexture) this.frame.depthTexture.format = DepthStencilFormat;
     this.supported = renderer.extensions.has("EXT_color_buffer_float");
     const gl = renderer.getContext() as WebGL2RenderingContext;
     const counts =

@@ -21,7 +21,7 @@ export class HunterScene {
 
   constructor(canvas: HTMLCanvasElement) {
     const quality = new Quality();
-    const renderer = new WebGLRenderer({ canvas, antialias: quality.smooth });
+    const renderer = new WebGLRenderer({ canvas, antialias: quality.smooth, stencil: true });
     renderer.shadowMap.enabled = true;
     const scene = new Scene();
     scene.background = SKY;

@@ -24,6 +24,8 @@ function watch(map: number, bait: boolean, aim: boolean, seed: number, isSwingin
   let frames = 0;
   let seen = 0;
   let inStone = 0;
+  let lost = 0;
+  let lowest = Number.POSITIVE_INFINITY;
   const tall: number[] = [];
   while (world.outcome === "fighting" && frames < 60 * (isSwinging ? 45 : 90)) {
     const input = bot(world, me);
@@ -36,6 +38,7 @@ function watch(map: number, bait: boolean, aim: boolean, seed: number, isSwingin
     frames++;
     const lens = chase.lens.position;
     if (near(world, lens, 0.1)) inStone++;
+    lowest = Math.min(lowest, lens.y);
     chest.copy(me.pos).setY(me.pos.y + 1.3);
     dir.copy(chest).sub(lens);
     const far = dir.length();
@@ -48,11 +51,18 @@ function watch(map: number, bait: boolean, aim: boolean, seed: number, isSwingin
       tall.push(1.8 / (2 * far * Math.tan((chase.lens.fov * Math.PI) / 360)));
     const at = chest.project(chase.lens);
     const framed = Math.abs(at.x) < 0.95 && at.y > -0.92 && at.y < 0.95 && at.z < 1;
+    if (!framed) lost++;
     if (framed && !hidden && far > 1.5) seen++;
   }
   tall.sort((a, b) => a - b);
   // `tall` is the hunter's usual share of the picture's height in a fast swing.
-  return { seen: seen / frames, inStone: inStone / frames, tall: tall[tall.length >> 1] ?? 0 };
+  return {
+    lowest,
+    lost: lost / frames,
+    seen: seen / frames,
+    inStone: inStone / frames,
+    tall: tall[tall.length >> 1] ?? 0,
+  };
 }
 
 const hunts = [
@@ -69,6 +79,8 @@ for (const [name, map, bait] of hunts)
         seen: views.reduce((sum, v) => sum + v.seen, 0) / views.length,
         inStone: views.reduce((sum, v) => sum + v.inStone, 0) / views.length,
       };
+      // Never under the sea, not even below a slamming hand.
+      expect(Math.min(...views.map((v) => v.lowest))).toBeGreaterThan(0.5);
       expect(view.seen).toBeGreaterThan(aim ? 0.8 : 0.85);
       expect(view.inStone).toBeLessThan(0.01);
     }, 20_000);
@@ -76,6 +88,9 @@ for (const [name, map, bait] of hunts)
 for (const [map, name] of ["Breakpalm", "Keelpicker", "Hushbill"].entries())
   test(`the hunter stays in view while swinging around ${name}`, () => {
     const view = watch(map, false, false, 1, true);
+    // Flying past a corner must not push the hunter out of the picture.
+    const lost = [1, 2, 3, 4].map((seed) => watch(map, false, false, seed, true).lost);
+    expect(lost.reduce((a, b) => a + b) / 4).toBeLessThan([0.012, 0.03, 0.045][map]);
     expect(view.seen).toBeGreaterThan(0.8);
     expect(view.inStone).toBeLessThan(0.02);
     expect(view.tall).toBeGreaterThan(0.1);

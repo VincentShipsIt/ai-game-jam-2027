@@ -1,4 +1,15 @@
-import { Group, type Material, Mesh, MeshBasicMaterial, PointLight, type Texture } from "three";
+import {
+  GreaterDepth,
+  Group,
+  type Material,
+  Mesh,
+  MeshBasicMaterial,
+  NotEqualStencilFunc,
+  PointLight,
+  ReplaceStencilOp,
+  ShaderMaterial,
+  type Texture,
+} from "three";
 import { random } from "../../sim/boxes";
 import { halo } from "./coast";
 import { paint, Sculpt, tau } from "./sculpt";
@@ -12,12 +23,48 @@ const wool = "#213552",
   brass = "#dfac5e",
   hair = "#211f24";
 
+/**
+ * What is left of a figure behind stone: its glowing edge. The cloth marks every pixel it shows in,
+ * and this draws only in the others, so it never covers the figure itself or the open view.
+ */
+export function ghost() {
+  return new ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    depthFunc: GreaterDepth,
+    stencilWrite: true,
+    stencilFunc: NotEqualStencilFunc,
+    stencilRef: 1,
+    vertexShader: `varying vec3 face,eye;
+    void main(){
+      vec4 seen=modelViewMatrix*vec4(position,1.);
+      face=normalMatrix*normal;
+      eye=-seen.xyz;
+      gl_Position=projectionMatrix*seen;
+    }`,
+    fragmentShader: `varying vec3 face,eye;
+    void main(){
+      float rim=1.-abs(dot(normalize(face),normalize(eye)));
+      gl_FragColor=vec4(mix(vec3(.25,.45,.7),vec3(1.,.82,.5),rim),.22+.6*rim*rim);
+      #include <colorspace_fragment>
+    }`,
+  });
+}
+
 /** Keep the facets of the painted coat, with a softer grazing highlight over the folds.
  * Clone the material so wet cloth never changes the paint on the cliffs or the giant. */
 export function oilskin() {
   const m = paint().clone();
   m.roughness = 0.9;
+  // The mark that the outline behind stone leaves out.
+  m.stencilWrite = true;
+  m.stencilRef = 1;
+  m.stencilZPass = ReplaceStencilOp;
+  // At speed the edge of the figure lights up, so it stands out from dark stone.
+  const rush = { value: 0 };
+  m.userData.rush = rush;
   m.onBeforeCompile = (shader) => {
+    shader.uniforms.rush = rush;
     const varying = "varying vec3 clothNormal;\n";
     shader.vertexShader =
       varying +
@@ -26,7 +73,7 @@ export function oilskin() {
         "#include <normal_vertex>\nclothNormal=normalize(transformedNormal);",
       );
     shader.fragmentShader =
-      varying +
+      `uniform float rush;\n${varying}` +
       shader.fragmentShader.replace(
         "#include <opaque_fragment>",
         `vec3 fold=normalize(clothNormal);
@@ -36,7 +83,8 @@ export function oilskin() {
       // the broad tails would otherwise turn the fabric silver.
       outgoingLight-=.91*reflectedLight.directSpecular;
       outgoingLight+=vec3(.38,.47,.59)*pow(rim,10.)*(.12+.54*sky);
-      outgoingLight+=diffuseColor.rgb*.14;
+      outgoingLight+=vec3(.72,.88,1.)*pow(rim,2.2)*rush*.95;
+      outgoingLight+=diffuseColor.rgb*(.14+.3*rush);
       #include <opaque_fragment>`,
       );
   };

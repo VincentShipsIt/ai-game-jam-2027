@@ -30,7 +30,7 @@ export function falls(side: number, half: Vector3) {
     transparent: true,
     forceSinglePass: true,
     depthWrite: false,
-    vertexShader: `varying vec2 st; varying float across; uniform float lip,side,time;
+    vertexShader: `varying vec2 st; varying float across,far; uniform float lip,side,time;
     void main(){
       st=uv;
       across=position.x;
@@ -39,9 +39,11 @@ export function falls(side: number, half: Vector3) {
       float wave=sin(uv.y*17.-time*3.+position.x*.52);
       source.x+=uv.y*(side*4.+wave*1.35);
       source.z+=uv.y*(4.+wave);
-      gl_Position=projectionMatrix*viewMatrix*source;
+      vec4 seen=viewMatrix*source;
+      far=length(seen.xyz);
+      gl_Position=projectionMatrix*seen;
     }`,
-    fragmentShader: `uniform float time; varying vec2 st; varying float across;
+    fragmentShader: `uniform float time; varying vec2 st; varying float across,far;
       ${noise}
       void main(){
         float flight=st.y-time*.23;
@@ -60,7 +62,8 @@ export function falls(side: number, half: Vector3) {
         float foam=smoothstep(.49,.74,crest+.04*lace);
         vec3 water=mix(vec3(.12,.22,.33),vec3(.54,.71,.93),crest);
         water=mix(water,vec3(.85,.96,1.16),foam);
-        gl_FragColor=vec4(water,alpha*(.59+.33*foam));
+        gl_FragColor=vec4(water,alpha*(.59+.33*foam)*smoothstep(3.,18.,far));
+        // Thin right in front of the lens, or it hides the hunter.
         #include <colorspace_fragment>
       }`,
   });
