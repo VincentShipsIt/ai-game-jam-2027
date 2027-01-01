@@ -7,7 +7,8 @@ permissions:
   contents: read
 concurrency:
   group: check-${{ github.ref }}
-  cancel-in-progress: true
+  # On main every check finishes, because only a finished one puts the game online.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   rules:
     name: Rules, types and style
