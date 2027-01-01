@@ -41,6 +41,8 @@ export interface Hook {
   local: Vector3;
   length: number;
   hanging: boolean;
+  /** You stand firm on a moving part of the giant while you pull at another one. */
+  anchored?: boolean;
 }
 
 export class Fighter {
@@ -81,7 +83,7 @@ export class Fighter {
     return (
       this.state === "climb" ||
       this.state === "zip" ||
-      (this.state === "tether" && !!this.hook?.hanging)
+      (this.state === "tether" && (!!this.hook?.hanging || !!this.hook?.anchored))
     );
   }
   release() {

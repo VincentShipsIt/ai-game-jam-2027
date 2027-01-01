@@ -4,7 +4,8 @@ import { Colossus } from "./colossus";
 import type { Fighter } from "./fighter";
 import { T } from "./tuning";
 
-export type PlateKind = "leg" | "shoulder" | "chest" | "guardian" | "coil" | "collar";
+export type PlateKind =
+  "leg" | "shoulder" | "chest" | "guardian" | "coil" | "collar" | "wrist" | "cap" | "gate";
 
 /** A piece of armour. `tear` runs from 0 to `toughness`, then it comes off. */
 export class Plate {
@@ -25,9 +26,9 @@ export class Plate {
   }
   /** Level direction from the plate into open air, where a fighter can hang and a camera can be. */
   outward(from: Vector3, out: Vector3) {
-    if (this.kind === "leg" || this.kind === "coil" || this.kind === "collar")
-      out.copy(from).sub(this.box.pos);
-    else if (this.kind === "chest") out.set(0, 0, 1).applyQuaternion(this.part.quat);
+    if (this.kind === "chest" || this.kind === "gate")
+      out.set(0, 0, 1).applyQuaternion(this.part.quat);
+    else if (this.kind !== "shoulder" && this.kind !== "guardian") out.copy(from).sub(this.box.pos);
     else out.set(this.side ? 1 : -1, 0, 0).applyQuaternion(this.part.quat);
     return out.setY(0).normalize();
   }
@@ -44,6 +45,8 @@ export type Mood =
   | "sweep"
   | "bite"
   | "crash"
+  | "hammer"
+  | "rear"
   | "shake"
   | "kneel"
   | "rest"
@@ -54,7 +57,7 @@ export type Mood =
   | "asleep";
 
 export type GiantEvent =
-  | { type: "impact"; kind: "step" | "stomp" | "slam" | "coil"; at: Vector3 }
+  | { type: "impact"; kind: "step" | "stomp" | "slam" | "coil" | "hammer"; at: Vector3 }
   | { type: "roar" }
   | { type: "fall" };
 

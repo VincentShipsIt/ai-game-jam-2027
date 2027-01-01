@@ -56,6 +56,9 @@ export const T = {
     catchTime: 0.45,
     catchTear: 15,
     catchStrain: 0.1,
+    /** Standing firm on one part while you pull at another: the giant tears itself. */
+    tearAnchored: 2.3,
+    strainAnchored: 0.3,
   },
   giant: {
     hip: 58,
@@ -92,11 +95,44 @@ export const T = {
     pullFree: 2.6,
     fallen: 8,
   },
-  plate: { leg: 150, shoulder: 130, chest: 260, guardian: 90, coil: 150, collar: 260 },
+  /** The third giant. It drags itself along on two arms. */
+  hauler: {
+    stride: 15,
+    /** A hand reaches forward, then the body follows. */
+    reach: 2,
+    lift: 21,
+    heave: 1.6,
+    settle: 0.8,
+    drag: 1.3,
+    turnsBetweenAttacks: 3,
+    /** The fist goes up, waits above you, comes down and lies there for a moment. */
+    raise: 1.8,
+    aim: 1.5,
+    blow: 0.42,
+    wait: 1.6,
+    /** It crouches, rears up this high and drops. */
+    warn: 1.5,
+    rise: 2.2,
+    rear: 21,
+    fallen: 9,
+    rest: 7,
+  },
+  plate: {
+    leg: 150,
+    shoulder: 130,
+    chest: 260,
+    guardian: 90,
+    coil: 150,
+    collar: 260,
+    wrist: 170,
+    cap: 280,
+    gate: 300,
+  },
   hit: {
     step: { radius: 11, damage: 55, ring: 24, ringDamage: 12 },
     stomp: { radius: 15, damage: 80, ring: 46, ringDamage: 28 },
     slam: { radius: 14, damage: 70, ring: 42, ringDamage: 26 },
+    hammer: { radius: 17, damage: 85, ring: 50, ringDamage: 26 },
     coil: { radius: 15, damage: 60, ring: 36, ringDamage: 16 },
     sweep: { radius: 11, damage: 45 },
     ringSpeed: 30,

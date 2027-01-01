@@ -3,6 +3,7 @@ import { type Box, type Face, faceNormal, nearestFace, random, rayBox } from "./
 import type { Colossus } from "./colossus";
 import { Fighter, type Input, idle } from "./fighter";
 import { Giant, type Plate } from "./giant";
+import { Hauler } from "./hauler";
 import { Serpent } from "./serpent";
 import { T } from "./tuning";
 
@@ -71,13 +72,13 @@ export class World {
   private readonly rand: () => number;
   private readonly inputs = new Map<number, Input>();
 
-  /** `map` picks the giant: 0 walks on two legs, 1 crawls on three coils. */
+  /** `map` picks the giant: 0 walks on two legs, 1 crawls on three coils, 2 drags itself on two arms. */
   constructor(
     seed = 1,
     readonly map = 0,
     size: number = T.company.size,
   ) {
-    this.giant = map === 1 ? new Serpent() : new Giant();
+    this.giant = map === 2 ? new Hauler() : map === 1 ? new Serpent() : new Giant();
     this.rand = random(seed);
     for (let i = 0; i < size; i++) {
       const f = new Fighter(i);
@@ -280,7 +281,7 @@ export class World {
   /** A step shakes whoever hangs on that leg without bracing. */
   private jolt(at: Vector3) {
     for (const f of this.fighters) {
-      if (f.state !== "climb" || !f.on || f.driver !== "person") continue;
+      if ((f.state !== "climb" && !f.hook?.anchored) || !f.on || f.driver !== "person") continue;
       if (!this.giant.jolts(f.on.box, at)) continue;
       if (!this.inputs.get(f.id)?.brace) this.throwOff(f, 9);
     }
@@ -322,6 +323,7 @@ export class World {
       return;
     }
     if (!g.canAct) return;
+    if (g.answerRiders(people)) return;
     if (this.onBody > T.giant.patienceOnBody) {
       this.onBody = 0;
       g.setMood("shake");
@@ -439,7 +441,7 @@ export class World {
       f.hook.flight -= dt;
       if (f.hook.flight <= 0) this.hookLands(f);
     } else if (f.hook && !input.hook && f.state === "tether") {
-      f.state = f.hook.hanging ? "air" : "ground";
+      f.state = f.hook.anchored ? "climb" : f.hook.hanging ? "air" : "ground";
       f.airTime = 0;
       f.release();
     }
@@ -503,6 +505,12 @@ export class World {
         f.on = null;
         return;
       }
+      if (f.on && f.on.box !== h.plate.part && this.giant.anchors(f.on.box)) {
+        h.anchored = true;
+        h.length = f.pos.distanceTo(at);
+        f.state = "tether";
+        return;
+      }
       h.hanging = f.state !== "ground";
       h.length = h.hanging ? Math.min(T.hook.hang, f.pos.distanceTo(at)) : f.pos.distanceTo(at);
       if (h.hanging && f.on) {
@@ -543,8 +551,10 @@ export class World {
     this.events.push({ type: "rip", plate: p, at: p.box.pos.clone() });
     for (const f of this.fighters) {
       if (f.hook?.plate !== p) continue;
+      const firm = f.hook.anchored;
       f.release();
-      if (f.state === "tether") {
+      if (f.state === "tether" && firm) f.state = "climb";
+      else if (f.state === "tether") {
         f.state = "air";
         f.airTime = 0;
         f.vel.set(f.vel.x * 0.5, 8, f.vel.z * 0.5 + 9);
@@ -829,7 +839,13 @@ export class World {
     b.set(0, 0, 0).addScaledVector(fwd, input.y).addScaledVector(right, input.x);
     const toward = b.dot(c.y === 0 && c.x === 0 ? n : b2.copy(n).setY(0).normalize());
     let pulled: number;
-    if (h.hanging) {
+    if (h.anchored && f.on) {
+      // The part you stand on moves away from the plate, and you hold the two together.
+      f.on.box.toWorld(f.on.local, f.pos);
+      const gap = f.pos.distanceTo(at);
+      pulled = (Math.max(0, gap - h.length) / dt) * H.tearAnchored;
+      h.length = gap;
+    } else if (h.hanging) {
       pulled = c.length() * H.tearHanging;
       f.vel.y -= T.fighter.gravity * dt;
       f.vel.addScaledVector(right, input.x * 14 * dt);
@@ -894,7 +910,7 @@ export class World {
     this.tear(h.plate, (pulled * (1 - 0.45 * ease) * (1 + 0.35 * lean) + 1.2 + lean * 2.5) * dt);
     if (!f.hook) return;
     f.strain +=
-      pulled * H.strain * (1 + 0.4 * lean) * dt -
+      pulled * H.strain * (h.anchored ? H.strainAnchored : 1) * (1 + 0.4 * lean) * dt -
       (H.ease + ease * H.easeIn) * dt * (pulled > 6 ? 0.55 : 1);
     f.strain = Math.max(0, f.strain);
     if (f.strain < 1) return;
@@ -902,6 +918,7 @@ export class World {
     f.health = Math.max(5, f.health - H.snapDamage);
     f.sinceHurt = 0;
     f.vel.copy(n).multiplyScalar(-16).addScaledVector(UP, 8);
+    f.on = null;
     f.release();
     f.state = "air";
     f.airTime = 0;

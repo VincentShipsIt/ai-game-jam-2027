@@ -61,6 +61,15 @@ export abstract class Colossus {
     return [2, 0];
   }
 
+  /** Can you stand firm on this part and pull at another one from there? */
+  anchors(_part: Box) {
+    return false;
+  }
+  /** Some giants strike back at whoever stands on them. True when this one does so now. */
+  answerRiders(_people: Fighter[]) {
+    return false;
+  }
+
   get low() {
     return this.mood === "kneel" || this.mood === "rest" || this.mood === "open";
   }
@@ -79,7 +88,7 @@ export abstract class Colossus {
     this.events = [];
   }
 
-  protected impact(kind: "step" | "stomp" | "slam" | "coil", at: Vector3) {
+  protected impact(kind: "step" | "stomp" | "slam" | "coil" | "hammer", at: Vector3) {
     this.landed = true;
     this.events.push({ type: "impact", kind, at: at.clone().setY(0) });
   }
