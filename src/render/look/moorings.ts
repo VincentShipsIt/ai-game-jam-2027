@@ -48,7 +48,7 @@ export function shield(wood: boolean, hub = false) {
     const border = (u: number, v: number, k: number, h: number) => at(u * k, v * k, h);
     for (const axis of [-1, 1]) {
       for (const vertical of [true, false]) {
-        s.grid(12, 5, (u, _v, _i, j) => {
+        s.grid(8, 5, (u, _v, _i, j) => {
           const [k, h] = [
             [1, -1.7],
             [1, 0.09],
@@ -65,11 +65,18 @@ export function shield(wood: boolean, hub = false) {
         });
         for (const t of [-0.78, -0.31, 0.31, 0.78]) {
           const p = vertical ? border(axis, t, 0.955, 0.32) : border(t, axis, 0.955, 0.32);
-          s.oval(iron, p, 0.16, 0.22, 0.22, 5);
+          s.grid(5, 1, (u, v) => [
+            [
+              p[0] + side * 0.19 * v,
+              p[1] + 0.23 * Math.cos(u * tau) * (1 - v),
+              p[2] + 0.23 * Math.sin(u * tau) * (1 - v),
+            ],
+            iron,
+          ]);
         }
       }
     }
-    s.grid(12, 10, (u, v) => [at(2 * u - 1, 2 * v - 1, -1.68), iron]);
+    s.grid(6, 4, (u, v) => [at(2 * u - 1, 2 * v - 1, -1.68), iron]);
     if (wood) {
       for (let i = 0; i < 11; i++) {
         const tint = ["#986746", "#d5925c", "#865238", "#b5804e"][i % 4];
@@ -86,8 +93,8 @@ export function shield(wood: boolean, hub = false) {
         ]);
     } else {
       s.grid(
-        18,
-        14,
+        12,
+        10,
         (u, v) => [
           at(u * 1.84 - 0.92, v * 1.84 - 0.92),
           hub ? "#782832" : rand() < 0.14 ? "#ce5850" : red,
@@ -114,8 +121,8 @@ export function shield(wood: boolean, hub = false) {
   // The outer saddle is also visible head-on, across the tread.
   for (const sign of [-1, 1]) {
     s.grid(
-      12,
-      12,
+      6,
+      10,
       (u, v, i, j) => {
         const x = (u * 2 - 1) * (width - 0.5),
           a = (v * 2 - 1) * 0.294;
@@ -124,7 +131,7 @@ export function shield(wood: boolean, hub = false) {
           hub
             ? [x, sign * (8.4 - 1.42 * (2 * v - 1) ** 2), v * 20 - 10]
             : [x, r * Math.cos(a) - 37.1, r * Math.sin(a)],
-          !i || !j || i === 12 || j === 12 ? brass : wood ? (j % 2 ? "#926142" : "#b98158") : red,
+          !i || !j || i === 6 || j === 10 ? brass : wood ? (j % 2 ? "#926142" : "#b98158") : red,
           0.68 + rand() * 0.48,
         ];
       },
@@ -144,11 +151,44 @@ export function winch() {
   const group = new Group(),
     frame = new Sculpt(),
     fire = new Sculpt();
+  // The cradle continues down to the inside of the hull under the stationary drum.
+  block(frame, iron, 0, -7.8, 0, 23, 3.8, 18);
   for (let i = -6; i <= 6; i++) {
     block(frame, i % 2 ? iron : "#68504a", i * 1.84, 0, 0, 1.8, 14.4, 20.2);
     block(frame, brass, i * 1.84, 7.36, 0, 1.75, 0.28, 20.7);
   }
   for (const side of [-1, 1]) {
+    // A capstan with a rope drum and iron cheeks on the gallery roof.
+    for (const z of [-9, 9]) {
+      if (side > 0)
+        frame.sweep(
+          iron,
+          [
+            [-5, 7.92, z, 0.9],
+            [5, 7.92, z, 0.9],
+          ],
+          10,
+        );
+      if (side > 0)
+        for (let n = -4; n <= 4; n++)
+          frame.sweep(
+            n % 2 ? brass : "#967559",
+            [
+              [n * 0.83 - 0.34, 7.92, z, 1.02],
+              [n * 0.83 + 0.34, 7.92, z, 1.02],
+            ],
+            8,
+          );
+      frame.sweep(
+        iron,
+        [
+          [side * 4, 7.92, z, 1.44],
+          [side * 4.77, 7.92, z, 1.44],
+          [side * 4.77, 7.92, z, 0],
+        ],
+        12,
+      );
+    }
     frame.grid(32, 6, (u, _v, _i, j) => {
       const [x, r] = [
         [11, 8.4],
@@ -188,8 +228,29 @@ export function winch() {
       block(frame, brass, side * 11.9, 6.3, z, 2.56, 0.36, 1.9);
     }
   }
+  const seal = new Sculpt();
+  for (const side of [-1, 1]) {
+    seal.grid(32, 3, (u, v) => [
+      [side * 14.19, (2.3 + v * 0.58) * Math.cos(tau * u), (2.3 + v * 0.58) * Math.sin(tau * u)],
+      v > 0.5 ? "#ff8b21" : "#ffdd61",
+    ]);
+    for (let i = 0; i < 8; i++) {
+      const a = (i * tau) / 8;
+      seal.grid(1, 1, (u, v) => [
+        [
+          side * 14.23,
+          (0.4 + v * 1.94) * Math.cos(a + 0.19 * u),
+          (0.4 + v * 1.94) * Math.sin(a + 0.19 * u),
+        ],
+        "#ffab32",
+      ]);
+    }
+  }
+  const lamp = seal.mesh(new MeshBasicMaterial({ side: DoubleSide, vertexColors: true }));
+  lamp.castShadow = false;
+  group.add(lamp);
   const light = fire.mesh(new MeshBasicMaterial({ side: DoubleSide, vertexColors: true }));
   light.castShadow = false;
   group.add(frame.mesh(paint()), light);
-  return { group, light };
+  return { group, light, lamp };
 }

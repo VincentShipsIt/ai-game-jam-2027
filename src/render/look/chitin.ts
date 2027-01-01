@@ -1,18 +1,100 @@
-import { DoubleSide, Group, type Material, MeshBasicMaterial } from "three";
+import {
+  CanvasTexture,
+  DoubleSide,
+  Group,
+  type Material,
+  MeshStandardMaterial,
+  RepeatWrapping,
+} from "three";
 import { random } from "../../sim/boxes";
 import { smooth } from "../../sim/giant";
 import type { Keelpicker } from "../../sim/keelpicker";
-import { Sculpt, tau } from "./sculpt";
+import { paint, Sculpt, tau } from "./sculpt";
 
-const violet = "#6d547a",
+const violet = "#806588",
   black = "#231a2b",
-  worn = "#c59880",
-  plum = "#46354e";
+  worn = "#ebbd95",
+  plum = "#55435b";
 type Section = [z: number, width: number, height: number, y: number];
+
+/** Fine, flaking scales under the much larger overlapping plates. Project in local
+ * metres so the chips keep their size across the bill, its teeth and the knuckles. */
+export function chitin() {
+  const skin = paint().clone(),
+    rand = random(259);
+  const tile = document.createElement("canvas");
+  tile.width = tile.height = 512;
+  const c = tile.getContext("2d")!;
+  c.drawImage(skin.map!.image as HTMLCanvasElement, 0, 0);
+  for (let i = 0; i < 2200; i++) {
+    const x = rand() * 512,
+      y = rand() * 512,
+      r = 3 + rand() ** 3 * 25;
+    const shade = ["#6f596c", "#544158", "#faf4ff", "#ffcb92"][i % 4];
+    const edge = rand() > 0.88;
+    for (const dx of [0, x < 256 ? 512 : -512])
+      for (const dy of [0, y < 256 ? 512 : -512]) {
+        c.setTransform(r, 0.22 * r, -0.32 * r, r, x + dx, y + dy);
+        c.beginPath();
+        c.moveTo(-0.8, -0.81);
+        c.lineTo(0.11, -1);
+        c.lineTo(1, -0.38);
+        c.lineTo(0.78, 0.28);
+        c.lineTo(0.26, 0.64);
+        c.lineTo(0.14, 0.46);
+        c.lineTo(0.11, 0.78);
+        c.lineTo(-0.44, 1);
+        c.lineTo(-0.98, 0.27);
+        c.fillStyle = shade;
+        c.globalAlpha = 0.24;
+        c.fill();
+        if (edge) {
+          c.lineWidth = 0.09;
+          c.strokeStyle = "#ffe5c0";
+          c.globalAlpha = 0.76;
+          c.stroke();
+        }
+      }
+  }
+  const map = new CanvasTexture(tile);
+  map.wrapS = map.wrapT = RepeatWrapping;
+  skin.map = skin.bumpMap = map;
+  skin.bumpScale = 0.12;
+  skin.roughness = 0.54;
+  return skin;
+}
+
+function shellMesh(s: Sculpt, material: Material) {
+  const mesh = s.mesh(material);
+  const flat = mesh.geometry.toNonIndexed();
+  mesh.geometry.dispose();
+  mesh.geometry = flat;
+  flat.computeVertexNormals();
+  const { position: p, normal: n, uv } = flat.attributes;
+  for (let i = 0; i < p.count; i++) {
+    const x = Math.abs(n.getX(i)),
+      y = Math.abs(n.getY(i)),
+      z = Math.abs(n.getZ(i));
+    uv.setXY(
+      i,
+      (x > y && x > z ? p.getZ(i) : p.getX(i)) / 14,
+      (y >= x && y > z ? p.getZ(i) : p.getY(i)) / 14,
+    );
+  }
+  return mesh;
+}
 
 // The plates telescope toward the bill. A dark return under each chipped, sun-bleached edge
 // keeps the overlaps legible even on the side in shadow.
-function scute(s: Sculpt, sections: Section[], seed: number, sweep = 0, sides = 32) {
+function scute(
+  s: Sculpt,
+  sections: Section[],
+  seed: number,
+  sweep = 0,
+  sides = 32,
+  x = 0,
+  bone = false,
+) {
   const rand = random(seed);
   const lip = sections.length - 3;
   const chips = Array.from({ length: sides }, () => rand() ** 4);
@@ -29,13 +111,12 @@ function scute(s: Sculpt, sections: Section[], seed: number, sweep = 0, sides = 
       const ridge = 1 + 0.025 * Math.cos(7 * a + v) + 0.014 * Math.cos(13 * a) - 0.022 * cut;
       const edge = Math.max(0, 1 - Math.abs(j - lip) * 0.45);
       const light = (0.77 + rand() * 0.32) * (0.88 + 0.24 * c) * (j === 0 ? 0.52 : 1);
+      const px = x + b * w * ridge,
+        py = y + c * h * ridge,
+        pz = z + edge * (sweep * (c - 0.6 * Math.cos(3 * a)) - cut * 0.68);
       return [
-        [
-          b * w * ridge,
-          y + c * h * ridge,
-          z + edge * (sweep * (c - 0.6 * Math.cos(3 * a)) - cut * 0.68),
-        ],
-        j > lip ? black : rim ? (cut > 0.72 ? worn : "#aa8185") : c < -0.25 ? plum : violet,
+        bone ? [px, -pz, py] : [px, py, pz],
+        j > lip ? black : rim ? (cut > 0.72 ? worn : "#d8a386") : c < -0.25 ? plum : violet,
         light,
       ];
     },
@@ -65,7 +146,7 @@ export function mantle(material: Material) {
       2.4,
     );
   }
-  return s.mesh(material);
+  return shellMesh(s, material);
 }
 
 export function leg(material: Material, fore: boolean) {
@@ -73,7 +154,6 @@ export function leg(material: Material, fore: boolean) {
     w = fore ? 8.5 : 9.5;
   s.oval(black, [0, 0, 0], w * 0.94, 16, w * 0.94, 16);
   for (const sign of [-1, 1]) s.oval(plum, [0, sign * 10, 0], w * 0.84, 6, w * 0.84, 16);
-  const start = s.vertexCount;
   const count = fore ? 6 : 4,
     step = 21 / count;
   for (let i = 0; i < count; i++) {
@@ -93,14 +173,11 @@ export function leg(material: Material, fore: boolean) {
       167 + i,
       0.72,
       20,
+      0,
+      true,
     );
   }
-  // Turn the collar stack onto the bone's long axis. The joint caps already run along Y.
-  const m = s.mesh(material);
-  const p = m.geometry.attributes.position;
-  for (let i = start; i < p.count; i++) p.setXYZ(i, p.getX(i), -p.getZ(i), p.getY(i));
-  m.geometry.computeVertexNormals();
-  return m;
+  return shellMesh(s, material);
 }
 
 export function claw(material: Material, side: number) {
@@ -121,11 +198,11 @@ export function claw(material: Material, side: number) {
     61,
     1.3,
   );
-  const toes: number[][] = [];
+
   for (let i = 0; i < 4; i++) {
     const x = (i - 1.5) * 5.82,
       end = 15 - 0.86 * (i - 1.5) ** 2 + side * x * 0.07;
-    const first = s.vertexCount;
+
     scute(
       s,
       [
@@ -141,6 +218,7 @@ export function claw(material: Material, side: number) {
       41 + i,
       0.52,
       16,
+      x,
     );
     s.grid(16, 6, (u, v, k, j) => {
       const [z, r, h, y] = [
@@ -153,19 +231,13 @@ export function claw(material: Material, side: number) {
         [end + 0.26, 0, 0, -3.3],
       ][j];
       return [
-        [r * Math.sin(tau * u) - side * v * v * 0.74, y + h * Math.cos(tau * u), z],
+        [x + r * Math.sin(tau * u) - side * v * v * 0.74, y + h * Math.cos(tau * u), z],
         j > 3 ? "#a77a64" : k % 4 === 0 ? "#715060" : plum,
         0.78 + 0.23 * Math.cos(tau * u),
       ];
     });
-
-    // The four roots meet under the heel. Translate only this toe.
-    toes.push([first, s.vertexCount, x]);
   }
-  const m = s.mesh(material),
-    p = m.geometry.attributes.position;
-  for (const [a, b, x] of toes) for (let i = a; i < b; i++) p.setX(i, p.getX(i) + x);
-  return m;
+  return shellMesh(s, material);
 }
 
 /** One continuous arched plate, folding back under itself along both saws. */
@@ -248,19 +320,33 @@ export function beak(material: Material) {
   for (const side of [-1, 1]) {
     const x = side * 12.23;
     face.oval(black, [x, 2, -3.8], 1.3, 2.5, 3.55, 14);
-    eyes.oval("#ffeacf", [x + side * 0.54, 2, -3.8], 1.32, 1.39, 1.61, 18);
+    eyes.oval("#ffeacf", [x + side * 0.54, 2, -3.8], 1.24, 1.32, 1.49, 18);
     eyes.oval("#ffffff", [x + side * 1.78, 2.53, -3.46], 0.12, 0.24, 0.29);
     for (const top of [-1, 1]) {
       face.sweep(
         top > 0 ? violet : "#775669",
         [
           [side * 11, 2 + top * 2.7, -12, 2],
-          [side * 13.1, 2 + top * 2.1, -7, 1.34],
-          [side * 13.3, 2 + top * 1.92, -4.1, 0.71],
-          [side * 12.8, 1.7 + top * 1.1, -1.81, 0.65],
+          [side * 13.1, 2 + top * 1.96, -7, 1.34],
+          [side * 13.3, 2 + top * 1.76, -4.1, 0.71],
+          [side * 12.8, 1.7 + top * 0.98, -1.81, 0.65],
           [side * 11.4, 1.16, 1.9, 0.26],
         ],
         10,
+      );
+    }
+    // Two hooked cheek shields overlap the hinge. Offset their ridges to leave a deep groove.
+    for (const n of [0, 1]) {
+      const z = -10 - 3 * n;
+      face.sweep(
+        n ? plum : violet,
+        [
+          [side * 9.1, 8.35, z - 6, 1.96],
+          [side * 12.23, 6.42, z - 2, 1.76],
+          [side * 13.46, 4.92, z + 3, 1.03],
+          [side * 12.84, 3.54, z + 8, 0.12],
+        ],
+        8,
       );
     }
     jaw.sweep(
@@ -280,8 +366,8 @@ export function beak(material: Material) {
     const x = (rand() - 0.5) * 13,
       y = -3.9 + rand() * 3.9,
       z = 6 + rand() * 14;
-    const dx = (rand() - 0.5) * 4,
-      dy = rand() * 2.2 - 1;
+    const dx = (rand() - 0.5) * 6,
+      dy = rand() * 3.4 - 1.6;
     const r = 0.41 + rand() * 0.76;
     splinters.sweep(
       i % 3 ? "#906147" : "#ca9766",
@@ -305,15 +391,22 @@ export function beak(material: Material) {
       );
     }
   }
-  const pupil = eyes.mesh(new MeshBasicMaterial({ vertexColors: true, side: DoubleSide }));
+  const pupil = eyes.mesh(
+    new MeshStandardMaterial({
+      vertexColors: true,
+      side: DoubleSide,
+      emissive: "#8a7567",
+      roughness: 0.16,
+    }),
+  );
   pupil.castShadow = false;
   const pivot = new Group(),
-    lower = jaw.mesh(material),
-    wood = splinters.mesh(material);
+    lower = shellMesh(jaw, material),
+    wood = splinters.mesh(paint());
   pivot.position.z = -9;
   lower.position.z = wood.position.z = 9;
   pivot.add(lower, wood);
-  group.add(face.mesh(material), pivot, pupil);
+  group.add(shellMesh(face, material), pivot, pupil);
   return {
     group,
     draw(g: Keelpicker, time: number) {
@@ -329,8 +422,8 @@ export function beak(material: Material) {
       pupil.visible = g.mood !== "dead";
       pivot.rotation.x = g.lying ? -0.073 : 0.014 * Math.sin(time * 1.9) + snap * 0.117;
       wood.scale.z = eating
-        ? 0.68 + 0.44 * smooth((t - 1.7) / 0.36) - 0.44 * smooth((t - 2.2) / 1.8)
-        : 0.68;
+        ? 0.84 + 0.44 * smooth((t - 1.7) / 0.36) - 0.44 * smooth((t - 2.2) / 1.8)
+        : 0.84;
     },
   };
 }

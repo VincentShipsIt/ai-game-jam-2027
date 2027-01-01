@@ -2,9 +2,9 @@ import { type Object3D, type Scene, Vector3 } from "three";
 import type { Box } from "../sim/boxes";
 import { type Plate, smooth } from "../sim/giant";
 import type { Keelpicker } from "../sim/keelpicker";
-import { beak, claw, leg, mantle } from "./look/chitin";
+import { beak, chitin, claw, leg, mantle } from "./look/chitin";
 import { shield, winch } from "./look/moorings";
-import { paint, Sculpt } from "./look/sculpt";
+import { Sculpt } from "./look/sculpt";
 import { harbour } from "./look/shipyard";
 import { reflect } from "./look/tide";
 
@@ -16,7 +16,8 @@ export class KeelpickerLook {
   private readonly parts: [Box, Object3D][] = [];
   private readonly town = harbour();
   private readonly drum = winch();
-  private readonly face = beak(paint());
+  private readonly skin = chitin();
+  private readonly face = beak(this.skin);
   private readonly plates = new Map<Plate, Cover>();
   private readonly fallen: { piece: Cover; vel: Vector3; life: number }[] = [];
   private readonly neck;
@@ -28,7 +29,7 @@ export class KeelpickerLook {
     private readonly g: Keelpicker,
     private readonly onLand: (at: Vector3, size: number) => void,
   ) {
-    const shell = paint();
+    const shell = this.skin;
     this.parts.push([g.head, this.face.group], [g.torso, mantle(shell)]);
     for (const i of [0, 1]) {
       const foot = claw(shell, i ? 1 : -1);
@@ -72,6 +73,7 @@ export class KeelpickerLook {
     const piece = this.plates.get(p);
     if (!piece) return;
     this.plates.delete(p);
+    piece.material.emissive.setScalar(0);
     piece.position.copy(p.box.pos);
     piece.quaternion.copy(p.box.quat);
     const vel = new Vector3(0, 1, 0).applyQuaternion(p.box.quat).multiplyScalar(14);
@@ -89,6 +91,8 @@ export class KeelpickerLook {
     this.drum.light.material.color.setScalar(
       g.mood === "dead" ? 0.04 : g.chest.broken ? 1.38 + 0.18 * Math.sin(time * 3) : 0.78,
     );
+    this.drum.lamp.visible = !g.chest.broken && g.mood !== "dead";
+    this.drum.lamp.material.color.setScalar(1.63 + 0.17 * Math.sin(time * 2.7));
     this.face.draw(g, time);
     // All the limb centres converge on the hub during the roll. Retract the exposed
     // lengths with them so the bill and claws never stick out through the turning wheel.
@@ -117,7 +121,7 @@ export class KeelpickerLook {
       const lift = tear * tear * (1 + 0.11 * Math.sin(time * 13));
       piece.scale.x = 1 + 0.101 * lift;
       piece.rotateZ(0.054 * lift);
-      piece.material.emissive.setRGB(0.38 * tear, 0.104 * tear, 0.008 * tear);
+      piece.material.emissive.setRGB(0.076 * tear, 0.014 * tear, 0.003 * tear);
     }
     for (let i = this.fallen.length - 1; i >= 0; i--) {
       const scrap = this.fallen[i],

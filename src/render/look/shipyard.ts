@@ -26,7 +26,7 @@ function polar(x: number, r: number, a: number): Point {
 
 // Revolve the ship's hull around X as a single skin. All ribs share this centre, even
 // as they pass the corners of the eight rim boxes.
-function band(s: Sculpt, x: number, r: number, w: number, h: number, color: string, n = 96) {
+function band(s: Sculpt, x: number, r: number, w: number, h: number, color: string, n = 72) {
   const loop = [
     [0, 0],
     [1, 0],
@@ -73,8 +73,8 @@ function galleries() {
     c.fillRect(x, 0, 3, 64);
     c.fillStyle = "#0d0e18";
     c.fillRect(x + 4, 6, 16, 54);
-    c.fillStyle = rand() < 0.25 ? "#39292b" : rand() < 0.45 ? "#ff9b36" : "#ffe491";
-    c.fillRect(x + 6, 15, 12, 35);
+    c.fillStyle = rand() < 0.52 ? "#35282b" : rand() < 0.6 ? "#ff9b36" : "#ffda85";
+    c.fillRect(x + 7, 17, 9, 29);
     c.fillStyle = "#422a29";
     c.fillRect(x + 11, 14, 1.8, 40);
     c.fillRect(x + 5, 25, 14, 4);
@@ -88,7 +88,7 @@ function galleries() {
   for (const side of [-1, 1]) {
     for (const r of [30.4, 34.4, 40.5])
       s.grid(128, 1, (u, v) => [polar(side * 12.54, r + (v - 0.5) * 2.13, u * tau), "#ffffff"]);
-    for (const x of [2.4, 7.3, 11.1])
+    for (const x of [2.4, 10.1])
       s.grid(128, 1, (u, v) => [polar(side * (x + (v - 0.5) * 2.42), 28.21, u * tau), "#ffffff"]);
   }
   // The UVs in each ring cover a whole deck. Stagger the lit bays between decks.
@@ -140,7 +140,8 @@ export function harbour() {
     plank = new Sculpt(),
     flags = new Sculpt(),
     rand = random(492);
-  band(hull, 0, radius - 8.6, 24.8, 16, tar, 128);
+  const core = new Sculpt();
+  band(core, 0, radius - 8.6, 24.8, 16, tar, 96);
   for (const side of [-1, 1]) {
     for (const [r, w] of [
       [28.7, 0.67],
@@ -151,11 +152,11 @@ export function harbour() {
       [44, 0.68],
     ]) {
       band(hull, side * 12.56, r, 1.95, w, oak);
-      band(hull, side * 13.53, r + 0.14, 0.12, 0.17, brass);
+      hull.grid(72, 1, (u, v) => [polar(side * 13.58, r + 0.02 + 0.14 * v, u * tau), brass], 16);
     }
     for (const x of [0, 4.8, 9.7]) if (side > 0 || x) band(hull, side * x, 28.27, 0.64, 0.77, oak);
     // The ends of salvaged hull strakes rise in pairs framing the quays.
-    for (const z of [-0.66, 0.66]) {
+    for (const z of [-0.61, 0.61]) {
       rib.sweep(
         oak,
         [
@@ -165,36 +166,44 @@ export function harbour() {
           [side * 12.67, 43, z, 0.44],
           [side * 11.4, 44.7, z, 0.58],
         ],
-        5,
+        4,
       );
     }
     for (const r of [29.1, 36.9, 42.7]) {
       block(rib, iron, side * 13.34, r, 0, 0.52, 0.62, 3.1);
-      block(rib, brass, side * 13.69, r, 0, 0.27, 0.39, 0.45);
+      rib.grid(1, 1, (u, v) => [[side * 13.65, r + (u - 0.5) * 0.37, (v - 0.5) * 0.65], brass]);
     }
     // The narrow gallery rails are continuous between the upright posts.
     for (const r of [31.13, 35.18]) {
-      band(hull, side * 13.37, r, 0.17, 0.14, brass);
+      hull.grid(72, 1, (u, v) => [polar(side * 13.37, r + 0.15 * v, u * tau), brass], 16);
       for (const z of [-2, 2]) block(rib, oak, side * 13.36, r + 0.43, z, 0.15, 1.06, 0.16);
     }
   }
   for (let i = -5; i <= 5; i++) {
     const x = 2.2 * i,
       y = 44.45 + rand() * 0.32;
-    block(
-      plank,
+    const light = 0.62 + rand() * 0.58;
+    plank.grid(1, 2, (u, v, _i, j) => [
+      [x + 2.12 * (u - 0.5), j === 0 ? 44.26 : y, j === 0 ? -1.88 : 7.52 * (v - 0.75)],
       i % 3 ? "#755341" : oak,
-      x,
-      y,
-      0,
-      2.12,
-      0.54,
-      3.76,
-      undefined,
-      0.62 + rand() * 0.58,
-    );
+      light,
+    ]);
   }
-  for (const x of [-10.2, -4.5, 4.5, 10.2]) band(hull, x, radius, 0.68, 0.53, iron);
+  for (const x of [-10.2, -4.5, 4.5, 10.2])
+    hull.grid(72, 1, (u, v) => [polar(x + v * 0.68, radius + 0.12, u * tau), iron], 16);
+  // Curved ribs pass across the ceiling between the two rows of lanterns.
+  for (const z of [-0.32, 0.32])
+    rib.sweep(
+      oak,
+      [
+        [-12.6, 28.6, z, 0.43],
+        [-10, 27.7, z, 0.39],
+        [0, 27.3, z, 0.48],
+        [10, 27.7, z, 0.39],
+        [12.6, 28.6, z, 0.43],
+      ],
+      4,
+    );
   for (let i = 0; i < 9; i++) {
     const a = (tau * (i + 0.58)) / 9,
       side = i % 2 ? -1 : 1;
@@ -221,8 +230,16 @@ export function harbour() {
   const shell = hull.mesh(paint()),
     lamps = galleries(),
     cloth = flags.mesh(paint());
-  cloth.castShadow = false;
-  group.add(shell, repeat(plank, 72), repeat(rib, 36, 0.5), lamps, derrick(), cloth);
+  shell.castShadow = cloth.castShadow = false;
+  group.add(
+    core.mesh(paint()),
+    shell,
+    repeat(plank, 72),
+    repeat(rib, 27, 0.5),
+    lamps,
+    derrick(),
+    cloth,
+  );
   const live = new Color().setScalar(1.68),
     dark = new Color().setScalar(0.09);
   return {
