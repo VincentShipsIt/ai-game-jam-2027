@@ -158,7 +158,7 @@ export function leg(material: Material, fore: boolean) {
     step = 21 / count;
   for (let i = 0; i < count; i++) {
     const z = -11 + i * step,
-      r = w * (0.94 + 0.08 * Math.sin((i * 3) / count) - (0.09 * i) / count);
+      r = w * (1 + 0.08 * Math.sin((i * 4) / count) - ((fore ? 0.21 : 0.12) * i) / count);
     scute(
       s,
       [
@@ -186,9 +186,9 @@ export function claw(material: Material, side: number) {
     s,
     [
       [-15, 0, 0, 0],
-      [-13, 9, 3.8, 0],
-      [-9, 11.8, 4.4, 0],
-      [-2, 12, 4.6, 0],
+      [-13, 9, 4.12, -0.46],
+      [-9, 11.8, 4.88, -0.34],
+      [-2, 12, 4.86, -0.24],
       [2, 11.6, 4.5, 0],
       [3, 11.9, 4.5, 0],
       [3.22, 11.7, 4.4, 0],
@@ -262,7 +262,7 @@ function bill(s: Sculpt, lower: boolean) {
   const rows = 42;
   for (const side of [-1, 1]) {
     const teeth = Array.from({ length: rows + 1 }, (_, j) =>
-      j % 3 === 1 ? 1.1 + rand() * 1.25 : rand() * 0.43,
+      j % 3 === 1 ? 1.16 + rand() * 1.6 : rand() * 0.43,
     );
     s.grid(
       profile.length - 1,
@@ -272,7 +272,7 @@ function bill(s: Sculpt, lower: boolean) {
           tip = t ** 5,
           root = (1 - t) ** 4;
         const w = (lower ? 11.8 : 12.75) * (1 - 0.18 * t - 0.82 * tip);
-        const edge = lower ? -5.6 + 5 * root + 1.5 * tip : 2.48 - 3.85 * root - 5.3 * tip;
+        const edge = lower ? -5.6 + 5 * root + 1.5 * tip : 2.48 - 3.85 * root - 5.8 * tip;
         const h = (lower ? -4.6 : 7.6) * (1 - tip);
         const tooth = teeth[j] * Math.max(0, 1 - Math.abs(i - 8) * 0.36) * (1 - root) * (1 - tip);
         const z = -10 + t * (lower ? 31 : 34) - x * x * (2 + tip * 2) * (1 - tip);
@@ -299,7 +299,7 @@ export function beak(material: Material) {
   bill(face, false);
   bill(jaw, true);
   for (let i = 0; i < 3; i++) {
-    const z = -27 + i * 7,
+    const z = -27 + i * 7.24,
       w = 13.7 - i * 0.23;
     scute(
       face,
@@ -319,9 +319,22 @@ export function beak(material: Material) {
   }
   for (const side of [-1, 1]) {
     const x = side * 12.23;
-    face.oval(black, [x, 2, -3.8], 1.3, 2.5, 3.55, 14);
-    eyes.oval("#ffeacf", [x + side * 0.54, 2, -3.8], 1.24, 1.32, 1.49, 18);
-    eyes.oval("#ffffff", [x + side * 1.78, 2.53, -3.46], 0.12, 0.24, 0.29);
+    face.oval(black, [x, 2, -3.8], 1.14, 2.5, 3.55, 14);
+    face.oval(plum, [side * 10.51, -0.22, -4.11], 2.65, 4.27, 5.64, 16);
+    eyes.grid(20, 8, (u, v) => {
+      const r = 1.38 * Math.sin(v * Math.PI * 0.56),
+        a = tau * u;
+      return [
+        [
+          x + side * (0.8 + 1.24 * Math.cos(v * Math.PI * 0.56)),
+          2 + r * Math.sin(a),
+          -3.8 + r * Math.cos(a),
+        ],
+        v > 0.86 ? "#5a4345" : "#fff0d6",
+        1.24 - 0.65 * v,
+      ];
+    });
+    eyes.oval("#ffffff", [x + side * 1.91, 2.53, -3.46], 0.12, 0.24, 0.29);
     for (const top of [-1, 1]) {
       face.sweep(
         top > 0 ? violet : "#775669",
@@ -329,8 +342,8 @@ export function beak(material: Material) {
           [side * 11, 2 + top * 2.7, -12, 2],
           [side * 13.1, 2 + top * 1.96, -7, 1.34],
           [side * 13.3, 2 + top * 1.76, -4.1, 0.71],
-          [side * 12.8, 1.7 + top * 0.98, -1.81, 0.65],
-          [side * 11.4, 1.16, 1.9, 0.26],
+          [side * 12.8, 1.7 + top * 1.16, -1.81, 0.65],
+          [side * 10.77, 1.13, 2.36, 0.43],
         ],
         10,
       );
@@ -391,6 +404,24 @@ export function beak(material: Material) {
       );
     }
   }
+  // Split keel beams sag under the weight of the bite, with the freshly exposed grain below.
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 4; i++) {
+      const x = side * (4 + i * 0.87),
+        z = 18 + rand() * 5;
+      splinters.sweep(
+        i % 2 ? "#976141" : "#d39b66",
+        [
+          [x, 0.12, -7, 1.14],
+          [x, -1.7, 6, 0.83],
+          [x - side, -3.3, z - 3, 0.86],
+          [x - side * 1.6, -4.26, z, 0.52],
+          [x - side * 2.7, -5.64, z + 2, 0],
+        ],
+        5,
+      );
+    }
+  }
   const pupil = eyes.mesh(
     new MeshStandardMaterial({
       vertexColors: true,
@@ -422,8 +453,8 @@ export function beak(material: Material) {
       pupil.visible = g.mood !== "dead";
       pivot.rotation.x = g.lying ? -0.073 : 0.014 * Math.sin(time * 1.9) + snap * 0.117;
       wood.scale.z = eating
-        ? 0.84 + 0.44 * smooth((t - 1.7) / 0.36) - 0.44 * smooth((t - 2.2) / 1.8)
-        : 0.84;
+        ? 0.96 + 0.29 * smooth((t - 1.7) / 0.36) - 0.29 * smooth((t - 2.2) / 1.8)
+        : 0.96;
     },
   };
 }

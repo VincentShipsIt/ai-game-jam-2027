@@ -1,4 +1,4 @@
-import { type Object3D, type Scene, Vector3 } from "three";
+import { type Object3D, Quaternion, type Scene, Vector3 } from "three";
 import type { Box } from "../sim/boxes";
 import { type Plate, smooth } from "../sim/giant";
 import type { Keelpicker } from "../sim/keelpicker";
@@ -10,7 +10,10 @@ import { reflect } from "./look/tide";
 
 type Cover = ReturnType<typeof shield>;
 const forward = new Vector3(0, 0, 1),
-  reach = new Vector3();
+  reach = new Vector3(),
+  end = new Vector3(),
+  up = new Vector3(),
+  turn = new Quaternion();
 
 export class KeelpickerLook {
   private readonly parts: [Box, Object3D][] = [];
@@ -96,11 +99,26 @@ export class KeelpickerLook {
     this.face.draw(g, time);
     // All the limb centres converge on the hub during the roll. Retract the exposed
     // lengths with them so the bill and claws never stick out through the turning wheel.
-    const extent = 1 - smooth(g.curl);
+    const extent = 1 - g.curl;
+    const tuck = (g.axle.pos.y - g.hub.y) * g.curl;
     for (const [box, part] of this.parts) {
       part.visible = extent > 0.01;
       part.position.copy(box.pos);
+      part.position.y += tuck;
       part.quaternion.copy(box.quat);
+      // During a curl the boxes turn independently. Aim both collars back along
+      // the line between their joint centres to keep the elbow sealed.
+      if (g.curl > 0.001 && extent > 0.01) {
+        const fore = g.fore.indexOf(box),
+          i = fore >= 0 ? fore : g.upper.indexOf(box);
+        if (i >= 0) {
+          end.copy(g.foot[i].pos).y += 0.5 * extent;
+          if (fore < 0) end.lerp(g.fore[i].pos, 2);
+          reach.subVectors(box.pos, end).normalize();
+          up.set(0, 1, 0).applyQuaternion(box.quat);
+          part.quaternion.premultiply(turn.setFromUnitVectors(up, reach));
+        }
+      }
       part.scale.setScalar(extent);
       if (g.foot.includes(box) && g.mood === "brace") {
         const dig = smooth(g.clock / 0.78);
@@ -110,6 +128,7 @@ export class KeelpickerLook {
     }
     g.torso.toWorld(this.neck.position.set(0, 0, 11 * extent), this.neck.position);
     g.head.toWorld(reach.set(0, 0, -13 * extent), reach).sub(this.neck.position);
+    this.neck.position.y += tuck;
     this.neck.visible = extent > 0.01;
     this.neck.scale.set(extent, extent, reach.length());
     this.neck.quaternion.setFromUnitVectors(forward, reach.normalize());
@@ -121,6 +140,10 @@ export class KeelpickerLook {
       const lift = tear * tear * (1 + 0.11 * Math.sin(time * 13));
       piece.scale.x = 1 + 0.101 * lift;
       piece.rotateZ(0.054 * lift);
+      if (p === g.chest) {
+        this.drum.lamp.scale.x = piece.scale.x;
+        this.drum.lamp.rotation.z = 0.054 * lift;
+      }
       piece.material.emissive.setRGB(0.076 * tear, 0.014 * tear, 0.003 * tear);
     }
     for (let i = this.fallen.length - 1; i >= 0; i--) {

@@ -3,10 +3,10 @@ import { random } from "../../sim/boxes";
 import { block } from "./masonry";
 import { type Point, paint, Sculpt, tau } from "./sculpt";
 
-const brass = "#dcae77",
+const brass = "#edc799",
   pale = "#ffe1b3",
   iron = "#48383a",
-  red = "#b53534";
+  red = "#bf3938";
 function hoop(s: Sculpt, x: number, y: number, r: number, t: number, side: number) {
   s.grid(32, 8, (u, v, i, j) => {
     const a = tau * u,
@@ -15,7 +15,7 @@ function hoop(s: Sculpt, x: number, y: number, r: number, t: number, side: numbe
     return [
       [side * (x + t * Math.sin(b)), y + radius * Math.cos(a), radius * Math.sin(a)],
       i % 8 === 0 ? brass : j === 2 ? "#b69b8a" : j === 1 ? "#716368" : iron,
-      0.8 + 0.32 * Math.cos(b - 0.9),
+      1.16 + 0.38 * Math.cos(b - 0.9),
     ];
   });
   // Hinge that passes through the top of the free iron ring.
@@ -118,25 +118,38 @@ export function shield(wood: boolean, hub = false) {
     }
     hoop(s, width + 1.58, -0.36, hub ? 4.37 : 4.12, 0.84, side);
   }
-  // The outer saddle is also visible head-on, across the tread.
+  // Close the saddle all the way around. Its underside is exposed as it tumbles.
+  function across(x: number, u: number, v: number): Point {
+    if (hub) return [x, 8.48 * v * (1 - 0.18 * u * u), 12.28 * u * (1 - 0.21 * v * v)];
+    const r = 37.1 + v * 8.74;
+    return [x, r * Math.cos(u * 0.294) - 37.1, r * Math.sin(u * 0.294)];
+  }
   for (const sign of [-1, 1]) {
     s.grid(
-      6,
+      8,
       10,
       (u, v, i, j) => {
-        const x = (u * 2 - 1) * (width - 0.5),
-          a = (v * 2 - 1) * 0.294;
-        const r = 37.1 + 8.74 * sign;
+        const x = (u * 2 - 1) * (width - 0.5);
         return [
-          hub
-            ? [x, sign * (8.4 - 1.42 * (2 * v - 1) ** 2), v * 20 - 10]
-            : [x, r * Math.cos(a) - 37.1, r * Math.sin(a)],
-          !i || !j || i === 6 || j === 10 ? brass : wood ? (j % 2 ? "#926142" : "#b98158") : red,
+          across(x, v * 2 - 1, sign),
+          i === 0 || i === 8 || j === 0 || j === 10
+            ? brass
+            : wood
+              ? j % 2
+                ? "#926142"
+                : "#b98158"
+              : red,
           0.68 + rand() * 0.48,
         ];
       },
       2,
     );
+    s.grid(8, 6, (u, v, i) => [
+      across((u * 2 - 1) * (width - 0.5), sign, v * 2 - 1),
+      i % 3 ? iron : "#7d5643",
+    ]);
+    for (const x of [-9, 9])
+      s.grid(1, 10, (u, v) => [across(x + u * 0.58, v * 2 - 1, sign * 1.022), iron]);
   }
   const metal = paint().clone();
   metal.roughness = 0.49;
@@ -157,28 +170,26 @@ export function winch() {
     block(frame, i % 2 ? iron : "#68504a", i * 1.84, 0, 0, 1.8, 14.4, 20.2);
     block(frame, brass, i * 1.84, 7.36, 0, 1.75, 0.28, 20.7);
   }
-  for (const side of [-1, 1]) {
-    // A capstan with a rope drum and iron cheeks on the gallery roof.
-    for (const z of [-9, 9]) {
-      if (side > 0)
-        frame.sweep(
-          iron,
-          [
-            [-5, 7.92, z, 0.9],
-            [5, 7.92, z, 0.9],
-          ],
-          10,
-        );
-      if (side > 0)
-        for (let n = -4; n <= 4; n++)
-          frame.sweep(
-            n % 2 ? brass : "#967559",
-            [
-              [n * 0.83 - 0.34, 7.92, z, 1.02],
-              [n * 0.83 + 0.34, 7.92, z, 1.02],
-            ],
-            8,
-          );
+  // A capstan with a rope drum and iron cheeks on the gallery roof.
+  for (const z of [-9, 9]) {
+    frame.sweep(
+      iron,
+      [
+        [-5, 7.92, z, 0.9],
+        [5, 7.92, z, 0.9],
+      ],
+      10,
+    );
+    for (let n = -4; n <= 4; n++)
+      frame.sweep(
+        n % 2 ? brass : "#967559",
+        [
+          [n * 0.83 - 0.34, 7.92, z, 1.02],
+          [n * 0.83 + 0.34, 7.92, z, 1.02],
+        ],
+        8,
+      );
+    for (const side of [-1, 1])
       frame.sweep(
         iron,
         [
@@ -188,7 +199,8 @@ export function winch() {
         ],
         12,
       );
-    }
+  }
+  for (const side of [-1, 1]) {
     frame.grid(32, 6, (u, _v, _i, j) => {
       const [x, r] = [
         [11, 8.4],
