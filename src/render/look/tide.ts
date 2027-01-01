@@ -110,7 +110,6 @@ export function tide(fog: Color, inside = false) {
 // Three crossing wave trains. Sharpen the tops and stretch the troughs.
 // The flooded path stays below the rings (0.35 m), even at a spring crest.
 export const waveHeight = `
-uniform vec2 shallows;
 vec3 phases(vec2 p){
   float warp=sin(dot(p,vec2(.127,.081))-time*.71);
   return vec3(dot(p,vec2(-.106,.215)),dot(p,vec2(.083,.358)),dot(p,vec2(-.41,.56)))
@@ -119,22 +118,43 @@ vec3 phases(vec2 p){
 float waveHeight(vec2 p){
   vec3 waves=sin(phases(p));
   float surge=dot(waves,vec3(.56,.29,.15));
-  float shoal=smoothstep(42.,135.,abs(p.x));
-  vec2 outer=smoothstep(shallows,shallows+vec2(50.,73.),vec2(abs(p.x),-p.y));
   float chop=.046*sin(dot(p,vec2(.34,.95))-time*2.1)+.027*sin(dot(p,vec2(-.88,1.64))-time*2.6);
   float range=distance(p,cameraPosition.xz);
-  float scale=.126+.048*shoal+2.42*max(outer.x,outer.y)*smoothstep(42.,95.,range);
+  float scale=.12+.062*smoothstep(2.,11.,range);
   return scale*(surge+.36*surge*surge-.09)+chop*(1.-smoothstep(18.,44.,range));
 }`;
+
+// The spray and the displaced grid share a surface. Keep their short
+// waves in sync with the wet line on the reefs.
+export const openWater = `
+${waveHeight}
+uniform sampler2D company;
+uniform vec4 warnings[8];
+float swellAt(vec2 xz){
+  float range=distance(xz,cameraPosition.xz);
+  float exposed=1.-texture2D(company,vec2(.5,.78125)+xz/vec2(512.,1024.)).r;
+  for(int i=0;i<8;i++){
+    vec4 ring=warnings[i];
+    if(ring.z<0.) continue;
+    float gap=abs(distance(ring.xy,xz)-ring.z);
+    float shelter=smoothstep(5.+range*.04,15.+range*.04,gap);
+    exposed=min(exposed,mix(shelter,1.,smoothstep(0.,1.,ring.w)));
+  }
+  float ridge=dot(sin(phases(xz)),vec3(.56,.29,.15));
+  float peak=.5+.5*ridge;
+  float amplitude=.84*smoothstep(5.,18.,range)+2.55*smoothstep(16.,44.,range)+3.6*smoothstep(46.,100.,range);
+  return amplitude*exposed*peak*peak*peak;
+}
+`;
 
 // Spend most vertices in the first few metres. The mirror stays on the
 // mean waterline so a crest can't fold the reflected image over itself.
 const swell = `varying vec3 p; varying vec4 reflected; uniform mat4 mirror; uniform float time;
-${waveHeight}
+${openWater}
 void main(){
   vec2 grid=position.xz;
   vec2 xz=cameraPosition.xz+grid*(26.+145.*grid*grid+1650.*pow(abs(grid),vec2(12.)));
-  p=vec3(xz.x,waveHeight(xz),xz.y);
+  p=vec3(xz.x,waveHeight(xz)+swellAt(xz),xz.y);
   reflected=mirror*vec4(p.x,0.,p.z,1.);
   gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
 }`;
@@ -180,25 +200,30 @@ void main(){
   for(int i=0;i<4;i++){
     vec4 foot=feet[i];
     float gap=length((p.xz-foot.xy)*vec2(1.,.79))-foot.z;
-    foam+=foot.w*(1.-smoothstep(-2.,6.,gap+3.*wash.b));
+    foam=max(foam,foot.w*(1.-smoothstep(-2.,6.,gap+3.*wash.b)));
   }
   // Backwash expands behind a strike. Its broken edge is slower and
   // wider than the sharp, solid warning ring.
   for(int i=0;i<5;i++){
     vec4 wake=wakes[i];
     float gap=distance(p.xz,wake.xy)-wake.z+wash.x*6.+broad.z;
-    foam+=wake.w*(1.-smoothstep(.2,5.6,abs(gap)));
+    foam=max(foam,min(1.,wake.w)*(1.-smoothstep(.2,5.6,abs(gap))));
   }
   vec3 bed=vec3(.009,.021,.036)*(.85+broad.y);
-  vec3 c=mix(bed,reflection,clamp(.12+.26*shine+slope*.58,.045,.68));
-  c*=.83+.41*ridge+.25*wash.r+.34*face;
+  vec3 c=mix(bed,reflection,clamp(.12+.23*shine+slope*.64,.045,.68));
+  // Use the unattenuated slope for the light, even in ankle-deep water.
+  vec2 tilt=mat3x2(vec2(-.106,.215),vec2(.083,.358),vec2(-.41,.56))*(cos(phase)*vec3(.56,.29,.15));
+  vec3 normal=normalize(vec3(-tilt.x, .38-.18*ridge,-tilt.y));
+  float back=dot(normal.xz,normalize(sun.xz));
+  c*=clamp(.68+.39*ridge+.28*wash.r+.73*back,.23,1.51);
+  c+=vec3(.051,.132,.16)*smoothstep(.04,.89,back+.4*ridge+.49*broad.r);
   c+=vec3(.065,.14,.18)*smoothstep(.19,.81,ridge)*max(0.,face+.31*wash.y);
   c+=vec3(.09,.17,.22)*max(0.,slope+.31*ridge+.08);
   // Only steep, sunward facets catch the break in the clouds.
   float crossWind=length(dir-normalize(sun.xz)+vec2(.145*ripple.r+.072*broad.z,0.));
   float glint=smoothstep(.128,.38,slope+chop.y*.46);
   float lane=exp(-crossWind*14.);
-  c+=vec3(1.,.93,.84)*lane*(.075+glint*5.4)*sqrt(shine);
+  c+=vec3(1.,.93,.84)*lane*(.037+glint*2.7)*sqrt(shine);
   vec2 light=lamp.xz-eyeAt.xz;
   float along=dot(dir,light);
   float across=abs(dot(vec2(-dir.y,dir.x),light)+ripple.x*.42+broad.z*.27);
@@ -208,19 +233,31 @@ void main(){
   float reach=distance(p.xz,hunter.xy);
   float contact=hunter.w*(1.-smoothstep(.1,1.,hunter.z));
   c*=1.-contact*.67*(1.-smoothstep(.08,.84,reach));
-  foam+=contact*(1.-smoothstep(.18,.87,reach+ripple.y*.32));
-  // Streaks shear off the leeward side and dissolve between crests.
-  float froth=smoothstep(.21,.89,ridge+.49*wash.x+.29*broad.y);
-  foam+=froth*(.92+.36*coast)+.27*coast;
-  vec2 comb=field(q*vec2(1.7,14.)-wind*1.6+wash.xy*4.).xy;
-  foam+=.32*comb.x*froth;
-  // Cellular gaps and small glints break the foam into windrows.
-  vec2 cell=texture2D(grain,(q*vec2(18.,26.)-wind*5.+comb*2.+broad.rg*3.)/256.,-1.3).rg;
-  float bubbles=smoothstep(.15,.43,abs(cell.x-.5)+.46*abs(cell.y-.5));
-  float lace=dot(vec4(wash.z,broad.z,ripple.x,chop.y),vec4(.45,.49,.42,.38));
-  float white=smoothstep(.53,1.19,foam+lace+.38*bubbles);
-  c=mix(c,vec3(.48,.62,.73)*(.8+.55*lace+.64*lane),white*(.44+.51*bubbles));
-  c+=vec3(.8,.87,.96)*white*lane*smoothstep(.39,.87,cell.x+chop.y);
+  foam=max(foam,contact*(1.-smoothstep(.18,.87,reach+ripple.y*.32)));
+  // A crest supplies foam, but even fresh white water has open channels.
+  float crest=smoothstep(.22,.74,ridge+.32*wash.x+.18*broad.y);
+  foam=max(foam,min(1.,crest+.22*coast));
+  vec2 comb=field(q*vec2(1.7,11.)-wind*1.6+wash.xy*4.+broad.rg*.8).xy;
+  vec2 cell=texture2D(grain,(q*vec2(16.,24.)-wind*4.+comb*2.+broad.rg*3.)/256.,-2.1).rg;
+  float streak=.48*comb.x+.28*(broad.b+.5)+.24*(ripple.r+.5);
+  float lace=1.-smoothstep(.03,.16,abs(streak-.55+.18*(cell.r-.5)));
+  float holes=smoothstep(.37,.69,streak+.28*(cell.g-.5)+.26*wash.y);
+  float white=foam*(.58*lace+.61*holes)*smoothstep(.34,.69,comb.y+.43*chop.y);
+  c*=.64+.42*smoothstep(.19,.82,cell.x+.41*ripple.y);
+  c=mix(c,vec3(.52,.67,.76)*(.85+.5*back+.81*lane),min(.96,white));
+  // Narrow facets flash in the light path. Keep small reflections distinct
+  // even where a low viewing angle stretches the footprint of a texel.
+  vec2 facet=texture2D(grain,(q*vec2(47.,46.)-wind*9.+ripple.xy*3.)/256.,-2.4).rg;
+  float spark=smoothstep(.74,.91,facet.r+.34*ripple.x+.24*broad.r+.31*chop.y);
+  float broken=smoothstep(.23,.7,.54*facet.g+.46*cell.r+.25*ripple.y);
+  c+=vec3(.11,.18,.23)*broken*max(0.,.26+face+.35*broad.y);
+  // Fine, irregular capillaries run along the broken lip of the crest.
+  float lip=abs(ridge-.52+.18*wash.y+.14*broad.z+.16*ripple.x);
+  float curl=sin(dot(q,vec2(-.76,2.1))-time*3.1+2.7*wash.y+1.7*broad.r+.87*sin(phase.x));
+  float fold=smoothstep(.35,1.,curl+.37*ripple.y+.35*chop.z);
+  c+=vec3(.031,.076,.109)*fold*(.16+broken+.53*wash.x)*(1.-smoothstep(8.,28.,d));
+  c+=vec3(.39,.55,.63)*(1.-smoothstep(.01,.12,lip))*(.08+holes)*broken;
+  c+=vec3(14.,12.,10.)*spark*spark*lane*(.26+crest+white)*sqrt(shine);
   c=mix(c,fog,1.-exp(-d*d*.000005));
   gl_FragColor=vec4(c,1.);
   #include <colorspace_fragment>

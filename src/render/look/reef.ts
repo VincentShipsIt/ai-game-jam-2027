@@ -1,4 +1,4 @@
-import { DoubleSide, ShaderMaterial, Vector2, Vector4 } from "three";
+import { DoubleSide, ShaderMaterial, Vector4 } from "three";
 import { SKY } from "../shapes";
 import { breakLight, weather } from "../storm";
 import { type Sculpt, tau } from "./sculpt";
@@ -50,7 +50,6 @@ export function wetSlate(sea?: ShaderMaterial) {
       grain: { value: weather },
       sun: { value: breakLight },
       fog: { value: SKY },
-      shallows: sea?.uniforms.shallows ?? { value: new Vector2(114, 725) },
       hunter: sea?.uniforms.hunter ?? { value: new Vector4(0, 0, 0, 0) },
       time: sea?.uniforms.time ?? { value: 0 },
     },

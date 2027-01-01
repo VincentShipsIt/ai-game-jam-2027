@@ -26,7 +26,7 @@ export class Squall {
 
   constructor(detail: boolean) {
     const rand = random(113);
-    const count = detail ? 5400 : 960;
+    const count = detail ? 6800 : 960;
     const drops = new Float32Array(count * 4);
     for (let i = 0; i < drops.length; i++) drops[i] = rand();
     const geo = new InstancedBufferGeometry();
@@ -46,28 +46,33 @@ export class Squall {
         varying vec2 q;
         varying vec4 tint;
         void main(){
-          float salt=step(.73,drop.w);
+          float salt=step(.68,drop.w);
           float flake=step(.966,drop.w);
-          float layer=mix(18.,5.6,salt);
+          float layer=mix(18.,9.2,salt);
           vec3 size=vec3(2.,1.31,2.)*layer;
-          vec3 wind=vec3(-7.-4.*drop.y,mix(-21.-drop.z*8.,-.94,salt),2.6);
+          vec3 wind=vec3(-10.,-24.,2.)*(.86+.27*drop.z);
+          if(salt>.5)wind=vec3(-8.-5.*drop.y,-.35,1.8);
           vec3 r=(fract(drop.xyz+(time*wind+gust-cameraPosition)/size)-.5)*size;
           float wrap=1.-smoothstep(.41,.5,abs(r.y)/size.y);
           r.y+=salt*.45*sin(time*3.+drop.x*47.);
           vec3 view=mat3(viewMatrix)*r;
-          vec3 v=mat3(viewMatrix)*(wind-motion);
-          vec2 vel=v.xy+view.xy*v.z/max(.4,-view.z);
+          // The rain reads as one gust. Perspective streaks only develop
+          // when the lens is travelling fast enough to overtake the spray.
+          float rush=smoothstep(15.,34.,length(motion));
+          vec3 v=mat3(viewMatrix)*(wind-motion*rush);
+          vec2 vel=v.xy+view.xy*v.z*rush/max(.4,-view.z);
           float d=length(r);
           vec2 axis=normalize(vel+vec2(.0001));
           float edge=smoothstep(.22,.96,length(view.xy)/max(.1,-view.z));
           float speed=smoothstep(3.,14.,length(motion));
-          float opacity=mix(.26,.09+.67*speed,salt)*(.29+.71*edge);
+          float opacity=mix(.12+.32*drop.x,.37+.24*speed,salt)*(.31+.69*edge);
+          opacity*=mix(1.,.32+.68*(1.-smoothstep(1.,4.,cameraPosition.y+r.y)),salt);
           opacity*=wrap*smoothstep(.72,2.,d)*(1.-smoothstep(.64,1.,d/layer))*smoothstep(.03,.46,cameraPosition.y+r.y);
-          float width=(.004+.008*drop.x+.001*d)*mix(1.,.63+flake*1.72,salt);
-          float span=width+min(.82,length(vel)*mix(.013,.004+.018*speed*edge,salt)*(.54+drop.y));
+          float width=(.007+.009*drop.y+.001*d)*mix(1.,.51+drop.x*.69+flake,salt);
+          float span=width+min(.69,length(vel)*mix(.007+.007*rush,.0006+.002*speed*edge+.009*rush,salt)*(.55+drop.y));
           q=position.xy;
           view.xy+=axis*q.y*span+vec2(axis.y,-axis.x)*q.x*width;
-          vec3 shine=vec3(.58,.69,.84)+vec3(1.9,.61,.09)*exp(-.73*distance(r+cameraPosition,lamp));
+          vec3 shine=vec3(.58,.69,.84)*(1.+1.8*salt)+vec3(1.9,.61,.09)*exp(-.73*distance(r+cameraPosition,lamp));
           tint=vec4(mix(shine,vec3(.02,.036,.048),flake),opacity);
           gl_Position=projectionMatrix*vec4(view,1.);
         }`,
@@ -86,7 +91,7 @@ export class Squall {
     this.mesh.visible = !calm;
     this.uniforms.lamp.value.copy(lamp);
     const geo = this.mesh.geometry;
-    geo.instanceCount = Math.min(geo.attributes.drop.count, detail ? 5400 : 960);
+    geo.instanceCount = Math.min(geo.attributes.drop.count, detail ? 6800 : 960);
     this.delta.subVectors(eye, this.previous);
     if (!this.reduced && dt > 0 && this.delta.lengthSq() < 144)
       this.velocity.lerp(this.delta.divideScalar(dt).clampLength(0, 68), 1 - Math.exp(-13 * dt));
