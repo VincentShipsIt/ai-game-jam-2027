@@ -29,11 +29,12 @@ export function tide(fog: Color, inside = false) {
       eyeAt: { value: new Vector3() },
       fog: { value: fog },
       image: { value: target.texture },
+      liveReflection: { value: true },
       mirror: { value: projection },
     },
     vertexShader: `varying vec3 p; varying vec4 reflected; uniform mat4 mirror;
     void main(){ vec4 w=modelMatrix*vec4(position,1.);p=w.xyz; reflected=mirror*w;gl_Position=projectionMatrix*viewMatrix*w; }`,
-    fragmentShader: `varying vec3 p; varying vec4 reflected; uniform sampler2D image;uniform vec3 fog,eyeAt;uniform float time;
+    fragmentShader: `varying vec3 p; varying vec4 reflected; uniform sampler2D image;uniform vec3 fog,eyeAt;uniform float time;uniform bool liveReflection;
     ${noise}
     void main(){
       vec3 ray=p-eyeAt;
@@ -44,8 +45,11 @@ export function tide(fog: Color, inside = false) {
       float r=n(q*2.+time*vec2(-.28,.6))-.5;
       float chop=h(floor(vec2(q.x*2.,q.y*4.)+wave*1.5))-.5;
       float slope=(wave*.5+r*.34+chop*.24)/(1.+d*.012);
-      vec2 uv=reflected.xy/reflected.w*.5+.5+vec2(r*.025,slope*.19);
-      vec3 reflection=texture2D(image,clamp(uv,.002,.998)).rgb;
+      vec3 reflection=fog*(.54+.34*n(q*.09+wave*.18));
+      if(liveReflection){
+        vec2 uv=reflected.xy/reflected.w*.5+.5+vec2(r*.025,slope*.19);
+        reflection=texture2D(image,clamp(uv,.002,.998)).rgb;
+      }
       float shine=pow(1.-clamp(-ray.y/d,0.,1.),2.);
       vec3 bed=vec3(.029,.049,.063)*(.5+n(q*.19));
       vec3 c=mix(bed,reflection,clamp(.24+.54*shine+slope*.5,.1,.9));
@@ -63,6 +67,11 @@ export function tide(fog: Color, inside = false) {
     mesh.renderOrder = -100;
     mesh.onBeforeRender = (renderer, scene, camera) => {
       if (camera === mirror) return;
+      // Both views set the sun's shadow flag from Quality immediately before drawing.
+      // In light mode keep the ripples and glints without drawing a second scene.
+      const live = scene.children.some((light) => "isLight" in light && light.castShadow);
+      material.uniforms.liveReflection.value = live;
+      if (!live) return;
       for (const light of scene.children) if ("isLight" in light) light.layers.enable(1);
       mirror.projectionMatrix.copy(camera.projectionMatrix);
       mirror.matrixAutoUpdate = false;
