@@ -9,7 +9,7 @@ Made by Vincent for Asmongold's AI Game Jam 2027. All work on this game started 
 | Claude (Opus 5.6)                        | Design, code, sound code, tests, documentation |
 | GPT-6.3 Astra and Codex image generation | Concept art in `concept/`                      |
 
-GPT-6.3 Astra in Codex also wrote the procedural giant and hunter models, armour damage, waterfalls, company figures and character animation.
+GPT-6.3 Astra in Codex also wrote the procedural giant and hunter models, armour damage, waterfalls, company figures and character animation. It also built the climbable coastal slopes, tidal reflections, spray, interior landscapes, shell defenders, guardian, buds and beating heart.
 
 ## Reused, general-purpose
 

@@ -1,8 +1,9 @@
 import { DoubleSide, Group, type Material, MeshBasicMaterial } from "three";
 import { random } from "../../sim/boxes";
 import type { Plate } from "../../sim/giant";
-import { coastRadius } from "./coast";
-import { type Point, Sculpt } from "./sculpt";
+import { glow } from "../shapes";
+import { coastRadius, halo } from "./coast";
+import { type Point, Sculpt, tau } from "./sculpt";
 
 const brass = "#ffd07a",
   edge = "#ffe3a2",
@@ -31,7 +32,7 @@ export function armour(p: Plate, metal: Material) {
         const r = coastRadius(angle, 6) * (width + offset);
         return [r * Math.sin(angle), y, r * Math.cos(angle)];
       }
-      const z = depth + offset - 0.94 * x * x;
+      const z = depth + offset - (shoulder ? 2.5 : 0.94) * x * x + (shoulder ? 1.7 : 0);
       return shoulder ? [(p.side ? 1 : -1) * z, y, x * width] : [x * width, y, z];
     }
     for (let k = 0; k < count; k++) {
@@ -63,11 +64,11 @@ export function armour(p: Plate, metal: Material) {
         [1, -0.95, bronze],
       ];
       shell.grid(
-        32,
+        24,
         profile.length - 1,
         (u, _v, i, j) => {
           const [v, z, color] = profile[j];
-          const rim = !leg && (i === 0 || i === 32);
+          const rim = !leg && (i === 0 || i === 24);
           const paint = color === patina;
           const stain = 0.94 + 0.2 * Math.sin(i * 0.68 + j * 0.52) + rand() * 0.29;
           return [
@@ -88,9 +89,9 @@ export function armour(p: Plate, metal: Material) {
           const side = p.side ? 1 : -1;
           return [
             [
-              x - side * u * 7.9,
-              y + lip * (1.9 - 2.8 * v),
-              front - 0.88 * Math.min(1, u * 4) + z * u,
+              x - side * u * 12.8,
+              y + lip * (2.6 - 1.1 * v) - 1.8 * u ** 4,
+              front + lip * (1.85 - 0.9 * v) - 4.7 * u ** 5 + z * u,
             ],
             color,
             0.88 + rand() * 0.36,
@@ -140,6 +141,55 @@ export function armour(p: Plate, metal: Material) {
       const width = 0.95 - (v - 0.5) ** 2 * 0.67 + 0.033 * Math.sin(v * 18);
       return at(x * width, h.y * (2 * v - 1) * lip, (leg ? -0.44 : shoulder ? -0.48 : -0.85) + z);
     }
+    if (p.kind === "chest") {
+      // A throat of concentric folds narrows into a distant, backlit slit.
+      const throat = (u: number, v: number, raise = 0): Point => {
+        const a = tau * u + 0.5 * v + 0.047 * Math.sin(7 * u * tau + v * 8);
+        const r =
+          (1 - 0.93 * v) * (0.96 + 0.035 * Math.sin(a * 7 + v * 11) + 0.04 * Math.sin(v * 31)) +
+          raise;
+        return [
+          Math.sin(a) * 10.7 * r,
+          Math.cos(a) * 8.35 * r,
+          0.7 - 8 * v + 0.34 * Math.sin(32 * v + 2 * Math.sin(a * 3)),
+        ];
+      };
+      scar.grid(72, 40, (u, v) => {
+        const glow = Math.sin(30 * v + u * 5);
+        return [
+          throat(u, v),
+          v > 0.96
+            ? "#fff1ad"
+            : v > 0.86
+              ? "#ffb039"
+              : glow > 0.47
+                ? "#b26443"
+                : glow > -0.3
+                  ? "#833945"
+                  : "#462a37",
+          0.6 + rand() * 0.44 + 0.72 * v * v,
+        ];
+      });
+      for (let i = 0; i < 36; i++) {
+        const angle = i / 36,
+          length = 0.53 + rand() * 0.47;
+        for (const [w, c] of [
+          [0.011, "#ff8624"],
+          [0.004, "#fff4af"],
+        ] as const) {
+          scar.grid(1, 28, (u, v) => [
+            throat(
+              angle + 0.028 * Math.sin(v * 6 + i) + 0.12 * v + (u - 0.5) * w * (1 - v),
+              v * length,
+              -0.024 + w,
+            ),
+            c,
+          ]);
+        }
+      }
+      scar.oval("#fff6c1", [0, 0, -7.2], 1.1, 1.1, 0.6);
+      continue;
+    }
     scar.grid(24, 12, (u, v) => {
       const x = u * 2 - 1;
       const rim = Math.max(Math.abs(x), Math.abs(v * 2 - 1));
@@ -149,16 +199,6 @@ export function armour(p: Plate, metal: Material) {
         0.7 + rand() * 0.7,
       ];
     });
-    if (p.kind === "chest") {
-      scar.grid(12, 12, (u, v) => {
-        const x = (u - 0.5) * Math.sin(Math.PI * v) * 0.79;
-        return [
-          wound(x, v, 0.026),
-          Math.abs(u - 0.5) < 0.2 ? "#ffe193" : "#ef8c20",
-          Math.sin(Math.PI * v) * Math.sin(Math.PI * u),
-        ];
-      });
-    }
     for (let i = 0; i < 13; i++) {
       const phase = rand() * 6;
       const y = rand() * 0.62 + 0.03;
@@ -187,6 +227,15 @@ export function armour(p: Plate, metal: Material) {
   const cracks = splits.mesh(ember),
     wound = scar.mesh(ember);
   cracks.castShadow = wound.castShadow = false;
-  group.add(shell.mesh(metal), cracks);
+  if (p.kind === "chest") {
+    const light = halo(glow(), 17, "#ff931c");
+    light.position.z = 0.83;
+    light.material.opacity = 0.28;
+    wound.add(light);
+  }
+  const plate = shell.mesh(metal);
+  // The supporting stone already casts the shadow of each limb.
+  plate.castShadow = false;
+  group.add(plate, cracks);
   return { group, cracks, wound };
 }
