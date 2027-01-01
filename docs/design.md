@@ -51,6 +51,18 @@ Built on January 1, 2027, on the body of the first giant.
 - An arm without its shoulder plate cannot carry the giant back up: the next time that hand comes down, the giant falls and its chest plate gives. This makes the horn a second way to bring it down, beside the legs.
 - Blows to its head leave it deaf for six seconds.
 
+### How Keelpicker fights
+
+Built on January 1, 2027, in plain shapes. Playing it changed the plan in a few places, marked below.
+
+- It walks on two claws and drags the wheel behind it. Every few strides it digs both claws in and heaves backwards twice. The front of the wheel comes up and away from you, so a cable held there tears by itself. Hooked while it only walks, a plate tears far slower.
+- Two plates gone and the wheel falls over. Then the plate over the hub gives. The hub is the wound and the way in. _Changed: the plan had no place for the wound. The hub stays still while the wheel turns, so you can always find it._
+- After each torn plate it curls up and rolls at whoever tore it. The lane lies gold on the sand and follows you, then turns white when it can no longer turn. That is the moment to run to the side.
+- _Changed: it also rolls by itself now and then, always closer to the town._ Without that, waiting was safe. The roll after a torn plate can go anywhere, so you can lead it back out to sea.
+- Piers stand in its way. It stops to eat one and wears the wood as a new plate, or mends a torn one. A roll you lead over a pier crushes it, and then there is nothing to eat.
+- Your cable on one side of the wheel and three of the company's on the other jam it while it braces, and it falls without losing a plate. Hook a plate and call the company, or come with a friend: a person counts as three. _Changed from any two hooks: the company always has a few cables on it, so the wheel jammed by accident._
+- _Changed: nobody rides a rolling wheel._ Whoever still hangs on after it has shaken itself once is thrown off by a roll.
+
 ## Rules of a hunt
 
 1. The giant walks toward the town. If it arrives, the hunt is lost.
@@ -79,7 +91,7 @@ Every fighter is the same kind of object with a slot for whoever controls it: a 
 
 ## From map to map
 
-Direction given on January 1, 2027. Built for one person and for people online, with the first two giants. The giant now on map two is from before the three giants were chosen and makes way for Keelpicker. Hushbill and the ending are still to be built.
+Direction given on January 1, 2027. Built for one person and for people online, with the first two giants. Keelpicker walks on map two in plain shapes. Hushbill and the ending are still to be built.
 
 1. A giant walks toward the town. The big fight is an event for everyone: online, people hunt it together; alone, the computer fills the company.
 2. It falls, and its body stays on the map. Take the heart and the body is dead. Spare it and the giant lies down alive and lets people in: the same dungeons and portal, less bronze, and it may help in the last battle.

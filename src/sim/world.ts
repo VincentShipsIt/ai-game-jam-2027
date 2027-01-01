@@ -3,7 +3,7 @@ import { type Box, type Face, faceNormal, nearestFace, random, rayBox } from "./
 import type { Colossus } from "./colossus";
 import { Fighter, type Input, idle } from "./fighter";
 import { Giant, type Plate } from "./giant";
-import { Serpent } from "./serpent";
+import { Keelpicker } from "./keelpicker";
 import { NO_PERKS, type Perks } from "./town";
 import { T } from "./tuning";
 
@@ -20,6 +20,7 @@ export type WorldEvent =
   | { type: "hook"; at: Vector3; plate: boolean }
   | { type: "miss" }
   | { type: "rip"; plate: Plate; at: Vector3 }
+  | { type: "mend"; plate: Plate }
   | { type: "snap"; who: number }
   | { type: "hurt"; who: number; damage: number }
   | { type: "fell"; who: number; at: Vector3 }
@@ -82,14 +83,14 @@ export class World {
   portalOpen = false;
   private readonly side: number;
 
-  /** `map` picks the giant: 0 walks on two legs, 1 crawls on three coils. */
+  /** `map` picks the giant: 0 is Breakpalm, 1 is Keelpicker. */
   constructor(
     seed = 1,
     readonly map = 0,
     size: number = T.company.size,
   ) {
     this.side = seed % 2 ? 1 : -1;
-    this.giant = map === 1 ? new Serpent() : new Giant();
+    this.giant = map === 1 ? new Keelpicker() : new Giant();
     this.rand = random(seed);
     for (let i = 0; i < size; i++) {
       const f = new Fighter(i);
@@ -269,9 +270,12 @@ export class World {
       else if (f.driver === "person") this.stepPerson(f, this.inputs.get(f.id) ?? idle(), dt);
       else this.stepComputer(f, dt);
     }
+    if (this.giant.spills)
+      for (const f of this.fighters) if (f.driver === "person" && f.onGiant) this.throwOff(f, 15);
     this.sweepHits();
     this.listen(dt);
     this.remind();
+    this.giant.feel(this.fighters, this.callLeft > 0);
     this.decide(dt);
     if (this.giant.mood === "arrived") this.finish("lost", "town");
   }
@@ -286,6 +290,7 @@ export class World {
     for (const e of this.giant.events) {
       if (e.type === "roar") this.events.push({ type: "roar" });
       else if (e.type === "fall") this.events.push({ type: "knees" });
+      else if (e.type === "mend") this.events.push(e);
       else {
         const h = T.hit[e.kind];
         this.events.push({ type: "impact", at: e.at, size: h.ring });
@@ -335,8 +340,8 @@ export class World {
     if (b.length() < 22 || hand.pos.y > 12) return;
     for (const f of this.fighters)
       if (f.alive && f.pos.y < 9 && !f.safe && !f.onGiant && f.sinceHurt > 0.8)
-        if (flat(f.pos, hand.pos) < T.hit.sweep.radius)
-          this.hurt(f, T.hit.sweep.damage, hand.pos, 26);
+        if (flat(f.pos, hand.pos) < this.giant.sweep.radius)
+          this.hurt(f, this.giant.sweep.damage, hand.pos, 26);
   }
 
   private decide(dt: number) {
@@ -349,6 +354,7 @@ export class World {
       return;
     }
     if (!g.canAct) return;
+    if (g.answerRiders(people)) return;
     if (this.onBody > T.giant.patienceOnBody) {
       this.onBody = 0;
       g.setMood("shake");
@@ -666,22 +672,15 @@ export class World {
       )
         continue;
       if (this.giant.ramp(box) && f.driver === "person" && f.dodge <= 0) {
-        const axis = this.giant.topOf(box);
-        c.setComponent(axis, box.half.getComponent(axis));
-        this.attach(f, box, c, { axis, sign: 1 });
+        c.y = box.half.y;
+        this.attach(f, box, c, { axis: 1, sign: 1 });
         return;
       }
       // Out through the nearest side.
-      let [axis] = this.giant.sidesOf(box);
-      let out = Number.POSITIVE_INFINITY;
-      for (const i of this.giant.sidesOf(box)) {
-        const gap = box.half.getComponent(i) + 0.6 - Math.abs(c.getComponent(i));
-        if (gap >= out) continue;
-        axis = i;
-        out = gap;
-      }
-      const at = c.getComponent(axis);
-      c.setComponent(axis, at + Math.sign(at || 1) * out);
+      const x = box.half.x + 0.6 - Math.abs(c.x);
+      const z = box.half.z + 0.6 - Math.abs(c.z);
+      if (x < z) c.x += Math.sign(c.x || 1) * x;
+      else c.z += Math.sign(c.z || 1) * z;
       box.toWorld(c, b);
       f.pos.x = b.x;
       f.pos.z = b.z;

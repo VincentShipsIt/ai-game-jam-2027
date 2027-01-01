@@ -78,34 +78,63 @@ export const T = {
     patienceOnBody: 4.5,
     blind: 6,
   },
-  /** The second giant. It crawls by lifting one coil of its body after the other. */
-  serpent: {
-    /** Length of ground it gains with each coil, and how high the coil rises for it. */
-    stride: 8,
-    lift: 24,
-    rise: 2.1,
-    hold: 0.5,
-    fall: 0.35,
-    settle: 0.9,
-    /** A broken coil only drags along. */
-    drag: 1.7,
-    liftsBetweenAttacks: 2,
-    /** How far its head reaches from the front of its body. */
-    reach: 66,
-    /** Seconds its head stays stuck after a bite, and how much longer for each broken coil. */
-    stuck: 1,
-    stuckMore: 1.3,
-    pullFree: 2.6,
-    fallen: 8,
+  /** The second giant. It wears a wheel. */
+  keelpicker: {
+    radius: 45,
+    /** How far its wheel stands behind its body. */
+    behind: 46,
+    stride: 17,
+    reach: 1.1,
+    heave: 1.6,
+    settle: 0.5,
+    turnsBetweenAttacks: 4,
+    /** It digs in, then pulls twice. Each pull moves it back and turns the wheel further. */
+    warn: 2.2,
+    pull: 1.5,
+    breath: 0.8,
+    back: 4,
+    slip: 1.15,
+    /** How often it rolls although nobody tore anything. */
+    whim: 0.25,
+    /** How far such a roll may turn away from the town. */
+    ahead: 1,
+    /** It curls up, and stops following you shortly before it rolls. */
+    curl: 2.2,
+    fair: 0.55,
+    speed: 40,
+    far: 85,
+    edge: 95,
+    uncurl: 1.8,
+    hit: { radius: 17, damage: 60 },
+    /** Piers on its way to the town. It eats them, unless it rolled over them first. */
+    piers: [
+      [-26, -430],
+      [30, -310],
+      [-30, -190],
+      [26, -70],
+    ],
+    eat: 4.2,
+    /** This many cables from the other side, together with yours, jam the wheel. */
+    jam: 3,
+    fallen: 15,
+    rest: 9,
   },
-  plate: { leg: 150, shoulder: 90, chest: 260, guardian: 90, coil: 150, collar: 260 },
+  plate: {
+    leg: 150,
+    shoulder: 90,
+    chest: 260,
+    guardian: 90,
+    coil: 150,
+    collar: 260,
+    ring: 150,
+    hub: 320,
+  },
   hit: {
     step: { radius: 11, damage: 55, ring: 24, ringDamage: 12 },
     /** A hand that comes down while it walks. */
     knuckle: { radius: 9, damage: 20, ring: 15, ringDamage: 5 },
     stomp: { radius: 15, damage: 80, ring: 46, ringDamage: 28 },
     slam: { radius: 14, damage: 70, ring: 42, ringDamage: 26 },
-    coil: { radius: 15, damage: 60, ring: 36, ringDamage: 16 },
     sweep: { radius: 11, damage: 45 },
     ringSpeed: 30,
   },

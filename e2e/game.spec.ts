@@ -123,7 +123,7 @@ test("the second hunt can be played from its start to the body", async ({ page }
   const skip = (seconds: number) =>
     page.evaluate((s) => (window as unknown as { hunt: Hunt }).hunt.skip(s), seconds);
   await page.goto("/?bot&map=1&seed=1");
-  await expect(page.locator("#goal")).toHaveText("Break both bands on one coil");
+  await expect(page.locator("#goal")).toHaveText("Tear two ringed plates off the wheel");
   await skip(20);
   await picture(page, info, "second giant");
   await skip(900);
@@ -148,6 +148,10 @@ test("the mouse hooks the plate under the crosshair", async ({ page }) => {
   await expect(page.locator("#cross")).toHaveClass("plate", { timeout: 40_000 });
   await page.mouse.down({ button: "right" });
   await expect.poll(async () => (await state(page)).state, { timeout: 40_000 }).toBe("tether");
+  await expect(page.locator("#cable")).toBeVisible();
+  const bars = await page.locator("#cable").boundingBox();
+  const hint = await page.locator("#hint").boundingBox();
+  expect(bars!.y + bars!.height).toBeLessThan(hint!.y);
   await expect(page.locator("#cable")).toBeVisible();
   await page.mouse.up({ button: "right" });
   await expect.poll(async () => (await state(page)).state, { timeout: 40_000 }).not.toBe("tether");
