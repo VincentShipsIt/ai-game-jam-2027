@@ -1,0 +1,20 @@
+# Vercel bills every build, also one it cancels because nothing changed. So it builds nothing by
+# itself, and only a change of the website on main asks it to.
+name: Website
+on:
+  push:
+    branches: [main]
+    paths: [site/**]
+  workflow_dispatch:
+permissions: {}
+jobs:
+  website:
+    name: Put the website online
+    if: vars.SITE_ONLINE == 'yes' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: { name: Production, url: "https://goliathfalls.com" }
+    concurrency: { group: website, cancel-in-progress: false }
+    steps:
+      - run: curl -fsS -X POST "$HOOK" -o /dev/null
+        env: { HOOK: "${{ secrets.SITE_HOOK }}" }

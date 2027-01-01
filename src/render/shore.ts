@@ -2,15 +2,17 @@ import {
   BoxGeometry,
   CanvasTexture,
   ConeGeometry,
+  DataTexture,
   InstancedMesh,
+  LinearFilter,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
   Object3D,
   PlaneGeometry,
+  RedFormat,
   type Scene,
   type ShaderMaterial,
-  Vector2,
   Vector3,
   Vector4,
 } from "three";
@@ -23,6 +25,7 @@ import { shelf, wetSlate } from "./look/reef";
 import { Sculpt } from "./look/sculpt";
 import { spindrift } from "./look/spindrift";
 import { tide } from "./look/tide";
+import { whitecaps } from "./look/whitecaps";
 import { SKY } from "./shapes";
 import { breakLight, weather } from "./storm";
 
@@ -30,18 +33,24 @@ export { sky } from "./storm";
 /** Shallow water over dark rock, with ripples that catch the sky. */
 export function water(scene: Scene, detail = true, hunt = false) {
   const { material, pool } = tide(SKY);
+  const company = hunt
+    ? new DataTexture(new Uint8Array(256 * 512), 256, 512, RedFormat)
+    : new DataTexture(new Uint8Array([255]), 1, 1, RedFormat);
+  company.magFilter = company.minFilter = LinearFilter;
+  company.needsUpdate = true;
   Object.assign(material.uniforms, {
     grain: { value: weather },
     sun: { value: breakLight },
     rocks: { value: null },
     falls: { value: [new Vector3(0, -100, 0), new Vector3(0, -100, 0)] },
     wakes: { value: Array.from({ length: 5 }, () => new Vector4(0, 0, 0, 0)) },
-    shallows: { value: new Vector2(114, 725) },
+    company: { value: company },
+    warnings: { value: Array.from({ length: 8 }, () => new Vector4(0, 0, -1, 0)) },
     feet: { value: Array.from({ length: 4 }, () => new Vector4(0, 0, 0, 0)) },
     lamp: { value: new Vector3() },
     hunter: { value: new Vector4(0, 0, 0, 0) },
   });
-  const steps = detail ? 148 : 48;
+  const steps = detail ? (hunt ? 208 : 148) : 64;
   const mesh = new Mesh(new PlaneGeometry(2, 2, steps, steps).rotateX(-Math.PI / 2), material);
   mesh.frustumCulled = false;
   pool(mesh);
@@ -55,29 +64,44 @@ export function water(scene: Scene, detail = true, hunt = false) {
   return material;
 }
 
-/** The company spreads out after a hunt. Keep the larger offshore
- * displacement outside the fighters and the full reach of every warning. */
+/** Two metres per texel over the shore. Only damp crests at the boots of
+ * grounded fighters, leaving the full swell in the gaps between them. */
 export function shelter(sea: ShaderMaterial, world: World, dt: number) {
-  const edge: Vector2 = sea.uniforms.shallows.value;
-  let x = 114,
-    z = 725;
+  const company: DataTexture = sea.uniforms.company.value;
+  const pixels = company.image.data!;
+  pixels.fill(0);
   for (const f of world.fighters) {
-    x = Math.max(x, Math.abs(f.pos.x) + 12);
-    z = Math.max(z, 12 - f.pos.z);
+    if (!f.alive || f.pos.y > 4) continue;
+    const x = f.pos.x * 0.5 + 127.5,
+      y = f.pos.z * 0.5 + 399.5;
+    const grounded = Math.min(1, (4 - f.pos.y) * 0.4);
+    for (let j = Math.ceil(y - 5); j <= y + 5; j++) {
+      for (let i = Math.ceil(x - 5); i <= x + 5; i++) {
+        if (i < 0 || i >= 256 || j < 0 || j >= 512) continue;
+        const r2 = (i - x) ** 2 + (j - y) ** 2;
+        const mask = 255 * grounded * Math.min(1, (25 - r2) / 20);
+        const k = j * 256 + i;
+        if (mask > pixels[k]) pixels[k] = mask;
+      }
+    }
   }
-  for (const ring of world.rings) {
-    x = Math.max(x, Math.abs(ring.at.x) + ring.max + 12);
-    z = Math.max(z, ring.max + 12 - ring.at.z);
+  company.needsUpdate = true;
+  const warnings: Vector4[] = sea.uniforms.warnings.value;
+  // Keep the entire warning clear, then ease the swell back after it
+  // disappears. Stable slots survive other rings ending in the same frame.
+  for (const slot of warnings) {
+    slot.w += dt * 3;
+    if (slot.w >= 1) slot.z = -1;
   }
-  // Release the shoals gradually when a ring fades or a fighter respawns.
-  edge.set(Math.max(x, edge.x - dt * 9), Math.max(z, edge.y - dt * 9));
+  for (const ring of world.rings)
+    warnings[ring.id % warnings.length].set(ring.at.x, ring.at.z, ring.radius, 0);
 }
 
 export function shore(scene: Scene, sea?: ShaderMaterial, detail = !!sea) {
   const rand = random(11);
   const slate = new MeshStandardMaterial({ color: "#3a464c", flatShading: true, roughness: 0.9 });
   const outlets = headlands(scene, detail ? sea?.uniforms.time : undefined);
-  if (sea) scene.add(spindrift(sea, detail, outlets));
+  if (sea) scene.add(spindrift(sea, detail, outlets), whitecaps(sea, detail));
   // Paint the same footprints into a top-down foam mask. No extra scene render.
   const brush = detail ? foamMask() : null;
   if (brush && sea) sea.uniforms.rocks.value = new CanvasTexture(brush.canvas);

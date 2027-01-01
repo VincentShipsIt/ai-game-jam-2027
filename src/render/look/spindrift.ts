@@ -24,6 +24,8 @@ export function spindrift(sea: ShaderMaterial, detail: boolean, outlets: number[
   for (let side = 0; side < 2; side++) {
     for (let i = 0; i < 8; i++) banks.push((i - 3.5) * 5, 1 + rand() * 4, rand() * 8, 3 + side);
   }
+  // Small, fast streamers skim the surface in front of the distant banks.
+  for (let i = 0; i < (detail ? 78 : 19); i++) banks.push(rand(), rand(), rand(), 5);
   const geo = new InstancedBufferGeometry();
   const card = new PlaneGeometry(2, 2);
   geo.index = card.index;
@@ -50,7 +52,7 @@ export function spindrift(sea: ShaderMaterial, detail: boolean, outlets: number[
     varying vec4 mist;
     void main(){
       vec3 centre=bank.xyz;
-      if(bank.w>=3.) centre+=falls[int(bank.w)-3];
+      if(bank.w>=3.&&bank.w<5.) centre+=falls[int(bank.w)-3];
       float seed=fract(dot(bank.xyz,vec3(.183,.721,.417)));
       float roll=time*(.21+seed*.14)+seed*31.;
       float spray=step(2.,bank.w);
@@ -59,11 +61,18 @@ export function spindrift(sea: ShaderMaterial, detail: boolean, outlets: number[
       extent=mix(extent,vec2(22.,11.),spray)*(.71+.67*seed);
       centre.x+=sin(roll)*extent.x*.21;
       centre.y+=sin(roll*1.35)*extent.y*.14;
+      if(bank.w==5.){
+        vec2 drift=vec2(-7.,1.4)*time;
+        centre.xz=cameraPosition.xz+(fract(bank.xz+(drift-cameraPosition.xz)/64.)-.5)*64.;
+        centre.y=.46+bank.y*1.34+.42*sin(roll*5.);
+        extent=vec2(4.+seed*6.,.5+bank.y*1.1);
+      }
       vec3 towards=cameraPosition-centre;
       float d=length(towards);
       float light=max(0.,dot(-towards/max(d,.01),sun));
       float a=mix(.199,.089,rain)*smoothstep(19.,76.,d);
       a=mix(a,.26*smoothstep(12.,55.,d),spray);
+      if(bank.w==5.)a=.16*smoothstep(5.,14.,d)*(1.-smoothstep(21.,32.,d));
       mist=vec4(seed,rain,a,light*light);
       q=position.xy;
       vec3 right=normalize(vec3(towards.z,0.,-towards.x)+vec3(.0001));
@@ -89,7 +98,7 @@ export function spindrift(sea: ShaderMaterial, detail: boolean, outlets: number[
       float nearSea=1.-smoothstep(1.,16.,p.y);
       vec3 haze=mix(vec3(.21,.32,.45),vec3(.73,.82,.92),vapour+mist.w*.37);
       haze+=vec3(1.,.51,.13)*exp(-.27*distance(p,lamp));
-      float alpha=mist.z*mask*density*(.57+.59*nearSea)*smoothstep(-.3,1.7,p.y)*smoothstep(8.,26.,distance(p,cameraPosition));
+      float alpha=mist.z*mask*density*(.57+.59*nearSea)*smoothstep(-.3,.96,p.y)*smoothstep(5.,11.,distance(p,cameraPosition));
       gl_FragColor=vec4(haze,alpha);
       #include <colorspace_fragment>
     }`,
