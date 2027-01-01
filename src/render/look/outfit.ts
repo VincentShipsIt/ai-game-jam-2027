@@ -372,7 +372,7 @@ export function lantern(material: Material, map: Texture) {
   flame.material.color.multiplyScalar(3.2);
   const shine = halo(map, 0.41, "#ff921c");
   shine.position.set(0, -0.207, -0.096);
-  const light = new PointLight("#ffab41", 0.086, 1.7, 1.65);
+  const light = new PointLight("#ffab41", 0.46, 6, 1.15);
   light.position.set(0.03, -0.21, -0.105);
   lamp.add(cage.mesh(material), flame, shine, light);
   lamp.position.set(0.242, 0.081, -0.213);

@@ -10,6 +10,7 @@ import {
   MeshStandardMaterial,
   Object3D,
   PerspectiveCamera,
+  PointLight,
   RingGeometry,
   Scene,
   type ShaderMaterial,
@@ -53,6 +54,9 @@ export class View {
   private readonly sun = new DirectionalLight("#fff1df", 4.1);
   private readonly clouds = sky();
   private readonly rain = rain();
+  // A broad patch of reflected skylight below the fighter. Its reach stops
+  // inside the fight, so distant silhouettes keep their storm lighting.
+  private readonly bounce = new PointLight("#a3cdf8", 2.45, 86, 0.16);
   private readonly fill = new HemisphereLight("#c0d3ec", "#606d83", 1.24);
   private readonly giant: GiantLook | PlainLook;
   private readonly hunters: HunterLook;
@@ -81,7 +85,7 @@ export class View {
     s.background = SKY;
     s.fog = new FogExp2("#8399b2", 0.00152);
     this.rim.position.set(-1, 0.74, 0.24);
-    s.add(this.fill, this.rim, this.sun, this.sun.target);
+    s.add(this.fill, this.bounce, this.rim, this.sun, this.sun.target);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
     const cam = this.sun.shadow.camera;
@@ -222,6 +226,7 @@ export class View {
     this.sun.position.copy(TownLook.centre).addScaledVector(breakLight, 255);
     this.sun.castShadow = this.quality.shadows;
     this.clouds.material.uniforms.time.value = time;
+    this.bounce.intensity = 0;
     this.fill.intensity = 2;
     picture(this.renderer, this.quality).render(this.scene, lens, "outside");
   }
@@ -285,6 +290,8 @@ export class View {
     this.sun.target.position.copy(me.pos).lerp(world.giant.body, 0.35).setY(0);
     this.sun.position.copy(this.sun.target.position).addScaledVector(breakLight, 255);
     const calm = world.outcome === "calm";
+    this.bounce.intensity = calm ? 1.2 : 2.45;
+    this.bounce.position.copy(me.pos).setY(-5);
     this.fill.intensity = calm ? 2 : this.quality.hdr ? 1.24 : 1.72;
     this.clouds.material.uniforms.time.value = time;
     this.clouds.material.uniforms.calm.value = calm ? 1 : 0;
