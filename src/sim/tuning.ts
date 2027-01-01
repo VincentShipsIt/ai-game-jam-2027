@@ -66,6 +66,10 @@ export const T = {
     swing: 2.0,
     settle: 1.5,
     lift: 11,
+    /** A hand reaches forward while the opposite foot steps, and comes down a little earlier. */
+    handSwing: 1.6,
+    handLift: 12,
+    handAhead: 21,
     stepsBetweenAttacks: 2,
     kneel: 17,
     rest: 9,
@@ -133,6 +137,8 @@ export const T = {
   },
   hit: {
     step: { radius: 11, damage: 55, ring: 24, ringDamage: 12 },
+    /** A hand that comes down while it walks. */
+    knuckle: { radius: 9, damage: 20, ring: 15, ringDamage: 5 },
     stomp: { radius: 15, damage: 80, ring: 46, ringDamage: 28 },
     slam: { radius: 14, damage: 70, ring: 42, ringDamage: 26 },
     coil: { radius: 15, damage: 60, ring: 36, ringDamage: 16 },

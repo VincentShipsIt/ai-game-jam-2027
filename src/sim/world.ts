@@ -300,7 +300,7 @@ export class World {
         for (const f of this.fighters)
           if (f.alive && f.pos.y < 3 && !f.safe && flat(f.pos, e.at) < h.radius)
             this.hurt(f, h.damage, e.at, 24);
-        if (e.kind !== "slam") this.jolt(e.at);
+        if (e.kind !== "slam" && e.kind !== "knuckle") this.jolt(e.at);
       }
     }
   }
