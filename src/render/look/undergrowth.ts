@@ -1,5 +1,6 @@
 import {
   CanvasTexture,
+  CatmullRomCurve3,
   DoubleSide,
   InstancedMesh,
   type Matrix4,
@@ -8,7 +9,7 @@ import {
   Object3D,
   type Scene,
   SRGBColorSpace,
-  type Vector3,
+  Vector3,
 } from "three";
 import { random } from "../../sim/boxes";
 import { paint, Sculpt, tau } from "./sculpt";
@@ -137,19 +138,25 @@ function entrance(crown: Sculpt) {
   const s = new Sculpt(),
     rand = random(77);
   type Knot = [number, number, number, number];
-  function branch(path: Knot[]) {
+  function branch(knots: Knot[]) {
+    const curve = new CatmullRomCurve3(knots.map(([x, y, z]) => new Vector3(x, y, z)));
+    const path: Knot[] = curve.getPoints((knots.length - 1) * 4).map(({ x, y, z }, j) => {
+      const i = Math.floor(j / 4);
+      const r = knots[i][3];
+      return [x, y, z, r + (((knots[i + 1]?.[3] ?? 0) - r) * (j % 4)) / 4];
+    });
     s.sweep("#392b2b", path, 9);
     // Ridges twist around the trunk. Catch the overhead light on the upper bark.
     for (let i = 0; i < 7; i++) {
       s.sweep(
-        i === 0 ? "#da9260" : i % 2 ? "#312d33" : "#745041",
+        i === 0 ? "#c78252" : i % 2 ? "#312d33" : "#745041",
         path.map(([x, y, z, r], j) => {
-          const a = (i * tau) / 7 + 0.36 * Math.sin(j * 1.72 + i);
+          const a = (i * tau) / 7 + 0.45 * Math.sin(j * 0.66 + i);
           return [
             x,
             y + 0.91 * r * Math.cos(a),
             z + 0.94 * r * Math.sin(a),
-            r * (0.09 + 0.13 * rand()),
+            r * (0.054 + 0.11 * rand()),
           ];
         }),
         4,
@@ -203,7 +210,7 @@ function entrance(crown: Sculpt) {
       crown.grid(2, 2, (u, v) => [
         [x + dx + (u - 0.5) * size, h + (v - 0.5) * size * 0.63, z + dz + (u - 0.5) * dz],
         v === 1 ? "#ffdb97" : v === 0.5 ? "#b6b989" : "#525a5a",
-        v === 1 ? 2.7 : 1.28,
+        v === 1 ? 1.65 : 1.12,
       ]);
     }
   }

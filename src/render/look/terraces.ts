@@ -3,11 +3,40 @@ import { paint, Sculpt, tau } from "./sculpt";
 import { noise } from "./tide";
 import type { Garden } from "./undergrowth";
 
+// Nearest two grains of salt determine the cracks. Only the dry tops run this part.
+const paving = `
+  vec2 cell = stoneAt.xz*vec2(.51,.68)+vec2(stain*.184,canopy*.72+n(stoneAt.xz*1.8)*.081);
+  vec2 id=floor(cell);
+  float nearD=8.,nextD=8.,tone=0.;
+  for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){
+    vec2 k=id+vec2(i,j);
+    vec2 delta=k+.18+.64*vec2(h(k),h(k+51.))-cell;
+    float d=dot(delta,delta);
+    nextD=min(nextD,max(nearD,d));
+    if(d<nearD){tone=h(k-18.);nearD=d;}
+  }
+  float seam=nextD-nearD;
+  float split=smoothstep(.003,.051,seam);
+  vec3 slate=mix(vec3(.056,.067,.089),vec3(.203,.208,.229),tone*.65+.37*stain);
+  slate*=.28+.72*split;
+  slate+=vec3(.142,.11,.09)*split*(1.-smoothstep(.057,.12,seam));
+  float lichen=smoothstep(1.02,1.31,canopy+.36*stain+.15*(1.-split)+.15*grit);
+  slate=mix(slate,vec3(.113,.149,.032)*(.22+grit*1.25)*stain,lichen);
+  float hollow=n(stoneAt.xz*.35+stain*.11)*.53+canopy*.47;
+  puddle=1.-smoothstep(.306,.329,hollow);
+  vec3 sight=normalize(stoneAt-cameraPosition);
+  float glimmer=pow(max(0.,dot(sight,normalize(vec3(.55,-.34,-.78)))),14.);
+  vec3 wet=mix(vec3(.048,.077,.12),vec3(.85,.392,.216),glimmer*(.38+grit));
+  diffuseColor.rgb=mix(slate,wet,puddle)*(.58+.76*grit);
+`;
+
 /** Project the same broken brush strokes across the rock and down its flutes. */
-export function rock(s: Sculpt) {
+export function rock(s: Sculpt, dryTop?: number) {
   const finish = paint().clone();
+  finish.customProgramCacheKey = () => (dryTop === undefined ? "country" : "paving");
   // Broad wet stains cut across faces. The light pools on the upper edge of the moss.
   finish.onBeforeCompile = (shader) => {
+    if (dryTop !== undefined) shader.uniforms.dryTop = { value: dryTop };
     shader.vertexShader =
       "varying vec3 stoneAt;\n" +
       shader.vertexShader.replace(
@@ -15,22 +44,36 @@ export function rock(s: Sculpt) {
         "#include <begin_vertex>\n stoneAt=position;",
       );
     shader.fragmentShader =
-      "varying vec3 stoneAt;\n" +
+      "varying vec3 stoneAt; uniform float dryTop;\n" +
       noise +
       "\n" +
-      shader.fragmentShader.replace(
-        "#include <color_fragment>",
-        `
+      shader.fragmentShader
+        .replace(
+          "#include <color_fragment>",
+          `
       #include <color_fragment>
       vec2 grain=stoneAt.xz+stoneAt.y*vec2(.26,.41);
       float stain=n(grain*.48)+.62*n(grain*1.7)+.39*n(grain*5.);
-      float canopy=n(grain*.14);
-      diffuseColor.rgb*=.41+.38*stain+.46*canopy;
+      float canopy=n(grain*.18);
+      float grit=.63*n(grain*12.)+.37*n(grain*32.);
+      float puddle=0.;
+      diffuseColor.rgb*=(.22+.43*stain+.48*canopy)*(.52+.92*grit);
       float moss=smoothstep(.78,1.17,stain)*smoothstep(.0,.04,diffuseColor.g-diffuseColor.r*.9)*smoothstep(.0,.032,diffuseColor.g-diffuseColor.b);
-      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.101,.143,.048)*stain,moss*.58);
-      diffuseColor.rgb+=vec3(.17,.124,.038)*smoothstep(1.19,1.62,stain)*moss;
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.078,.132,.029)*stain*(.3+grit),moss*.69);
+      diffuseColor.rgb+=vec3(.17,.124,.038)*smoothstep(1.29,1.78,stain*.83+grit*.64)*moss;
+      ${dryTop === undefined ? "" : `if(abs(stoneAt.y-dryTop)<.018){${paving}}`}
+      // Slanting pools of sunlight cross the ribs, banks and broken stones.
+      float windowLight=n((stoneAt.xz+stoneAt.y*vec2(.61,.26))*.115);
+      diffuseColor.rgb*=mix(vec3(.33,.48,.68),vec3(1.35,1.19,1.04),smoothstep(.22,.77,windowLight));
     `,
-      );
+        )
+        .replace(
+          "#include <roughnessmap_fragment>",
+          `
+        #include <roughnessmap_fragment>
+        roughnessFactor=mix(roughnessFactor,.115,puddle);
+    `,
+        );
   };
   const m = s.mesh(finish);
   const { position: p, uv } = m.geometry.attributes;
@@ -61,7 +104,9 @@ function stone(
     return [
       [
         x + dx + dz * tilt,
-        y + h * [-1, -0.28, -0.057, 0, 0.048][j] + (j === 4 ? 0 : 0.016 * cuts[i % 9]),
+        y +
+          h * [-1, -0.28, -0.057, 0, 0.048][j] +
+          (j === 4 ? 0 : (moss ? 0.07 : 0.022) * cuts[i % 9]),
         z + dz,
       ],
       (moss
@@ -70,6 +115,23 @@ function stone(
       0.66 + 0.48 * rand(),
     ];
   });
+  // A ragged fringe of shoots breaks up the bevel of each cushion.
+  if (moss && r < 1.6) {
+    for (let i = 0; i < 9; i++) {
+      const angle = Math.sin(x * 5 + z * 4) + i * 0.61;
+      const dx = Math.cos(angle) * r * 0.62,
+        dz = Math.sin(angle) * d * 0.62;
+      const height = 0.07 + 0.14 * Math.cos(i * 13.8 + x) ** 2;
+      s.grid(1, 1, (u, v) => [
+        [
+          x + dx + dz * tilt + (u - 0.5) * 0.11 * (1 - v) + v * 0.06,
+          y + 0.013 + v * height,
+          z + dz + (u - 0.5) * 0.08 * (1 - v) - v * 0.08,
+        ],
+        v ? "#a8a247" : "#485527",
+      ]);
+    }
+  }
 }
 
 /** Erode the wall below the lip. The walkable top still goes all the way to each corner. */
@@ -147,6 +209,20 @@ export function island(f: Floor, rand: () => number, garden: Garden, hall: Insid
           garden.fern(bx + rx * 0.74, floor + 0.052, bz + rz * 0.74, 0.82, rand() * tau);
       }
     }
+    if (!step && !f.wet && i % 3 === 0) {
+      const bx = f.x + x,
+        bz = f.z + z;
+      s.sweep(
+        moss ? "#394432" : "#4d4750",
+        [
+          [bx - rx, base, bz - rz, 0.5],
+          [bx + rx * 0.48, f.top - 3 - b, bz + rz * 0.48, 0.6 + b],
+          [bx + rx * 0.35, f.top - 0.78, bz + rz * 0.35, 0.43 + b * 0.48],
+          [bx - rx * 0.17, f.top + 0.14 * b, bz - rz * 0.17, 0.08],
+        ],
+        6,
+      );
+    }
     if (!step && moss && i % 2) {
       const bx = f.x + x,
         bz = f.z + z;
@@ -169,10 +245,10 @@ export function island(f: Floor, rand: () => number, garden: Garden, hall: Insid
       s,
       rand,
       px,
-      f.top + 0.013 + b ** 2 * 0.19,
+      f.top + 0.013 + b ** 2 * (step ? 0.19 : 0.36),
       pz,
-      0.49 + b * 0.39,
-      0.45 + b * 0.45,
+      0.53 + b * 0.52,
+      0.49 + b * 0.5,
       0.5 + b * 0.39,
       moss,
     );
@@ -193,8 +269,53 @@ export function island(f: Floor, rand: () => number, garden: Garden, hall: Insid
       );
     }
   }
+  if (!f.wet) {
+    // Wind roots in from the rim. Keep every ridge below the warning rings.
+    for (const side of [-1, 1]) {
+      for (let j = 0; j < Math.ceil(f.hz / 3); j++) {
+        const z = f.z + (rand() - 0.5) * 1.48 * f.hz;
+        const length = Math.min(f.hx * 0.68, 2 + rand() * 5);
+        for (let branch = 0; branch < 3; branch++) {
+          const path: [number, number, number, number][] = [];
+          for (let k = 0; k <= 9; k++) {
+            const t = k / 9;
+            path.push([
+              f.x + side * (f.hx - 0.18 - length * t),
+              f.top + 0.024 + 0.033 * Math.sin(k * 2),
+              z + (Math.sin(k * 1.6 + j) * 0.31 + (branch - 1) * 1.8 * t) * t,
+              0.128 * (1 - t) * (branch ? 0.54 : 1),
+            ]);
+          }
+          s.sweep(branch ? "#594137" : "#413337", path, 5);
+        }
+      }
+    }
+    if (!step) {
+      // These small pines cling to the cliff face, outside the approach down the centre.
+      for (const side of [-1, 1]) {
+        for (const [offset, height] of [
+          [0.82, 5.6],
+          [0.64, 3.8],
+        ]) {
+          const x = f.x + side * f.hx * offset,
+            z = f.z + f.hz;
+          const root = f.top - 1.6;
+          s.sweep(
+            "#464238",
+            [
+              [x, root - 4, z - 0.47, 0.71],
+              [x, root - 1, z + 0.61, 0.69],
+              [x, root, z + 0.78, 0.38],
+            ],
+            7,
+          );
+          garden.pine(x, root, z + 0.78, height * (side < 0 ? 1 : 0.78), side < 0 ? Math.PI : 0);
+        }
+      }
+    }
+  }
   // An unbroken shallow pool between stones. No stones lead across a zip.
-  if (f.hx >= 12) {
+  if (f.wet && f.hx >= 12) {
     for (let z = f.hz - 1.6; z > 1.3 - f.hz; z -= 1.46 + rand() * 0.49) {
       const x = Math.sin((z + f.z) * 0.185) * 3.35 + rand() * 0.49;
       if (f.round && z < 6) break;
@@ -213,7 +334,7 @@ export function island(f: Floor, rand: () => number, garden: Garden, hall: Insid
         );
     }
   }
-  const scatter = f.wet ? Math.floor(f.hx * 2) : Math.ceil(f.hx * f.hz * 0.29);
+  const scatter = f.wet ? Math.floor(f.hx * 2) : Math.ceil(f.hx * f.hz * 0.082);
   for (let i = 0; i < scatter; i++) {
     const x = (rand() - 0.5) * 2 * (f.hx - 1.4),
       z = (rand() - 0.5) * 2 * (f.hz - 1.4);
@@ -255,7 +376,7 @@ export function island(f: Floor, rand: () => number, garden: Garden, hall: Insid
         garden.fern(x, 0.2, z, 0.48 + rand() * 1.08, rand() * tau);
       }
   }
-  return rock(s);
+  return rock(s, f.wet ? undefined : f.top);
 }
 
 /** Vary the shelf profile continuously along the gorge. Plant trees and waterfalls at its crests. */

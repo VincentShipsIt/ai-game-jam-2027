@@ -94,9 +94,10 @@ export function country(scene: Scene, hall: Inside, living: boolean, tideAt?: ()
     // Overflow at the exposed lip of a high, dry terrace. Leave its centre clear for the zip.
     if (!f.wet && f.hx > 12) {
       for (const [x, width] of [
-        [-0.73, 0.19],
-        [-0.57, 0.053],
-        [0.46, 0.14],
+        [-0.53, 0.21],
+        [-0.31, 0.058],
+        [0.33, 0.2],
+        [0.87, 0.082],
       ]) {
         falls.grid(6, 9, (u, v) => [
           [
