@@ -1,5 +1,9 @@
+import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { serveTowns } from "../server/town";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { copyTowns, serveTowns, unreadable } from "../server/town";
 import type { Town } from "../src/sim/town";
 
 let clock = 0;
@@ -224,4 +228,40 @@ test("the server works out what a better hook costs", async () => {
   expect(town.gear.weapons[0].hook.barbs).toBe(1);
   // 360 from the hunt, 60 for the forge, 30 for the barbs.
   expect(town.goods.bronze).toBe(270);
+});
+
+test("a copy made while the server runs opens the same town on an empty server", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "backup-"));
+  const open = (data: string) => serveTowns({ data, now: () => clock });
+  try {
+    server.stop();
+    server = open(join(folder, "live"));
+    const { key } = await post("new");
+    await post("hunter", key, { name: "Ren", dye: "moss" });
+    const copy = Bun.gunzipSync(await copyTowns(join(folder, "live")));
+    await post("hunter", key, { name: "Later", dye: "moss" });
+    await Bun.write(join(folder, "restored"), copy);
+    server.stop();
+    server = open(join(folder, "restored"));
+    expect((await post("town", key)).town.hunter?.name).toBe("Ren");
+  } finally {
+    rmSync(folder, { recursive: true });
+  }
+});
+
+test("a version finds the towns it cannot read before it goes online", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "check-"));
+  const data = join(folder, "towns");
+  try {
+    server.stop();
+    server = serveTowns({ data });
+    await post("new");
+    expect(unreadable(data)).toBe(0);
+    const db = new Database(data);
+    db.run("INSERT INTO towns (secret, state, seen) VALUES ('x', '{}', 0)");
+    db.close();
+    expect(unreadable(data)).toBe(1);
+  } finally {
+    rmSync(folder, { recursive: true });
+  }
 });

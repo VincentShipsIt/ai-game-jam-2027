@@ -1,6 +1,8 @@
 import { Database } from "bun:sqlite";
 import { createHash, randomBytes } from "node:crypto";
-import { resolve, sep } from "node:path";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve, sep } from "node:path";
 import { PARTS, type PartId } from "../src/sim/gear";
 import { GOODS, type Goods } from "../src/sim/goods";
 import { openIfFull } from "../src/sim/round";
@@ -113,7 +115,7 @@ export function serveTowns({ data, dist, port = 0, proxy = false, now = Date.now
   const pitch = db.query<{ id: number }, [number, string]>(
     "INSERT INTO camps (map, given) VALUES (?, ?) RETURNING id",
   );
-  const join = db.query("INSERT OR REPLACE INTO gatherers (town, camp) VALUES (?, ?)");
+  const enter = db.query("INSERT OR REPLACE INTO gatherers (town, camp) VALUES (?, ?)");
   const leave = db.query("DELETE FROM gatherers WHERE town = ?");
   const fill = db.query("UPDATE camps SET given = ?, open = ? WHERE id = ?");
   const others = db.query<{ state: string }, [number, number, number]>(
@@ -141,7 +143,7 @@ export function serveTowns({ data, dist, port = 0, proxy = false, now = Date.now
     if (!camp) {
       const { map, given } = town.round;
       const spot = room.get(t - GONE, map, CAMP_SIZE) ?? pitch.get(map, JSON.stringify(given))!;
-      join.run(id, spot.id);
+      enter.run(id, spot.id);
       camp = campOf.get(id)!;
     }
     const mates = others.all(camp.id, id, t - GONE);
@@ -298,8 +300,38 @@ export function serveTowns({ data, dist, port = 0, proxy = false, now = Date.now
   };
 }
 
-if (import.meta.main) {
-  const data = process.env.TOWN_DATA ?? "towns.local";
+/** How many towns this version cannot read. An update that finds one must not go online. */
+export function unreadable(data: string) {
+  const db = new Database(data, { readonly: true });
+  const towns = db.query<{ state: string }, []>("SELECT state FROM towns").all();
+  db.close();
+  return towns.filter(({ state }) => !readTown(state)).length;
+}
+
+/** All towns in one file, packed. The newest changes wait in a second file next to the database, so
+ * copying the file itself would miss them. This is safe while the server runs. */
+export async function copyTowns(data: string) {
+  const folder = mkdtempSync(join(tmpdir(), "towns-"));
+  try {
+    const db = new Database(data, { readonly: true });
+    db.query("VACUUM INTO ?").run(join(folder, "copy"));
+    db.close();
+    return Bun.gzipSync(await Bun.file(join(folder, "copy")).bytes());
+  } finally {
+    rmSync(folder, { recursive: true });
+  }
+}
+
+const data = process.env.TOWN_DATA ?? "towns.local";
+if (import.meta.main && process.argv[2] === "check") {
+  const count = unreadable(data);
+  if (count) {
+    console.error(`This version cannot read ${count} of the towns`);
+    process.exit(1);
+  }
+} else if (import.meta.main && process.argv[2] === "copy") {
+  await Bun.write(Bun.stdout, await copyTowns(data));
+} else if (import.meta.main) {
   const port = Number(process.env.PORT ?? 4180);
   const { url } = serveTowns({ data, dist: "dist", port, proxy: process.env.TOWN_PROXY === "1" });
   console.log(`Towns are kept at ${url}`);
