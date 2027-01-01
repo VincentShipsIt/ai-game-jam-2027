@@ -1,76 +1,86 @@
-import { InstancedBufferAttribute, MeshStandardMaterial, Vector4 } from "three";
+import { DoubleSide, MeshStandardMaterial, type ShaderMaterial, Vector4 } from "three";
+import { type Floor, HEART } from "../../sim/inside";
 import { TILE } from "../../sim/salt";
-import { Sculpt } from "./sculpt";
+import { saltBed } from "./saltBed";
 import { noise } from "./tide";
 
-/** A cleaved crystal with a clipped corner, a lip and an inset foot. Local y=0 is the tread. */
-export function halite(detail: boolean, count: number) {
-  const shape = new Sculpt();
-  const along = detail ? [0.036, 0.31, 0.69, 0.964] : [0.05, 0.95];
-  const sides = along.length * 4;
-  shape.grid(sides, 5, (_, _v, i, j) => {
-    const d = along[i % along.length] - 0.5;
-    const face = Math.floor((i % sides) / along.length);
-    const x = [d, 0.5, -d, -0.5][face],
-      z = [0.5, -d, -0.5, d][face];
-    const radius = [0, 0.91, 1, 1, 0.92, 0][j];
-    const y = [-1, -1, -0.86, -0.078, -0.009, 0][j];
-    return [
-      [x * radius, y, z * radius],
-      "#fff",
-      1,
-      [j === 3 ? 1 : j === 4 ? 0.36 : 0, j >= 4 ? 1 : 0],
-    ];
-  });
-  const geometry = shape.geometry();
-  // The two cap rings collapse to a point. Keep one triangle of each pair there.
-  const indices = geometry.getIndex()!;
-  const faces = [];
-  for (let i = 0; i < indices.count; i += 3) {
-    const row = Math.floor(i / (6 * sides));
-    if ((row === 0 && i % 6 === 0) || (row === 4 && i % 6 === 3)) continue;
-    faces.push(indices.getX(i), indices.getX(i + 1), indices.getX(i + 2));
-  }
-  geometry.setIndex(faces);
-  const bed = new InstancedBufferAttribute(new Float32Array(count * 4), 4);
-  geometry.setAttribute("bed", bed);
-  const material = new MeshStandardMaterial({ flatShading: true });
+/** The fracture network is independent of the broad salt relief and its brine pools. */
+export function halite(detail: boolean, floors: Floor[], water: ShaderMaterial) {
+  const bed = saltBed(floors, detail);
+  const material = new MeshStandardMaterial({ side: DoubleSide, flatShading: true });
+  material.addEventListener("dispose", () => bed.dispose());
   const falling = new Vector4();
-  material.customProgramCacheKey = () => (detail ? "salt" : "salt-light");
+  material.customProgramCacheKey = () => (detail ? "salt-pan" : "salt-pan-light");
+  material.defines = { USE_UV: "" };
   material.onBeforeCompile = (shader) => {
-    shader.uniforms.falling = { value: falling };
-    const vary =
-      "centroid varying vec3 cut; centroid varying vec3 place; varying vec2 damage; varying vec2 bedAt;\n";
+    const uniforms = water.uniforms;
+    Object.assign(shader.uniforms, {
+      bed: { value: bed },
+      falling: { value: falling },
+      clock: uniforms.time,
+      mirror: uniforms.mirror,
+      image: uniforms.image,
+      live: uniforms.liveReflection,
+      heart: { value: HEART },
+      pulse: uniforms.pulse,
+    });
+    const vary = `
+      centroid varying vec3 place;
+      centroid varying vec3 cut;
+      varying vec2 damage;
+      uniform sampler2D bed;
+      uniform float clock;
+      vec2 uvBed(vec2 p){return (p+vec2(0.,116.))/48.+.5;}
+    `;
     shader.vertexShader =
       vary +
-      "attribute vec4 bed;\n" +
-      noise +
-      "\n" +
+      `
+      attribute vec3 pivot;
+      attribute vec4 state;
+      vec2 orient(vec2 p) {
+        if(state.w>=4.)p.x=-p.x;
+        if(mod(state.w,4.)>=2.)p=-p;
+        if(mod(state.w,2.)>=1.)p=vec2(-p.y,p.x);
+        return p*vec2(${TILE.hx},${TILE.hz});
+      }
+    ` +
       shader.vertexShader.replace(
         "#include <begin_vertex>",
         `
       #include <begin_vertex>
-      // Warp both sides of a seam by the same amount in the original salt bed.
-      // Keep boundaries of the playable tile straight, including when its neighbour falls.
-      vec2 p=bed.xy+position.xz;
-      vec2 seam=abs(fract(p/3.)-.5);
-      vec2 shift=vec2(n(p*1.72),n(p*1.72+31.))-.5;
-      transformed.xz+=shift*.34*(1.-smoothstep(.38,.5,seam));
-      float chip=h(floor(p*9.));
-      transformed.xz*=1.-.094*chip*chip*uv.x*uv.y;
-      transformed.y-=uv.x*chip*chip*.084;
-      // Tall facets on the growing front catch the cold light under the ledge.
-      transformed.y+=max(0.,-bed.w)*chip*uv.x*.62;
-      cut=vec3((bed.xy+transformed.xz)*vec2(${(TILE.hx * 2) / 3},${(TILE.hz * 2) / 3}),position.y);
+      vec2 home=orient(position.xz);
+      vec2 p=instanceMatrix[3].xz+home;
+      vec2 relief=texture2D(bed,uvBed(p)).rg;
+      float wear=state.x,fall=state.z;
+      float phase=pivot.z;
+      vec2 local=home-orient(pivot.xy);
+      float shake=state.y>0.?sin(clock*53.+phase*40.):0.;
+      float tilt=wear*.096+shake*.11+fall*1.67;
+      vec2 axis=vec2(sin(phase*41.),cos(phase*41.));
+      float side=dot(axis,local);
+      float scale=1.-wear*(.048+wear*.15);
+      float y=position.y;
+      // The bevel emerges with the crack. Leave the sides closed on a whole tile.
+      if(y>-.15)y*=smoothstep(0.,.26,wear);
+      y+=relief.x*.064+relief.y*.102;
+      transformed.xz=home+local*(scale-1.)+axis*(side*(cos(tilt)-1.)-y*sin(tilt)+shake*.054);
+      transformed.y=y*cos(tilt)+side*sin(tilt)-wear*.13*phase+shake*.096-(9.+phase*8.)*fall*fall;
+      cut=vec3(p,position.y);
       place=(instanceMatrix*vec4(transformed,1.)).xyz;
-      damage=bed.zw; bedAt=bed.xy;
+      damage=state.xy;
     `,
       );
     shader.fragmentShader =
       vary +
-      "uniform vec4 falling;\n" +
       noise +
-      "\n" +
+      `
+      uniform vec4 falling;
+      uniform mat4 mirror;
+      uniform sampler2D image;
+      uniform vec3 heart;
+      uniform bool live;
+      uniform float pulse;
+    ` +
       shader.fragmentShader
         .replace(
           "#include <color_fragment>",
@@ -83,50 +93,65 @@ export function halite(detail: boolean, count: number) {
         vec2 p=cut.xy;
         float wear=damage.x;
         float edge=clamp(vUv.x,0.,1.);
-        float cloudy=n(p*.52)+.42*n(p*1.7);
-        float grit=${detail ? "n(p*17.)*.6+.4*n(p*49.)" : "n(p*12.)"};
-        float light=smoothstep(.32,.77,n(p*.136+cloudy*.09));
-        float block=h(floor(bedAt));
-        float vein=p.x*.47+p.y*.26+.58*cloudy+.12*grit;
-        float band=smoothstep(.87,.98,cos(vein*8.));
-        vec3 crystal=mix(vec3(.26,.32,.41),vec3(.86,.76,.66),smoothstep(.21,1.29,cloudy));
-        crystal*=mix(vec3(.18,.28,.49),vec3(1.07,.92,.82),light)*(.47+.86*grit)*(.72+.38*block);
-        crystal+=vec3(.108,.076,.065)*band;
-        float basin=cloudy+.16*grit+.18*edge;
-        float wet=(1.-smoothstep(.532,.574,basin))*vUv.y;
-        float crust=(1.-smoothstep(.01,.05,abs(basin-.561)));
-        crystal+=crust*vec3(.139,.134,.119);
+        float top=clamp(vUv.y,0.,1.);
+        vec3 field=texture2D(bed,uvBed(p)).rgb;
+        float detail=1.-smoothstep(.028,.16,length(fwidth(p)));
+        float haze=n(p*.37)+.33*n(p*1.4);
+        float fine=(field.b-.5)*detail;
+        float ridge=field.r*(.64+.42*haze+.27*fine);
+        float drift=field.g*(.6+haze*.62);
+        float flood=n(p*vec2(.109,.21)+.16*haze)+.18*haze+.12*ridge+.35*drift+.04*fine;
+        float wet=(1.-smoothstep(.457,.48,flood))*top;
+        float shore=1.-smoothstep(.01,.075,abs(flood-.484));
+        float light=smoothstep(.22,.82,n(p*.136+haze*.063));
+        float vein=p.x*.51+p.y*.23+haze*.45;
+        float band=smoothstep(.63,.97,sin(vein*1.84));
+        vec3 salt=mix(vec3(.48,.57,.72),vec3(.94,.82,.71),haze*.7);
+        salt*=mix(vec3(.20,.33,.50),vec3(1.13,.97,.87),light);
+        salt+=vec3(.18,.034,.027)*band+vec3(.14,.08,.019)*smoothstep(.72,.97,sin(vein*3.18));
+        salt+=vec3(.47,.39,.33)*(ridge*.6+drift+shore*.68);
+        salt*=.91+.14*haze+.27*fine;
+        vec3 sight=normalize(place-cameraPosition);
+        vec2 dir=normalize(sight.xz+.0001);
+        vec2 glow=normalize(heart.xz-p);
+        float path=pow(max(0.,dot(glow,dir)),48.);
+        float ripple=n(p*vec2(2.4,14.)+vec2(.0,clock*.67))-.5;
+        vec3 brine=vec3(.088,.098,.17);
         ${
           detail
-            ? `vec2 fleck=p*33.+cloudy*1.9;
-        float grain=h(floor(fleck));
-        float salt=smoothstep(.75,.99,grain)*(1.-smoothstep(.01,.06,length(fwidth(p))));
-        crystal+=vec3(.29,.26,.23)*salt*smoothstep(.57,.82,grit+edge*.65);
-        // Hairline splits reach across the broad faces as the bed loosens.
-        float split=abs(fract(p.x*.68+p.y*.41+cloudy*.68+grit*.054)-.5);
-        crystal*=1.-wear*.87*(1.-smoothstep(.0,.026,split));`
+            ? `
+        if(live && wet>0.){
+          // Intersect the ray reflected off the salt with the vault, then project
+          // into the existing deep pool reflection. No second scene render.
+          vec3 ray=reflect(sight,vec3(0.,1.,0.));
+          vec4 q=mirror*vec4(place+ray*(29./max(.28,ray.y)),1.);
+          vec2 uv=q.xy/q.w*.5+.5+vec2(.007*fine,.034*ripple);
+          float fade=smoothstep(.0,.06,min(min(uv.x,uv.y),min(1.-uv.x,1.-uv.y)));
+          brine=mix(brine,texture2D(image,clamp(uv,.002,.998)).rgb,fade*.91);
+        }`
             : ""
         }
-        vec3 sight=normalize(place-cameraPosition);
-        float glint=pow(max(0.,dot(sight,normalize(vec3(-.25,-.44,-.87)))),9.);
-        crystal=mix(crystal,vec3(.031,.062,.105)+vec3(1.74,.81,.45)*glint*(.18+grit)*(.45+.55*light),wet);
-        float layer=cos(cut.z*37.+cloudy*4.+grit);
+        float shine=path*(.18+smoothstep(-.05,.41,ripple)*1.37);
+        vec3 gold=vec3(1.,.44,.14);
+        float glints=smoothstep(.37,.47,fine)*path*light;
+        float hair=smoothstep(.01,.19,wear)*smoothstep(.24,.43,edge);
+        float layer=cos(cut.z*37.+haze*4.+fine);
         vec3 wall=mix(vec3(.046,.036,.076),vec3(.41,.19,.16),smoothstep(-.86,-.05,cut.z));
         wall*=.64+.35*layer+.36*smoothstep(.78,.97,layer);
-        diffuseColor.rgb=mix(wall,crystal*(1.-.82*wear),vUv.y);
-        float flare=edge*edge*(.038+wear*wear*.53+max(0.,damage.y)*4.3);
-        flare+=.08*wear*(1.-vUv.y)*smoothstep(-.8,-.4,cut.z);
-        totalEmissiveRadiance+=vec3(1.,.255,.095)*flare+vec3(.32,1.31,1.72)*max(0.,-damage.y)*(.18+edge);
-      `,
+        diffuseColor.rgb=mix(wall,mix(salt,vec3(.025,.034,.059),wet)*(1.-.77*wear)*(1.-hair*.78),top);
+        float flare=edge*edge*(wear*wear*.65+damage.y*4.3);
+        flare+=.08*wear*(1.-top)*smoothstep(-.8,-.4,cut.z);
+        totalEmissiveRadiance+=vec3(1.,.255,.095)*flare;
+        totalEmissiveRadiance+=(1.-wear)*(wet*(brine*.86+gold*shine*pulse)+gold*pulse*(ridge*.25*path+glints)*top);
+    `,
         )
         .replace(
           "#include <roughnessmap_fragment>",
           `
-        #include <roughnessmap_fragment>
-        roughnessFactor=mix(.76,.25,wet);
-      `,
+      #include <roughnessmap_fragment>
+      roughnessFactor=mix(.76,.27,wet);
+    `,
         );
   };
-  material.defines = { USE_UV: "" };
-  return { geometry, material, bed, falling };
+  return { material, falling };
 }
