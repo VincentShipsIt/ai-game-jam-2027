@@ -18,15 +18,15 @@ import {
 } from "three";
 import type { Fighter } from "../sim/fighter";
 import { Giant, type Plate } from "../sim/giant";
-import { Serpent } from "../sim/serpent";
+import { Keelpicker } from "../sim/keelpicker";
 import { T } from "../sim/tuning";
 import { eye, type World } from "../sim/world";
-import { AqueductLook } from "./aqueduct";
 import { ChaseCamera } from "./camera";
 import { Echoes } from "./echoes";
 import { Debris, Spray } from "./effects";
 import { GiantLook } from "./giant";
 import { HunterLook } from "./hunter";
+import { KeelShore } from "./keel";
 import { mouth } from "./look/hollow";
 import { portal } from "./look/portal";
 import { picture } from "./picture";
@@ -53,7 +53,7 @@ export class View {
   private readonly clouds = sky();
   private readonly rain = rain();
   private readonly fill = new HemisphereLight("#c0d3ec", "#606d83", 1.24);
-  private readonly giant: GiantLook | AqueductLook | PlainLook;
+  private readonly giant: GiantLook | PlainLook;
   private readonly hunters: HunterLook;
   private readonly cables: InstancedMesh;
   private readonly hookHead: Mesh;
@@ -64,6 +64,7 @@ export class View {
   readonly town: TownLook;
   private readonly menuCamera = new PerspectiveCamera(46, 1, 0.5, 2600);
   private readonly mouth = mouth();
+  private readonly keel?: KeelShore;
   private readonly portal = portal();
   private readonly echoes = new Echoes(this.scene);
 
@@ -94,12 +95,11 @@ export class View {
     shore(s, this.quality.hdr ? this.sea : undefined);
     this.town = new TownLook(s);
     const land = (at: Vector3, size: number) => this.kick(at, size);
+    if (world.giant instanceof Keelpicker) this.keel = new KeelShore(s, world.giant);
     this.giant =
       world.giant instanceof Giant
         ? new GiantLook(s, world.giant, land)
-        : world.giant instanceof Serpent
-          ? new AqueductLook(s, world.giant, land)
-          : new PlainLook(s, world.giant, land);
+        : new PlainLook(s, world.giant, land);
     this.hunters = new HunterLook(s, world, (at, speed) =>
       this.spray.burst(at, this.quality.hdr ? 117 : 27, speed, 0.14),
     );
@@ -162,6 +162,10 @@ export class View {
     this.stones.burst(at, 5, 10 + size * 0.24, 0.31, 9);
     return near;
   }
+  mend(plate: Plate) {
+    if (this.giant instanceof PlainLook) this.giant.mend(plate);
+    this.chase.bump(0.6);
+  }
   rip(plate: Plate) {
     this.giant.rip(plate);
     this.stones.burst(plate.box.pos, 46, 17, 1.6, 6);
@@ -215,6 +219,7 @@ export class View {
 
   draw(world: World, me: Fighter, look: Vector3, dt: number, time: number) {
     this.giant.draw(dt, time);
+    this.keel?.draw(time);
     this.town.draw(time);
     this.mouth.group.visible = world.outcome === "calm";
     if (this.mouth.group.visible) {

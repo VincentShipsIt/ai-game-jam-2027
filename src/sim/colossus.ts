@@ -1,5 +1,5 @@
 import { Vector3 } from "three";
-import type { Axis, Box } from "./boxes";
+import type { Box } from "./boxes";
 import type { Fighter } from "./fighter";
 import type { GiantEvent, Mood, Plate } from "./giant";
 import { T } from "./tuning";
@@ -50,6 +50,14 @@ export abstract class Colossus {
   abstract jolts(part: Box, at: Vector3): boolean;
   /** A limb that sweeps over the ground right now. */
   abstract get sweeper(): Box | null;
+  /** How wide that limb hits, and how hard. */
+  get sweep(): { radius: number; damage: number } {
+    return T.hit.sweep;
+  }
+  /** True while it throws off everyone, however well they hold on. */
+  get spills() {
+    return false;
+  }
   /** Can a person run up this part? */
   abstract ramp(part: Box): boolean;
   /** Where a fighter of the company waits for a chance. */
@@ -58,16 +66,16 @@ export abstract class Colossus {
   /** Where the portal opens once it lies on the shore. `side` is 1 or -1. */
   abstract gate(side: number, out: Vector3): Vector3;
 
-  /** The axis of a part that points up, and those you can be pushed out along. */
-  topOf(_part: Box): Axis {
-    return 1;
-  }
-  sidesOf(_part: Box): readonly Axis[] {
-    return [2, 0];
-  }
-
   /** Blind giants strike at what they hear instead of at who is there. */
   get listens() {
+    return false;
+  }
+
+  /** It feels who pulls at it. `called` while the company answers a call. */
+  feel(_fighters: Fighter[], _called: boolean) {}
+
+  /** Some giants strike back at whoever stands on them. True when this one does so now. */
+  answerRiders(_people: Fighter[]) {
     return false;
   }
 
@@ -89,7 +97,7 @@ export abstract class Colossus {
     this.events = [];
   }
 
-  protected impact(kind: "step" | "stomp" | "slam" | "coil", at: Vector3) {
+  protected impact(kind: "step" | "stomp" | "slam", at: Vector3) {
     this.landed = true;
     this.events.push({ type: "impact", kind, at: at.clone().setY(0) });
   }

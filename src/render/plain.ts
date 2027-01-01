@@ -23,6 +23,7 @@ export class PlainLook {
   private readonly loose: { mesh: Mesh; vel: Vector3; life: number }[] = [];
   private readonly eyes: Mesh[] = [];
   private readonly wound: Mesh;
+  private readonly cover: (plate: Plate, color: string) => void;
 
   constructor(
     private readonly scene: Scene,
@@ -41,10 +42,9 @@ export class PlainLook {
     };
     for (const [i, p] of g.parts.entries())
       this.parts.push([p, box(p, i % 2 ? "#8d8877" : "#7b7a70")]);
-    for (const p of g.plates) {
-      const color = p === g.chest ? "#b57a2e" : "#2f8f78";
-      this.plates.set(p, { mesh: box(p.box, color), base: new Color(color) });
-    }
+    this.cover = (p, color) =>
+      void this.plates.set(p, { mesh: box(p.box, color), base: new Color(color) });
+    for (const p of g.plates) this.cover(p, p === g.chest ? "#b57a2e" : "#2f8f78");
     const light = new MeshBasicMaterial({ color: "#ffc34d" });
     const h = g.head.half;
     for (const side of [-1, 1]) {
@@ -57,6 +57,11 @@ export class PlainLook {
     this.wound = new Mesh(new BoxGeometry(w.x * 1.86, w.y * 1.7, w.z * 1.86), light);
     this.wound.visible = false;
     scene.add(this.wound);
+  }
+
+  /** Torn armour is replaced with what it ate. */
+  mend(plate: Plate) {
+    if (!this.plates.has(plate)) this.cover(plate, "#8a6a45");
   }
 
   rip(plate: Plate) {
