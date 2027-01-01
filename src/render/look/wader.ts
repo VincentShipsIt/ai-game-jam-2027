@@ -1,19 +1,11 @@
 import { type Material, QuadraticBezierCurve3, Vector3 } from "three";
 import { type Box, random } from "../../sim/boxes";
-import { type Point, paint, Sculpt, tau } from "./sculpt";
+import { type Point, Sculpt, tau } from "./sculpt";
 
 const hide = "#363238",
   ash = "#514749",
   scar = "#9e7f62",
   gold = "#bc8c51";
-
-export function plumage() {
-  const m = paint().clone();
-  m.roughness = 0.61;
-  m.bumpMap = m.map;
-  m.bumpScale = 0.16;
-  return m;
-}
 
 /** One continuous neck. The curve follows both climbable bones
  * and rounds off the outside of the bend. Its last ring is inside the skull. */
@@ -21,18 +13,18 @@ export function swan(bones: Box[], head: Box, skin: Material) {
   const [base] = bones,
     rand = random(465),
     s = new Sculpt();
-  const rings = 40,
-    sides = 24;
+  const rings = 38,
+    sides = 22;
   s.grid(
     sides,
     rings,
     (u, v, i, j) => {
       const a = u * tau,
-        gorget = j === 6 || j === 7;
+        gorget = j === 5 || j === 7;
       const r =
-        7.7 +
-        1.6 * Math.cos(v * Math.PI) +
-        0.34 * Math.sin(5 * a + 4 * v) +
+        8.22 +
+        1.08 * Math.cos(v * Math.PI) +
+        0.52 * Math.sin(5 * a + 4 * v) +
         0.17 * Math.sin(a * 9 + v * 13) +
         (gorget ? 0.48 : 0) +
         (i % sides ? rand() - 0.5 : 0) * 0.37;
@@ -42,7 +34,7 @@ export function swan(bones: Box[], head: Box, skin: Material) {
         (0.72 + rand() * 0.52) * (1 + 0.12 * Math.cos(13 * a + 5 * v)),
       ];
     },
-    5,
+    2,
   );
   const mesh = s.mesh(skin),
     attr = mesh.geometry.attributes.position,
@@ -93,16 +85,16 @@ export function stilt(skin: Material, shin: boolean, side: number) {
   const stations = shin
     ? [
         [-h - 2.7, 0],
-        [-h, 5.9],
+        [-h, 6.93],
         [-16, 6.6],
-        [-14.5, 6.3],
-        [-13, 5.8],
-        [-10, 5.4],
-        [-8, 4.9],
-        [-4, 4.8],
-        [1, 4.7],
-        [5, 4.94],
-        [10, 5.5],
+        [-14.5, 6.66],
+        [-13, 6.56],
+        [-10, 6.41],
+        [-8, 6.1],
+        [-4, 5.94],
+        [1, 5.89],
+        [5, 6.08],
+        [10, 6.14],
         [14, 6.42],
         [16, 6.66],
         [h, 6.35],
@@ -116,9 +108,9 @@ export function stilt(skin: Material, shin: boolean, side: number) {
         [-h, 7.44],
         [-14, 7.2],
         [-11, 6.45],
-        [-7, 5.94],
-        [-3, 5.98],
-        [2, 6.5],
+        [-7, 6.63],
+        [-3, 6.72],
+        [2, 6.91],
         [6, 7],
         [10, 7.51],
         [14, 7.61],
@@ -136,11 +128,11 @@ export function stilt(skin: Material, shin: boolean, side: number) {
       const size = r * (1 + 0.13 * lobe + (i % 20 ? rand() - 0.5 : 0) * 0.07);
       return [
         [Math.sin(a) * size, y, Math.cos(a) * size],
-        hide,
-        (0.89 + rand() * 0.39) * (1 + lobe * 0.52),
+        shin && j < 4 ? "#5d5147" : hide,
+        (0.81 + rand() * 0.39) * (1 + lobe * 0.52),
       ];
     },
-    4,
+    2,
   );
   // Nested scutes, with worn crescents on the exposed leading edges.
   for (let k = 3; k < stations.length - 3; k++) {
@@ -159,9 +151,22 @@ export function stilt(skin: Material, shin: boolean, side: number) {
       ];
     });
   }
-  if (!shin)
+  for (let k = 0; k < 8; k++) {
+    const t = rand() * tau,
+      start = 4 + Math.floor(rand() * 6);
+    s.grid(2, 3, (u, v, i, j) => {
+      const [y, r] = stations[start + j];
+      const a = t + 0.69 * v + u * 0.086;
+      return [
+        [Math.sin(a) * (r + 0.24), y, Math.cos(a) * (r + 0.24)],
+        i === 0 ? scar : "#251b22",
+        0.48 + 0.41 * rand(),
+      ];
+    });
+  }
+  if (!shin) {
     for (const [y, r] of [
-      [-6, 6.39],
+      [-6, 7.12],
       [5, 7.28],
     ]) {
       s.loft(
@@ -175,6 +180,40 @@ export function stilt(skin: Material, shin: boolean, side: number) {
         24,
       );
     }
+
+    // Paired cinches carry a clevis and the dark loop of a service chain.
+    for (const z of [-1, 1]) {
+      s.sweep(
+        "#ae7849",
+        [
+          [side * 5.96, -6, 4.22 * z, 0.64],
+          [side * 6.54, 0, 3.8 * z, 0.47],
+          [side * 5.9, 5, 4.28 * z, 0.65],
+        ],
+        5,
+      );
+      for (const y of [-6, 5]) {
+        s.oval(gold, [side * 6.06, y, 4.13 * z], 0.83, 0.81, 0.72, 6);
+      }
+    }
+    for (let i = 0; i < 9; i++) {
+      const t = i / 8;
+      s.grid(7, 3, (u, v) => {
+        const a = tau * u,
+          b = tau * v;
+        const arc = (0.62 + 0.21 * Math.sin(b)) * Math.sin(a),
+          depth = 0.21 * Math.cos(b);
+        return [
+          [
+            side * (6.61 + 2.18 * Math.sin(t * Math.PI) + (i % 2 ? arc : depth)),
+            5 - 11 * t + 0.93 * Math.cos(a),
+            3.76 + (i % 2 ? depth : arc),
+          ],
+          i % 2 ? "#665142" : "#bd8951",
+        ];
+      });
+    }
+  }
   return s.mesh(skin);
 }
 
@@ -183,74 +222,111 @@ export function stilt(skin: Material, shin: boolean, side: number) {
 export function roots(skin: Material, side: number) {
   const s = new Sculpt(),
     rand = random(203 + side);
+
+  // A continuous knuckle at the ankle branches into staggered, blunt claws.
+  // Deep notches between the pads stop short of the weight-bearing ridges.
+  const profile = [
+    [-0.74, -2.62],
+    [-1, 0.65],
+    [-0.83, 2.24],
+    [-0.48, 3.5],
+    [0, 3.5],
+    [0.49, 3.5],
+    [0.84, 2.21],
+    [1, 0.24],
+    [0.69, -2.71],
+    [0, -3.5],
+    [-0.74, -2.62],
+  ];
   s.loft(
-    hide,
+    ash,
     [
       [-3.5, 0, 0, 0, -4],
-      [-3.5, 8.53, 10.96, 0, -4],
-      [-2, 9.69, 10.8, 0, -4],
-      [0.44, 8.67, 9.98, 0, -4],
-      [3.5, 6.98, 7, 0, -5],
-      [3.5, 0, 0, 0, -5],
+      [-3.5, 9.3, 9, 0, -4],
+      [0.2, 11, 10, 0, -4],
+      [3.22, 9, 8, 0, -4],
+      [4.57, 7.33, 6.99, 0, -4.4],
+      [6.9, 5.34, 5.42, 0, -5],
+      [7, 0, 0, 0, -5],
     ],
-    24,
+    14,
   );
-  const toes = [
-    [-13, 11.5, 3.13],
-    [-5.25, 22.94, 3.5],
-    [5, 19, 3.19],
-    [14, 7.5, 2.77],
-    [8, -21.5, 2.81],
-    [-9, -18, 2.46],
-  ];
-  for (const [dx, dz, r] of toes) {
-    const len = Math.hypot(dx, dz + 5),
-      sin = (side * dx) / len,
-      cos = (dz + 5) / len,
-      bend = (rand() - 0.5) * 3;
-    function axis(v: number, a: number, offset: number): Point {
-      const knot = Math.sin(Math.PI * v),
-        claw = Math.max(0, (v - 0.81) / 0.19);
-      const w =
-        r * (1.17 - 0.49 * v + 0.09 * Math.sin(5 * Math.PI * v) - 0.58 * claw ** 2) + offset;
-      const x = Math.sin(a) * w + knot * bend;
-      return [
-        v * side * dx + x * cos,
-        Math.min(3.5, -0.32 - v * 2.43 + Math.cos(a) * w + 0.46 * knot),
-        -5 + v * (dz + 5) - x * sin,
-      ];
-    }
-    // A tendon climbs out of each root and disappears beneath the ankle.
-    s.sweep(
-      ash,
-      [
-        [sin * 2, 3.38, -5 + cos * 2, 0.07],
-        [sin * 5, 2.52, -5 + cos * 5, 1.17],
-        [sin * 8, 1.68, -5 + cos * 8, 1.35],
-        [...axis(0.55, 0, -0.41), 0.23],
-      ],
-      7,
-    );
-    s.grid(
-      10,
-      16,
-      (u, v, _i, j) => [
-        axis(v, tau * u, j === 16 ? -r * 0.1 : 0),
-        j >= 13 ? "#67564c" : hide,
-        0.68 + rand() * 0.64,
-      ],
-      2,
-    );
-    for (let k = 0; k < 6; k++) {
-      const at = 0.22 + 0.107 * k;
-      s.grid(6, 3, (u, v, _i, j) => {
-        const arc = Math.sin(Math.PI * u);
+  for (const front of [true, false]) {
+    const ends = front ? [20.58, 23, 21.67, 17.86] : [21.37, 19.33, 23];
+    const radius = 15 / ends.length;
+    for (const [index, length] of ends.entries()) {
+      const x = radius * (index * 2 + 1) - 15;
+      const bend = (rand() - 0.5) * 1.76;
+      const reach = (front ? length : -length) + 4;
+      function at(i: number, v: number, wear = 0): Point {
+        const [u, y] = profile[i];
+        const toe = Math.max(0, (v - 0.75) * 4);
+        const tip = toe ** 5;
+        const swell = Math.sin(Math.PI * v);
+        const knuckle = Math.exp(-(((v - 0.65) / 0.08) ** 2));
+        const flare = 1 - 0.28 * v + 0.18 * knuckle - 0.59 * toe ** 2;
+        const w = x * (0.59 + 0.54 * v - 0.09 * swell) + bend * swell + (radius * flare + wear) * u;
         return [
-          axis(at + v * 0.13 + 0.022 * arc, (u - 0.5) * 3.56, [-0.23, 0.33, 0.56, -0.31][j] * arc),
-          j === 2 && k % 4 === 0 ? "#876b53" : ash,
-          0.6 + rand() * 0.47,
+          side * Math.max(-15, Math.min(15, w)),
+          Math.max(
+            -3.5,
+            Math.min(3.5, y + wear - (y < 3.5 ? toe * 0.48 : 0)) * (1 - 0.64 * tip) - 1.52 * tip,
+          ),
+          -4 + reach * v - Math.sign(reach) * Math.abs(u) * 0.82 * toe,
         ];
-      });
+      }
+      s.grid(profile.length - 1, 12, (_u, v, i, j) => [
+        at(i, v),
+        j >= 10
+          ? i < 3 || i > 5
+            ? "#56412e"
+            : "#ae936a"
+          : j === 9
+            ? "#21181c"
+            : j === 8
+              ? "#685748"
+              : profile[i][1] < 0
+                ? "#241d23"
+                : hide,
+        (j % 3 === 0 ? 0.57 : 0.87) + rand() * 0.32,
+      ]);
+      for (const end of [0, 1]) {
+        s.grid(profile.length - 1, 1, (_u, v, i) => {
+          const [px, y, z] = at(i, end);
+          return [
+            [
+              px * (1 - v) + v * x * side * (end ? 1.13 : 0.59),
+              y * (1 - v) - 2.85 * end * v,
+              z * (1 - v) + v * (-4 + reach * end),
+            ],
+            end ? "#47382b" : hide,
+            0.71 + 0.24 * rand(),
+          ];
+        });
+      }
+      // The wrist tendons fork under a boss and vanish inside the flat pads.
+      s.sweep(
+        "#4c4344",
+        [
+          [0, 5.6, -5, 1.05],
+          [x * side * 0.42, 4.31, -4 + reach * 0.19, 1.81],
+          [x * side * 0.61, 2.52, -4 + reach * 0.33, 1.62],
+          [x * side * 0.74, 2.13, -4 + reach * 0.51, 0.39],
+        ],
+        7,
+      );
+      for (let j = 0; j < 5; j++) {
+        s.grid(8, 3, (_u, v, i, k) => {
+          const crest = Math.sin((Math.PI * i) / 8);
+          const t = 0.18 + j * 0.127 + 0.123 * v + 0.047 * crest;
+          const [px, y, z] = at(i, t, [-0.18, 0.47, 0.59, -0.23][k]);
+          return [
+            [px, Math.min(y, 3.5) - 0.05, z],
+            k === 2 && j % 3 === 0 ? scar : ash,
+            0.52 + rand() * 0.57,
+          ];
+        });
+      }
     }
   }
   return s.mesh(skin);
