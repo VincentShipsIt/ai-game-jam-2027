@@ -18,6 +18,10 @@ export abstract class Colossus {
   abstract readonly solids: Box[];
   /** The part with the way into the body on its top. */
   abstract readonly ridge: Box;
+  /** The middle of the split on its back, which is the way into the body. */
+  split(out: Vector3) {
+    return this.ridge.toWorld(out.set(0, this.ridge.half.y, T.body.mouth), out);
+  }
   /** How far in front of its body you stand when it lies on the shore. */
   abstract readonly front: number;
 

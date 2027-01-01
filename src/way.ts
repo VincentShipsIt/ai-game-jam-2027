@@ -1,13 +1,12 @@
 import { Vector3 } from "three";
 import type { Fighter } from "./sim/fighter";
-import { GOODS } from "./sim/goods";
+import { GOODS, type Goods } from "./sim/goods";
 import type { Hollow } from "./sim/hollow";
 import { HEART, type Inside } from "./sim/inside";
 import { goal, LANDS, type Round } from "./sim/round";
 import { HEART_PAYS } from "./sim/town";
 import { T } from "./sim/tuning";
 import type { World } from "./sim/world";
-import { canGive } from "./town/goods";
 
 /** A place the screen points at, also when it is behind you. */
 export interface Mark {
@@ -48,6 +47,13 @@ const isCrossing = (hall: Inside, me: Fighter) => {
 export function insideStep(hall: Inside, me: Fighter, land: number): Step {
   const where = `Inside ${LANDS[land]}, part ${hall.area + 1} of 3`;
   const heart = { at: above(HEART, 4), label: "Heart" };
+  if (hall.outcome === "take" || hall.outcome === "spare")
+    return {
+      where: `The heart of ${LANDS[land]}`,
+      goal: hall.outcome === "take" ? "The heart is yours" : "You let it live",
+      hint: "",
+      marks: [],
+    };
   if (hall.choosing) {
     const isThere = flat(me.pos, HEART) < T.inside.heart.reach;
     return {
@@ -65,7 +71,7 @@ export function insideStep(hall: Inside, me: Fighter, land: number): Step {
         where,
         goal: "Strike the guardian until it gives up",
         hint: "Left mouse to strike",
-        marks: [{ at: above(g.pos, 7), label: "Guardian" }],
+        marks: [{ at: above(g.pos, 3), label: "Guardian" }],
       };
     const p = nearest(plates, (x) => x.box.pos, me);
     return {
@@ -106,6 +112,9 @@ export function insideStep(hall: Inside, me: Fighter, land: number): Step {
   };
 }
 
+/** Seconds before the sea arrives in which the screen stops asking for more. */
+const HURRY = 20;
+
 /** In the small dungeon: what is still to get on this level, and the two ways on. */
 export function hollowStep(hall: Hollow, me: Fighter, land: number): Step {
   const where = `In the body of ${LANDS[land]}, level ${hall.area + 1} of ${hall.starts.length}`;
@@ -120,6 +129,15 @@ export function hollowStep(hall: Hollow, me: Fighter, land: number): Step {
       marks: [out],
     };
   const left = guards(hall).length;
+  const bud = hall.buds.find((b) => b.area === hall.area);
+  const up = bud?.open ? [{ at: bud.box.pos.clone(), label: "Up" }] : [];
+  if (hall.dry < HURRY && !isCrossing(hall, me))
+    return {
+      where,
+      goal: `The sea is close. ${up.length ? "Go up, or leave" : "Leave"} through the light`,
+      hint: isOut ? "" : "Stand in the light and hold Shift. If the sea gets you, half is lost",
+      marks: [out, ...up],
+    };
   if (left)
     return {
       where,
@@ -139,7 +157,6 @@ export function hollowStep(hall: Hollow, me: Fighter, land: number): Step {
       marks: [{ at: d.box.pos.clone(), label: d.good }],
     };
   }
-  const bud = hall.buds.find((b) => b.area === hall.area);
   if (!bud)
     return { where, goal: "You have it all. Leave through the light", hint: "", marks: [out] };
   if (isCrossing(hall, me))
@@ -153,16 +170,22 @@ export function hollowStep(hall: Hollow, me: Fighter, land: number): Step {
     where,
     goal: "Go up for more, or leave with what you have",
     hint: isOut ? "" : "Up: hook the bud. Out: stand in the light and hold Shift",
-    marks: [{ at: bud.box.pos.clone(), label: "Up" }, out],
+    marks: [...up, out],
   };
 }
 
-/** What the portal to the next land still needs, such as "120 timber and 400 stone". */
-export function missing(round: Round) {
+/** As many goods as are worth a walk to the portal. */
+const LOAD = 60;
+/** How much of a stock the portal would take. */
+const worth = (round: Round, goods: Goods) =>
+  GOODS.reduce((n, g) => n + Math.min(Math.floor(goods[g]), goal(round)[g] - round.given[g]), 0);
+
+/** What the portal to the next land still needs beyond your stock, such as "120 timber and 400 stone". */
+export function missing(round: Round, goods: Goods = { timber: 0, stone: 0, bronze: 0 }) {
   const whole = goal(round);
-  const parts = GOODS.filter((g) => round.given[g] < whole[g]).map(
-    (g) => `${Math.ceil(whole[g] - round.given[g])} ${g}`,
-  );
+  const parts = GOODS.map((g) => [Math.ceil(whole[g] - round.given[g] - goods[g]), g] as const)
+    .filter(([n]) => n > 0)
+    .map(([n, g]) => `${n} ${g}`);
   return parts.join(", ").replace(/, ([^,]*)$/, " and $1");
 }
 
@@ -172,7 +195,7 @@ export function shoreStep(
   me: Fighter,
   spared: boolean,
   round: Round,
-  goods: Round["given"],
+  goods: Goods,
 ): Step {
   const name = LANDS[world.map];
   const where = `On the shore. ${name} ${spared ? "sleeps" : "is dead"}`;
@@ -187,14 +210,16 @@ export function shoreStep(
       hint: "",
       marks: [{ at: portal, label: "Portal" }],
     };
-  if (canGive(round, goods))
+  const left = missing(round, goods);
+  // The few goods your hands make meanwhile are not worth the walk. Near the portal they go in anyway.
+  if (round.phase === "gather" && (!left || worth(round, goods) >= LOAD))
     return {
       where,
       goal: "Bring what you have to the portal. It leads to the next land",
       hint: "",
       marks: [{ at: portal, label: "Portal" }],
     };
-  const needs = round.phase === "gather" ? missing(round) : "";
+  const needs = round.phase === "gather" ? left : "";
   return {
     where,
     goal: needs

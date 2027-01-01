@@ -120,6 +120,10 @@ export class Keelpicker extends Colossus {
   get ridge() {
     return this.torso;
   }
+  /** On the part of its back that sticks out of the wheel. Further in, the wheel closes over it. */
+  override split(out: Vector3) {
+    return this.torso.toWorld(out.set(0, this.torso.half.y, 11), out);
+  }
   get torn() {
     return this.rings.filter((p) => p.broken).length;
   }

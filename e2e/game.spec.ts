@@ -142,7 +142,7 @@ for (const [map, name, goal] of [
     await expect(page.locator("#where")).toHaveText(/^On the shore\. .* is dead$/, {
       timeout: 40_000,
     });
-    await expect(page.locator(".mark:visible")).toContainText("Way in");
+    await expect(page.locator(".mark:not([hidden]) b").first()).toContainText("Way in");
     await picture(page, info, `${name} body`);
   });
 

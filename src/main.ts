@@ -531,6 +531,8 @@ function hudCalm() {
   $("company").textContent = `Carried out: ${list(spoils)}`;
   const step = shoreStep(world, me, spared, home.round, home.goods);
   if (saidFor > 0) step.hint = said;
+  // Through the portal already.
+  if (ended) Object.assign(step, { goal: "You walk through", hint: "", marks: [] });
   show(step, view.camera);
 }
 

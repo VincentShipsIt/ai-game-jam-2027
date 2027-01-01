@@ -246,7 +246,7 @@ export class View {
   /** From the side of the town, far enough back to see all of it go down. */
   private watchFall({ giant }: World) {
     const { lens } = this.chase;
-    lens.position.set(giant.body.x + 62, 20, giant.body.z + giant.front + 62);
+    lens.position.set(giant.body.x + 50, 18, giant.body.z + giant.front + 46);
     lens.lookAt(v.copy(giant.body).setY(26));
     lens.updateMatrixWorld();
   }

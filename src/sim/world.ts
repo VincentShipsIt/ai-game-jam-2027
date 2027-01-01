@@ -288,8 +288,7 @@ export class World {
   }
   /** The way into the body: a split on its back that can only be reached by climbing. */
   mouth(out: Vector3) {
-    const ridge = this.giant.ridge;
-    return ridge.toWorld(out.set(0, ridge.half.y, T.body.mouth), out);
+    return this.giant.split(out);
   }
 
   /** The foot of the portal. It hides on one of the two sides of the body. */
