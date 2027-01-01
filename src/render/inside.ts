@@ -72,7 +72,8 @@ export class InsideView {
   ) {
     const s = this.scene;
     const rand = random(5);
-    const dead = hall instanceof Hollow ? hall : null;
+    const hollow = hall instanceof Hollow ? hall : null;
+    const dead = !!hollow && !hollow.living;
     s.background = dead ? drowned : dusk;
     s.fog = new FogExp2(dead ? drowned : dusk, dead ? 0.0125 : 0.0105);
     s.add(
@@ -93,13 +94,13 @@ export class InsideView {
     this.sun.shadow.bias = -0.0008;
     this.sun.shadow.normalBias = 0.15;
 
-    const land = country(s, hall, dead ? () => dead.tide : undefined);
+    const land = country(s, hall, !dead, hollow ? () => hollow.tide : undefined);
     this.water = land.water;
     this.deep = land.deep;
     this.buds = hall.buds.map((b) => flower(s, b));
-    this.pulse = dead ? null : heart(s);
-    for (const d of dead?.deposits ?? []) this.deposits.push(deposit(s, d));
-    for (const way of dead?.shafts ?? []) {
+    this.pulse = hollow ? null : heart(s);
+    for (const d of hollow?.deposits ?? []) this.deposits.push(deposit(s, d));
+    for (const way of hollow?.shafts ?? []) {
       const light = shaft(4, 46);
       light.group.position.copy(way.at);
       s.add(light.group);
