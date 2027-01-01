@@ -10,6 +10,35 @@ You hunt mountain-sized giants in third person. You are far too small to break o
 - What you break changes the fight and decides what you can forge.
 - Take the heart: power now, one ally fewer later. Spare it: a harder next hunt, and the giant may return in the last battle.
 
+## The story: worlds that are not born yet
+
+Chosen on January 1, 2027.
+
+The sea has drowned everything. New land only comes from giants: each one carries a whole country inside, and it opens when the giant falls. People live and work in cities on the giants' backs, because there is nowhere else. When the world inside is ready, it pushes to get out and drives the giant mad. The gold light is that world. The giant no longer knows where it walks, and the town is in its way.
+
+You bring it down, the land is born, and people build on it. That land is the way to the next map.
+
+- This is not a story about machines against nature. Cities, cranes and the hook-lance are how people win. Industry is never the villain, and the new land gets new, working towns.
+- Nobody is evil. Every hunt still costs something magnificent.
+- Take the heart: the land is born now and the giant is gone. Spare it: the giant lies down alive, the land grows around it, and it may return in the last battle.
+- Nothing comes back to life.
+
+## The three giants
+
+Chosen on January 1, 2027. The pictures in `concept/beasts/` set the bodies and the scale. They were painted before the story, so ignore their shackles and abandoned works: the cities are well built and lived in, and the land afterwards has lit, working towns as well as green.
+
+Each giant uses the same controls and adds one rule of its own. The rules below are the plan. Each has to prove itself in plain shapes before it gets final art.
+
+| | Breakpalm | Keelpicker | Hushbill |
+| --- | --- | --- | --- |
+| Map | 1 | 2 | 3 |
+| Animal | Walks on its knuckles and sweeps the shore with huge hands | Tears out piers and wears them as a wheel on its back | Wades on stilt legs and swallows shoals with its split bill |
+| City on its back | Quarry and salt works | Shipyard and port | Pumping station |
+| Own rule | It is blind and hunts by sound. Running draws the next sweep, and calling the company is noise you can use as bait | It rolls at you after each torn plate. It eats the town's piers and wears them as new armour, so a slow hunt makes it stronger | Everything follows its breath. A reed whistles, then it breathes in the sea and you with it. Plant the lance to hold on. When the whistle stops, it stabs |
+| How its plates tear | Hook a shoulder plate when a hand lands. The return sweep tears it off. You can also ride the hand up | Hook a mooring ring while it braces. It tears the plate off as it heaves backwards. Two hooks on opposite sides jam the wheel | Hook a shutter as it closes. The next breath rips it off |
+| World inside | Salt terraces. White floors crack under anyone who runs | A street that keeps turning, so walls become floors | A lung. Breathing in brings wind and flying fish, breathing out folds the floor into walls |
+| Land it becomes | Salt meadows and pine woods | A round valley of canals | A reed lake under its ribs |
+
 ## Rules of a hunt
 
 1. The giant walks toward the town. If it arrives, the hunt is lost.
@@ -38,7 +67,7 @@ Every fighter is the same kind of object with a slot for whoever controls it: a 
 
 ## From map to map
 
-Direction given on January 1, 2027. Built for one person and for people online, with the first two giants. The third giant and the ending are still open.
+Direction given on January 1, 2027. Built for one person and for people online, with the first two giants. The giant now on map two is from before the three giants were chosen and makes way for Keelpicker. Hushbill and the ending are still to be built.
 
 1. A giant walks toward the town. The big fight is an event for everyone: online, people hunt it together; alone, the computer fills the company.
 2. It falls, and its body stays on the map. Take the heart and the body is dead. Spare it and the giant lies down alive and lets people in: the same dungeons and portal, less bronze, and it may help in the last battle.
