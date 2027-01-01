@@ -124,7 +124,7 @@ export const T = {
   /** The giant on stilts. Everything it does follows one breath. */
   hushbill: {
     /** It walks while it breathes out. */
-    stride: 15,
+    stride: 9,
     swing: 1,
     settle: 0.35,
     steps: 3,
@@ -136,7 +136,7 @@ export const T = {
     gulps: 3,
     gulp: 0.65,
     between: 0.85,
-    hush: 1.1,
+    hush: 1.5,
     fall: 0.32,
     stuck: 1.6,
     /** The wind in front of its bill, and how far it reaches. Someone who runs makes 12. */
@@ -155,8 +155,8 @@ export const T = {
     collar: 260,
     ring: 150,
     hub: 240,
-    shutter: 150,
-    reed: 240,
+    shutter: 210,
+    reed: 300,
   },
   hit: {
     step: { radius: 11, damage: 55, ring: 24, ringDamage: 12 },
@@ -164,6 +164,8 @@ export const T = {
     knuckle: { radius: 12, damage: 20, ring: 19, ringDamage: 5 },
     stomp: { radius: 15, damage: 80, ring: 46, ringDamage: 28 },
     slam: { radius: 16, damage: 70, ring: 42, ringDamage: 26 },
+    /** The bill of the giant that breathes. */
+    stab: { radius: 15, damage: 70, ring: 40, ringDamage: 24 },
     sweep: { radius: 13, damage: 45 },
     ringSpeed: 30,
   },

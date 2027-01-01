@@ -22,6 +22,7 @@ export type WorldEvent =
   | { type: "miss" }
   | { type: "rip"; plate: Plate; at: Vector3 }
   | { type: "mend"; plate: Plate }
+  | { type: "breath"; part: "whistle" | "gulp" | "hush" }
   | { type: "snap"; who: number }
   | { type: "hurt"; who: number; damage: number }
   | { type: "fell"; who: number; at: Vector3 }
@@ -292,7 +293,7 @@ export class World {
     for (const e of this.giant.events) {
       if (e.type === "roar") this.events.push({ type: "roar" });
       else if (e.type === "fall") this.events.push({ type: "knees" });
-      else if (e.type === "mend") this.events.push(e);
+      else if (e.type === "mend" || e.type === "breath") this.events.push(e);
       else {
         const h = T.hit[e.kind];
         this.events.push({ type: "impact", at: e.at, size: h.ring });
@@ -306,7 +307,7 @@ export class World {
         for (const f of this.fighters)
           if (f.alive && f.pos.y < 3 && !f.safe && flat(f.pos, e.at) < h.radius)
             this.hurt(f, h.damage, e.at, 24);
-        if (e.kind !== "slam" && e.kind !== "knuckle") this.jolt(e.at);
+        if (e.kind !== "slam" && e.kind !== "stab" && e.kind !== "knuckle") this.jolt(e.at);
       }
     }
   }

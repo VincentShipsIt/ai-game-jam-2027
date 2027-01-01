@@ -15,7 +15,7 @@ const NECK = 33;
 const THIGH = 34;
 const SHIN = 37;
 /** From the middle of its head to the tip of its bill. */
-const BILL = 52;
+const BILL = 62;
 /** Seconds of the whole breath in. */
 const IN = H.gulps * (H.gulp + H.between);
 
@@ -33,23 +33,23 @@ const tilt = new Quaternion();
  * out. Every gulp lifts its body, and a shutter that is held by a cable stays behind.
  */
 export class Hushbill extends Colossus {
-  readonly torso = new Box("torso", new Vector3(18, 16, 27));
-  readonly rump = new Box("rump", new Vector3(15, 13, 20));
+  readonly torso = new Box("torso", new Vector3(20, 19, 28));
+  readonly rump = new Box("rump", new Vector3(17, 15, 21));
   /** The pumping station on its back. The way in is there. */
-  readonly deck = new Box("deck", new Vector3(10, 5, 36));
-  readonly cape = new Box("cape", new Vector3(17, 3, 19));
-  readonly neck = BOTH.map((i) => new Box(`neck${i}`, new Vector3(7, NECK / 2, 7)));
-  readonly head = new Box("head", new Vector3(8, 8, 10));
-  readonly bill = new Box("bill", new Vector3(12, 2.5, 23));
-  readonly jaw = new Box("jaw", new Vector3(10, 2.5, 22));
-  readonly thigh = BOTH.map((i) => new Box(`thigh${i}`, new Vector3(6, THIGH / 2, 6)));
-  readonly shin = BOTH.map((i) => new Box(`shin${i}`, new Vector3(5, SHIN / 2, 5)));
-  readonly foot = BOTH.map((i) => new Box(`foot${i}`, new Vector3(12, 2.5, 17)));
+  readonly deck = new Box("deck", new Vector3(10, 5, 37));
+  readonly cape = new Box("cape", new Vector3(19, 3.5, 21));
+  readonly neck = BOTH.map((i) => new Box(`neck${i}`, new Vector3(8.5, NECK / 2, 8.5)));
+  readonly head = new Box("head", new Vector3(10, 9, 11));
+  readonly bill = new Box("bill", new Vector3(16, 3, 28));
+  readonly jaw = new Box("jaw", new Vector3(13, 3, 27));
+  readonly thigh = BOTH.map((i) => new Box(`thigh${i}`, new Vector3(7.5, THIGH / 2, 7.5)));
+  readonly shin = BOTH.map((i) => new Box(`shin${i}`, new Vector3(7, SHIN / 2, 7)));
+  readonly foot = BOTH.map((i) => new Box(`foot${i}`, new Vector3(15, 3.5, 23)));
   readonly parts: Box[];
   readonly plates: Plate[];
   readonly shutters: Plate[];
   readonly reed: Plate;
-  readonly front = 125;
+  readonly front = 152;
 
   /** How high the middle of its body is. */
   private height: number = H.tall;
@@ -72,8 +72,9 @@ export class Hushbill extends Colossus {
   private breaths = 0;
   /** The spot it stabs at. */
   readonly aim = new Vector3();
-  private readonly mark = new Vector3();
-  private hasMark = false;
+  private readonly prey = new Vector3();
+  private hasPrey = false;
+  private swallowing = false;
   readonly gullet = { at: new Vector3(), ...H.gullet };
 
   constructor() {
@@ -83,7 +84,7 @@ export class Hushbill extends Colossus {
         `shutter ${i}${n}`,
         "shutter",
         this.torso,
-        new Vector3(i ? 18.8 : -18.8, -5, n ? 15 : -11),
+        new Vector3(i ? 20.8 : -20.8, -7, n ? 15 : -11),
         new Vector3(1.5, 10, 11),
         i,
       );
@@ -92,8 +93,8 @@ export class Hushbill extends Colossus {
       "reed",
       "reed",
       this.torso,
-      new Vector3(0, -3, 27.8),
-      new Vector3(12, 10, 1.5),
+      new Vector3(0, -5, 28.8),
+      new Vector3(13, 11, 1.5),
       0,
     );
     this.plates = [...this.shutters, this.reed];
@@ -179,6 +180,11 @@ export class Hushbill extends Colossus {
     if (this.mood !== "breathe") return "out";
     return this.clock < H.whistle ? "whistle" : this.clock < H.whistle + IN ? "in" : "hush";
   }
+  /** The spot it is about to stab, and whether the bill is already coming down. */
+  get mark() {
+    if (this.breath === "hush") return { at: this.aim, sure: false };
+    return this.breath === "stab" && this.clock < H.fall ? { at: this.aim, sure: true } : null;
+  }
   /** The gulp it takes right now: how far it is, 0 to 1, or -1 between two of them. */
   private get gulping() {
     const t = (this.clock - H.whistle) % (H.gulp + H.between);
@@ -199,7 +205,10 @@ export class Hushbill extends Colossus {
     this.mood = mood;
     this.clock = 0;
     this.landed = false;
-    if (mood === "breathe") this.breaths++;
+    if (mood === "breathe") {
+      this.breaths++;
+      this.events.push({ type: "breath", part: "whistle" });
+    }
     if (mood === "kneel" || mood === "rest" || mood === "open") this.events.push({ type: "fall" });
     if (mood === "shake") this.events.push({ type: "roar" });
     if (mood === "walk") {
@@ -213,8 +222,8 @@ export class Hushbill extends Colossus {
     const near = fighters.filter((f) => f.alive && f.pos.y < 6 && this.stabs(f.pos));
     const people = near.filter((f) => f.driver === "person");
     const pool = people.length && this.breaths % 4 ? people : near;
-    this.hasMark = pool.length > 0;
-    if (this.hasMark) this.mark.copy(pool[this.breaths % pool.length].pos);
+    this.hasPrey = pool.length > 0;
+    if (this.hasPrey) this.prey.copy(pool[this.breaths % pool.length].pos);
   }
   private stabs(p: Vector3) {
     return p.z > this.body.z - 16 && flat(p, this.body) < 112;
@@ -268,19 +277,23 @@ export class Hushbill extends Colossus {
         air = full / H.gulps;
         quick = 14;
         pitch = -0.05 * air;
+        if (this.gulping >= 0 && !this.swallowing)
+          this.events.push({ type: "breath", part: "gulp" });
+        this.swallowing = this.gulping >= 0;
         const open = smooth((t - 0.5) / 1.4) * (1 - smooth((since - IN) / 0.35));
-        gape = 0.1 + 0.42 * open + (this.gulping >= 0 ? 0.1 : 0);
+        gape = 0.1 + 0.46 * open + (this.gulping >= 0 ? 0.1 : 0);
         // Its bill follows you slowly while it is open.
-        const turn = Math.atan2(this.mark.x - this.body.x, this.mark.z - this.body.z);
-        const to = this.hasMark ? Math.min(0.5, Math.max(-0.5, turn)) : 0;
+        const turn = Math.atan2(this.prey.x - this.body.x, this.prey.z - this.body.z);
+        const to = this.hasPrey ? Math.min(0.5, Math.max(-0.5, turn)) : 0;
         this.reachTo(Math.sin(to) * 104, 5, Math.cos(to) * 104, 0);
         neck = 2.6;
         if (since > IN) {
           // Silence. It lifts its bill over the spot.
           if (!this.landed) {
             this.landed = true;
-            if (!this.hasMark) this.mark.set(this.body.x, 0, this.body.z + 92);
-            this.aim.copy(this.mark).setY(0);
+            this.events.push({ type: "breath", part: "hush" });
+            if (!this.hasPrey) this.prey.set(this.body.x, 0, this.body.z + 92);
+            this.aim.copy(this.prey).setY(0);
           }
           this.over(24);
           neck = 7;
@@ -297,7 +310,7 @@ export class Hushbill extends Colossus {
           this.over(-1);
           neck = 22;
         }
-        if (t > H.fall && !this.landed) this.impact("slam", this.aim);
+        if (t > H.fall && !this.landed) this.impact("stab", this.aim);
         if (t > H.fall + H.stuck + 0.8) this.setMood("walk");
         break;
       }
@@ -323,9 +336,9 @@ export class Hushbill extends Colossus {
         gape = 0.25 + 0.1 * gasp;
         quick = 6;
         const s = this.kneels % 2 ? 1 : -1;
-        v.set(s * 34, 9, 62);
+        v.set(s * 36, 10, 62);
         this.skullGoal.lerp(this.toField(v), down);
-        v.set(s * 52, 4, 108);
+        v.set(s * 56, 4, 116);
         this.tipGoal.lerp(this.toField(v), down);
         if (t > 0.9 && !this.landed) this.impact("slam", v.copy(this.body).setY(0));
         if (t > time) this.setMood("walk");
@@ -340,9 +353,9 @@ export class Hushbill extends Colossus {
         break;
       case "dead":
       case "asleep":
-        height = 13 + (this.mood === "asleep" ? 0.6 * (1 - Math.cos(t * 0.8)) : 0);
-        this.skullGoal.copy(this.toField(v.set(20, 7, 74)));
-        this.tipGoal.copy(this.toField(v.set(34, 3, 124)));
+        height = 16 + (this.mood === "asleep" ? 0.6 * (1 - Math.cos(t * 0.8)) : 0);
+        this.skullGoal.copy(this.toField(v.set(0, 9, 74)));
+        this.tipGoal.copy(this.toField(v.set(0, 4, 134)));
         quick = 3;
         break;
     }
@@ -371,7 +384,7 @@ export class Hushbill extends Colossus {
   }
   private reachTo(tx: number, ty: number, tz: number, high: number) {
     this.tipGoal.copy(this.toField(v.set(tx, ty, tz)));
-    this.skullGoal.copy(this.toField(v.set(tx * 0.72, 49 + high, tz - 31)));
+    this.skullGoal.copy(this.toField(v.set(tx * 0.68, 52 + high, tz - 36)));
   }
   /** Its bill points straight down at the aim, this high above it. */
   private over(high: number) {
@@ -379,7 +392,10 @@ export class Hushbill extends Colossus {
     // The head stays on the side of the body.
     v.copy(this.body).sub(this.aim).setY(0);
     const lean = Math.min(22, v.length());
-    this.skullGoal.copy(this.aim).add(v.setLength(lean || 1)).setY(high + 47);
+    this.skullGoal
+      .copy(this.aim)
+      .add(v.setLength(lean || 1))
+      .setY(high + 56);
   }
 
   private solve() {
@@ -391,12 +407,12 @@ export class Hushbill extends Colossus {
     };
     put(this.torso, 0, 0, 10);
     put(this.rump, 0, 2, -32, 0.12);
-    put(this.deck, 0, 18, -4);
-    put(this.cape, 0, 14, -42, -0.25);
+    put(this.deck, 0, 22, -4);
+    put(this.cape, 0, 16, -44, -0.25);
 
     // The neck: up and forward out of the chest, then down to the head.
     top
-      .set(0, 9, 33)
+      .set(0, 11, 33)
       .applyQuaternion(tilt)
       .add(v.set(this.body.x, this.height, this.body.z));
     const far = this.skull.distanceTo(top);
@@ -424,11 +440,14 @@ export class Hushbill extends Colossus {
     ] as const) {
       box.quat.copy(this.head.quat).multiply(tilt.setFromAxisAngle(SIDE, -sign * this.gape));
       box.pos
-        .set(0, sign * 2.6, 6 + box.half.z)
+        .set(0, sign * 3.2, 6 + box.half.z)
         .applyQuaternion(box.quat)
         .add(this.skull);
     }
-    this.gullet.at.copy(this.skull).addScaledVector(along, BILL * 0.85).setY(0);
+    this.gullet.at
+      .copy(this.skull)
+      .addScaledVector(along, BILL * 0.85)
+      .setY(0);
 
     for (const i of BOTH) {
       const s = i ? 1 : -1;
@@ -439,7 +458,7 @@ export class Hushbill extends Colossus {
       this.thigh[i].setBone(top, y, FRONT);
       this.shin[i].setBone(y, v.copy(this.feet[i]).setY(this.feet[i].y + 4), FRONT);
       this.foot[i].pos.copy(this.feet[i]);
-      this.foot[i].pos.y += 2.5;
+      this.foot[i].pos.y += 3.5;
       this.foot[i].pos.z += 5;
       this.foot[i].quat.identity();
     }

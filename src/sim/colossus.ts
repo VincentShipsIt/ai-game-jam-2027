@@ -104,7 +104,7 @@ export abstract class Colossus {
     this.events = [];
   }
 
-  protected impact(kind: "step" | "stomp" | "slam", at: Vector3) {
+  protected impact(kind: "step" | "stomp" | "slam" | "stab", at: Vector3) {
     this.landed = true;
     this.events.push({ type: "impact", kind, at: at.clone().setY(0) });
   }
