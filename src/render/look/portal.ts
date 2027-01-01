@@ -6,10 +6,10 @@ export function portal() {
     transparent: true,
     depthWrite: false,
     side: DoubleSide,
-    uniforms: { time: { value: 0 } },
+    uniforms: { time: { value: 0 }, power: { value: 1 } },
     vertexShader:
       "varying vec2 q; void main(){ q=uv*2.-1.; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }",
-    fragmentShader: `varying vec2 q; uniform float time;
+    fragmentShader: `varying vec2 q; uniform float time; uniform float power;
       void main(){
         float r=length(q);
         float turn=atan(q.y,q.x);
@@ -17,7 +17,7 @@ export function portal() {
         float edge=(1.-smoothstep(.9,1.,r));
         float rim=smoothstep(.62,.94,r)*edge;
         vec3 deep=mix(vec3(.004,.03,.06),vec3(.03,.34,.42),swirl*smoothstep(.1,.9,r));
-        gl_FragColor=vec4(deep+vec3(.35,.9,1.)*rim*(.6+.4*swirl),edge*.96);
+        gl_FragColor=vec4((deep+vec3(.35,.9,1.)*rim*(.6+.4*swirl))*power,edge*.96);
         #include <colorspace_fragment>
       }`,
   });
@@ -29,5 +29,11 @@ export function portal() {
   const light = new PointLight("#5fdcff", 190, 40, 1.6);
   light.position.set(0, 5, 5);
   group.add(pool, light);
-  return { group, material };
+  /** `power` from 0 to 1: dark while it waits, bright once it is open. */
+  const shine = (power: number, time: number) => {
+    material.uniforms.time.value = time * power;
+    material.uniforms.power.value = power;
+    light.intensity = 190 * power;
+  };
+  return { group, shine };
 }

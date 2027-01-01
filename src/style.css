@@ -105,6 +105,73 @@ body {
   font-size: clamp(17px, 1.7vw, 24px);
   font-weight: 600;
 }
+#where {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 8px;
+  margin: 0;
+  text-align: center;
+  font-size: 15px;
+  font-weight: 600;
+  color: #e6f0f3;
+}
+#where:not(:empty) + #goal {
+  top: 30px;
+}
+/* Points at what to do next. At the edge of the screen it turns into an arrow. */
+.mark {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  color: var(--gold);
+  font-size: 14px;
+  text-align: center;
+}
+.mark i {
+  position: absolute;
+  left: -9px;
+  top: -9px;
+  width: 14px;
+  height: 14px;
+  border: 2px solid #0b141c;
+  background: var(--gold);
+  transform: rotate(45deg);
+}
+.mark.away i {
+  left: -14px;
+  top: -14px;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  clip-path: polygon(100% 50%, 20% 8%, 42% 50%, 20% 92%);
+  transform: rotate(var(--turn));
+}
+.mark b {
+  position: absolute;
+  top: 16px;
+  width: 140px;
+  margin-left: -70px;
+  font-weight: 600;
+}
+.falling #hud > :not(#banner) {
+  visibility: hidden;
+}
+#banner {
+  position: absolute;
+  inset: auto 0 18%;
+  padding: 18px 6%;
+  background: #0b141cb3;
+  text-align: center;
+}
+#banner strong {
+  font-size: clamp(28px, 4vw, 52px);
+}
+#banner p {
+  margin: 6px 0 0;
+  font-size: clamp(17px, 1.8vw, 24px);
+}
 #hint {
   position: absolute;
   left: 0;
@@ -318,12 +385,24 @@ a:focus-visible {
   position: absolute;
   left: 50%;
   bottom: 16%;
-  width: min(340px, 70vw);
+  width: min(360px, 70vw);
+  padding: 12px 16px 14px;
+  border-radius: 4px;
+  background: #0b141cb3;
   transform: translateX(-50%);
+}
+#mercy {
+  width: min(600px, 88vw);
 }
 #mercy p,
 #leave p {
   margin: 0 0 10px;
+}
+#mercy span {
+  display: block;
+  margin-top: 4px;
+  font-size: 17px;
+  font-weight: 600;
 }
 #touch {
   display: none;

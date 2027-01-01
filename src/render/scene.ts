@@ -84,6 +84,8 @@ export class View {
   private readonly mouth = mouth();
   private readonly ground?: KeelShore | BreathShore;
   private readonly portal = portal();
+  /** The portal stands there, dark, while it still needs goods. */
+  isWaiting = false;
   private readonly echoes = new Echoes(this.scene);
 
   constructor(
@@ -241,6 +243,14 @@ export class View {
     this.cables.setMatrixAt(i, o.matrix);
   }
 
+  /** From the side of the town, far enough back to see all of it go down. */
+  private watchFall({ giant }: World) {
+    const { lens } = this.chase;
+    lens.position.set(giant.body.x + 50, 18, giant.body.z + giant.front + 46);
+    lens.lookAt(v.copy(giant.body).setY(26));
+    lens.updateMatrixWorld();
+  }
+
   /** Before the hunt: your town, with the giant far behind it. */
   overview(time: number) {
     const lens = this.menuCamera;
@@ -270,10 +280,10 @@ export class View {
       world.mouth(this.mouth.group.position);
       this.mouth.material.uniforms.time.value = time;
     }
-    this.portal.group.visible = this.mouth.group.visible && world.portalOpen;
+    this.portal.group.visible = this.mouth.group.visible && (world.portalOpen || this.isWaiting);
     if (this.portal.group.visible) {
       world.portal(this.portal.group.position);
-      this.portal.material.uniforms.time.value = time;
+      this.portal.shine(world.portalOpen ? 1 : 0.25, time);
     }
     this.hunters.draw(world, me, look, this.camera.position, dt, time);
     let ropes = 0;
@@ -303,6 +313,7 @@ export class View {
     this.stones.update(dt, this.camera.position);
     this.impacts.update(dt, this.camera.position);
     this.chase.follow(world, me, look, dt);
+    if (world.outcome === "won") this.watchFall(world);
     this.sea.uniforms.time.value = time;
     this.sea.uniforms.eyeAt.value.copy(this.camera.position);
     this.sun.target.position.copy(me.pos).lerp(world.giant.body, 0.35).setY(0);
