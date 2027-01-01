@@ -210,8 +210,6 @@ export class InsideView {
       this.cable.scale.y = d;
       this.cable.quaternion.setFromUnitVectors(UP, at.divideScalar(d || 1));
     }
-    this.wood.update(dt);
-    this.splash.update(dt);
     this.chase.roll = hall.lean * 0.75;
     this.chase.follow(hall, me, look, dt);
     // Looking up at the heart can put the chase camera below a raised pool.
@@ -232,7 +230,9 @@ export class InsideView {
         eye.y = Math.max(eye.y, base + (top + 0.48 - base) / t);
       }
     }
-    for (const s of this.spirits) s.draw(dt, time, this.camera.position, me.pos);
+    this.wood.update(dt, eye);
+    this.splash.update(dt, eye);
+    for (const s of this.spirits) s.draw(dt, time, eye, me.pos);
     this.water.uniforms.eyeAt.value.copy(this.camera.position);
     this.sun.target.position.copy(me.pos);
     this.sun.position.copy(me.pos).add(w.set(-22, 62, -30));

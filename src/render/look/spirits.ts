@@ -292,12 +292,12 @@ export class SpiritLook {
       if (this.gone >= 1 || !this.emerged) return;
       this.gone += dt * 1.3;
       // The strands spring apart and sink, the shell mask falling last.
-      this.root.visible = this.gone < 1;
+      this.root.visible = this.gone < 1 && this.root.position.distanceToSquared(eye) > 16;
       for (const [i, p] of this.root.children.entries()) {
         p.position.x += Math.sin(i * 4) * dt * 2;
         p.position.y += dt * (2 - 10 * this.gone);
         p.rotation.z += dt * Math.cos(i) * 4;
-        p.scale.multiplyScalar(1 - dt * 3 * this.gone);
+        p.scale.multiplyScalar(Math.exp(-dt * (2 + 3 * this.gone)));
       }
       return;
     }
