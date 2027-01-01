@@ -16,6 +16,7 @@ import {
   Vector3,
   WebGLRenderer,
 } from "three";
+import type { Box } from "../sim/boxes";
 import type { Fighter } from "../sim/fighter";
 import { Giant, type Plate } from "../sim/giant";
 import { Keelpicker } from "../sim/keelpicker";
@@ -61,6 +62,7 @@ export class View {
   private readonly spray = new Spray(this.quality.hdr ? 1850 : 320);
   private readonly stones = new Debris(160, STONE, 30);
   private readonly sea: ShaderMaterial;
+  private readonly contacts: Box[];
   readonly town: TownLook;
   private readonly menuCamera = new PerspectiveCamera(46, 1, 0.5, 2600);
   private readonly mouth = mouth();
@@ -93,6 +95,13 @@ export class View {
     this.rain.visible = false;
     this.sea = water(s, this.quality.hdr);
     shore(s, this.quality.hdr ? this.sea : undefined);
+    const g = world.giant;
+    this.contacts =
+      g instanceof Giant
+        ? [...g.foot, ...g.hand]
+        : g instanceof Keelpicker
+          ? [...g.foot, g.track]
+          : [];
     this.town = new TownLook(s);
     const land = (at: Vector3, size: number) => this.kick(at, size);
     if (world.giant instanceof Keelpicker) this.keel = new KeelShore(s, world.giant);
@@ -282,18 +291,13 @@ export class View {
     this.rain.visible = !calm && this.quality.bloom;
     this.rain.material.uniforms.time.value = time;
     this.sea.uniforms.hunter.value.set(me.pos.x, me.pos.z, me.pos.y, 1);
-    const g = world.giant;
-    if (g instanceof Giant) {
-      const feet = this.sea.uniforms.feet.value;
-      for (let i = 0; i < 4; i++) {
-        const part = i < 2 ? g.foot[i] : g.hand[i - 2];
-        feet[i].set(
-          part.pos.x,
-          part.pos.z,
-          part.half.x + 2,
-          Math.max(0, 1 - (part.pos.y - part.half.y) * 0.28),
-        );
-      }
+    for (const [i, part] of this.contacts.entries()) {
+      this.sea.uniforms.feet.value[i].set(
+        part.pos.x,
+        part.pos.z,
+        part.half.x + 2,
+        Math.max(0, 1 - (part.pos.y - part.half.y) * 0.28),
+      );
     }
     this.sun.castShadow = this.quality.shadows;
     picture(this.renderer, this.quality).render(this.scene, this.camera, "outside");

@@ -14,6 +14,7 @@ import {
 } from "three";
 import { faceNormal, joint } from "../sim/boxes";
 import type { Fighter } from "../sim/fighter";
+import { Giant } from "../sim/giant";
 import type { World } from "../sim/world";
 import { dyeCloth } from "./look/dye";
 import { coat, extremity, head, hookLance, lantern, limb, oilskin, tail } from "./look/outfit";
@@ -201,10 +202,12 @@ export class HunterLook {
     this.coats.instanceMatrix.needsUpdate = true;
     this.lanterns.geometry.setDrawRange(0, count);
     lights.needsUpdate = true;
-    this.drawHero(me, look, dt, time);
+    const onBell =
+      "giant" in world && world.giant instanceof Giant && me.on?.box === world.giant.head;
+    this.drawHero(me, look, dt, time, onBell);
   }
 
-  private drawHero(me: Fighter, look: Vector3, dt: number, time: number) {
+  private drawHero(me: Fighter, look: Vector3, dt: number, time: number, onBell: boolean) {
     const h = this.hero,
       hook = me.hook;
     const hanging = me.state === "tether" && hook?.hanging;
@@ -254,7 +257,14 @@ export class HunterLook {
     } else if (air) {
       lean = 0.52;
     } else if (wall) {
-      h.position.addScaledVector(normal, 0.43);
+      // The glowing lip projects beyond the flat climb face. Keep the torso in front
+      // of it as the head tips down, without moving the fighter or hook in the sim.
+      const lip =
+        onBell && climb.face.axis === 2 && climb.face.sign === 1
+          ? Math.max(0, 1 - Math.abs(climb.local.x) / 3) *
+            Math.max(0, 1 - Math.abs(climb.local.y + 2) / 7)
+          : 0;
+      h.position.addScaledVector(normal, 0.43 + lip * (0.9 + Math.max(0, -normal.y)));
       height = 0.74;
       lean = 0.19;
     } else if (hanging) {
