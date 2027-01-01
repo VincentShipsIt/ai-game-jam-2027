@@ -16,22 +16,19 @@ const tilt = new Quaternion();
 /** How the giant looks. The rules own its shape and movement: every mesh follows a box. */
 export class GiantLook {
   private readonly parts: [Box, Object3D][] = [];
-  private readonly plates = new Map<Plate, ReturnType<typeof armour>>();
-  private readonly loose: { mesh: Object3D; vel: Vector3; spin: Vector3; life: number }[] = [];
+  private readonly armour: PlateLook;
   private readonly streams: ReturnType<typeof falls>[] = [];
   private readonly head: ReturnType<typeof bell>;
 
   constructor(
-    private readonly scene: Scene,
+    scene: Scene,
     private readonly g: Giant,
     /** Called when a torn plate hits the ground. */
-    private readonly onLand: (at: Vector3, size: number) => void,
+    onLand: (at: Vector3, size: number) => void,
   ) {
     const stone = paint();
     this.head = bell(stone, glow());
-    const metal = stone.clone();
-    metal.roughness = 0.54;
-    metal.metalness = 0.18;
+    this.armour = new PlateLook(scene, onLand);
     for (const part of g.parts) {
       const body = new Group();
       body.add(part === g.head ? this.head.group : coastline(part, g, stone));
@@ -41,19 +38,60 @@ export class GiantLook {
         this.streams.push(stream);
         body.add(stream.mesh);
       }
-      for (const p of g.plates) {
-        if (p.part !== part) continue;
-        const piece = armour(p, metal);
-        piece.wound.position.copy(p.local);
-        piece.wound.visible = false;
-        body.add(piece.wound);
-        if (g.shin.includes(part)) reflect(piece.group);
-        scene.add(piece.group);
-        this.plates.set(p, piece);
-      }
+      this.armour.mount(
+        body,
+        g.plates.filter((p) => p.part === part),
+        g.shin.includes(part),
+      );
       if (g.foot.includes(part) || part === g.head || g.hand.includes(part)) reflect(body);
       scene.add(body);
       this.parts.push([part, body]);
+    }
+  }
+
+  rip(plate: Plate) {
+    this.armour.rip(plate);
+  }
+
+  draw(dt: number, time: number) {
+    const g = this.g;
+    for (const [part, mesh] of this.parts) {
+      mesh.position.copy(part.pos);
+      mesh.quaternion.copy(part.quat);
+    }
+    for (const stream of this.streams) stream.material.uniforms.time.value = time;
+    this.head.flame.visible = g.mood !== "dead";
+    this.head.lamp.material.opacity =
+      g.mood === "dead"
+        ? 0
+        : g.mood === "asleep"
+          ? 0.4
+          : (g.mood === "blind" ? 0.12 : 0.78) + 0.09 * Math.sin(time * 3);
+    this.armour.draw(dt, time);
+  }
+}
+
+/** Shared tearing, wound and falling motion for armour mounted on moving stone. */
+export class PlateLook {
+  private readonly plates = new Map<Plate, ReturnType<typeof armour>>();
+  private readonly loose: { mesh: Object3D; vel: Vector3; spin: Vector3; life: number }[] = [];
+  private readonly metal = paint().clone();
+  constructor(
+    private readonly scene: Scene,
+    private readonly onLand: (at: Vector3, size: number) => void,
+  ) {
+    this.metal.roughness = 0.54;
+    this.metal.metalness = 0.18;
+  }
+  mount(body: Object3D, plates: Plate[], reflection: boolean) {
+    for (const p of plates) {
+      const piece = armour(p, this.metal);
+      piece.wound.position.copy(p.local);
+      piece.wound.visible = false;
+      body.add(piece.wound);
+      if (reflection) reflect(piece.group);
+      this.scene.add(piece.group);
+      this.plates.set(p, piece);
     }
   }
 
@@ -76,19 +114,6 @@ export class GiantLook {
   }
 
   draw(dt: number, time: number) {
-    const g = this.g;
-    for (const [part, mesh] of this.parts) {
-      mesh.position.copy(part.pos);
-      mesh.quaternion.copy(part.quat);
-    }
-    for (const stream of this.streams) stream.material.uniforms.time.value = time;
-    this.head.flame.visible = g.mood !== "dead";
-    this.head.lamp.material.opacity =
-      g.mood === "dead"
-        ? 0
-        : g.mood === "asleep"
-          ? 0.4
-          : (g.mood === "blind" ? 0.12 : 0.78) + 0.09 * Math.sin(time * 3);
     for (const [plate, { group, cracks, wound }] of this.plates) {
       const loose = Math.min(1, plate.tear / plate.toughness);
       const h = plate.box.half;
@@ -99,7 +124,7 @@ export class GiantLook {
       const indices = cracks.geometry.index!.count;
       cracks.geometry.setDrawRange(0, 6 * Math.floor((indices * loose) / 6));
       const peel = loose * loose * (1 + 0.09 * Math.sin(time * 10));
-      if (plate.kind === "leg") {
+      if (plate.kind === "leg" || plate.kind === "coil" || plate.kind === "collar") {
         group.scale.set(1 + 0.094 * peel, 1, 1 + 0.094 * peel);
         group.quaternion.multiply(tilt.setFromAxisAngle(X, peel * 0.036));
       } else {
