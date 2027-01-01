@@ -52,6 +52,27 @@ test("the server decides what a hunt brings home", async () => {
   expect((await post("town", key)).town.goods.bronze).toBe(300);
 });
 
+test("goods come out of a fallen giant only, and not faster than people can carry", async () => {
+  const { key } = await post("new");
+  const goods = { timber: 60, stone: 50, bronze: 40 };
+  expect((await post("haul", key, { goods })).error).toBe("No giant lies on your shore");
+  await post("hunt", key);
+  clock += 120_000;
+  expect((await post("haul", key, { goods })).status).toBe(409);
+  await post("finish", key, { plates: 2, ending: "take" });
+  expect((await post("haul", key, { goods })).error).toBe("That was too quick");
+  clock += 110_000;
+  for (const bad of [{ ...goods, bronze: -5 }, { ...goods, bronze: 0.5 }, { timber: 5 }, null])
+    expect((await post("haul", key, { goods: bad })).status).toBe(400);
+  expect((await post("haul", key, { goods })).won).toEqual(goods);
+  // The same goods cannot be sent twice.
+  expect((await post("haul", key, { goods })).status).toBe(409);
+  expect((await post("town", key)).town.goods.bronze).toBe(60 + 150 + 40);
+  await post("hunt", key);
+  clock += 110_000;
+  expect((await post("haul", key, { goods })).error).toBe("No giant lies on your shore");
+});
+
 test("orders sent at the same moment are paid for one by one", async () => {
   const { key } = await post("new");
   const all = await Promise.all(

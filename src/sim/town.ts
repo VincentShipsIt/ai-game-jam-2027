@@ -244,6 +244,19 @@ export function finishHunt(t: Town, plates: number, ending: Ending, now: number)
   return won;
 }
 
+/** More than any run through the body holds. */
+const FULL_HAUL = 400;
+/** What people carry out of the giant's body after the hunt. */
+export function bringHaul(t: Town, haul: Goods, now: number): Goods {
+  settle(t, now);
+  const won = { ...haul };
+  for (const g of GOODS) {
+    won[g] = Math.max(0, Math.min(FULL_HAUL, Math.floor(haul[g]) || 0));
+    t.goods[g] += won[g];
+  }
+  return won;
+}
+
 export const perks = (t: Town): Perks => ({
   reserves: t.levels.longhouse * RULES.reserves,
   tear: 1 + t.levels.forge * RULES.tear,

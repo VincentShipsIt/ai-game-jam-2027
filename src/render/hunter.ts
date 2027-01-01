@@ -18,6 +18,7 @@ import type { World } from "../sim/world";
 import { dyeCloth } from "./look/dye";
 import { coat, extremity, head, hookLance, lantern, limb, tail } from "./look/outfit";
 import { paint, Sculpt } from "./look/sculpt";
+import { reflect } from "./look/tide";
 import { glow, UP } from "./shapes";
 
 const o = new Object3D();
@@ -137,7 +138,7 @@ export class HunterLook {
       count,
     );
     this.coats.frustumCulled = false;
-    this.coats.castShadow = true;
+    // The company is reflected in the tide, which has no shadow receiver.
     const lights = new BufferGeometry();
     lights.setAttribute("position", new BufferAttribute(new Float32Array(count * 3), 3));
     this.lanterns = new Points(
@@ -158,6 +159,9 @@ export class HunterLook {
     this.lance.add(this.weapon.shaft, this.weapon.blade);
     for (const { skirt } of this.sides) this.hero.add(skirt);
     this.hero.add(this.lance, this.torso);
+    reflect(this.coats);
+    reflect(this.lanterns);
+    reflect(this.hero);
     scene.add(this.coats, this.lanterns, this.hero);
   }
 

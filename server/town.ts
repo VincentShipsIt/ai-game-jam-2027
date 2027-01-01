@@ -4,9 +4,12 @@ import { resolve, sep } from "node:path";
 import {
   BUILDINGS,
   type BuildingId,
+  bringHaul,
   build,
   type Ending,
   finishHunt,
+  GOODS,
+  type Goods,
   newTown,
   readTown,
   setHunter,
@@ -26,6 +29,8 @@ interface Row {
   id: number;
   state: string;
   hunt: number | null;
+  /** When the giant fell, or when the last goods came out of its body. */
+  body: number | null;
 }
 interface Body {
   id?: unknown;
@@ -33,11 +38,14 @@ interface Body {
   dye?: unknown;
   plates?: unknown;
   ending?: unknown;
+  goods?: unknown;
 }
 
 /** No hunt is this quick, so a shorter one was not played. */
 const SHORTEST_WIN = 60_000;
 const PER_PLATE = 4_000;
+/** Nobody carries goods out of the body faster than this, each second. */
+const HAUL_SPEED = 3;
 const NEW_TOWNS_PER_HOUR = 30;
 const BODY_LIMIT = 2_000;
 
@@ -60,12 +68,12 @@ export function serveTowns({ data, dist, port = 0, now = Date.now }: Options) {
   db.run("PRAGMA journal_mode = WAL");
   db.run(`CREATE TABLE IF NOT EXISTS towns (
     id INTEGER PRIMARY KEY, secret TEXT NOT NULL UNIQUE, state TEXT NOT NULL,
-    hunt INTEGER, strength INTEGER NOT NULL DEFAULT 0, seen INTEGER NOT NULL)`);
+    hunt INTEGER, body INTEGER, strength INTEGER NOT NULL DEFAULT 0, seen INTEGER NOT NULL)`);
   db.run("CREATE INDEX IF NOT EXISTS strongest ON towns (strength DESC, id)");
-  const find = db.query<Row, [string]>("SELECT id, state, hunt FROM towns WHERE secret = ?");
+  const find = db.query<Row, [string]>("SELECT id, state, hunt, body FROM towns WHERE secret = ?");
   const add = db.query("INSERT INTO towns (secret, state, seen) VALUES (?, ?, ?)");
   const save = db.query(
-    "UPDATE towns SET state = ?, hunt = ?, strength = ?, seen = ? WHERE id = ?",
+    "UPDATE towns SET state = ?, hunt = ?, body = ?, strength = ?, seen = ? WHERE id = ?",
   );
   const top = db.query<{ id: number; state: string }, []>(
     "SELECT id, state FROM towns WHERE strength > 0 ORDER BY strength DESC, id LIMIT 12",
@@ -90,7 +98,7 @@ export function serveTowns({ data, dist, port = 0, now = Date.now }: Options) {
     if (!row) return no("Unknown town", 401);
     const t = now();
     const town = settle(readTown(row.state)!, t);
-    let hunt = row.hunt;
+    let { hunt, body: fallen } = row;
     let error = "";
     let won: Town["goods"] | undefined;
     if (action === "build") {
@@ -98,8 +106,10 @@ export function serveTowns({ data, dist, port = 0, now = Date.now }: Options) {
         return no("Unknown building");
       error = build(town, body.id as BuildingId, t);
     } else if (action === "hunter") error = setHunter(town, String(body.name), String(body.dye));
-    else if (action === "hunt") hunt = t;
-    else if (action === "finish") {
+    else if (action === "hunt") {
+      hunt = t;
+      fallen = null;
+    } else if (action === "finish") {
       const { plates, ending } = body;
       if (!["take", "spare", "lost"].includes(ending as string)) return no("Unknown ending");
       if (!Number.isInteger(plates) || (plates as number) < 0 || (plates as number) > 7)
@@ -110,9 +120,20 @@ export function serveTowns({ data, dist, port = 0, now = Date.now }: Options) {
         return no("That hunt was too short", 409);
       won = finishHunt(town, plates as number, ending as Ending, t);
       hunt = null;
+      if (ending !== "lost") fallen = t;
+    } else if (action === "haul") {
+      const goods = body.goods as Goods | undefined;
+      if (!goods || !GOODS.every((g) => Number.isInteger(goods[g]) && goods[g] >= 0))
+        return no("Unknown goods");
+      if (fallen === null) return no("No giant lies on your shore", 409);
+      const total = GOODS.reduce((sum, g) => sum + goods[g], 0);
+      if (total > ((t - fallen) / 1000) * HAUL_SPEED) return no("That was too quick", 409);
+      const { timber, stone, bronze } = goods;
+      won = bringHaul(town, { timber, stone, bronze }, t);
+      fallen = t;
     } else if (action !== "town") return no("Not found", 404);
     const strength = Object.values(town.levels).reduce((a, b) => a + b, 0) * 10 + town.hunts;
-    save.run(JSON.stringify(town), hunt, strength, t, row.id);
+    save.run(JSON.stringify(town), hunt, fallen, strength, t, row.id);
     return error ? json({ error, town, now: t }, 409) : json({ town, won, now: t });
   }
 

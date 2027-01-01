@@ -35,7 +35,17 @@ export class Plate {
 }
 
 export type Mood =
-  "walk" | "stomp" | "slam" | "sweep" | "shake" | "kneel" | "rest" | "blind" | "open" | "arrived";
+  | "walk"
+  | "stomp"
+  | "slam"
+  | "sweep"
+  | "shake"
+  | "kneel"
+  | "rest"
+  | "blind"
+  | "open"
+  | "arrived"
+  | "dead";
 
 export type GiantEvent =
   | { type: "impact"; kind: "step" | "stomp" | "slam"; at: Vector3 }
@@ -57,8 +67,17 @@ const smooth = (t: number) => {
 
 /** A walking piece of coastline. It always heads for the town, toward +Z. */
 export class Giant {
-  readonly torso = new Box("torso", new Vector3(27, 15, 17));
-  readonly ridge = new Box("ridge", new Vector3(37, 12, 38));
+  readonly torso = new Box("torso", new Vector3(12, 14, 17));
+  readonly ridge = new Box("ridge", new Vector3(16, 8, 21));
+  readonly flankAngle = 0.61;
+  readonly flanks = [0, 1].map((i) => new Box(`flank${i}`, new Vector3(97, 11, 19)));
+  readonly back = new Box("back", new Vector3(18, 6, 40));
+  readonly haunches = [0, 1].map((i) => new Box(`haunch${i}`, new Vector3(14, 5, 35)));
+  readonly shoulders = [0, 1].map((i) => new Box(`shoulder${i}`, new Vector3(13, 8, 12)));
+  readonly arches = [0, 1].flatMap((i) => [
+    new Box(`rib${i}`, new Vector3(24, 3, 4)),
+    new Box(`spur${i}`, new Vector3(38, 5, 6)),
+  ]);
   readonly head = new Box("head", new Vector3(7, 12, 7));
   readonly thigh = [0, 1].map((i) => new Box(`thigh${i}`, new Vector3(7.5, 15, 7.5)));
   readonly shin = [0, 1].map((i) => new Box(`shin${i}`, new Vector3(7, 14, 7)));
@@ -146,6 +165,11 @@ export class Giant {
       ...this.upper,
       ...this.fore,
       ...this.hand,
+      ...this.flanks,
+      this.back,
+      ...this.arches,
+      ...this.shoulders,
+      ...this.haunches,
     ];
     this.beginStep();
     this.restHands(1);
@@ -190,6 +214,13 @@ export class Giant {
     this.aim.copy(at);
     this.stepFrom.copy(this.feet[this.attackSide]);
     this.setMood(mood);
+  }
+
+  /** Its heart is gone. It lies down where it stood and never moves again. */
+  die() {
+    this.setMood("dead");
+    for (let i = 0; i < 8 / T.step; i++) this.step(T.step);
+    this.events = [];
   }
 
   private beginStep() {
@@ -341,6 +372,17 @@ export class Giant {
       }
       case "arrived":
         break;
+      case "dead": {
+        // Flat on its chest in the shallows, legs trailing behind and arms reaching for the town.
+        drop = 56;
+        pitch = 0.03;
+        handSpeed = 6;
+        for (const i of [0, 1] as const) {
+          this.handGoal[i].copy(this.toField(v.set(i ? 46 : -46, 3.5, 62)));
+          this.feet[i].lerp(this.toField(v.set(i ? 34 : -34, -3, -52)), 1 - Math.exp(-3 * dt));
+        }
+        break;
+      }
     }
 
     const k = 1 - Math.exp(-quick * dt);
@@ -348,7 +390,7 @@ export class Giant {
     this.pitch += (pitch - this.pitch) * k;
     this.roll += (roll - this.roll) * k;
     this.twist += (twist - this.twist) * k;
-    const bodyK = 1 - Math.exp(-2.2 * dt);
+    const bodyK = this.mood === "dead" ? 0 : 1 - Math.exp(-2.2 * dt);
     this.body.x += ((this.feet[0].x + this.feet[1].x) / 2 - this.body.x) * bodyK;
     this.body.z += ((this.feet[0].z + this.feet[1].z) / 2 - this.body.z) * bodyK;
     this.body.y = T.giant.hip - this.drop;
@@ -368,10 +410,23 @@ export class Giant {
       if (tilt) box.quat.multiply(tiltQ.setFromAxisAngle(X, tilt));
     };
     place(this.torso, 0, 14, 6);
-    place(this.ridge, 0, 24, -22, -0.3);
+    place(this.ridge, 0, 31, -1, 0.06);
+    place(this.back, 0, 7, -50, -0.61);
     place(this.head, 0, 21, 31, 0.1);
     for (const i of [0, 1] as const) {
       const sx = i ? 1 : -1;
+      // Each ledge shares the torso's motion, with a fixed local gradient.
+      const slope = (box: Box, x: number, y: number, z: number, roll: number) => {
+        place(box, sx * x, y, z);
+        box.quat.multiply(tiltQ.setFromAxisAngle(Z, sx * roll));
+      };
+      // The inner end meets the ridge and the outer end stays submerged through a stride.
+      slope(this.flanks[i], 85.7, -31.3, -17, -this.flankAngle);
+      place(this.haunches[i], sx * 34, -1, -44);
+      this.haunches[i].quat.multiply(tiltQ.setFromEuler(e.set(-0.63, -sx * 0.42, 0, "YXZ")));
+      slope(this.shoulders[i], 17, 26, 10, -0.26);
+      slope(this.arches[2 * i], 32, -2, -8, -0.26);
+      slope(this.arches[2 * i + 1], 67, -37, -13, -0.98);
       hip
         .set(sx * 13, 2, 0)
         .applyQuaternion(q)
@@ -408,4 +463,5 @@ export class Giant {
   }
 }
 const X = new Vector3(1, 0, 0);
+const Z = new Vector3(0, 0, 1);
 const tiltQ = new Quaternion();

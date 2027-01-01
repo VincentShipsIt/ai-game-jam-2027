@@ -1,32 +1,32 @@
-import { DoubleSide, ShaderMaterial } from "three";
+import { DoubleSide, ShaderMaterial, type Vector3 } from "three";
 import { Sculpt } from "./sculpt";
 
-/** Water spills over the ridge lip, then falls vertically even as the shoulders roll. */
-export function falls() {
+/** Water spills over the front lip, then falls vertically even as the shoulders roll. */
+export function falls(side: number, half: Vector3) {
   const s = new Sculpt();
-  for (const side of [-1, 1])
-    for (const [z, width, length] of [
-      [28, 9, 83],
-      [19, 4, 68],
-      [-12, 6, 79],
-    ]) {
-      s.grid(12, 18, (u, v) => [
-        [side * (35 + Math.min(1, v * 16) * 3), 12 - length * v, z + (u - 0.5) * width],
-        "#ffffff",
-      ]);
-    }
+  for (const [x, width, length] of [
+    [-57, 8, 82],
+    [-46, 3.6, 81],
+    [-20, 2.6, 56],
+  ]) {
+    s.grid(12, 18, (u, v) => [
+      [side * (x + (u - 0.5) * width), half.y - length * v, half.z - 1 + Math.min(1, v * 16) * 3],
+      "#ffffff",
+    ]);
+  }
   const material = new ShaderMaterial({
-    uniforms: { time: { value: 0 } },
+    uniforms: { time: { value: 0 }, lip: { value: half.y } },
     side: DoubleSide,
     transparent: true,
+    forceSinglePass: true,
     depthWrite: false,
-    vertexShader: `varying vec2 st;
+    vertexShader: `varying vec2 st; uniform float lip;
     void main(){
       st=uv;
-      vec4 source=modelMatrix*vec4(position.x,12.,position.z,1.);
-      source.y+=position.y-12.;
-      source.x+=sign(position.x)*sqrt(uv.y)*11.;
-      source.z+=uv.y*3.;
+      vec4 source=modelMatrix*vec4(position.x,lip,position.z,1.);
+      source.y+=position.y-lip;
+      source.x+=sign(source.x)*sqrt(uv.y)*6.;
+      source.z+=sqrt(uv.y)*6.;
       gl_Position=projectionMatrix*viewMatrix*source;
     }`,
     fragmentShader: `uniform float time; varying vec2 st;

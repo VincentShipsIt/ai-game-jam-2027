@@ -4,6 +4,7 @@ export class Sound {
   private out!: GainNode;
   private wind!: GainNode;
   private noise!: AudioBuffer;
+  private heart?: ReturnType<typeof setInterval>;
   private cable!: { gain: GainNode; osc: OscillatorNode };
 
   start() {
@@ -138,13 +139,20 @@ export class Sound {
     for (const [i, f] of [262, 330, 392, 523].entries())
       this.tone(f, f * 1.003, 1.6 + i * 0.5, 0.13);
   }
-  /** Inside the giant: no wind, only a slow heart. */
-  inside() {
+  /** Back on the shore. */
+  outside() {
+    clearInterval(this.heart);
+    if (this.ctx) this.wind.gain.setTargetAtTime(0.1, this.ctx.currentTime, 0.6);
+  }
+  /** Inside the giant: no wind, only a slow heart. In a dead one, not even that. */
+  inside(alive = true) {
     const ctx = this.ctx;
+    clearInterval(this.heart);
     if (!ctx) return;
     this.wind.gain.setTargetAtTime(0.025, ctx.currentTime, 0.6);
     this.bloom();
-    setInterval(() => {
+    if (!alive) return;
+    this.heart = setInterval(() => {
       if (ctx.state !== "running" || document.hidden) return;
       this.tone(52, 34, 0.35, 0.5);
       setTimeout(() => this.tone(46, 30, 0.4, 0.35), 260);

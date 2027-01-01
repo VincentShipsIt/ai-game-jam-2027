@@ -92,6 +92,22 @@ export class Sculpt {
     });
   }
 
+  get vertexCount() {
+    return this.positions.length / 3;
+  }
+
+  /** Stand a newly planted tree upright on a sloping section of rock. */
+  tilt(first: number, x: number, y: number, angle: number) {
+    const c = Math.cos(angle),
+      s = Math.sin(angle);
+    for (let i = first * 3; i < this.positions.length; i += 3) {
+      const dx = this.positions[i] - x,
+        dy = this.positions[i + 1] - y;
+      this.positions[i] = x + c * dx - s * dy;
+      this.positions[i + 1] = y + s * dx + c * dy;
+    }
+  }
+
   geometry() {
     const g = new BufferGeometry();
     g.setAttribute("position", new Float32BufferAttribute(this.positions, 3));
@@ -102,7 +118,7 @@ export class Sculpt {
     return g;
   }
 
-  mesh(material: Material) {
+  mesh<M extends Material>(material: M) {
     const m = new Mesh(this.geometry(), material);
     m.castShadow = m.receiveShadow = true;
     return m;

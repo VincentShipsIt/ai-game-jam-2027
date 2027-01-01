@@ -5,6 +5,7 @@ import { armour } from "./look/armour";
 import { bell, coastline } from "./look/coast";
 import { falls } from "./look/falls";
 import { paint } from "./look/sculpt";
+import { reflect } from "./look/tide";
 import { glow } from "./shapes";
 
 const w = new Vector3();
@@ -17,7 +18,7 @@ export class GiantLook {
   private readonly parts: [Box, Object3D][] = [];
   private readonly plates = new Map<Plate, ReturnType<typeof armour>>();
   private readonly loose: { mesh: Object3D; vel: Vector3; spin: Vector3; life: number }[] = [];
-  private readonly streams = falls();
+  private readonly streams: ReturnType<typeof falls>[] = [];
   private readonly head: ReturnType<typeof bell>;
 
   constructor(
@@ -34,16 +35,23 @@ export class GiantLook {
     for (const part of g.parts) {
       const body = new Group();
       body.add(part === g.head ? this.head.group : coastline(part, g, stone));
-      if (part === g.ridge) body.add(this.streams.mesh);
+      const flank = g.flanks.indexOf(part);
+      if (flank >= 0) {
+        const stream = falls(flank ? 1 : -1, part.half);
+        this.streams.push(stream);
+        body.add(stream.mesh);
+      }
       for (const p of g.plates) {
         if (p.part !== part) continue;
         const piece = armour(p, metal);
         piece.wound.position.copy(p.local);
         piece.wound.visible = false;
         body.add(piece.wound);
+        if (g.shin.includes(part)) reflect(piece.group);
         scene.add(piece.group);
         this.plates.set(p, piece);
       }
+      if (g.foot.includes(part) || part === g.head || g.hand.includes(part)) reflect(body);
       scene.add(body);
       this.parts.push([part, body]);
     }
@@ -73,9 +81,10 @@ export class GiantLook {
       mesh.position.copy(part.pos);
       mesh.quaternion.copy(part.quat);
     }
-    this.streams.material.uniforms.time.value = time;
+    for (const stream of this.streams) stream.material.uniforms.time.value = time;
+    this.head.flame.visible = g.mood !== "dead";
     this.head.lamp.material.opacity =
-      (g.mood === "blind" ? 0.12 : 0.78) + 0.09 * Math.sin(time * 3);
+      (g.mood === "dead" ? 0 : g.mood === "blind" ? 0.12 : 0.78) + 0.09 * Math.sin(time * 3);
     for (const [plate, { group, cracks, wound }] of this.plates) {
       const loose = Math.min(1, plate.tear / plate.toughness);
       const h = plate.box.half;
