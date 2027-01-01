@@ -1,7 +1,9 @@
 import { Vector3 } from "three";
 import { type Box, type Face, faceNormal, nearestFace, random, rayBox } from "./boxes";
+import type { Colossus } from "./colossus";
 import { Fighter, type Input, idle } from "./fighter";
 import { Giant, type Plate } from "./giant";
+import { Serpent } from "./serpent";
 import { T } from "./tuning";
 
 export interface Ring {
@@ -53,7 +55,7 @@ const right = new Vector3();
  * code can run in the browser, in a test or on a server that hosts one instance of the hunt.
  */
 export class World {
-  readonly giant = new Giant();
+  readonly giant: Colossus;
   readonly fighters: Fighter[] = [];
   rings: Ring[] = [];
   events: WorldEvent[] = [];
@@ -69,7 +71,13 @@ export class World {
   private readonly rand: () => number;
   private readonly inputs = new Map<number, Input>();
 
-  constructor(seed = 1, size: number = T.company.size) {
+  /** `map` picks the giant: 0 walks on two legs, 1 crawls on three coils. */
+  constructor(
+    seed = 1,
+    readonly map = 0,
+    size: number = T.company.size,
+  ) {
+    this.giant = map === 1 ? new Serpent() : new Giant();
     this.rand = random(seed);
     for (let i = 0; i < size; i++) {
       const f = new Fighter(i);
@@ -194,7 +202,7 @@ export class World {
   }
   /** Stand in front of the open chest, looking up at what you brought down. */
   stepOut(f: Fighter) {
-    f.pos.set(this.giant.body.x, 0, this.giant.body.z + T.body.out);
+    f.pos.set(this.giant.body.x, 0, this.giant.body.z + this.giant.front);
     f.vel.set(0, 0, 0);
     f.state = "ground";
     f.on = null;
@@ -273,7 +281,7 @@ export class World {
   private jolt(at: Vector3) {
     for (const f of this.fighters) {
       if (f.state !== "climb" || !f.on || f.driver !== "person") continue;
-      if (!/shin|foot|thigh/.test(f.on.box.name) || flat(f.on.box.pos, at) > 20) continue;
+      if (!this.giant.jolts(f.on.box, at)) continue;
       if (!this.inputs.get(f.id)?.brace) this.throwOff(f, 9);
     }
   }
@@ -294,9 +302,8 @@ export class World {
   }
 
   private sweepHits() {
-    const g = this.giant;
-    if (g.mood !== "sweep") return;
-    const hand = g.hand[g.attackSide];
+    const hand = this.giant.sweeper;
+    if (!hand) return;
     hand.velocityAt(a.set(0, 0, 0), T.step, b);
     if (b.length() < 22 || hand.pos.y > 12) return;
     for (const f of this.fighters)
@@ -309,7 +316,7 @@ export class World {
     const g = this.giant;
     const people = this.fighters.filter((f) => f.driver === "person" && f.alive);
     this.onBody = people.some((f) => f.onGiant) ? this.onBody + dt : Math.max(0, this.onBody - dt);
-    if (g.mood === "walk" && g.legsBroken > g.kneels) {
+    if (g.mood === "walk" && g.crippled > g.kneels) {
       g.kneels++;
       g.setMood("kneel");
       return;
@@ -321,20 +328,12 @@ export class World {
       return;
     }
     this.attacks++;
-    // Once both legs are wounded it has to rest now and then, so the chest stays reachable.
-    if (g.legsBroken === 2 && this.attacks % 3 === 0) {
+    if (g.tired(this.attacks)) {
       g.setMood("rest");
       return;
     }
     const target = this.pickTarget(people);
-    if (!target) return;
-    const near = Math.min(flat(target, g.feet[0]), flat(target, g.feet[1]));
-    if (near < 30) g.attack("stomp", target);
-    else if (target.z > g.body.z + 12 && flat(target, g.body) < 72)
-      g.attack(
-        this.rand() < 0.55 ? "slam" : "sweep",
-        a.copy(target).setX(clampReach(target.x, g.body.x)),
-      );
+    if (target) g.answer(target, this.rand);
   }
 
   private pickTarget(people: Fighter[]): Vector3 | null {
@@ -342,7 +341,7 @@ export class World {
       this.callLeft > 0 || this.rand() < 0.3 || people.length === 0
         ? this.fighters.filter((f) => f.alive && f.driver === "computer")
         : people;
-    const near = pool.filter((f) => f.pos.y < 6 && flat(f.pos, this.giant.body) < 72);
+    const near = pool.filter((f) => f.pos.y < 6 && this.giant.reaches(f.pos));
     const pick = near[Math.floor(this.rand() * near.length)];
     return pick ? b.copy(pick.pos) : null;
   }
@@ -537,10 +536,7 @@ export class World {
 
   private tear(p: Plate, amount: number) {
     if (p.broken) return;
-    p.tear +=
-      p.kind === "chest" && !this.giant.low && this.giant.mood !== "shake"
-        ? amount * T.hook.chestStanding
-        : amount;
+    p.tear += p === this.giant.chest && !this.giant.gives ? amount * T.hook.chestStanding : amount;
     if (p.tear < p.toughness) return;
     p.tear = p.toughness;
     p.broken = true;
@@ -554,7 +550,7 @@ export class World {
         f.vel.set(f.vel.x * 0.5, 8, f.vel.z * 0.5 + 9);
       }
     }
-    if (p.kind === "chest") this.giant.setMood("open");
+    if (p === this.giant.chest) this.giant.setMood("open");
   }
 
   private walk(f: Fighter, input: Input, dodge: boolean, dt: number) {
@@ -580,13 +576,13 @@ export class World {
     this.keepOut(f);
   }
 
-  /** Feet and resting hands are solid. Running up a resting hand starts a climb. */
+  /** What rests on the ground is solid. Some of it can be run up, which starts a climb. */
   private keepOut(f: Fighter) {
     if (this.outcome === "calm") {
       this.keepOff(f);
       return;
     }
-    for (const box of [...this.giant.foot, ...this.giant.hand, ...this.giant.shin]) {
+    for (const box of this.giant.solids) {
       box.toLocal(b.copy(f.pos).setY(1), c);
       if (
         Math.abs(c.x) > box.half.x + 0.6 ||
@@ -594,15 +590,23 @@ export class World {
         Math.abs(c.z) > box.half.z + 0.6
       )
         continue;
-      if (box.name.startsWith("hand") && f.driver === "person" && f.dodge <= 0) {
-        c.y = box.half.y;
-        this.attach(f, box, c, { axis: 1, sign: 1 });
+      if (this.giant.ramp(box) && f.driver === "person" && f.dodge <= 0) {
+        const axis = this.giant.topOf(box);
+        c.setComponent(axis, box.half.getComponent(axis));
+        this.attach(f, box, c, { axis, sign: 1 });
         return;
       }
-      const sx = box.half.x + 0.6 - Math.abs(c.x);
-      const sz = box.half.z + 0.6 - Math.abs(c.z);
-      if (sx < sz) c.x += Math.sign(c.x || 1) * sx;
-      else c.z += Math.sign(c.z || 1) * sz;
+      // Out through the nearest side.
+      let [axis] = this.giant.sidesOf(box);
+      let out = Number.POSITIVE_INFINITY;
+      for (const i of this.giant.sidesOf(box)) {
+        const gap = box.half.getComponent(i) + 0.6 - Math.abs(c.getComponent(i));
+        if (gap >= out) continue;
+        axis = i;
+        out = gap;
+      }
+      const at = c.getComponent(axis);
+      c.setComponent(axis, at + Math.sign(at || 1) * out);
       box.toWorld(c, b);
       f.pos.x = b.x;
       f.pos.z = b.z;
@@ -727,7 +731,7 @@ export class World {
     return (
       Math.abs(c.x) < chest.box.half.x + 1 &&
       Math.abs(c.y) < chest.box.half.y + 1 &&
-      Math.abs(c.z) < 4
+      Math.abs(c.z) < chest.box.half.z + 2.7
     );
   }
 
@@ -931,7 +935,7 @@ export class World {
       mind.think = 0.5 + this.rand() * 0.7;
       if (f.state === "ground") {
         const calm = this.outcome === "calm";
-        const open = calm ? [] : g.plates.filter((p) => p.kind === "leg" && !p.broken);
+        const open = calm ? [] : g.holds.filter((p) => !p.broken);
         let best: Plate | null = null;
         let far: number = this.callLeft > 0 ? 60 : 36;
         for (const p of open) {
@@ -957,15 +961,7 @@ export class World {
           mind.think = 2.5 + this.rand() * 3;
         } else {
           const angle = (f.id * 2.4 + this.time * 0.04) % (Math.PI * 2);
-          const r = (calm ? 75 : 27) + mind.nerve * 26;
-          mind.goal.set(
-            g.body.x + Math.sin(angle) * r,
-            0,
-            // Afterwards they gather in front of the body, on the side of the town.
-            calm
-              ? g.body.z + 72 + Math.abs(Math.cos(angle)) * 40
-              : g.body.z + 16 + Math.cos(angle) * r * 0.8,
-          );
+          g.post(f, angle, calm, mind.goal);
         }
       } else {
         f.state = "ground";
@@ -1015,5 +1011,4 @@ export class World {
 
 const b2 = new Vector3();
 const flat = (p: Vector3, q: Vector3) => Math.hypot(p.x - q.x, p.z - q.z);
-const clampReach = (x: number, body: number) => Math.min(body + 50, Math.max(body - 50, x));
 export const eye = (f: Fighter, out: Vector3) => out.copy(f.pos).setY(f.pos.y + 1.7);

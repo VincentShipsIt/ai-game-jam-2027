@@ -17,7 +17,7 @@ import {
   WebGLRenderer,
 } from "three";
 import type { Fighter } from "../sim/fighter";
-import type { Plate } from "../sim/giant";
+import { Giant, type Plate } from "../sim/giant";
 import { T } from "../sim/tuning";
 import { eye, type World } from "../sim/world";
 import { ChaseCamera } from "./camera";
@@ -25,6 +25,7 @@ import { Debris, Spray } from "./effects";
 import { GiantLook } from "./giant";
 import { HunterLook } from "./hunter";
 import { mouth } from "./look/hollow";
+import { PlainLook } from "./plain";
 import { Quality } from "./quality";
 import { glow, SKY, STONE, UP } from "./shapes";
 import { shore, sky, water } from "./shore";
@@ -41,7 +42,7 @@ export class View {
   private readonly chase = new ChaseCamera();
   readonly camera = this.chase.lens;
   private readonly sun = new DirectionalLight("#ffe9c4", 2.6);
-  private readonly giant: GiantLook;
+  private readonly giant: GiantLook | PlainLook;
   private readonly hunters: HunterLook;
   private readonly cables: InstancedMesh;
   private readonly hookHead: Mesh;
@@ -79,7 +80,11 @@ export class View {
     s.add(sky());
     this.sea = water(s);
     shore(s);
-    this.giant = new GiantLook(s, world.giant, (at, size) => this.kick(at, size));
+    const land = (at: Vector3, size: number) => this.kick(at, size);
+    this.giant =
+      world.giant instanceof Giant
+        ? new GiantLook(s, world.giant, land)
+        : new PlainLook(s, world.giant, land);
     this.hunters = new HunterLook(s, world);
     this.mouth.group.visible = false;
     s.add(this.mouth.group);
