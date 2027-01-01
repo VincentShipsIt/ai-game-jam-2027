@@ -16,7 +16,7 @@ const wool = "#213552",
  * Clone the material so wet cloth never changes the paint on the cliffs or the giant. */
 export function oilskin() {
   const m = paint().clone();
-  m.roughness = 0.77;
+  m.roughness = 0.9;
   m.onBeforeCompile = (shader) => {
     const varying = "varying vec3 clothNormal;\n";
     shader.vertexShader =
@@ -32,7 +32,10 @@ export function oilskin() {
         `vec3 fold=normalize(clothNormal);
       float rim=1.-min(1.,abs(dot(fold,normalize(vViewPosition))));
       float sky=smoothstep(-.4,.75,fold.y);
-      outgoingLight+=vec3(.39,.5,.68)*pow(rim,5.)*(.17+.54*sky);
+      // Keep the backlight on the silhouette. Grazing specular on
+      // the broad tails would otherwise turn the fabric silver.
+      outgoingLight-=.91*reflectedLight.directSpecular;
+      outgoingLight+=vec3(.38,.47,.59)*pow(rim,10.)*(.12+.54*sky);
       outgoingLight+=diffuseColor.rgb*.14;
       #include <opaque_fragment>`,
       );
@@ -369,7 +372,7 @@ export function lantern(material: Material, map: Texture) {
   flame.material.color.multiplyScalar(3.2);
   const shine = halo(map, 0.41, "#ff921c");
   shine.position.set(0, -0.207, -0.096);
-  const light = new PointLight("#ffab41", 0.086, 1.7, 1.65);
+  const light = new PointLight("#ffab41", 0.46, 6, 1.15);
   light.position.set(0.03, -0.21, -0.105);
   lamp.add(cage.mesh(material), flame, shine, light);
   lamp.position.set(0.242, 0.081, -0.213);

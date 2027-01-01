@@ -75,6 +75,7 @@ class Picture {
       bloom: { value: this.bright.texture },
       pixel: { value: this.pixel },
       contact: { value: false },
+      clipPlanes: { value: new Vector2() },
       exposure: { value: 1 },
       warmth: { value: 0 },
       glow: { value: 0 },
@@ -87,20 +88,28 @@ class Picture {
     uniform sampler2D source,depth,bloom;
     uniform float exposure, warmth, glow;
     uniform bool contact;
+    uniform vec2 clipPlanes;
     uniform vec2 pixel;
     // Opposed samples cancel the slope of a flat surface. Reject unrelated silhouettes.
     float crease(float z,vec2 offset){
       float a=texture2D(depth,st+offset).r,b=texture2D(depth,st-offset).r;
       vec2 delta=(z-vec2(a,b))/max(.0001,1.-z);
-      return smoothstep(.012,.14,delta.x+delta.y)*(1.-smoothstep(.2,.8,length(delta)));
+      float jump=max(abs(delta.x),abs(delta.y));
+      return smoothstep(.009,.058,delta.x+delta.y)*(1.-smoothstep(.042,.103,jump));
     }
     void main(){
       vec3 c=texture2D(source,st).rgb;
       if(contact){
         float z=texture2D(depth,st).r;
-        vec2 r=pixel*clamp((1.-z)*280.,1.5,6.);
-        c*=1.-.085*(crease(z,vec2(r.x,0))+crease(z,vec2(0,r.y))
-          +crease(z,r*.56)+crease(z,vec2(-r.x,r.y)*.56));
+        // The scene is already fogged. Keep contact within the foreground
+        // instead of tracing distant branches and ribs over the mist.
+        float distanceZ=clipPlanes.x*clipPlanes.y/mix(clipPlanes.y,clipPlanes.x,z);
+        float weight=1.-smoothstep(7.,20.,distanceZ);
+        if(weight>0.){
+          vec2 r=pixel*min(6.,62./distanceZ);
+          c*=1.-.072*weight*(crease(z,vec2(r.x,0))+crease(z,vec2(0,r.y))
+            +crease(z,r*.56)+crease(z,vec2(-r.x,r.y)*.56));
+        }
       }
       if(glow>0.) c+=texture2D(bloom,st).rgb*glow;
       vec2 q=st-.5;
@@ -160,6 +169,7 @@ class Picture {
       const grade = grades[mood],
         u = this.finish.uniforms;
       u.contact.value = quality.contact;
+      u.clipPlanes.value.set(camera.near, camera.far);
       u.warmth.value = grade.warmth;
       u.exposure.value = grade.exposure;
       u.glow.value = quality.bloom ? grade.glow : 0;

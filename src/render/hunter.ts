@@ -177,6 +177,10 @@ export class HunterLook {
     dyeCloth(this.hero, color);
   }
 
+  lampPosition(out: Vector3) {
+    this.lamp.localToWorld(out.set(0, -0.208, 0));
+  }
+
   strike() {
     this.swing = 1;
   }

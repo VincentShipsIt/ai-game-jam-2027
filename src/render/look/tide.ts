@@ -107,14 +107,19 @@ export function tide(fog: Color, inside = false) {
   return { material, pool };
 }
 
+export const waveHeight = `float waveHeight(vec2 xz){
+  float y=.058*sin(dot(xz,vec2(.34,.95))-time*2.1)+.035*sin(dot(xz,vec2(-.88,1.64))-time*2.6);
+  return y*(1.-smoothstep(25.,70.,distance(xz,cameraPosition.xz)));
+}`;
+
 // A fine grid around the viewer stretches out to the horizon. Keep the highest crest
 // below the danger rings and sample in world space so the swell stays put as we run.
 const swell = `varying vec3 p; varying vec4 reflected; uniform mat4 mirror; uniform float time;
+${waveHeight}
 void main(){
   vec2 grid=position.xz;
   vec2 xz=cameraPosition.xz+grid*(25.+1750.*pow(abs(grid),vec2(4.)));
-  float y=.058*sin(dot(xz,vec2(.34,.95))-time*2.1)+.035*sin(dot(xz,vec2(-.88,1.64))-time*2.6);
-  p=vec3(xz.x,y*(1.-smoothstep(25.,70.,distance(xz,cameraPosition.xz))),xz.y);
+  p=vec3(xz.x,waveHeight(xz),xz.y);
   reflected=mirror*vec4(p,1.);
   gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
 }`;
@@ -122,7 +127,7 @@ void main(){
 const surf = `
 varying vec3 p; varying vec4 reflected;
 uniform sampler2D image,grain,rocks;
-uniform vec3 fog,eyeAt,sun;
+uniform vec3 fog,eyeAt,sun,lamp;
 uniform vec4 feet[4],hunter;
 uniform float time;
 uniform bool liveReflection;
@@ -144,10 +149,11 @@ void main(){
     vec2 uv=reflected.xy/reflected.w*.5+.5+vec2(.028*ripple.x,.23*slope)/(1.+d*.015);
     reflection=texture2D(image,clamp(uv,.002,.998)).rgb;
     // Pick up the lanterns in the mirror. Break up their trails at the ripple scale.
-    float amber=smoothstep(.15,.55,reflection.r-reflection.b);
-    reflection+=vec3(2.4,.74,.1)*amber*smoothstep(-.21,.2,chop.r+ripple.y);
+    vec3 streak=texture2D(image,clamp(uv+vec2(.005*broad.x,.095*ripple.y),.002,.998)).rgb;
+    float amber=smoothstep(.09,.49,max(reflection.r-reflection.b,streak.r-streak.b));
+    reflection+=vec3(4.1,1.65,.24)*amber*smoothstep(-.18,.24,chop.r+ripple.y);
     float ledge=texture2D(rocks,vec2(.5,.21484375)+p.xz/vec2(512.,-1024.)).a;
-    foam=ledge*.75;
+    foam=ledge*.54;
     for(int i=0;i<4;i++){
       vec4 foot=feet[i];
       float gap=length((p.xz-foot.xy)*vec2(1.,.79))-foot.z;
@@ -158,9 +164,17 @@ void main(){
   vec3 c=mix(bed,reflection,clamp(.13+.31*shine+slope*.56,.07,.72));
   c+=vec3(.09,.13,.19)*max(0.,slope+.03);
   // A wind-broken silver lane directly below the opening in the cloud deck.
-  float crossWind=length(dir-normalize(sun.xz)+vec2(.34*ripple.r+.21*broad.z,0.));
-  float glint=smoothstep(.075,.35,slope+chop.y*.38);
-  c+=vec3(1.,.96,.89)*exp(-crossWind*9.)*(.037+glint*4.8)*shine;
+  float crossWind=length(dir-normalize(sun.xz)+vec2(.21*ripple.r+.14*broad.z,0.));
+  float glint=smoothstep(.025,.31,slope+chop.y*.46);
+  c+=vec3(1.,.93,.84)*exp(-crossWind*9.5)*(.08+glint*5.7)*sqrt(shine);
+  // A lantern this close can disappear between texels in the small mirror.
+  // Scatter it around its true reflection point, only on the near side.
+  vec2 light=lamp.xz-eyeAt.xz;
+  float along=dot(dir,light);
+  float across=abs(dot(vec2(-dir.y,dir.x),light)+ripple.x*.42+broad.z*.27);
+  float focus=along*eyeAt.y/max(.1,eyeAt.y+lamp.y);
+  float trail=exp(-across*6.-abs(length(ray.xz)-focus)*.9);
+  c+=vec3(3.9,1.53,.21)*hunter.w*trail*glint*(1.-smoothstep(1.,3.,lamp.y));
   vec2 boot=p.xz-hunter.xy;
   float reach=length(boot);
   float contact=hunter.w*(1.-smoothstep(.1,1.,hunter.z));

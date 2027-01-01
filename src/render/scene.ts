@@ -10,6 +10,7 @@ import {
   MeshStandardMaterial,
   Object3D,
   PerspectiveCamera,
+  PointLight,
   RingGeometry,
   Scene,
   type ShaderMaterial,
@@ -33,6 +34,7 @@ import { KeelShore } from "./keel";
 import { KeelpickerLook } from "./keelpicker";
 import { mouth } from "./look/hollow";
 import { portal } from "./look/portal";
+import { Runoff } from "./look/runoff";
 import { picture } from "./picture";
 import { PlainLook } from "./plain";
 import { Quality } from "./quality";
@@ -56,6 +58,9 @@ export class View {
   private readonly sun = new DirectionalLight("#fff1df", 4.1);
   private readonly clouds = sky();
   private readonly rain = rain();
+  // A broad patch of reflected skylight below the fighter. Its reach stops
+  // inside the fight, so distant silhouettes keep their storm lighting.
+  private readonly bounce = new PointLight("#a3cdf8", 2.45, 86, 0.16);
   private readonly fill = new HemisphereLight("#c0d3ec", "#606d83", 1.24);
   private readonly giant: GiantLook | KeelpickerLook | PlainLook;
   private readonly hunters: HunterLook;
@@ -65,6 +70,7 @@ export class View {
   private readonly spray = new Spray(this.quality.hdr ? 1850 : 320);
   private readonly stones = new Debris(160, STONE, 30);
   private readonly sea: ShaderMaterial;
+  private readonly runoff?: Runoff;
   private readonly contacts: Box[];
   readonly town: TownLook;
   private readonly menuCamera = new PerspectiveCamera(46, 1, 0.5, 2600);
@@ -84,7 +90,7 @@ export class View {
     s.background = SKY;
     s.fog = new FogExp2("#8399b2", 0.00152);
     this.rim.position.set(-1, 0.74, 0.24);
-    s.add(this.fill, this.rim, this.sun, this.sun.target);
+    s.add(this.fill, this.bounce, this.rim, this.sun, this.sun.target);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
     const cam = this.sun.shadow.camera;
@@ -97,8 +103,9 @@ export class View {
     s.add(this.clouds, this.rain);
     this.rain.visible = false;
     this.sea = water(s, this.quality.hdr);
-    shore(s, this.quality.hdr ? this.sea : undefined);
+    shore(s, this.sea, this.quality.hdr);
     const g = world.giant;
+    if (g instanceof Giant) this.runoff = new Runoff(s, g);
     this.contacts =
       g instanceof Giant
         ? [...g.foot, ...g.hand]
@@ -183,6 +190,7 @@ export class View {
   }
   rip(plate: Plate) {
     this.giant.rip(plate);
+    this.runoff?.rip(plate, this.stones);
     this.stones.burst(plate.box.pos, 46, 17, 1.6, 6);
     this.chase.bump(0.9, 1.7);
   }
@@ -228,6 +236,7 @@ export class View {
     this.sun.position.copy(TownLook.centre).addScaledVector(breakLight, 255);
     this.sun.castShadow = this.quality.shadows;
     this.clouds.material.uniforms.time.value = time;
+    this.bounce.intensity = 0;
     this.fill.intensity = 2;
     picture(this.renderer, this.quality).render(this.scene, lens, "outside");
   }
@@ -284,6 +293,7 @@ export class View {
     }
     this.echoes.draw(dt);
     this.spray.update(dt);
+    this.runoff?.draw(dt, world.time, this.quality.bloom);
     this.stones.update(dt, this.camera.position);
     this.chase.follow(world, me, look, dt);
     this.sea.uniforms.time.value = time;
@@ -291,11 +301,14 @@ export class View {
     this.sun.target.position.copy(me.pos).lerp(world.giant.body, 0.35).setY(0);
     this.sun.position.copy(this.sun.target.position).addScaledVector(breakLight, 255);
     const calm = world.outcome === "calm";
+    this.bounce.intensity = calm ? 1.2 : 2.45;
+    this.bounce.position.copy(me.pos).setY(-5);
     this.fill.intensity = calm ? 2 : this.quality.hdr ? 1.24 : 1.72;
     this.clouds.material.uniforms.time.value = time;
     this.clouds.material.uniforms.calm.value = calm ? 1 : 0;
     this.rain.visible = !calm && this.quality.bloom;
     this.rain.material.uniforms.time.value = time;
+    this.hunters.lampPosition(this.sea.uniforms.lamp.value);
     this.sea.uniforms.hunter.value.set(me.pos.x, me.pos.z, me.pos.y, 1);
     for (const [i, part] of this.contacts.entries()) {
       this.sea.uniforms.feet.value[i].set(
