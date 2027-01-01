@@ -34,7 +34,7 @@ No game design document, prompts, art, music, story, levels, code or prototype f
 
 ## Status
 
-- January 1, 2027: the game and Direction B (The Drowned Shore) are approved. Design in `docs/design.md`, art in `concept/`. The name is Goliath Falls.
+- January 1, 2027: the game and Direction B (The Drowned Shore) are approved. Design in `docs/design.md`, art in `concept/`. The name is Goliath Falls. The story and the three giants (Breakpalm, Keelpicker, Hushbill) are chosen too, with pictures in `concept/beasts/`.
 - Git history started on January 1, 2027. Never import or backdate.
 - This folder becomes a public repository: no secrets, private project names, machine names or home paths in any file.
 
