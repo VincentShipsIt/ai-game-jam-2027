@@ -28,6 +28,10 @@ export class FriendsLook {
         actor instanceof Giant
           ? new GiantLook(stage, actor, this.onLand)
           : new KeelpickerLook(stage, actor, this.onLand);
+      // A shadow draws every part a second time, and they stand in the mist at the edge of the fight.
+      space.traverse((part) => {
+        part.castShadow = false;
+      });
       space.visible = false;
       this.scene.add(space);
       this.all.push({ friend, space, look });
