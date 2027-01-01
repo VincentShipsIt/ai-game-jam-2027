@@ -391,6 +391,7 @@ function advance(computer: boolean) {
 
 function frame(now: number) {
   if (!manual) requestAnimationFrame(frame);
+  if (!manual) view.pace((now - last) / 1000);
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
   const live = started && (watching || controls.active || ended);
