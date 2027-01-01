@@ -8,6 +8,7 @@ import { reflect } from "./tide";
 /** Offset tiers of slate. Each ledge shares its broken outline with the turf and
  * the spillway at its lip, so streams stay attached when seen from above. */
 export function headlands(scene: Scene, clock?: { value: number }) {
+  const outlets: number[] = [];
   const rand = random(334);
   const coast = new Sculpt(),
     streams = new Sculpt();
@@ -46,6 +47,7 @@ export function headlands(scene: Scene, clock?: { value: number }) {
         const a = (tau * spill) / n,
           r = cut[spill] * 0.905;
         const span = 2 + rand() * 6;
+        outlets.push(x + Math.sin(a) * (width * r + 14), z + Math.cos(a) * (depth * r + 14));
         streams.grid(1, 7, (u, v) => {
           const reach = Math.sqrt(v) * 14;
           return [
@@ -81,10 +83,15 @@ export function headlands(scene: Scene, clock?: { value: number }) {
     new ShaderMaterial({
       vertexColors: true,
       side: DoubleSide,
-      uniforms: { grain: { value: weather }, strokes: { value: paint().map }, fog: { value: SKY } },
+      uniforms: {
+        time: clock ?? { value: 0 },
+        grain: { value: weather },
+        strokes: { value: paint().map },
+        fog: { value: SKY },
+      },
       vertexShader: `varying vec3 p,tint;
     void main(){p=position;tint=color;gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);}`,
-      fragmentShader: `varying vec3 p,tint;uniform sampler2D strokes,grain;uniform vec3 fog;
+      fragmentShader: `varying vec3 p,tint;uniform float time;uniform sampler2D strokes,grain;uniform vec3 fog;
     void main(){
       vec3 n=normalize(cross(dFdx(p),dFdy(p)));
       float d=distance(cameraPosition,p);
@@ -96,7 +103,10 @@ export function headlands(scene: Scene, clock?: { value: number }) {
       float fissure=smoothstep(.21,.56,joints.x+strata*.23-.15);
       rock*=(.37+1.25*strata)*(.37+fissure*.97);
       rock+=.063*brush*smoothstep(.61,.86,joints.y)*smoothstep(.0,.54,n.y+.16);
-      float haze=smoothstep(237.,965.,d)*.89+.094*(1.-smoothstep(2.,31.,p.y));
+      vec2 drift=vec2(p.x+.81*p.z+time*4.,p.y-time*.88);
+      float bank=texture2D(grain,drift*vec2(.018,.054)/256.).x;
+      float haze=smoothstep(183.,921.,d)*.87;
+      haze+=smoothstep(27.,148.,d)*(.14+.57*bank)*(1.-smoothstep(1.,22.+39.*bank,p.y));
       gl_FragColor=vec4(mix(rock,fog,min(.97,haze*(.63+.26*strata+.11*fissure))),1.);
       #include <colorspace_fragment>
     }`,
@@ -105,7 +115,7 @@ export function headlands(scene: Scene, clock?: { value: number }) {
   banks.castShadow = false;
   reflect(banks);
   scene.add(banks);
-  if (!clock) return;
+  if (!clock) return outlets;
   const falls = streams.mesh(
     new ShaderMaterial({
       side: DoubleSide,
@@ -128,4 +138,5 @@ export function headlands(scene: Scene, clock?: { value: number }) {
   );
   falls.castShadow = false;
   scene.add(falls);
+  return outlets;
 }

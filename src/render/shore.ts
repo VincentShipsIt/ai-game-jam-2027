@@ -10,45 +10,74 @@ import {
   PlaneGeometry,
   type Scene,
   type ShaderMaterial,
+  Vector2,
   Vector3,
   Vector4,
 } from "three";
 import { random } from "../sim/boxes";
 import { T } from "../sim/tuning";
+import type { World } from "../sim/world";
 import { mist } from "./look/banks";
 import { headlands } from "./look/headlands";
 import { shelf, wetSlate } from "./look/reef";
 import { Sculpt } from "./look/sculpt";
+import { spindrift } from "./look/spindrift";
 import { tide } from "./look/tide";
 import { SKY } from "./shapes";
 import { breakLight, weather } from "./storm";
 
 export { sky } from "./storm";
 /** Shallow water over dark rock, with ripples that catch the sky. */
-export function water(scene: Scene, detail = true) {
+export function water(scene: Scene, detail = true, hunt = false) {
   const { material, pool } = tide(SKY);
   Object.assign(material.uniforms, {
     grain: { value: weather },
     sun: { value: breakLight },
     rocks: { value: null },
+    falls: { value: [new Vector3(0, -100, 0), new Vector3(0, -100, 0)] },
+    wakes: { value: Array.from({ length: 5 }, () => new Vector4(0, 0, 0, 0)) },
+    shallows: { value: new Vector2(114, 725) },
     feet: { value: Array.from({ length: 4 }, () => new Vector4(0, 0, 0, 0)) },
     lamp: { value: new Vector3() },
     hunter: { value: new Vector4(0, 0, 0, 0) },
   });
-  const steps = detail ? 96 : 1;
+  const steps = detail ? 148 : 48;
   const mesh = new Mesh(new PlaneGeometry(2, 2, steps, steps).rotateX(-Math.PI / 2), material);
   mesh.frustumCulled = false;
   pool(mesh);
-  const haze = mist(random(11), false, material.uniforms.time);
-  haze.scale.y = 0.59;
-  scene.add(mesh, haze);
+  scene.add(mesh);
+  if (!hunt) {
+    // The town and wardrobe show the shore without a battle or spillways.
+    const haze = mist(random(11), false, material.uniforms.time);
+    haze.scale.y = 0.59;
+    scene.add(haze);
+  }
   return material;
+}
+
+/** The company spreads out after a hunt. Keep the larger offshore
+ * displacement outside the fighters and the full reach of every warning. */
+export function shelter(sea: ShaderMaterial, world: World, dt: number) {
+  const edge: Vector2 = sea.uniforms.shallows.value;
+  let x = 114,
+    z = 725;
+  for (const f of world.fighters) {
+    x = Math.max(x, Math.abs(f.pos.x) + 12);
+    z = Math.max(z, 12 - f.pos.z);
+  }
+  for (const ring of world.rings) {
+    x = Math.max(x, Math.abs(ring.at.x) + ring.max + 12);
+    z = Math.max(z, ring.max + 12 - ring.at.z);
+  }
+  // Release the shoals gradually when a ring fades or a fighter respawns.
+  edge.set(Math.max(x, edge.x - dt * 9), Math.max(z, edge.y - dt * 9));
 }
 
 export function shore(scene: Scene, sea?: ShaderMaterial, detail = !!sea) {
   const rand = random(11);
   const slate = new MeshStandardMaterial({ color: "#3a464c", flatShading: true, roughness: 0.9 });
-  headlands(scene, detail ? sea?.uniforms.time : undefined);
+  const outlets = headlands(scene, detail ? sea?.uniforms.time : undefined);
+  if (sea) scene.add(spindrift(sea, detail, outlets));
   // Paint the same footprints into a top-down foam mask. No extra scene render.
   const brush = detail ? foamMask() : null;
   if (brush && sea) sea.uniforms.rocks.value = new CanvasTexture(brush.canvas);
