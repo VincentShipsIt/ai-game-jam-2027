@@ -465,7 +465,9 @@ export class Inside {
     const step = T.inside.step.height + 0.75;
     for (const f of this.fighters) {
       if (f.state === "down" || Math.abs(f.pos.z - BED.z) > BED.hz) continue;
-      if (f.state === "ground" && !this.inputs.get(f.id)?.brace)
+      const isPlanted = !!this.inputs.get(f.id)?.brace;
+      // It never pushes somebody over the edge who still has both feet on the ground.
+      if (f.state === "ground" && !isPlanted && f.pos.z > back + 2)
         f.pos.z -= L.drift * lung.wind * dt;
       if (f.state === "air") f.vel.z = Math.max(f.vel.z - L.gust * lung.wind * dt, -L.fish);
       lung.keep(f.pos, f.vel, f.state === "ground" ? step : 0.5);

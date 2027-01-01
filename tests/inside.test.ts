@@ -312,6 +312,11 @@ test("the lung breathes in and carries walkers away, unless the lance is planted
   };
   expect(walk(false)).toBeLessThan(-120);
   expect(walk(true)).toBeCloseTo(-114);
+  // Standing still is never a fall, however long it blows.
+  const { hall, me } = inLung(0, -136);
+  for (let i = 0; i < 60 * 40; i++) hall.step();
+  expect(me.pos.z).toBeLessThan(-136);
+  expect(me.health).toBe(100);
 });
 
 test("the lung breathes out and folds its floor into walls nobody gets through", () => {
