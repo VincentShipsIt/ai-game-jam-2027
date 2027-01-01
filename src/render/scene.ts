@@ -30,13 +30,13 @@ import { Echoes } from "./echoes";
 import { Debris, Spray } from "./effects";
 import { GiantLook } from "./giant";
 import { HunterLook } from "./hunter";
+import { HushbillLook } from "./hushbill";
 import { KeelShore } from "./keel";
 import { KeelpickerLook } from "./keelpicker";
 import { mouth } from "./look/hollow";
 import { portal } from "./look/portal";
 import { Runoff } from "./look/runoff";
 import { picture } from "./picture";
-import { PlainLook } from "./plain";
 import { Quality } from "./quality";
 import { SKY, STONE, UP } from "./shapes";
 import { shore, sky, water } from "./shore";
@@ -62,7 +62,7 @@ export class View {
   // inside the fight, so distant silhouettes keep their storm lighting.
   private readonly bounce = new PointLight("#a3cdf8", 2.45, 86, 0.16);
   private readonly fill = new HemisphereLight("#c0d3ec", "#606d83", 1.24);
-  private readonly giant: GiantLook | KeelpickerLook | PlainLook;
+  private readonly giant: GiantLook | KeelpickerLook | HushbillLook;
   private readonly hunters: HunterLook;
   private readonly cables: InstancedMesh;
   private readonly hookHead: Mesh;
@@ -116,12 +116,10 @@ export class View {
     const land = (at: Vector3, size: number) => this.kick(at, size);
     if (world.giant instanceof Keelpicker) this.ground = new KeelShore(s, world.giant);
     if (world.giant instanceof Hushbill) this.ground = new BreathShore(s, world.giant);
-    this.giant =
-      world.giant instanceof Giant
-        ? new GiantLook(s, world.giant, land)
-        : world.giant instanceof Keelpicker
-          ? new KeelpickerLook(s, world.giant, land)
-          : new PlainLook(s, world.giant, land);
+    if (g instanceof Giant) this.giant = new GiantLook(s, g, land);
+    else if (g instanceof Keelpicker) this.giant = new KeelpickerLook(s, g, land);
+    else if (g instanceof Hushbill) this.giant = new HushbillLook(s, g, land);
+    else throw new Error("Missing giant model");
     this.hunters = new HunterLook(s, world, (at, speed) =>
       this.spray.burst(at, this.quality.hdr ? 117 : 27, speed, 0.14),
     );
