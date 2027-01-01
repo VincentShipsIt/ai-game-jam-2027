@@ -1,0 +1,192 @@
+import { DoubleSide, Group, type Material, MeshBasicMaterial } from "three";
+import { random } from "../../sim/boxes";
+import type { Plate } from "../../sim/giant";
+import { coastRadius } from "./coast";
+import { type Point, Sculpt } from "./sculpt";
+
+const brass = "#ffd07a",
+  edge = "#ffe3a2",
+  bronze = "#88643d",
+  patina = "#65aa9d";
+const ember = new MeshBasicMaterial({ vertexColors: true, side: DoubleSide, fog: false });
+
+export function armour(p: Plate, metal: Material) {
+  const group = new Group(),
+    shell = new Sculpt(),
+    splits = new Sculpt(),
+    scar = new Sculpt();
+  const h = p.box.half,
+    leg = p.kind === "leg",
+    shoulder = p.kind === "shoulder";
+  const fractures: ((step: number) => void)[] = [];
+  const rand = random(361 + p.side);
+  const width = shoulder ? h.z : h.x;
+  const depth = shoulder ? h.x : h.z;
+  const count = p.kind === "chest" ? 1 : 2;
+  for (let face = 0; face < (leg ? 4 : 1); face++) {
+    // The leg wraps all four faces. The other plates curve back into the cliff.
+    function at(x: number, y: number, offset: number): Point {
+      if (leg) {
+        const angle = face * Math.PI * 0.5 + Math.atan(x);
+        const r = coastRadius(angle, 6) * (width + offset);
+        return [r * Math.sin(angle), y, r * Math.cos(angle)];
+      }
+      const z = depth + offset - 0.94 * x * x;
+      return shoulder ? [(p.side ? 1 : -1) * z, y, x * width] : [x * width, y, z];
+    }
+    for (let k = 0; k < count; k++) {
+      const span = (h.y * 2) / count;
+      function scale(x: number, v: number, raise: number): Point {
+        const notch = 1.6 * Math.min(1, Math.abs(x) * 4) - 1.2 * x * x;
+        const crown = leg ? 0 : (1 - 2 * x * x) * 1.1 * v;
+        const y = -h.y + span * (k + v) + (notch - 0.55) * (1 - v * 0.7) + crown;
+        const swell = 0.38 * Math.sin(v * Math.PI) + 0.24 - v * 0.54;
+        return at(x, y, swell + raise);
+      }
+      // Rolled lip, bright bevel, narrow dark reveal, field and upper return.
+      const profile: [number, number, string][] = [
+        [0, -0.7, bronze],
+        [0, 0.12, bronze],
+        [0.012, 0.18, edge],
+        [0.012, 0.19, brass],
+        [0.012 + 0.63 / span, 0.19, brass],
+        [0.012 + 0.72 / span, 0.14, edge],
+        [0.012 + 0.72 / span, 0, bronze],
+        [0.012 + 0.82 / span, 0, patina],
+        [0.28, 0, patina],
+        [0.5, 0, patina],
+        [0.72, 0, patina],
+        [0.93, 0, patina],
+        [0.95, 0.05, bronze],
+        [0.96, 0.1, brass],
+        [1, 0.1, brass],
+        [1, -0.95, bronze],
+      ];
+      shell.grid(
+        32,
+        profile.length - 1,
+        (u, _v, i, j) => {
+          const [v, z, color] = profile[j];
+          const rim = !leg && (i === 0 || i === 32);
+          const paint = color === patina;
+          const stain = 0.94 + 0.2 * Math.sin(i * 0.68 + j * 0.52) + rand() * 0.29;
+          return [
+            scale(u * 2 - 1, v, z + (rim ? 0.11 : 0)),
+            rim ? brass : paint && rand() < 0.14 ? "#8b9b77" : color,
+            paint ? stain : 1.04 + rand() * 0.39,
+          ];
+        },
+        1,
+        true,
+      );
+      // The leading edge of each pauldron turns onto the front of the upper arm.
+      if (shoulder) {
+        shell.grid(14, profile.length - 1, (u, _v, _i, j) => {
+          const [v, z, color] = profile[j];
+          const [x, y, front] = scale(1, v, z);
+          const lip = Math.sin(u * Math.PI);
+          const side = p.side ? 1 : -1;
+          return [
+            [
+              x - side * u * 7.9,
+              y + lip * (1.9 - 2.8 * v),
+              front - 0.88 * Math.min(1, u * 4) + z * u,
+            ],
+            color,
+            0.88 + rand() * 0.36,
+          ];
+        });
+      }
+      if (!leg)
+        for (const side of [-1, 1]) {
+          if (shoulder && side === 1) continue;
+          shell.grid(1, 8, (u, v) => [scale(side, v, 0.11 - u * depth * 2), bronze]);
+        }
+      // Branches are built in growth order. drawRange reveals the split as tension rises.
+      let x = 0.24 + rand() * 0.21;
+      const trace: [number, number][] = [];
+      for (let j = 0; j <= 16; j++) {
+        trace.push([x, 1 - j / 16]);
+        x = Math.max(-0.86, Math.min(0.86, x + rand() * 0.26 - 0.175));
+      }
+      fractures.push((j) => {
+        const [x0, y0] = trace[j],
+          [x1, y1] = trace[j + 1];
+        const radius = 0.019 * (1.25 - j / 20);
+        splits.grid(4, 1, (u, v) => {
+          const sy = v ? y1 : y0;
+          const raise = sy < 0.12 || sy > 0.94 ? 0.24 : 0.085;
+          return [
+            scale((v ? x1 : x0) + (u - 0.5) * radius * 2, sy, raise),
+            u === 0.5 ? "#ffbf43" : "#261b1a",
+          ];
+        });
+        if (j === 5 || j === 10) {
+          const direction = j === 5 ? -1 : 1;
+          splits.grid(2, 4, (u, v) => [
+            scale(
+              x0 + direction * v * 0.28,
+              y0 - v * 0.12 + Math.sin(v * 7) * 0.017 + (u - 0.5) * 0.026 * (1 - v),
+              0.08,
+            ),
+            u === 0.5 ? "#ffac32" : "#462618",
+          ]);
+        }
+      });
+    }
+    // A bed of charred rock threaded with light, anchored to the exposed bone.
+    function wound(x: number, v: number, z: number) {
+      const lip = 0.87 + 0.085 * Math.cos(8 * x + face * 2) + 0.048 * Math.sin(16 * x);
+      const width = 0.95 - (v - 0.5) ** 2 * 0.67 + 0.033 * Math.sin(v * 18);
+      return at(x * width, h.y * (2 * v - 1) * lip, (leg ? -0.44 : shoulder ? -0.48 : -0.85) + z);
+    }
+    scar.grid(24, 12, (u, v) => {
+      const x = u * 2 - 1;
+      const rim = Math.max(Math.abs(x), Math.abs(v * 2 - 1));
+      return [
+        wound(x, v, -0.28 * rand() - 0.59 * rim ** 6),
+        rim > 0.9 ? "#79756a" : rim > 0.74 ? "#4d4040" : "#342323",
+        0.7 + rand() * 0.7,
+      ];
+    });
+    if (p.kind === "chest") {
+      scar.grid(12, 12, (u, v) => {
+        const x = (u - 0.5) * Math.sin(Math.PI * v) * 0.79;
+        return [
+          wound(x, v, 0.026),
+          Math.abs(u - 0.5) < 0.2 ? "#ffe193" : "#ef8c20",
+          Math.sin(Math.PI * v) * Math.sin(Math.PI * u),
+        ];
+      });
+    }
+    for (let i = 0; i < 13; i++) {
+      const phase = rand() * 6;
+      const y = rand() * 0.62 + 0.03;
+      const curve = (u: number) =>
+        y + 0.24 * u + 0.073 * Math.sin(u * 6 + phase) + 0.013 * Math.sin(u * 14 + phase);
+      for (const [size, tint] of [
+        [0.029, "#ab5019"],
+        [0.012, "#ffc441"],
+        [0.004, "#fff7b2"],
+      ] as const) {
+        scar.grid(24, 1, (u, v) => [
+          wound(
+            (u * 2 - 1) * 0.96,
+            curve(u) + (v - 0.5) * size * Math.sin(Math.PI * u),
+            0.114 - size * 2,
+          ),
+          tint,
+        ]);
+      }
+    }
+  }
+  // Interleave the cracks so a partial draw exposes damage on all four faces.
+  for (let step = 0; step < 16; step++) {
+    for (const fracture of fractures) fracture(step);
+  }
+  const cracks = splits.mesh(ember),
+    wound = scar.mesh(ember);
+  cracks.castShadow = wound.castShadow = false;
+  group.add(shell.mesh(metal), cracks);
+  return { group, cracks, wound };
+}

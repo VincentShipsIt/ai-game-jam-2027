@@ -1,0 +1,348 @@
+import { Group, type Material, Mesh, MeshBasicMaterial, PointLight, type Texture } from "three";
+import { random } from "../../sim/boxes";
+import { halo } from "./coast";
+import { Sculpt, tau } from "./sculpt";
+
+const wool = "#213552",
+  wax = "#304865",
+  hem = "#455570",
+  hide = "#684735",
+  boot = "#352d2b",
+  iron = "#252327",
+  brass = "#dfac5e",
+  hair = "#211f24";
+
+export function coat(material: Material) {
+  const s = new Sculpt();
+  // Hips are the origin. A close-fitting yoke sits above the folded hood.
+  s.loft(
+    wool,
+    [
+      [-0.12, 0.19, 0.15],
+      [0, 0.215, 0.157],
+      [0.12, 0.195, 0.145],
+      [0.18, 0.216, 0.16],
+      [0.24, 0.21, 0.157],
+      [0.41, 0.275, 0.18],
+      [0.52, 0.275, 0.16],
+      [0.58, 0.13, 0.115],
+      [0.585, 0, 0],
+    ],
+    16,
+  );
+  s.loft(hide, [
+    [0.037, 0.224, 0.17],
+    [0.055, 0.231, 0.173],
+    [0.12, 0.219, 0.164],
+    [0.126, 0.21, 0.155],
+  ]);
+  for (const side of [-1, 1]) {
+    s.grid(2, 12, (u, v) => {
+      const x = (v - 0.5) * 0.39 + (u - 0.5) * 0.078,
+        y = 0.065 + v * 0.49 - (u - 0.5) * 0.055;
+      const z = side * (0.191 + 0.017 * v - 0.049 * (2 * v - 1) ** 2);
+      return [[-x, y, z], u === 0 ? "#845d43" : hide];
+    });
+    s.oval(boot, [side * 0.222, 0.071, 0.015], 0.074, 0.095, 0.105);
+    s.oval(brass, [side * 0.24, 0.097, 0.083], 0.019, 0.019, 0.016);
+  }
+  for (const side of [-1, 1]) {
+    s.sweep(
+      brass,
+      [
+        [side * 0.041 - 0.036 - 0.032, 0.307 - side * 0.035, -0.21, 0.009],
+        [side * 0.041 + 0.036 - 0.032, 0.377 - side * 0.035, -0.21, 0.009],
+      ],
+      4,
+    );
+    s.sweep(
+      brass,
+      [
+        [side * 0.036 - 0.041 - 0.032, 0.377 + side * 0.035, -0.21, 0.009],
+        [side * 0.036 + 0.041 - 0.032, 0.307 + side * 0.035, -0.21, 0.009],
+      ],
+      4,
+    );
+  }
+  s.loft(wax, [
+    [0.465, 0.26, 0.167],
+    [0.524, 0.314, 0.181],
+    [0.59, 0.18, 0.16],
+    [0.616, 0.138, 0.14],
+  ]);
+  s.loft(wool, [
+    [0.322, 0.056, 0.052, 0, -0.157],
+    [0.42, 0.155, 0.095, 0, -0.149],
+    [0.506, 0.222, 0.12, 0, -0.116],
+    [0.59, 0.186, 0.1, 0, -0.09],
+    [0.616, 0.148, 0.08, 0, -0.068],
+  ]);
+  s.sweep(hem, [
+    [-0.21, 0.552, -0.132, 0.014],
+    [-0.148, 0.493, -0.21, 0.022],
+    [0, 0.443, -0.247, 0.018],
+    [0.15, 0.501, -0.208, 0.022],
+    [0.214, 0.563, -0.12, 0.014],
+  ]);
+  s.loft(boot, [
+    [0.543, 0.137, 0.134],
+    [0.632, 0.128, 0.129],
+    [0.655, 0.105, 0.113],
+  ]);
+  return s.mesh(material);
+}
+
+export function head(material: Material) {
+  const s = new Sculpt(),
+    rand = random(9);
+  const skin = "#b97b56";
+  s.loft(skin, [
+    [-0.08, 0.085, 0.084],
+    [0.034, 0.093, 0.095],
+    [0.048, 0.08, 0.102, 0, 0.033],
+    [0.109, 0.115, 0.127, 0, 0.019],
+    [0.207, 0.13, 0.131],
+    [0.305, 0.084, 0.085],
+  ]);
+  s.oval(skin, [0, 0.134, 0.139], 0.023, 0.036, 0.027);
+  for (const side of [-1, 1]) {
+    s.oval(skin, [side * 0.119, 0.14, 0.006], 0.021, 0.038, 0.026);
+    s.oval(iron, [side * 0.051, 0.166, 0.137], 0.031, 0.008, 0.007);
+    s.oval(hair, [side * 0.103, 0.188, 0.071], 0.023, 0.054, 0.036);
+  }
+  s.oval(hair, [0, 0.209, -0.018], 0.149, 0.159, 0.168, 15);
+  for (let i = 0; i < 34; i++) {
+    const a = rand() * tau;
+    const x = Math.sin(a) * 0.11,
+      y = 0.219 + 0.099 * Math.cos(a) - rand() * 0.044;
+    const z = 0.065 - rand() * 0.13;
+    s.sweep(
+      i % 3 ? "#242530" : "#36343a",
+      [
+        [x, y, z, 0.049],
+        [x + 0.025, y + 0.025, z - 0.085, 0.046],
+        [x + 0.045, y + 0.021, z - 0.127, 0.024],
+        [x + 0.057 + rand() * 0.031, y + 0.011 + rand() * 0.031, z - 0.157 - rand() * 0.045, 0],
+      ],
+      5,
+    );
+  }
+  return s.mesh(material);
+}
+
+/** Two separate tails. The front opening clears the raised thigh. */
+export function tail(side: number, material: Material) {
+  const s = new Sculpt();
+  s.grid(16, 7, (u, v) => {
+    const a = 0.1 + u * (Math.PI - 0.12) + (0.67 - 0.75 * u) * v;
+    const fold = 1 + Math.sin(7 * a + 0.45 * v) * 0.083 * v;
+    const x = side * Math.sin(a) * (0.215 + 0.23 * v) * fold;
+    const y = 0.066 - v * (0.636 - 0.1 * Math.cos(a) + 0.045 * Math.sin(a * 5));
+    const z = Math.cos(a) * (0.152 + 0.194 * v) * fold - 0.201 * v * v;
+    return [[x, y, z], v === 1 ? hem : wool, 0.86 + Math.cos(a * 7) * 0.18];
+  });
+  return s.mesh(material);
+}
+
+export function limb(leg: boolean, lower: boolean, material: Material) {
+  const s = new Sculpt();
+  // The animation scales each section between its two joint centres along +Y.
+  if (leg) {
+    if (lower) {
+      s.loft(boot, [
+        [-0.08, 0.081, 0.081],
+        [0.06, 0.099, 0.099],
+        [0.14, 0.097, 0.1],
+        [0.17, 0.085, 0.09],
+        [0.42, 0.092, 0.099],
+        [0.78, 0.068, 0.071],
+        [1, 0.074, 0.08],
+      ]);
+      for (const y of [0.12, 0.4, 0.73])
+        s.loft(hide, [
+          [y, 0.098 - y * 0.026, 0.109 - y * 0.032],
+          [y + 0.062, 0.1 - y * 0.026, 0.109 - y * 0.032],
+        ]);
+    } else {
+      s.loft("#343441", [
+        [-0.12, 0.11, 0.105],
+        [0.32, 0.128, 0.115],
+        [0.64, 0.1, 0.092],
+        [0.78, 0.108, 0.107],
+        [0.87, 0.092, 0.094],
+        [0.95, 0.104, 0.101],
+        [1.08, 0.069, 0.073],
+      ]);
+    }
+  } else if (lower) {
+    s.loft(wax, [
+      [-0.1, 0.08, 0.082],
+      [0.14, 0.093, 0.096],
+      [0.26, 0.085, 0.09],
+      [0.38, 0.096, 0.097],
+      [0.41, 0.07, 0.07],
+    ]);
+    s.loft(boot, [
+      [0.37, 0.097, 0.096],
+      [0.49, 0.088, 0.09],
+      [0.86, 0.057, 0.06],
+      [1, 0.055, 0.05],
+    ]);
+    for (const y of [0.42, 0.78])
+      s.loft(hide, [
+        [y, 0.118 - y * 0.066, 0.118 - y * 0.066],
+        [y + 0.077, 0.118 - y * 0.066, 0.118 - y * 0.066],
+      ]);
+  } else {
+    s.loft(wax, [
+      [-0.29, 0, 0],
+      [-0.19, 0.084, 0.083],
+      [0.04, 0.126, 0.126],
+      [0.29, 0.115, 0.118],
+      [0.5, 0.095, 0.099],
+      [0.56, 0.105, 0.11],
+      [0.73, 0.086, 0.093],
+      [0.87, 0.098, 0.092],
+      [1.1, 0.075, 0.075],
+      [1.16, 0, 0],
+    ]);
+  }
+  return s.mesh(material);
+}
+
+export function extremity(foot: boolean, material: Material) {
+  const s = new Sculpt();
+  if (foot) {
+    s.loft(boot, [
+      [-0.105, 0.09, 0.16, 0, 0.061],
+      [-0.065, 0.093, 0.167, 0, 0.066],
+      [-0.02, 0.087, 0.152, 0, 0.065],
+      [0.05, 0.075, 0.088],
+      [0.12, 0.073, 0.075],
+    ]);
+    s.loft(iron, [
+      [-0.126, 0, 0, 0, 0.066],
+      [-0.122, 0.094, 0.169, 0, 0.066],
+      [-0.094, 0.095, 0.172, 0, 0.065],
+    ]);
+  } else {
+    s.oval(boot, [0, 0, 0], 0.066, 0.077, 0.079);
+    for (let i = 0; i < 4; i++)
+      s.oval(iron, [0.034, (i - 1.5) * 0.028, 0.018], 0.037, 0.02, 0.062, 6);
+  }
+  return s.mesh(material);
+}
+
+export function hookLance(material: Material) {
+  const s = new Sculpt();
+  s.loft(
+    boot,
+    [
+      [-0.57, 0, 0],
+      [-0.56, 0.026, 0.026],
+      [0.96, 0.025, 0.025],
+      [1.1, 0.034, 0.034],
+    ],
+    8,
+  );
+  for (const y of [-0.55, -0.19, 0.23, 0.83, 1.04]) {
+    s.loft(
+      brass,
+      [
+        [y - 0.03, 0.029, 0.029],
+        [y - 0.02, 0.041, 0.041],
+        [y + 0.017, 0.04, 0.04],
+        [y + 0.025, 0.028, 0.028],
+      ],
+      9,
+    );
+  }
+  s.loft("#41746b", [
+    [0.86, 0.043, 0.043],
+    [1.025, 0.046, 0.046],
+  ]);
+  const tip = new Sculpt();
+  tip.loft(
+    "#c9d4df",
+    [
+      [1.08, 0.021, 0.081],
+      [1.3, 0.032, 0.091],
+      [1.9, 0, 0],
+    ],
+    4,
+  );
+  tip.sweep(
+    "#b2bac2",
+    [
+      [0.002, 1.35, 0.044, 0.047],
+      [0, 1.295, 0.131, 0.033],
+      [0, 1.25, 0.17, 0.021],
+      [0, 1.166, 0.184, 0],
+    ],
+    5,
+  );
+  s.sweep(iron, [
+    [0, 0.15, 0, 0.014],
+    [0, 0.29, 0.19, 0.014],
+    [0, 0.39, 0.244, 0.014],
+    [0, 0.51, 0.26, 0.014],
+    [0, 0.64, 0.217, 0.014],
+    [0, 0.74, 0.134, 0.014],
+    [0, 0.82, 0, 0.014],
+  ]);
+  return { shaft: s.mesh(material), blade: tip.mesh(material) };
+}
+
+export function lantern(material: Material, map: Texture) {
+  const lamp = new Group(),
+    cage = new Sculpt();
+  cage.sweep(brass, [
+    [-0.051, -0.108, 0, 0.01],
+    [-0.047, -0.034, 0, 0.01],
+    [0, 0, 0, 0.012],
+    [0.047, -0.034, 0, 0.01],
+    [0.051, -0.108, 0, 0.01],
+  ]);
+  cage.loft(
+    brass,
+    [
+      [-0.14, 0.082, 0.082],
+      [-0.123, 0.091, 0.091],
+      [-0.089, 0.054, 0.054],
+      [-0.069, 0.031, 0.031],
+      [-0.062, 0, 0],
+    ],
+    8,
+  );
+  for (const y of [-0.285, -0.224, -0.15])
+    cage.loft(
+      brass,
+      [
+        [y, 0.081, 0.081],
+        [y + 0.012, 0.085, 0.085],
+      ],
+      8,
+    );
+  for (let i = 0; i < 6; i++) {
+    const x = 0.074 * Math.sin((i * tau) / 6),
+      z = 0.074 * Math.cos((i * tau) / 6);
+    cage.sweep(
+      brass,
+      [
+        [x, -0.278, z, 0.007],
+        [x, -0.129, z, 0.007],
+      ],
+      4,
+    );
+  }
+  const fire = new Sculpt();
+  fire.oval("#fff2ac", [0, -0.208, 0], 0.082, 0.109, 0.082);
+  const flame = new Mesh(fire.geometry(), new MeshBasicMaterial({ color: "#ffdf81", fog: false }));
+  const shine = halo(map, 0.59, "#ff921c");
+  shine.position.set(0, -0.207, -0.096);
+  const light = new PointLight("#ffab41", 0.086, 1.7, 1.65);
+  light.position.set(0.03, -0.21, -0.105);
+  lamp.add(cage.mesh(material), flame, shine, light);
+  lamp.position.set(0.242, 0.081, -0.213);
+  return lamp;
+}
