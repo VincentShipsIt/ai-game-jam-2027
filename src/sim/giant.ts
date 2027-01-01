@@ -4,7 +4,8 @@ import { Colossus } from "./colossus";
 import type { Fighter } from "./fighter";
 import { T } from "./tuning";
 
-export type PlateKind = "leg" | "shoulder" | "chest" | "guardian" | "coil" | "collar";
+export type PlateKind =
+  "leg" | "shoulder" | "chest" | "guardian" | "coil" | "collar" | "ring" | "hub";
 
 /** A piece of armour. `tear` runs from 0 to `toughness`, then it comes off. */
 export class Plate {
@@ -43,7 +44,9 @@ export type Mood =
   | "slam"
   | "sweep"
   | "bite"
-  | "crash"
+  | "brace"
+  | "roll"
+  | "eat"
   | "shake"
   | "kneel"
   | "rest"
@@ -54,9 +57,11 @@ export type Mood =
   | "asleep";
 
 export type GiantEvent =
-  | { type: "impact"; kind: "step" | "knuckle" | "stomp" | "slam" | "coil"; at: Vector3 }
+  | { type: "impact"; kind: "step" | "knuckle" | "stomp" | "slam"; at: Vector3 }
   | { type: "roar" }
-  | { type: "fall" };
+  | { type: "fall" }
+  /** It put on new armour. */
+  | { type: "mend"; plate: Plate };
 
 const FRONT = new Vector3(0, 0, 1);
 const ELBOW_BEND = new Vector3(0, 0.2, -1).normalize();

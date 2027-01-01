@@ -1,5 +1,5 @@
 import { Vector3 } from "three";
-import { hearing, serpentGuide } from "./guide";
+import { hearing, keelGuide } from "./guide";
 import { Controls } from "./input";
 import { Sound } from "./render/audio";
 import { bestLook } from "./render/camera";
@@ -13,8 +13,8 @@ import { type Haul, Hollow } from "./sim/hollow";
 import { createHollowBot } from "./sim/hollow-bot";
 import { HEART, Inside } from "./sim/inside";
 import { createInsideBot } from "./sim/inside-bot";
-import { Serpent } from "./sim/serpent";
-import { createSerpentBot } from "./sim/serpent-bot";
+import { Keelpicker } from "./sim/keelpicker";
+import { createKeelpickerBot } from "./sim/keelpicker-bot";
 import { DYES, type Ending, perks } from "./sim/town";
 import { T } from "./sim/tuning";
 import { eye, World } from "./sim/world";
@@ -45,7 +45,10 @@ let visits = 0;
 const view = openView();
 const controls = new Controls($("view"));
 const sound = new Sound();
-const bot = world.map === 1 ? createSerpentBot() : createBot(query.get("bot") === "bait");
+const bot =
+  world.map === 1
+    ? createKeelpickerBot(query.get("bot") === "jam")
+    : createBot(query.get("bot") === "bait");
 const insideBot = createInsideBot(query.get("bot") === "spare" ? "spare" : "take");
 const hollowBot = createHollowBot();
 
@@ -151,6 +154,10 @@ function react() {
       case "miss":
         sound.throwing();
         break;
+      case "mend":
+        view.mend(e.plate);
+        sound.rip();
+        break;
       case "rip":
         view.rip(e.plate);
         sound.rip();
@@ -205,7 +212,7 @@ function react() {
           e.why === "town" ? "It reached the town" : "The company is gone",
           e.why === "town"
             ? world.map === 1
-              ? "Break the coils first. It only crawls as far as they lift it."
+              ? "Hook the wheel each time it digs its claws in. Lead its rolls out to sea."
               : "Break the plates on one leg first. It cannot walk on its knees."
             : "Nobody is left to take your place. Dodge through the rings on the ground.",
         );
@@ -465,11 +472,11 @@ function hudCalm() {
   $("hint").textContent = world.portalOpen
     ? world.map === 0
       ? "Water runs off both arms. Look for the light"
-      : "Walk around the chest. Look for the light"
+      : "Walk around the body. Look for the light"
     : visits > 0 && !watching && canGive(town.read().round, town.read().goods)
       ? "Press Esc to give the portal what you brought"
       : me.onGiant
-        ? "Climb to the light on its back"
+        ? "Climb to the light"
         : "Hook the rock with right mouse to get up";
 }
 
@@ -580,8 +587,8 @@ function hud() {
       plate.tear / plate.toughness,
       "Its step is tearing it",
       plate === g.chest && !g.gives
-        ? g instanceof Serpent
-          ? "It only gives while its head is stuck"
+        ? g instanceof Keelpicker
+          ? "It only gives when the wheel is down"
           : "It only gives when the giant kneels or shakes"
         : "",
     );
@@ -601,8 +608,8 @@ function hud() {
         ? `Ready in ${Math.ceil(world.callWait)} s`
         : "Call the company";
 
-  if (g instanceof Serpent) {
-    const words = serpentGuide(g, me, learned);
+  if (g instanceof Keelpicker) {
+    const words = keelGuide(g, me);
     $("goal").textContent = words.goal;
     $("hint").textContent = words.hint;
     return;
@@ -717,7 +724,13 @@ function frame(now: number) {
         .sub(me.pos)
         .normalize();
     else if (me.onGiant) goal.set(0.95, 0.12, -0.8);
-    else goal.copy(world.giant.torso.pos).sub(me.pos).normalize();
+    else {
+      const g = world.giant;
+      goal
+        .copy(g instanceof Keelpicker ? g.hub : g.torso.pos)
+        .sub(me.pos)
+        .normalize();
+    }
     goal.y = Math.min(goal.y, 0.34);
     shown.lerp(goal.normalize(), 1 - Math.exp(-2.5 * dt)).normalize();
     look.copy(shown);

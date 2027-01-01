@@ -78,7 +78,8 @@ body {
 #cable {
   position: absolute;
   left: 50%;
-  bottom: 13%;
+  /* Above the hint. */
+  bottom: calc(max(8%, 74px) + 64px);
   width: min(300px, 60vw);
   transform: translateX(-50%);
   text-align: center;
