@@ -4,7 +4,7 @@ import type { Giant, Plate } from "../sim/giant";
 import { armour } from "./look/armour";
 import { bell } from "./look/bell";
 import { chalk } from "./look/chalk";
-import { coastline } from "./look/coast";
+import { cliffs, coastline } from "./look/coast";
 import { falls } from "./look/falls";
 import { bronze } from "./look/foundry";
 import { wrist } from "./look/limbs";
@@ -41,22 +41,25 @@ export class GiantLook {
     this.town = quarry(g);
     this.head = bell(stone, glow(), g.head.half);
     this.armour = new PlateLook(scene, onLand);
+    const slopes = cliffs(g, stone);
+    const foot = rock.clone();
+    foot.flatShading = false;
     for (const part of g.parts) {
       const body = new Group();
       if (part === g.head) body.add(this.head.group);
-      else {
+      else if (!slopes.parts.has(part)) {
         const mesh = coastline(part, g, stone);
         if (g.hand.includes(part)) {
           mesh.material = hand;
           mesh.layers.enable(1);
         } else if (g.fore.includes(part) || g.upper.includes(part)) mesh.material = arm;
-        else if (mesh.material === stone) mesh.material = rock;
+        else mesh.material = g.foot.includes(part) ? foot : rock;
         body.add(mesh);
-        if (part === g.ridge || part === g.back) body.add(railway(part, track));
         const fore = g.fore.indexOf(part);
         if (fore >= 0) this.wrists.push(wrist(mesh, part, g.hand[fore]));
       }
-      if (part === g.torso) body.add(this.town.group);
+      if (part === g.torso) body.add(this.town.group, slopes.group);
+      if (part === g.ridge || part === g.back) body.add(railway(part, track));
       const flank = g.flanks.indexOf(part);
       if (flank >= 0) {
         const stream = falls(flank ? 1 : -1, part.half);

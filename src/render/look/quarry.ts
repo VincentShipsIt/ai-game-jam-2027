@@ -122,6 +122,86 @@ function crane() {
   return s.geometry();
 }
 
+// Service runs are flush against the cutting. The top rail sits inside the
+// walkable edge and the rungs return into the stone at both ends.
+function cutting(s: Sculpt, g: Giant, part: Box, side: number) {
+  const h = part.half;
+  const flank = g.flanks.includes(part);
+  const lip = flank ? h.z : h.x;
+  const at = (d: number, rise: number, depth: number): Point => {
+    const p = flank
+      ? new Vector3(side * d, h.y + rise, -lip + depth)
+      : new Vector3(side * (lip - depth), h.y + rise, d);
+    return g.torso.toLocal(part.toWorld(p, p), p).toArray();
+  };
+  const beam = (color: string, from: Point, to: Point, r: number) =>
+    s.sweep(
+      color,
+      [
+        [...from, r],
+        [...to, r],
+      ],
+      3,
+    );
+  const count = flank ? 18 : 10;
+  const start = flank ? -88 : -27;
+  const end = flank ? 11 : 27;
+  const step = (end - start) / count;
+  for (let i = 0; i <= count; i++) {
+    const d = start + i * step;
+    const lit = i % 4 === 1;
+    beam(iron, at(d, -0.68, 1.98), at(d, lit ? 1.52 : 1, 1.98), 0.115);
+    if (lit) {
+      s.grid(5, 2, (u, _v, _i, j) => {
+        const a = u * Math.PI * 2,
+          r = j === 2 ? 0 : 0.19;
+        return [
+          at(d + Math.cos(a) * r, [1.14, 1.52, 1.74][j], 1.98 + Math.sin(a) * r),
+          j === 2 ? iron : "#ffb843",
+          j === 2 ? 1 : 3.9,
+        ];
+      });
+    }
+    if (i === count) break;
+    s.sweep(
+      "#bc965c",
+      [
+        [...at(d, 0.94, 1.98), 0.055],
+        [...at(d + step * 0.5, 0.62, 1.98), 0.055],
+        [...at(d + step, 0.94, 1.98), 0.055],
+      ],
+      3,
+    );
+    // Offset courses with a broken, sunlit cap over a dark recess.
+    for (let j = 0; j < (flank ? 2 : 1); j++) {
+      const left = d + (j ? step * 0.45 : 0);
+      const y = -1.05 - j * 6.28;
+      s.grid(1, 4, (u, _v, _i, k) => [
+        at(
+          left + u * (step - 0.085),
+          y + [0, -0.12, -0.33, -0.74, -0.98][k],
+          [1.3, -0.17, -0.3, -0.25, 1.3][k],
+        ),
+        ["#43574c", "#c5c6ab", "#9b9983", "#535855", "#303741"][k],
+        i % 3 === 0 ? 0.8 : 1,
+      ]);
+    }
+    if (i % 5 !== 2) continue;
+    const x = d + 0.5 * step;
+    const bottom = flank ? -16 : -6.5;
+    for (const dx of [-0.54, 0.54]) {
+      beam(iron, at(x + dx, 0.61, 1.95), at(x + dx, -0.75, -0.53), 0.087);
+      beam(iron, at(x + dx, -0.75, -0.53), at(x + dx, bottom, -0.53), 0.087);
+      beam(iron, at(x + dx, bottom, -0.53), at(x + dx, bottom, 1.2), 0.087);
+    }
+    for (let j = -1; j > bottom; j -= 0.65)
+      s.grid(1, 1, (u, v) => [
+        at(x + (u - 0.5) * 1.23, j + v * 0.117, -0.56),
+        v ? "#f0c77b" : "#885a36",
+      ]);
+  }
+}
+
 /** All ledges share the torso's motion. Bake their fixed slopes into one set of instances. */
 export function quarry(g: Giant) {
   const group = new Group(),
@@ -143,6 +223,8 @@ export function quarry(g: Giant) {
   // The salt pans step down the seaward wall. Leave the centre of every slope clear for climbing.
   for (const side of [-1, 1]) {
     const flank = g.flanks[side > 0 ? 1 : 0];
+    cutting(works, g, flank, side);
+    cutting(works, g, g.haunches[side > 0 ? 1 : 0], side);
     const local = (x: number, y: number, z: number) =>
       g.torso.toLocal(flank.toWorld(new Vector3(side * x, y, z), new Vector3()), new Vector3());
     for (const [i, x] of [-81, -70, -60, -36, -27, -11, 2, 15].entries()) {
