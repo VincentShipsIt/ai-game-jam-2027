@@ -39,6 +39,7 @@ import { flower, heart } from "./look/heart";
 import { deposit, shaft } from "./look/hollow";
 import { paint } from "./look/sculpt";
 import { SpiritLook } from "./look/spirits";
+import { picture } from "./picture";
 import type { Quality } from "./quality";
 import { GOLD, glow, UP } from "./shapes";
 
@@ -68,7 +69,7 @@ export class InsideView {
   private readonly wood = new Debris(140, "#8c6453", 15, 1, true);
   private readonly splash = new Debris(160, "#c9c3c9", 22, 0.6);
   private readonly cable: Mesh;
-  private readonly sun = new DirectionalLight("#ffe0bd", 2.96);
+  private readonly sun = new DirectionalLight("#ffdbb0", 3.65);
 
   constructor(
     private readonly renderer: WebGLRenderer,
@@ -80,12 +81,12 @@ export class InsideView {
     const hollow = hall instanceof Hollow ? hall : null;
     const dead = !!hollow && !hollow.living;
     s.background = dead ? drowned : dusk;
-    s.fog = new FogExp2(dead ? drowned : dusk, dead ? 0.0125 : 0.0069);
+    s.fog = new FogExp2(dead ? drowned : dusk, dead ? 0.0125 : 0.0083);
     s.add(
       dead
         ? new HemisphereLight("#cfe4e8", "#42565c", 1.5)
-        : new HemisphereLight("#f6d5e0", "#647da2", 1.39),
-      new AmbientLight("#8b8fa6", 0.4),
+        : new HemisphereLight("#c8bcdb", "#6583a4", 1.1),
+      new AmbientLight("#7995ba", 0.31),
       this.sun,
       this.sun.target,
       this.heartLight,
@@ -217,7 +218,7 @@ export class InsideView {
     this.hunters.draw(hall, me, look, this.camera.position, dt, time);
     const beat =
       Math.max(0, Math.sin(time * 2.4)) ** 6 + 0.5 * Math.max(0, Math.sin(time * 2.4 - 0.9)) ** 8;
-    this.heartLight.intensity = this.pulse ? (298 + beat * 426) * (1 - hall.cuts / 3) : 0;
+    this.heartLight.intensity = this.pulse ? (475 + beat * 495) * (1 - hall.cuts / 3) : 0;
     for (const d of this.deposits) d(dt, time);
     if (hall instanceof Hollow) {
       this.deep.position.y = hall.tide;
@@ -298,6 +299,6 @@ export class InsideView {
     this.sun.target.position.copy(me.pos);
     this.sun.position.copy(me.pos).add(w.set(-41, 54, -24));
     this.sun.castShadow = this.quality.shadows;
-    this.renderer.render(this.scene, this.camera);
+    picture(this.renderer, this.quality).render(this.scene, this.camera, "inside");
   }
 }

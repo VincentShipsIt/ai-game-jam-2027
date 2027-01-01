@@ -53,6 +53,17 @@ export function mist(rand: () => number, inside: boolean, clock: { value: number
       h = (3 + rand() * 8) * k;
     s.grid(1, 1, (u, v) => [[x + (u - 0.5) * w, y + (v - 0.5) * h, z], "#ffffff"]);
   }
+  if (inside) {
+    // Thin spill mist at the foot of the falls, behind the playing surface.
+    for (const z of [-92, -151, -243, -248]) {
+      for (const side of [-1, 1]) {
+        s.grid(1, 1, (u, v) => [
+          [side * 15 + (u - 0.5) * 53, (z < -230 ? 4 : 1) + (v - 0.5) * 10, z + side * 2],
+          "#ffffff",
+        ]);
+      }
+    }
+  }
   const m = new ShaderMaterial({
     uniforms: { time: clock },
     transparent: true,
@@ -67,7 +78,7 @@ export function mist(rand: () => number, inside: boolean, clock: { value: number
      vec2 st=p.xy*${inside ? ".22" : ".041"}+vec2(time*.1,p.z*.7);
      float a=(.4+n(st)+.5*n(st*3.))*max(0.,1.-length(q*2.-1.));
      a*=smoothstep(${inside ? "7.,26." : "24.,105."},d);
-     gl_FragColor=vec4(vec3(.56,.64,.76),a*${inside ? ".31" : ".22"});
+     gl_FragColor=vec4(${inside ? "vec3(.43,.412,.53)" : "vec3(.56,.64,.76)"},a*${inside ? ".152" : ".22"});
      #include <colorspace_fragment>
    }`,
   });

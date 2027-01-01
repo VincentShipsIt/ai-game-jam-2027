@@ -3,6 +3,7 @@ import {
   DoubleSide,
   InstancedMesh,
   type Matrix4,
+  MeshBasicMaterial,
   MeshStandardMaterial,
   Object3D,
   type Scene,
@@ -131,6 +132,84 @@ function pine(crown: Sculpt) {
   return s;
 }
 
+/** A windswept pine rooted behind the entrance. Leave gaps of sky between each fork. */
+function entrance(crown: Sculpt) {
+  const s = new Sculpt(),
+    rand = random(77);
+  type Knot = [number, number, number, number];
+  function branch(path: Knot[]) {
+    s.sweep("#392b2b", path, 9);
+    // Ridges twist around the trunk. Catch the overhead light on the upper bark.
+    for (let i = 0; i < 7; i++) {
+      s.sweep(
+        i === 0 ? "#da9260" : i % 2 ? "#312d33" : "#745041",
+        path.map(([x, y, z, r], j) => {
+          const a = (i * tau) / 7 + 0.36 * Math.sin(j * 1.72 + i);
+          return [
+            x,
+            y + 0.91 * r * Math.cos(a),
+            z + 0.94 * r * Math.sin(a),
+            r * (0.09 + 0.13 * rand()),
+          ];
+        }),
+        4,
+      );
+    }
+  }
+  branch([
+    [-10, -0.6, 6, 0.87],
+    [-8, 2.1, 5.6, 0.59],
+    [-5.65, 3.54, 4.87, 0.4],
+    [-4.67, 4.46, 4.55, 0.29],
+    [-4.32, 4.91, 4.44, 0.22],
+    [-3.61, 5.03, 4.43, 0.16],
+    [-3.04, 5.42, 4.5, 0.1],
+    [-2.15, 5.64, 4.37, 0],
+  ]);
+  branch([
+    [-4.64, 4.46, 4.54, 0.12],
+    [-4.16, 4.64, 4.41, 0.112],
+    [-3.74, 4.54, 4.41, 0.079],
+    [-3.47, 4.67, 4.42, 0.045],
+    [-2.96, 4.74, 4.43, 0],
+  ]);
+  branch([
+    [-4.36, 4.92, 4.45, 0.14],
+    [-4.08, 5.41, 4.61, 0.12],
+    [-4.33, 5.6, 4.72, 0.076],
+    [-4.07, 5.88, 4.76, 0],
+  ]);
+  for (const [x, y, z, r] of [
+    [-3.42, 4.67, 4.42, 0.54],
+    [-3.05, 5.4, 4.48, 0.65],
+    [-2.31, 5.56, 4.36, 0.71],
+    [-4.24, 5.45, 4.63, 0.69],
+  ]) {
+    for (let i = 0; i < 8; i++) {
+      const dx = (i / 7 - 0.5) * r * 1.8,
+        dz = (rand() - 0.5) * 0.49;
+      const h = y + 0.22 + 0.1 * rand() - dx * dx * 0.52;
+      s.sweep(
+        "#3c3031",
+        [
+          [x - 0.17, y - 0.07, z, 0.043],
+          [x + dx * 0.53, y + 0.03, z + dz * 0.73, 0.031],
+          [x + dx * 0.78, h - 0.106, z + dz, 0.02],
+          [x + dx, h, z + dz, 0],
+        ],
+        5,
+      );
+      const size = 0.32 + rand() * 0.28;
+      crown.grid(2, 2, (u, v) => [
+        [x + dx + (u - 0.5) * size, h + (v - 0.5) * size * 0.63, z + dz + (u - 0.5) * dz],
+        v === 1 ? "#ffdb97" : v === 0.5 ? "#b6b989" : "#525a5a",
+        v === 1 ? 2.7 : 1.28,
+      ]);
+    }
+  }
+  return s;
+}
+
 /** Instance the silhouettes and bend the tips only, so the roots never slide. */
 export function undergrowth(scene: Scene, time: { value: number }) {
   const lean = { value: 0 },
@@ -180,6 +259,25 @@ export function undergrowth(scene: Scene, time: { value: number }) {
     return mesh;
   }
   return {
+    bough() {
+      const crown = new Sculpt();
+      const bark = entrance(crown).mesh(
+        new MeshBasicMaterial({ map: paint().map, vertexColors: true, side: DoubleSide }),
+      );
+      const pad = crown.mesh(
+        new MeshBasicMaterial({
+          map: needles(),
+          alphaTest: 0.48,
+          vertexColors: true,
+          side: DoubleSide,
+        }),
+      );
+      for (const m of [bark, pad]) {
+        m.castShadow = false;
+        m.position.set(0.5, -0.51, 0);
+      }
+      scene.add(bark, pad);
+    },
     pine: (x: number, y: number, z: number, size: number, angle: number) =>
       plant(trees, x, y, z, size, angle),
     fern: (x: number, y: number, z: number, size: number, angle: number) =>

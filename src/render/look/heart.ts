@@ -199,12 +199,12 @@ export function heart(scene: Scene) {
        float grain=n(q*.7)*.54+n(q*2.)*.32+n(q*6.)*.14;
        float farGlow=smoothstep(42.,170.,distance(cameraPosition,heartAt));
        float core=exp(-p.x*p.x*.14-p.y*p.y*.061);
-       core+=farGlow*.54;
+       core+=farGlow*1.35;
        float rim=pow(1.-clamp(abs(m.z),0.,1.),2.);
        float fold=abs(sin(q.x*1.55+grain*3.1));
        vec3 c=mix(vec3(.045,.016,.034),vec3(.41,.148,.098),grain+.19*m.y+.25*rim);
        c*=.53+.47*fold;
-       c+=vec3(1.,.385,.062)*(core*(1.14+beat*.39)*(.46+grain+fold*.41)+.31*rim);
+       c+=vec3(1.,.316,.047)*(core*(1.45+beat*.6)*(.46+grain+fold*.41)+.31*rim);
        c+=vec3(1.,.36,.06)*smoothstep(.72,.99,grain);
        for(int i=0;i<3;i++){
          float g=float(i);
@@ -254,7 +254,7 @@ export function heart(scene: Scene) {
     root.scale.set(1 + 0.049 * beat, 1 + 0.027 * beat, 1 + 0.049 * beat);
     root.rotation.z = Math.sin(time * 0.7) * 0.03 - lean * 0.7;
     const far = Math.min(1, Math.max(0, (eye.distanceTo(HEART) - 45) / 117));
-    bloom.material.opacity = (spared ? 0.72 : 0.108 + beat * 0.084 + far * 0.35) * (1 - cuts / 3);
+    bloom.material.opacity = (spared ? 0.72 : 0.108 + beat * 0.084 + far * 0.52) * (1 - cuts / 3);
     tear.visible = cuts < 3;
     fibre.material.color.setScalar((0.89 + beat * 0.71) * (1 - 0.18 * cuts));
     tear.position.set(-0.68, -7.7 - 7.5 * ((time * 0.51) % 1) ** 2, 0);

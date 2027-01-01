@@ -17,7 +17,7 @@ import { noise, reflect, tide } from "./tide";
 import { undergrowth } from "./undergrowth";
 import { vault } from "./vault";
 
-export const dusk = new Color("#af8d96");
+export const dusk = new Color("#988596");
 /** The air in a dead body: cold, and green from the sea. */
 export const drowned = new Color("#587079");
 
@@ -133,7 +133,7 @@ export function country(scene: Scene, hall: Inside, living: boolean, tideAt?: ()
   const { banks, fringe } = terraces(rand, garden, falls, !!tideAt);
   scene.add(banks, fringe);
   reflect(banks);
-  if (!tideAt) garden.pine(-10.14, -0.31, 6.63, 9.15, -0.06);
+  if (!tideAt) garden.bough();
   const sway = garden.finish();
   const stream = falls.mesh(
     new ShaderMaterial({

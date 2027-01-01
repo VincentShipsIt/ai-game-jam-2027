@@ -105,14 +105,14 @@ export function vault(
       float fine=abs(n(2.6*u)-.48);
       float pulse=pow(.5+.5*sin(time*2.4+p.z*.035+u.x*.2),6.);
       float shine=smoothstep(.03,.46,blood)*.64+n(u*.68)*.59+grain+pulse*.15;
-      vec3 c=mix(vec3(.14,.032,.064),vec3(1.,.38,.29),shine);
+      vec3 c=mix(vec3(.14,.032,.064),vec3(1.32,.32,.285),shine);
       c*=.58+.42*smoothstep(.006,.078,fine);
       c*=.61+.39*smoothstep(.008,.125,blood);
       vec2 uv=vec2(p.x+p.y*.46,p.z+p.y*.71)*.016+u*.026;
       c*=texture2D(veins,uv).rgb;
-      c+=vec3(.54,.18,.18)*smoothstep(.72,1.22,shine);
-      c=mix(vec3(.054,.044,.082),c,smoothstep(3.,43.,p.y));
-      c=mix(c,c*vec3(.25,.37,.45),smoothstep(225.,273.,-p.z));
+      c+=vec3(1.52,.68,.39)*smoothstep(.64,1.29,shine);
+      c=mix(vec3(.054,.044,.082),c,smoothstep(5.,39.,p.y));
+      c=mix(c,c*vec3(.09,.23,.33),smoothstep(209.,264.,-p.z));
       c=mix(vec3(dot(c,vec3(.32)))*vec3(.52,.92,1.),c,alive);
       gl_FragColor=vec4(mix(c,fog,1.-exp(-pow(length(p-cameraPosition)*.0057,2.))),1.);
       #include <colorspace_fragment>
@@ -191,7 +191,7 @@ export function vault(
             x = (t * 54 + 3.8 * Math.sin(t * 12 + i) * t) * side;
           const y = 42 * Math.sqrt(1 - (x / 63) ** 2) + Math.cos(t * 13 + i + arm) * 2.2;
           const depth = z + angle * t * 32 + Math.sin(t * 11 + arm * 2) * 5 * t;
-          branch.push([x, y, depth, (arm === 1 ? 3.41 : 1.48) * (1 - t ** 1.5)]);
+          branch.push([x, y, depth, (arm === 1 ? 3.05 : 1.55) * (1 - t ** 1.5)]);
           if (j > 2 && j % 3 === 0)
             cords.sweep(
               "#984952",
@@ -208,7 +208,7 @@ export function vault(
       if (i % 2 === (side > 0 ? 1 : 0)) {
         const x = side * (18 + rand() * 15);
         shafts.grid(1, 1, (u, v) => [
-          [x + (u - 0.5) * (16 + 9 * v) + v * 28, 41 - v * 47, z - 5 + v * 12],
+          [x + (u - 0.5) * (13 + 8 * v) + v * 28, 41 - v * 47, z - 5 + v * 12],
           "#fff",
         ]);
       }
@@ -232,10 +232,11 @@ export function vault(
     ${noise}
     void main(){
       float t=q.x+sin(time*.35)*.014;
-      float dust=n(vec2(t*13.,p.z*.04))*.65+n(vec2(t*57.,time*.14))*.35;
-      float edge=sin(q.x*3.14159)*smoothstep(.0,.25,q.y)*(1.-smoothstep(.45,1.,q.y));
+      float dust=n(vec2(t*13.,p.z*.011))*.65+n(vec2(t*57.,time*.14))*.35;
+      float edge=sin(q.x*3.14159)*smoothstep(.0,.16,q.y)*(1.-smoothstep(.46,.98,q.y));
+      float shafts=smoothstep(.25,.91,dust)+.13;
       float d=distance(cameraPosition,p);
-      gl_FragColor=vec4(mix(vec3(.5,.8,1.),vec3(1.,.75,.54),alive),dust*edge*edge*.29*smoothstep(6.,24.,d)*(1.-smoothstep(70.,160.,d)));
+      gl_FragColor=vec4(mix(vec3(.5,.8,1.),vec3(1.,.75,.54),alive),shafts*edge*edge*.166*smoothstep(6.,24.,d)*(1.-smoothstep(70.,160.,d)));
       #include <colorspace_fragment>
     }`,
     }),
