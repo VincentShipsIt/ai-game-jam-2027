@@ -127,7 +127,7 @@ export const T = {
     coil: 150,
     collar: 260,
     ring: 150,
-    hub: 320,
+    hub: 240,
   },
   hit: {
     step: { radius: 11, damage: 55, ring: 24, ringDamage: 12 },

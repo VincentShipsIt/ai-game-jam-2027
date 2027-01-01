@@ -56,7 +56,7 @@ Built on January 1, 2027, on the body of the first giant.
 Built on January 1, 2027, in plain shapes. Playing it changed the plan in a few places, marked below.
 
 - It walks on two claws and drags the wheel behind it. Every few strides it digs both claws in and heaves backwards twice. The front of the wheel comes up and away from you, so a cable held there tears by itself. Hooked while it only walks, a plate tears far slower.
-- Two plates gone and the wheel falls over. Then the plate over the hub gives. The hub is the wound and the way in. _Changed: the plan had no place for the wound. The hub stays still while the wheel turns, so you can always find it._
+- Two plates gone and the wheel falls over. Then the plate over the hub gives. The hub is the wound and the way in. _Changed: the plan had no place for the wound. The hub sits low in the eye of the wheel and stays still while the wheel turns, so you can always find it._
 - After each torn plate it curls up and rolls at whoever tore it. The lane lies gold on the sand and follows you, then turns white when it can no longer turn. That is the moment to run to the side.
 - _Changed: it also rolls by itself now and then, always closer to the town._ Without that, waiting was safe. The roll after a torn plate can go anywhere, so you can lead it back out to sea.
 - Piers stand in its way. It stops to eat one and wears the wood as a new plate, or mends a torn one. A roll you lead over a pier crushes it, and then there is nothing to eat.
