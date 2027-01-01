@@ -1,4 +1,14 @@
-import { AdditiveBlending, DoubleSide, type Scene, ShaderMaterial, Vector3 } from "three";
+import {
+  AdditiveBlending,
+  DoubleSide,
+  InstancedBufferAttribute,
+  InstancedBufferGeometry,
+  Mesh,
+  PlaneGeometry,
+  type Scene,
+  ShaderMaterial,
+  Vector3,
+} from "three";
 import { type Box, random } from "../../sim/boxes";
 import type { Giant, Plate } from "../../sim/giant";
 import type { Debris } from "../effects";
@@ -96,7 +106,55 @@ function seam(plate: Plate) {
     }),
   );
   mesh.castShadow = mesh.visible = false;
-  return { plate, mesh, flash: 0 };
+  return { plate, mesh, flash: 0, debris: chips(h.x, h.y, mesh.material) };
+}
+
+// Small chips come free along the open seam before the whole plate tears.
+// Keep them in the same local frame as the moving band.
+function chips(radius: number, halfHeight: number, seam: ShaderMaterial) {
+  const rand = random(45);
+  const geo = new InstancedBufferGeometry();
+  const quad = new PlaneGeometry(2, 2);
+  geo.index = quad.index;
+  geo.setAttribute("position", quad.attributes.position);
+  geo.setAttribute(
+    "seed",
+    new InstancedBufferAttribute(Float32Array.from({ length: 192 * 4 }, rand), 4),
+  );
+  const mesh = new Mesh(
+    geo,
+    new ShaderMaterial({
+      uniforms: { ...seam.uniforms, radius: { value: radius }, halfHeight: { value: halfHeight } },
+      vertexShader: `attribute vec4 seed;
+    uniform float heat,time,radius,halfHeight;
+    varying vec2 q;
+    varying vec3 tint;
+    void main(){
+      float t=fract(seed.y+time*(.54+.34*seed.z));
+      float a=seed.x*6.283;
+      vec2 dir=vec2(cos(a),sin(a));
+      float spin=a+t*seed.w*12.;
+      vec2 axis=vec2(sin(spin),cos(spin));
+      float spread=radius*1.13+t*(2.+seed.z*9.);
+      vec3 p=vec3(dir.x*spread,-halfHeight+t*(3.-t*18.),dir.y*spread);
+      vec4 view=modelViewMatrix*vec4(p,1.);
+      float size=(.07+.26*seed.w*seed.w)*sin(t*3.14159)*smoothstep(.07,.38,heat)*smoothstep(2.,6.,-view.z);
+      q=position.xy;
+      view.xy+=size*(axis*q.x+vec2(-axis.y,axis.x)*q.y*.63);
+      tint=mix(vec3(.015,.028,.041),vec3(.41,.34,.23),seed.z*seed.z);
+      tint+=vec3(3.2,1.25,.25)*max(0.,cos(spin))*(1.-smoothstep(.0,.63,t));
+      gl_Position=projectionMatrix*view;
+    }`,
+      fragmentShader: `varying vec2 q;varying vec3 tint;
+    void main(){
+      if(abs(q.x)+abs(q.y)*.45>1.)discard;
+      gl_FragColor=vec4(tint*(.48+.65*step(q.x,q.y)),1.);
+      #include <colorspace_fragment>
+    }`,
+    }),
+  );
+  mesh.frustumCulled = mesh.visible = false;
+  return mesh;
 }
 
 /** Secondary motion only. The existing tear, lift and rip events own the timing. */
@@ -106,7 +164,8 @@ export class Runoff {
   constructor(scene: Scene, g: Giant) {
     this.seams = g.plates.filter((p) => p.kind === "leg").map(seam);
     this.streams = g.foot.map((part, i) => runoff(part, 951 + i));
-    for (const { mesh } of [...this.seams, ...this.streams]) scene.add(mesh);
+    for (const { mesh, debris } of this.seams) scene.add(mesh, debris);
+    for (const { mesh } of this.streams) scene.add(mesh);
   }
 
   rip(plate: Plate, stones: Debris) {
@@ -129,6 +188,11 @@ export class Runoff {
       item.flash = Math.max(0, item.flash - dt * 1.4);
       const pull = p.broken ? item.flash : Math.min(1, p.tear / p.toughness);
       mesh.visible = pull > 0.06;
+      item.debris.visible = detail && mesh.visible && !p.broken;
+      if (item.debris.visible) {
+        item.debris.position.copy(p.box.pos);
+        item.debris.quaternion.copy(p.box.quat);
+      }
       if (!mesh.visible) continue;
       mesh.position.copy(p.box.pos);
       mesh.quaternion.copy(p.box.quat);
@@ -143,13 +207,13 @@ export class Runoff {
       if (lift < 0.2) item.liftedAt = 0;
       else if (!item.liftedAt) item.liftedAt = time;
       const age = time - item.liftedAt;
-      mesh.visible = detail && lift > 0.25 && age < 2.1;
+      mesh.visible = detail && lift > 0.25 && age < 2.4;
       if (!mesh.visible) continue;
       mesh.position.copy(foot.pos);
       mesh.quaternion.copy(foot.quat);
       const u = mesh.material.uniforms;
       u.time.value = time;
-      u.strength.value = Math.min(1, lift * 0.44, 2.1 - age);
+      u.strength.value = Math.min(1, lift * 0.44, 2.4 - age);
       u.drift.value.subVectors(foot.prevPos, foot.pos).multiplyScalar(2).clampLength(0, 0.64);
     }
   }
