@@ -4,7 +4,7 @@ import { breakLight, weather } from "../storm";
 import type { Sculpt } from "./sculpt";
 import { waveHeight } from "./tide";
 
-/** A riven slab with two long cleaved sides, clipped corners and a pale
+/** A riven slab with clipped corners and a pale
  * fracture just below the cap. The same cut defines the foam footprint. */
 export function shelf(
   stones: Sculpt,
@@ -13,21 +13,21 @@ export function shelf(
   z: number,
   rand: () => number,
 ) {
-  const turn = rand() * 1.25 - 0.625,
-    w = 0.7 + rand() * 2.38,
-    d = 0.37 + rand() * 0.84;
+  const turn = rand() * 2.4 - 1.2,
+    w = 0.82 + rand() * 1.83,
+    d = 0.66 + rand() * 0.92;
   const height = 0.058 + rand() * 0.111;
   const profile = [
     [-1, -0.38],
-    [-0.61, -1],
+    [-0.43, -1],
     [0.63, -0.87],
     [1, 0.09],
-    [0.56, 1],
-    [-0.88, 0.75],
+    [0.35, 1],
+    [-0.75, 0.61],
   ];
   const cuts = profile.map(([u, v]) => {
-    const dx = (u + rand() * 0.22) * w,
-      dz = (v + rand() * 0.23) * d;
+    const dx = (u + rand() * 0.37) * w,
+      dz = (v + rand() * 0.32) * d;
     return {
       dx: dx * Math.cos(turn) - dz * Math.sin(turn),
       dz: dz * Math.cos(turn) + dx * Math.sin(turn),
@@ -67,57 +67,57 @@ export function wetSlate(sea?: ShaderMaterial) {
       image: sea?.uniforms.image ?? { value: null },
       live: sea?.uniforms.liveReflection ?? { value: false },
     },
-    vertexShader: `varying vec3 p,tint;
-    void main(){p=position;tint=color;
+    vertexShader: `varying vec3 p,tint; varying float level;
+    void main(){p=position;tint=color;level=uv.y;
       p.y-=.53*smoothstep(38.,61.,distance(p.xz,cameraPosition.xz));
       gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);}`,
-    fragmentShader: `varying vec3 p,tint;uniform sampler2D grain,image;uniform vec3 sun,fog,lamp;uniform vec4 hunter;uniform float time;
+    fragmentShader: `varying vec3 p,tint; varying float level;uniform sampler2D grain,image;uniform vec3 sun,fog,lamp;uniform vec4 hunter;uniform float time;
     uniform mat4 mirror; uniform bool live;
     ${waveHeight}
     void main(){
       vec3 n=normalize(cross(dFdx(p),dFdy(p)));
       vec3 ray=p-cameraPosition;
       float d=length(ray);
-      vec2 q=vec2(p.x+.36*p.z,p.z-.36*p.x)+vec2(.31,1.3)*p.y;
-      vec3 slab=texture2D(grain,q*vec2(.96,2.4)/256.).rgb;
-      vec3 fleck=texture2D(grain,(q*vec2(9.,31.)+slab.xy*2.)/256.).rgb;
-      float strata=q.y*8.+p.y*25.+slab.g*1.6+fleck.g*.31;
-      float seam=abs(fract(strata)-.5);
-      float fillet=(1.-smoothstep(.02,.14,seam))*(1.-smoothstep(.14,.46,fwidth(strata)));
-      float joints=abs(slab.r-.48+.042*(fleck.g-.5));
-      float split=1.-smoothstep(.003,.023+fwidth(slab.r),joints);
-      float dry=smoothstep(.083,.175,p.y+.066*(slab.b-.5));
-      float salt=1.-smoothstep(.0,.021,abs(p.y-.127+.053*(slab.b-.5)+.011*fleck.y));
-      float wash=1.-smoothstep(.0,.065,p.y-waveHeight(p.xz)+.025*(fleck.r-.5));
-      float gloss=pow(max(0.,dot(n,normalize(sun-ray/d))),32.);
-      vec3 c=tint*(.38+.58*slab.x+.51*fleck.z)*(.53+.58*n.y);
-      c*=.81+.41*dry-.48*fillet-.68*split;
-      c+=vec3(.21,.26,.25)*salt*fleck.y*(1.-wash);
-      c+=vec3(.69,.76,.88)*gloss*(.05+.73*smoothstep(.47,.87,fleck.y));
-      c+=wash*vec3(.19,.28,.35)*(.06+.93*smoothstep(.51,.89,fleck.y));
-      float pool=(1.-smoothstep(.28,.42,slab.b+.08*(fleck.x-.5)))*smoothstep(.71,.99,n.y);
-      vec3 sky=fog*.66;
+      // The top breaks in broad planes. Expose thin layers only on the cut sides.
+      vec2 q=p.xz+vec2(.31,1.3)*p.y;
+      vec3 slab=texture2D(grain,q*.74/256.).rgb;
+      vec3 chips=texture2D(grain,(q*3.1+slab.xy*1.6)/256.).rgb;
+      vec3 grit=texture2D(grain,(q*16.+chips.xy)/256.).rgb;
+      // Row two of the three grid intervals is the lip of the cap.
+      float top=smoothstep(.57,.67,level);
+      float bed=slab.g+.22*(chips.g-.5)+.043*(grit.y-.5);
+      float plane=smoothstep(.44,.48,bed)+smoothstep(.66,.7,bed);
+      float cleft=slab.x+.18*(chips.r-.5)+.018*(grit.r-.5);
+      float crack=(1.-smoothstep(.002,.012+fwidth(cleft),abs(cleft-.48)))*smoothstep(.44,.73,slab.g);
+      float layers=p.y*15.+.91*slab.b+.53*chips.y+.094*grit.b;
+      float split=(1.-smoothstep(.045,.22,abs(fract(layers)-.5)))*(1.-top)*(1.-smoothstep(.24,.56,fwidth(layers)));
+      float wet=1.-smoothstep(.079,.14,p.y+.18*(slab.b-.5)+.036*(chips.z-.5));
+      float wash=1.-smoothstep(.0,.046,p.y-waveHeight(p.xz)+.01*(grit.r-.5));
+      vec3 c=tint*(.43+.28*slab.r+.29*plane+.23*chips.r+.13*grit.g);
+      c*=mix(.53,1.,top)*(.93-.52*split-.42*wet);
+      vec3 sky=fog*.39;
       if(live){
         vec4 m=mirror*vec4(p.x,0.,p.z,1.);
-        sky=texture2D(image,clamp(m.xy/m.w*.5+.5+(fleck.xy-.5)*.004,.002,.998)).rgb;
+        sky=texture2D(image,clamp(m.xy/m.w*.5+.5+(chips.xy-.5)*.009,.002,.998)).rgb;
       }
-      c=mix(c,sky*.78,pool*(1.-.6*split));
-      c+=vec3(.44,.16,.03)*exp(-1.3*distance(lamp,p))*(.5+fleck.b);
-      // Clusters follow the cracks. Fade the tiny shell rims before
-      // their frequency approaches a pixel.
-      float detail=1.-smoothstep(8.,26.,d);
-      vec2 chip=q*vec2(10.,15.)+slab.rg*3.1;
-      vec3 seed=texture2D(grain,(floor(chip)+.5)/256.,-4.).rgb;
-      vec2 local=fract(chip)-.5+.49*(seed.rg-.5);
-      float r=length(local)*(.96+.52*seed.g);
-      float cluster=detail*smoothstep(.43,.71,slab.g)*smoothstep(.48,.86,seed.z);
-      float rim=1.-smoothstep(.22,.38,r);
-      vec3 shell=mix(vec3(.084,.077,.049),vec3(.59,.51,.36),smoothstep(.08,.2,r));
-      c=mix(c,shell,cluster*rim);
-      float weed=smoothstep(.56,.85,slab.y+.33*(fleck.y-.5))*detail;
-      c=mix(c,vec3(.071,.104,.032)*(.49+fleck.g),weed*.83);
-      float pebble=detail*(1.-smoothstep(.022,.11,joints))*rim;
-      c=mix(c,vec3(.095,.115,.119)*(.52+local.x+seed.g),pebble);
+      float gloss=pow(max(0.,dot(n,normalize(sun-ray/d))),14.);
+      float skim=1.-abs(ray.y)/d;
+      c=mix(c,min(sky,vec3(.47))*.67,top*wet*(.29+.32*skim));
+      c+=vec3(.01,.021,.033)*skim*wet*top;
+      c+=vec3(.16,.22,.26)*gloss*(.13+.61*wet)+vec3(.039,.065,.076)*wash;
+      float stepLight=1.-smoothstep(.003,.029,abs(bed-.47));
+      c+=vec3(.025,.036,.044)*stepLight*top*chips.g;
+      c+=vec3(.032,.047,.062)*smoothstep(.51,.68,level)*(1.-smoothstep(.67,.72,level))*chips.z;
+      c*=1.-.65*crack;
+      c+=vec3(.38,.13,.025)*exp(-1.3*distance(lamp,p))*(.5+chips.b);
+      // A few shell colonies in the washed crevices, below the dry line.
+      float detail=1.-smoothstep(8.,23.,d);
+      float band=1.-smoothstep(.012,.05,abs(p.y-.074+.03*(chips.b-.5)));
+      float colony=band*detail*smoothstep(.6,.81,bed)*smoothstep(.37,.69,slab.r);
+      float shell=smoothstep(.69,.85,grit.x+.19*(chips.z-.5));
+      c=mix(c,vec3(.24,.21,.16)*(.5+grit.g),colony*shell);
+      float weed=smoothstep(.71,.91,bed)*detail*wet;
+      c=mix(c,vec3(.032,.054,.019)*(.54+chips.g),weed*.64);
       float contact=hunter.w*(1.-smoothstep(.1,1.,hunter.z));
       c*=1.-.73*contact*(1.-smoothstep(.12,.91,distance(hunter.xy,p.xz)));
       gl_FragColor=vec4(mix(c,fog,1.-exp(-d*d*.000005)),1.);

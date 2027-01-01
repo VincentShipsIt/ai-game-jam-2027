@@ -195,9 +195,18 @@ void main(){
   float ridge=dot(waves,vec3(.56,.29,.15));
   float slope=dot(vec4(wash.y,broad.x,ripple.y,chop.z),vec4(.24,.44,.38,.31))+.13*waves.z+.19*face;
   float shine=pow(1.-clamp(-ray.y/d,0.,1.),2.);
-  float coast=smoothstep(68.,148.,abs(p.x));
-  vec3 reflection=fog*(.22+.24*shine);
+  // Keep the churn under the giant. In open water only the lip breaks.
+  float nearest=1000.;
   float foam=0.;
+  for(int i=0;i<4;i++){
+    vec4 foot=feet[i];
+    float gap=length((p.xz-foot.xy)*vec2(1.,.79))-foot.z;
+    if(foot.z>0.) nearest=min(nearest,gap);
+    foam=max(foam,foot.w*(1.-smoothstep(-2.,6.,gap+3.*wash.b)));
+  }
+  float calm=smoothstep(23.,71.,nearest);
+  slope=mix(slope,.24*wash.y+.38*broad.x+.23*ripple.y+.09*chop.z+.11*waves.z+.17*face,calm);
+  vec3 reflection=fog*(.22+.24*shine);
   if(liveReflection){
     vec2 uv=reflected.xy/reflected.w*.5+.5+vec2(.035*ripple.x,.21*slope)/(1.+d*.015);
     reflection=texture2D(image,clamp(uv,.002,.998)).rgb;
@@ -205,12 +214,7 @@ void main(){
     float amber=smoothstep(.12,.56,max(reflection.r-reflection.b,streak.r-streak.b));
     reflection+=vec3(3.6,1.45,.24)*amber*smoothstep(-.06,.28,chop.r+ripple.y);
     float ledge=texture2D(rocks,vec2(.5,.21484375)+p.xz/vec2(512.,-1024.)).a;
-    foam=ledge*.79*(1.-smoothstep(38.,61.,length(ray.xz)));
-  }
-  for(int i=0;i<4;i++){
-    vec4 foot=feet[i];
-    float gap=length((p.xz-foot.xy)*vec2(1.,.79))-foot.z;
-    foam=max(foam,foot.w*(1.-smoothstep(-2.,6.,gap+3.*wash.b)));
+    foam=max(foam,ledge*.79*(1.-smoothstep(38.,61.,length(ray.xz)))*mix(1.,.1,calm));
   }
   // Backwash expands behind a strike. Its broken edge is slower and
   // wider than the sharp, solid warning ring.
@@ -246,7 +250,14 @@ void main(){
   foam=max(foam,contact*(1.-smoothstep(.18,.87,reach+ripple.y*.32)));
   // A crest supplies foam, but even fresh white water has open channels.
   float crest=smoothstep(.22,.74,ridge+.32*wash.x+.18*broad.y);
-  foam=max(foam,min(1.,crest+.22*coast));
+  // A thin windward lip unravels into long streaks down the back.
+  float peak=ridge+.18*wash.x+.096*broad.y;
+  float cap=smoothstep(.64,.79,peak)*(1.-smoothstep(.03,.22,abs(face+.19*wash.y+.07*broad.z)));
+  float tail=smoothstep(.29,.72,peak)*smoothstep(.04,.31,face);
+  vec2 torn=vec2(q.x*2.7+.61*q.y,q.y*.74)-wind*.43+wash.xy*1.98+broad.rg*.84;
+  float strand=smoothstep(.55,.81,field(torn).r+.32*broad.x+.13*ripple.g);
+  float breaker=max(cap,.71*tail*strand);
+  foam=max(foam,mix(crest,breaker,calm));
   vec2 comb=field(q*vec2(3.2,9.)-wind*1.6+wash.xy*4.+broad.rg*.8).xy;
   vec2 cell=texture2D(grain,(q*vec2(16.,24.)-wind*4.+comb*2.+broad.rg*3.)/256.,-2.1).rg;
   float streak=.48*comb.x+.28*(broad.b+.5)+.24*(ripple.r+.5);
@@ -254,13 +265,15 @@ void main(){
   float holes=smoothstep(.37,.69,streak+.28*(cell.g-.5)+.26*wash.y);
   float white=foam*(.58*lace+.61*holes)*smoothstep(.34,.69,comb.y+.43*chop.y);
   white*=1.-nearSea*.66*(1.-smoothstep(.33,.68,cell.y+.52*ripple.x));
-  c*=.64+.42*smoothstep(.19,.82,cell.x+.41*ripple.y);
+  float veil=smoothstep(.28,.65,streak+.26*wash.r)*(.16+.48*comb.g+.17*holes+.24*lace);
+  white=mix(white,foam*veil,calm);
+  c*=mix(.64+.42*smoothstep(.19,.82,cell.x+.41*ripple.y),.72+.13*wash.x+.12*ripple.r,calm);
   c=mix(c,vec3(.52,.67,.76)*(.85+.5*back+.81*lane),min(.96,white));
   // Narrow facets flash in the light path. Keep small reflections distinct
   // even where a low viewing angle stretches the footprint of a texel.
   vec2 facet=texture2D(grain,(q*vec2(47.,46.)-wind*9.+ripple.xy*3.)/256.,-2.4).rg;
   float spark=smoothstep(.74,.91,facet.r+.34*ripple.x+.24*broad.r+.31*chop.y);
-  float broken=smoothstep(.23,.7,.54*facet.g+.46*cell.r+.25*ripple.y);
+  float broken=smoothstep(.23,.7,.54*facet.g+.46*cell.r+.25*ripple.y)*(1.-.8*calm*(1.-lane));
   c+=vec3(.11,.18,.23)*broken*max(0.,.26+face+.35*broad.y);
   // Fine, irregular capillaries run along the broken lip of the crest.
   float lip=abs(ridge-.52+.18*wash.y+.14*broad.z+.16*ripple.x);
