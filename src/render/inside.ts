@@ -228,7 +228,7 @@ export class InsideView {
     this.heartLight.intensity = this.pulse ? (365 + beat * 395) * (1 - hall.cuts / 3) : 0;
     for (const d of this.deposits) d(dt, time);
     this.salt?.draw(time);
-    this.street?.draw(time, dt);
+    this.street?.draw(time, dt, me.pos, this.quality.shadows);
     if (hall instanceof Hollow) {
       this.deep.position.y = hall.tide;
       for (const [i, way] of this.shafts.entries()) {

@@ -11,6 +11,8 @@ import {
 } from "three";
 import { random } from "../../sim/boxes";
 import { HEART, type Inside } from "../../sim/inside";
+import { LANDING } from "../../sim/salt";
+import { TUBE } from "../../sim/street";
 import { mist } from "./banks";
 import { Sculpt, tau } from "./sculpt";
 import { island, terraces } from "./terraces";
@@ -97,7 +99,7 @@ export function country(scene: Scene, hall: Inside, living: boolean, tideAt?: ()
   const falling = new Vector4(0, 0, 0, 0);
   const garden = undergrowth(scene, time);
   const falls = new Sculpt();
-  const rays = vault(scene, air, living, time, rand, falls);
+  const rays = vault(scene, air, living, time, rand, falls, !!hall.street);
   scene.add(mist(rand, true, time));
   const deep = new Mesh(new PlaneGeometry(160, 400).rotateX(-Math.PI / 2), water);
   deep.position.set(0, -10, -110);
@@ -138,7 +140,13 @@ export function country(scene: Scene, hall: Inside, living: boolean, tideAt?: ()
           ];
         });
       }
-    scene.add(island(f, rand, garden, hall, falling));
+    const terrace = island(f, rand, garden, hall, falling);
+    // Plane off the landing's loose stones where the moving floor passes its edge.
+    if (hall.street && f.z === LANDING.z) {
+      const p = terrace.geometry.attributes.position;
+      for (let i = 0; i < p.count; i++) p.setZ(i, Math.max(TUBE.front, p.getZ(i)));
+    }
+    scene.add(terrace);
     if (!f.wet) continue;
     if (f.round) {
       const sprout = random(364);
