@@ -144,7 +144,7 @@ test("a defender thrown on cracked salt goes through, and on whole salt it does 
 
 test("an average player crosses the salt, and the other giants have none", () => {
   for (const seed of [1, 2, 3]) expect(play(seed, "take", 900, "salt").hall.outcome).toBe("take");
-  expect(WAYS).toEqual(["salt", null, null]);
+  expect(WAYS).toEqual(["salt", "street", null]);
   expect(new Inside(1, 1, 10).salt).toBeNull();
 });
 
@@ -179,4 +179,111 @@ test("a hunter and a defender step up onto every raised stone instead of walking
     }
     expect(guard.pos.y).toBeGreaterThan(stone.top - 0.1);
   }
+});
+
+/** One hunter in the street, at the last moment before it turns. */
+function inStreet(x: number) {
+  const hall = new Inside(3, 1, 10, "street");
+  for (const s of hall.spirits) if (s.area !== 1) s.set("gone");
+  hall.area = 1;
+  const street = hall.street!;
+  street.turnIn = 1;
+  const me = hall.fighters[0];
+  me.pos.set(x, 6, -122);
+  return { hall, me, street };
+}
+const alone = (hall: Inside) => {
+  for (const s of hall.spirits) s.set("gone");
+};
+/** Until the street has turned once and lies still again. */
+function turn(hall: Inside, input = idle()) {
+  let hurt = 0;
+  for (let i = 0; i < 60 * (T.inside.street.time + 1.2); i++) {
+    hall.send(0, input);
+    hall.step();
+    for (const e of hall.events) if (e.type === "hurt") hurt += e.damage;
+  }
+  return hurt;
+}
+
+test("the street turns the left wall into the floor and never leaves a gap", () => {
+  const { hall, me, street } = inStreet(0);
+  alone(hall);
+  expect(street.walls[street.coming].box.pos.x).toBeLessThan(-16);
+  let last = me.pos.y;
+  for (let i = 0; i < 60 * 32; i++) {
+    hall.step();
+    expect(me.state).toBe("ground");
+    // No faster than a slide down a steep wall: nobody drops or is thrown up.
+    expect(Math.abs(me.pos.y - last)).toBeLessThan(0.7);
+    expect(Math.abs(me.pos.x)).toBeLessThan(24);
+    last = me.pos.y;
+    if (street.isTurning) continue;
+    for (const x of [-16, 0, 16]) expect(street.floorAt(x)).toBeCloseTo(6);
+  }
+  expect(street.turns).toBe(3);
+});
+
+test("the turning street throws who stays on the old floor, not who waits by the coming wall", () => {
+  const right = inStreet(13);
+  alone(right.hall);
+  expect(turn(right.hall)).toBe(T.inside.street.damage);
+  const left = inStreet(-15);
+  alone(left.hall);
+  expect(turn(left.hall)).toBe(0);
+});
+
+test("a hunter who hangs from a lamp stays above the turn", () => {
+  const { hall, me, street } = inStreet(6);
+  alone(hall);
+  const look = street.lamps[1].pos.clone().sub(me.pos).setY(15.4).normalize();
+  let highest = 0;
+  for (let i = 0; i < 60 * (T.inside.street.time + 1.2); i++) {
+    hall.send(0, { ...idle(), y: 1, hook: true, look });
+    hall.step();
+    if (i > 90) expect(me.pos.y).toBeGreaterThan(9);
+    highest = Math.max(highest, me.pos.y);
+  }
+  expect(me.state).toBe("swing");
+  expect(me.health).toBe(100);
+  // Below the lamp, never over the top of it.
+  expect(highest).toBeLessThan(street.lamps[1].pos.y);
+});
+
+test("defenders who are caught by the turn lose their balance", () => {
+  const { hall, me } = inStreet(-15);
+  me.pos.z = -138;
+  const guard = hall.spirits.find((s) => s.area === 1 && s.alive)!;
+  for (const s of hall.spirits) if (s !== guard) s.set("gone");
+  guard.pos.set(14, 6, -106);
+  let fell = false;
+  for (let i = 0; i < 60 * 6; i++) {
+    hall.step();
+    fell ||= guard.mood === "stagger";
+  }
+  expect(fell).toBe(true);
+  expect(guard.alive).toBe(true);
+});
+
+test("an average player gets through the turning street", () => {
+  for (const seed of [1, 2, 3]) expect(play(seed, "take", 900, "street").hall.outcome).toBe("take");
+});
+
+test("nobody runs, leaps or flies out of the street beside the landing", () => {
+  for (const x of [-15, -10, 10, 15])
+    for (const speed of [0, 45]) {
+      const { hall, me, street } = inStreet(x);
+      alone(hall);
+      street.turnIn = 99;
+      me.pos.z = -108;
+      if (speed) {
+        me.state = "air";
+        me.vel.set(0, 8, speed);
+      }
+      for (let i = 0; i < 90; i++) {
+        hall.send(0, { ...idle(), y: 1, dodge: i % 30 === 0, look: new Vector3(0, 0, 1) });
+        hall.step();
+        expect(me.pos.y).toBeGreaterThan(5.5);
+      }
+    }
 });

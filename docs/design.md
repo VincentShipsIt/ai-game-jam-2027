@@ -51,6 +51,15 @@ Built on January 1, 2027, on the body of the first giant.
 - An arm without its shoulder plate cannot carry the giant back up: the next time that hand comes down, the giant falls and its chest plate gives. This makes the horn a second way to bring it down, beside the legs.
 - Blows to its head leave it deaf for six seconds.
 
+### Keelpicker's turning street
+
+The second stretch inside Keelpicker is a square tube of house fronts that rolls like a barrel. Every nine seconds it turns a quarter, always the same way, so the wall on the left becomes the floor.
+
+- Two seconds before it turns the giant groans and the windows of the coming wall light up. Run to that wall, or hook a lamp. The lamps hang on the axle and never turn.
+- The old floor tips up. Who is still on it slides down, crashes into the gutter and loses 10 health. Defenders who crash lose their balance, so a turn is also the best moment to strike: hang from a lamp, and drop on them while they get up.
+- A planted lance holds you until the ground is about 50 degrees steep, which shortens the slide.
+- The giant does not lean in this stretch. One thing moves at a time.
+
 ### Breakpalm's salt terrace
 
 Built on January 1, 2027, in plain shapes. It is the second stretch inside Breakpalm. The other giants keep the plain terrace until they get their own.

@@ -4,6 +4,7 @@ import { haste, ride } from "./cable";
 import { Fighter, type Input, idle } from "./fighter";
 import { Plate } from "./giant";
 import { LANDING, Salt } from "./salt";
+import { Street } from "./street";
 import { T } from "./tuning";
 import { type Aim, eye, type Ring } from "./world";
 
@@ -156,8 +157,8 @@ export const HEART = new Vector3(0, 17, -224);
 export const CHAMBER = { x: 0, z: -203, radius: 36, top: 2 };
 
 /** What is special about the second stretch, one for each giant. */
-export type Way = "salt" | null;
-export const WAYS: readonly Way[] = ["salt", null, null];
+export type Way = "salt" | "street" | null;
+export const WAYS: readonly Way[] = ["salt", "street", null];
 
 /**
  * The country inside the giant: two guarded stretches, then the heart and its guardian. Like the
@@ -187,6 +188,7 @@ export class Inside {
     { box: new Box("bud", new Vector3(1.6, 1.6, 1.6)), area: 1, open: false },
   ];
   readonly salt: Salt | null;
+  readonly street: Street | null;
   readonly heart = new Box("heart", new Vector3(5.5, 7, 5.5));
   readonly spirits: Spirit[] = [];
   readonly fighters: Fighter[];
@@ -220,6 +222,9 @@ export class Inside {
     this.salt = way === "salt" ? new Salt() : null;
     // The salt takes the place of the rock. Only the landing and the stones stay.
     if (this.salt) this.floors[4] = { ...LANDING };
+    // The street has no stones either: its own walls take turns as the floor.
+    this.street = way === "street" ? new Street() : null;
+    if (this.street) this.floors.splice(4, 3, { ...LANDING });
     this.build();
     for (const s of [...this.buds.map((x) => x.box), this.heart]) s.remember();
     this.fighters = Array.from({ length: people }, (_, i) => {
@@ -307,9 +312,10 @@ export class Inside {
         : Math.abs(x - f.x) < f.hx && Math.abs(z - f.z) < f.hz;
       if (inside) top = f.top;
     }
-    const { salt } = this;
+    const { salt, street } = this;
     if (salt && salt.top > top && salt.top <= y + 0.75 && salt.holds(x, z)) top = salt.top;
-    return top;
+    // There is nothing under the houses, so their ground counts from any height.
+    return street?.holds(z) ? Math.max(top, street.floorAt(x)) : top;
   }
 
   /**
@@ -364,6 +370,7 @@ export class Inside {
       test(s.box, null, assist * 0.9);
     }
     for (const bud of this.buds) if (bud.open) test(bud.box, null, assist * 1.6);
+    if (this.area === 1) for (const box of this.street?.lamps ?? []) test(box, null, assist);
     for (const box of this.targets()) test(box, null, assist);
     return best;
   }
@@ -381,9 +388,9 @@ export class Inside {
     return null;
   }
 
-  /** For the camera: the hall is open, only the heart is in the way. */
+  /** For the camera: the hall is open, only the heart and the houses are in the way. */
   touching(p: Vector3, pad: number): Box | null {
-    return p.distanceTo(HEART) < 6 + pad ? this.heart : null;
+    return p.distanceTo(HEART) < 6 + pad ? this.heart : (this.street?.near(p, pad) ?? null);
   }
 
   step() {
@@ -393,6 +400,7 @@ export class Inside {
     this.time += dt;
     this.sway(dt);
     this.salt?.step(dt);
+    if (this.street && this.area === 1) this.roll(this.street, dt);
     for (const f of this.fighters) this.person(f, this.inputs.get(f.id) ?? idle(), dt);
     for (const s of this.spirits) {
       if (s.area === this.area) this.think(s, dt);
@@ -406,8 +414,37 @@ export class Inside {
     if (this.choosing) this.decide(dt);
   }
 
+  /** The street turns under everyone who stands in it. */
+  private roll(street: Street, dt: number) {
+    const { isWarning, isTurning } = street;
+    street.step(dt);
+    if (street.isWarning && !isWarning) this.events.push({ type: "groan" });
+    if (street.isTurning && !isTurning) this.events.push({ type: "sway" });
+    for (const f of this.fighters) {
+      if (f.state === "down" || !street.reaches(f.pos.z)) continue;
+      const isPlanted = !!this.inputs.get(f.id)?.brace;
+      const hits =
+        f.state === "ground" && street.holds(f.pos.z) && street.ride(f.pos, isPlanted, dt);
+      street.keep(f.pos, f.vel);
+      if (hits && !f.safe) this.hurt(f, T.inside.street.damage, null);
+    }
+    for (const s of this.spirits) {
+      if (s.mood === "gone" || !street.reaches(s.pos.z)) continue;
+      street.keep(s.pos, s.vel);
+      if (!street.holds(s.pos.z)) continue;
+      const floor = street.floorAt(s.pos.x);
+      const stands = s.pos.y < floor + 0.5;
+      const hits = stands && street.ride(s.pos, false, dt);
+      street.keep(s.pos, s.vel);
+      if (stands) s.pos.y = street.floorAt(s.pos.x);
+      if (hits && s.alive) s.set("stagger");
+    }
+  }
+
   protected sway(dt: number) {
     const S = T.inside.sway;
+    // The street turns on its own clock. Both at once would be a mess.
+    if (this.street && this.area === 1) this.swayIn = S.every;
     const before = this.swayIn;
     this.swayIn -= dt;
     if (before > S.warn && this.swayIn <= S.warn) this.events.push({ type: "groan" });
@@ -620,7 +657,7 @@ export class Inside {
     h.flight = 0;
     const at = h.box.toWorld(h.local, new Vector3());
     this.events.push({ type: "hook", who: f.id, at, plate: !!h.plate });
-    if (h.box.name === "bud") {
+    if (h.box.name === "bud" || h.box.name === "lamp") {
       f.state = input.hook ? "swing" : "zip";
       h.length = f.pos.distanceTo(at);
       f.airTime = 0;
@@ -649,7 +686,7 @@ export class Inside {
     f.release();
   }
 
-  /** Under a bud you swing as outside. False once it turned into something else. */
+  /** Under a bud or a lamp you swing as outside. False once it turned into something else. */
   private swing(f: Fighter, input: Input, dt: number) {
     const S = T.swing;
     const h = f.hook;
@@ -660,7 +697,18 @@ export class Inside {
       return false;
     }
     a.set(0, 0, 0).addScaledVector(fwd, input.y).addScaledVector(right, input.x);
-    const reel = input.dodge ? S.reel : a.lengthSq() > 0.04 ? S.take : S.idle;
+    const isLamp = h.box.name === "lamp";
+    let reel: number = input.dodge ? S.reel : a.lengthSq() > 0.04 ? S.take : S.idle;
+    if (isLamp) {
+      // You hang below a lamp and come to rest, instead of whirling around it.
+      const L = T.inside.street;
+      reel = h.length > L.hang ? L.lift : 0;
+      // The cable is short enough, so the way up ends here.
+      c.copy(h.box.pos).sub(f.pos).normalize();
+      if (!reel) f.vel.addScaledVector(c, -Math.max(0, f.vel.dot(c)));
+      f.vel.multiplyScalar(Math.exp(-L.calm * dt));
+      a.multiplyScalar(L.steer);
+    }
     ride(f, h.box.pos, b.set(0, 0, 0), a, reel, dt);
     if (Math.hypot(f.vel.x, f.vel.z) > 2) f.facing = Math.atan2(f.vel.x, f.vel.z);
     const floor = this.floorAt(f.pos.x, f.pos.z, f.pos.y + 1) + 0.4;
@@ -668,7 +716,7 @@ export class Inside {
       f.pos.y = floor;
       f.vel.y = Math.max(0, f.vel.y);
     }
-    if (f.pos.distanceTo(h.box.pos) < 3) f.state = "zip";
+    if (!isLamp && f.pos.distanceTo(h.box.pos) < 3) f.state = "zip";
     return f.state === "swing";
   }
 
@@ -684,8 +732,9 @@ export class Inside {
     f.facing = Math.atan2(a.x, a.z);
     const speed = haste(f.vel, a, dt);
     if (d < speed * dt + 2) {
-      // The bud flings you on toward the next terrace.
-      f.vel.set(a.x * 4, 8, -18);
+      // The bud flings you on toward the next terrace. A lamp only lets you hop over it.
+      if (h.box.name === "bud") f.vel.set(a.x * 4, 8, -18);
+      else f.vel.copy(a).multiplyScalar(6).setY(6);
       f.release();
       f.state = "air";
       f.airTime = 0;
