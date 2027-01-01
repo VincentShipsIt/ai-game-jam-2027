@@ -12,7 +12,7 @@ interface Hunt {
   hall: { outcome: string; carried?: { timber: number; stone: number; bronze: number } } | null;
   spoils: { timber: number; stone: number; bronze: number };
   me: { pos: { x: number; z: number }; state: string; reel: number };
-  controls: { yaw: number; pitch: number };
+  controls: { yaw: number; pitch: number; active: boolean };
   view: {
     quality: { shadows: boolean };
     renderer: { info: { render: { triangles: number } } };
@@ -302,3 +302,48 @@ test("a hunter who looks away is told where the giant is", async ({ page }) => {
   await look(yaw);
   await expect(page.locator("#hint")).toHaveText("Run with the company. W to move");
 });
+
+for (const [width, height] of [
+  [844, 390],
+  [390, 844],
+])
+  test(`the giant is introduced beside the goal on a phone of ${width} by ${height}`, async ({
+    browser,
+  }) => {
+    const phone = await browser.newContext({
+      viewport: { width, height },
+      hasTouch: true,
+      isMobile: true,
+    });
+    const page = await phone.newPage();
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.goto("/?seed=1&manual&map=2");
+    await expect(page.locator("#line")).not.toBeEmpty();
+    await page.getByRole("button", { name: "Start the hunt" }).tap();
+    const draw = (frames: number) =>
+      page.evaluate((frames) => {
+        const { controls, draw } = (window as unknown as { hunt: Hunt }).hunt;
+        for (let i = 0; i < frames; i++) {
+          controls.active = true;
+          draw(1000 / 60);
+        }
+      }, frames);
+    await draw(30);
+    const intro = page.locator("#intro");
+    await expect(intro).toContainText("Hushbill");
+    const box = (await intro.boundingBox())!;
+    for (const other of ["#goal", "#hint", "#town", "#you", "#cross", "#touch .hook"]) {
+      const o = await page.locator(other).boundingBox();
+      if (!o) continue;
+      const isClear =
+        o.x >= box.x + box.width ||
+        o.x + o.width <= box.x ||
+        o.y >= box.y + box.height ||
+        o.y + o.height <= box.y;
+      expect(isClear, `${other} is free`).toBe(true);
+    }
+    expect(box.y + box.height).toBeLessThan(height);
+    await draw(620);
+    await expect(intro).toBeHidden();
+    await phone.close();
+  });

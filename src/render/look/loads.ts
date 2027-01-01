@@ -10,18 +10,23 @@ import type { Fighter } from "../../sim/fighter";
 import { T } from "../../sim/tuning";
 
 const o = new Object3D();
-/** A long bundle of timber, and crates of stone and bronze. */
+/** A long bundle of timber, and crates of stone and bronze. Larger than life, to be seen from afar. */
 const GOODS = [
-  { color: new Color("#8a5a34"), size: [0.36, 0.36, 2.3] },
-  { color: new Color("#8d9aa0"), size: [0.68, 0.52, 0.6] },
-  { color: new Color("#d89a3c"), size: [0.62, 0.48, 0.56] },
+  { color: new Color("#8a5a34"), size: [0.5, 0.5, 3] },
+  { color: new Color("#8d9aa0"), size: [0.95, 0.72, 0.85] },
+  { color: new Color("#d89a3c"), size: [0.88, 0.66, 0.8] },
 ] as const;
 
 /** What the company carries to the portal, on the shoulders. */
 export class Loads {
   private readonly mesh = new InstancedMesh(
     new BoxGeometry(),
-    new MeshStandardMaterial({ flatShading: true, roughness: 0.8 }),
+    new MeshStandardMaterial({
+      flatShading: true,
+      roughness: 0.8,
+      emissive: "#ffb454",
+      emissiveIntensity: 0.1,
+    }),
     T.carry.people,
   );
   constructor(scene: Scene) {
