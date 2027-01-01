@@ -3,7 +3,6 @@ import {
   AmbientLight,
   BufferAttribute,
   BufferGeometry,
-  CylinderGeometry,
   DirectionalLight,
   DoubleSide,
   FogExp2,
@@ -12,7 +11,6 @@ import {
   type Material,
   Mesh,
   MeshBasicMaterial,
-  MeshStandardMaterial,
   Object3D,
   PointLight,
   Points,
@@ -30,7 +28,6 @@ import { random } from "../sim/boxes";
 import type { Fighter } from "../sim/fighter";
 import { Hollow } from "../sim/hollow";
 import { HEART, type Inside } from "../sim/inside";
-import { T } from "../sim/tuning";
 import { ChaseCamera } from "./camera";
 import { Debris } from "./effects";
 import { HunterLook } from "./hunter";
@@ -43,7 +40,7 @@ import { SpiritLook } from "./look/spirits";
 import { picture } from "./picture";
 import type { Quality } from "./quality";
 import { SaltFloor } from "./salt";
-import { GOLD, glow, UP } from "./shapes";
+import { GOLD, glow } from "./shapes";
 
 const v = new Vector3();
 const w = new Vector3();
@@ -72,7 +69,6 @@ export class InsideView {
   private readonly ripple: ReturnType<typeof country>["ripple"];
   private readonly wood = new Debris(140, "#8c6453", 15, 1, true);
   private readonly splash = new Debris(160, "#c9c3c9", 22, 0.6);
-  private readonly cable: Mesh;
   private readonly salt: SaltFloor | null;
   private readonly sun = new DirectionalLight("#ffdbb0", 3.65);
 
@@ -149,12 +145,7 @@ export class InsideView {
       24,
     );
     this.shots.frustumCulled = false;
-    this.cable = new Mesh(
-      new CylinderGeometry(0.05, 0.05, 1, 5),
-      new MeshStandardMaterial({ color: "#14181c" }),
-    );
-    this.cable.visible = false;
-    s.add(this.shots, this.cable, this.wood.mesh, this.splash.mesh);
+    s.add(this.shots, this.wood.mesh, this.splash.mesh);
     for (let i = 0; i < 4; i++) {
       const ring = new Mesh(
         new RingGeometry(0.93, 1, 64).rotateX(-Math.PI / 2),
@@ -269,19 +260,6 @@ export class InsideView {
       mesh.position.y += 0.25;
       mesh.scale.set(r.radius, 1, r.radius);
       (mesh.material as MeshBasicMaterial).opacity = 1 - (r.radius / r.max) ** 3;
-    }
-    const h = me.hook;
-    this.cable.visible = !!h;
-    if (h) {
-      const hand = this.hunters.lance.localToWorld(v.set(0, 1.1, 0));
-      const at = h.box.toWorld(h.local, w);
-      const flown = h.flight > 0 ? 1 - h.flight / Math.max(0.01, h.length / T.hook.speed) : 1;
-      at.lerpVectors(hand, at.clone(), Math.max(0.02, flown));
-      this.cable.position.copy(hand).add(at).multiplyScalar(0.5);
-      at.sub(hand);
-      const d = at.length();
-      this.cable.scale.y = d;
-      this.cable.quaternion.setFromUnitVectors(UP, at.divideScalar(d || 1));
     }
     this.chase.roll = hall.lean * 0.75;
     this.chase.follow(hall, me, look, dt);

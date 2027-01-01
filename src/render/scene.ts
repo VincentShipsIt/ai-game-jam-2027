@@ -1,5 +1,4 @@
 import {
-  ConeGeometry,
   CylinderGeometry,
   DirectionalLight,
   FogExp2,
@@ -22,8 +21,7 @@ import type { Fighter } from "../sim/fighter";
 import { Giant, type Plate } from "../sim/giant";
 import { Hushbill } from "../sim/hushbill";
 import { Keelpicker } from "../sim/keelpicker";
-import { T } from "../sim/tuning";
-import { eye, type World } from "../sim/world";
+import { eye, type Flow, type World } from "../sim/world";
 import { BreathShore } from "./breath";
 import { ChaseCamera } from "./camera";
 import { Echoes } from "./echoes";
@@ -65,7 +63,6 @@ export class View {
   private readonly giant: GiantLook | KeelpickerLook | HushbillLook;
   private readonly hunters: HunterLook;
   private readonly cables: InstancedMesh;
-  private readonly hookHead: Mesh;
   private readonly rings: Mesh[] = [];
   private readonly spray = new Spray(this.quality.hdr ? 1850 : 320);
   private readonly stones = new Debris(160, STONE, 30);
@@ -137,11 +134,7 @@ export class View {
       world.fighters.length + 1,
     );
     this.cables.frustumCulled = false;
-    this.hookHead = new Mesh(
-      new ConeGeometry(0.3, 1.4, 4),
-      new MeshStandardMaterial({ color: "#d7dee0", metalness: 0.7, roughness: 0.3 }),
-    );
-    s.add(this.cables, this.hookHead, this.spray.mesh, this.stones.mesh);
+    s.add(this.cables, this.spray.mesh, this.stones.mesh);
     for (let i = 0; i < 8; i++) {
       const ring = new Mesh(
         new RingGeometry(0.93, 1, 72).rotateX(-Math.PI / 2),
@@ -200,6 +193,9 @@ export class View {
   strike(at: Vector3, hit: boolean) {
     this.hunters.strike();
     if (hit) this.stones.burst(at, 21, 7, 0.13, 0.19);
+  }
+  flow(part: Flow, speed: number) {
+    this.hunters.flow(part, speed);
   }
   dye(color: string) {
     this.hunters.dye(color);
@@ -262,22 +258,7 @@ export class View {
         f.state === "tether" &&
         f.pos.distanceToSquared(this.camera.position) > 16
       )
-        this.rope(
-          ropes++,
-          eye(f, v).setY(f.pos.y + 1.2),
-          f.hook.box.toWorld(f.hook.local, new Vector3()),
-        );
-    this.hookHead.visible = !!me.hook;
-    if (me.hook) {
-      const h = me.hook;
-      const hand = this.hunters.lance.localToWorld(new Vector3(0, 1.1, 0));
-      const at = h.box.toWorld(h.local, new Vector3());
-      const flown = h.flight > 0 ? 1 - h.flight / Math.max(0.01, h.length / T.hook.speed) : 1;
-      at.lerpVectors(hand, at, Math.max(0.02, flown));
-      this.rope(ropes++, hand, at);
-      this.hookHead.position.copy(at);
-      this.hookHead.quaternion.setFromUnitVectors(UP, w.copy(at).sub(hand).normalize());
-    }
+        this.rope(ropes++, eye(f, v).setY(f.pos.y + 1.2), f.hook.box.toWorld(f.hook.local, w));
     this.cables.count = ropes;
     this.cables.instanceMatrix.needsUpdate = true;
 
