@@ -32,8 +32,19 @@ export function armour(p: Plate, metal: Material) {
         const r = coastRadius(angle, 6) * (width + offset);
         return [r * Math.sin(angle), y, r * Math.cos(angle)];
       }
-      const z = depth + offset - (shoulder ? 2.5 : 0.94) * x * x + (shoulder ? 1.7 : 0);
-      return shoulder ? [(p.side ? 1 : -1) * z, y, x * width] : [x * width, y, z];
+      // The breastplate curves down to a central keel, recessed under the head.
+      if (!shoulder) {
+        const t = y / h.y;
+        const arc = x * x;
+        const taper = 1 - 0.24 * t * t + 0.055 * t;
+        return [
+          x * width * taper,
+          y + arc * (1.16 - 2.1 * t),
+          depth + offset - 1.62 * arc - 0.64 * t * t + 0.41 * (1 - Math.abs(x)),
+        ];
+      }
+      const z = depth + offset - 2.5 * x * x + 1.7;
+      return [(p.side ? 1 : -1) * z, y, x * width];
     }
     for (let k = 0; k < count; k++) {
       const span = (h.y * 2) / count;

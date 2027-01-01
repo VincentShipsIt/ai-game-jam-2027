@@ -58,14 +58,15 @@ const smooth = (t: number) => {
 /** A walking piece of coastline. It always heads for the town, toward +Z. */
 export class Giant {
   readonly torso = new Box("torso", new Vector3(12, 14, 17));
-  readonly ridge = new Box("ridge", new Vector3(16, 6, 21));
-  readonly flanks = [0, 1].map((i) => new Box(`flank${i}`, new Vector3(42, 6, 19)));
+  readonly ridge = new Box("ridge", new Vector3(16, 8, 21));
+  readonly flankAngle = 0.61;
+  readonly flanks = [0, 1].map((i) => new Box(`flank${i}`, new Vector3(97, 11, 19)));
   readonly back = new Box("back", new Vector3(18, 6, 40));
   readonly haunches = [0, 1].map((i) => new Box(`haunch${i}`, new Vector3(14, 5, 35)));
-  readonly stacks = [0, 1].map((i) => new Box(`stack${i}`, new Vector3(6, 14, 9)));
+  readonly shoulders = [0, 1].map((i) => new Box(`shoulder${i}`, new Vector3(13, 8, 12)));
   readonly arches = [0, 1].flatMap((i) => [
-    new Box(`rib${i}`, new Vector3(22, 2.5, 3)),
-    new Box(`spur${i}`, new Vector3(15, 2.3, 3)),
+    new Box(`rib${i}`, new Vector3(24, 3, 4)),
+    new Box(`spur${i}`, new Vector3(38, 5, 6)),
   ]);
   readonly head = new Box("head", new Vector3(7, 12, 7));
   readonly thigh = [0, 1].map((i) => new Box(`thigh${i}`, new Vector3(7.5, 15, 7.5)));
@@ -157,7 +158,7 @@ export class Giant {
       ...this.flanks,
       this.back,
       ...this.arches,
-      ...this.stacks,
+      ...this.shoulders,
       ...this.haunches,
     ];
     this.beginStep();
@@ -381,7 +382,7 @@ export class Giant {
       if (tilt) box.quat.multiply(tiltQ.setFromAxisAngle(X, tilt));
     };
     place(this.torso, 0, 14, 6);
-    place(this.ridge, 0, 29, -1, 0.06);
+    place(this.ridge, 0, 31, -1, 0.06);
     place(this.back, 0, 7, -50, -0.61);
     place(this.head, 0, 21, 31, 0.1);
     for (const i of [0, 1] as const) {
@@ -391,12 +392,13 @@ export class Giant {
         place(box, sx * x, y, z);
         box.quat.multiply(tiltQ.setFromAxisAngle(Z, sx * roll));
       };
-      slope(this.flanks[i], 48, 8.5, -13, -0.48);
+      // The inner end meets the ridge and the outer end stays submerged through a stride.
+      slope(this.flanks[i], 85.7, -31.3, -17, -this.flankAngle);
       place(this.haunches[i], sx * 34, -1, -44);
       this.haunches[i].quat.multiply(tiltQ.setFromEuler(e.set(-0.63, -sx * 0.42, 0, "YXZ")));
-      slope(this.stacks[i], 78, -17, -11, 0.38);
-      slope(this.arches[2 * i], 32, -6, -8, 0.46);
-      slope(this.arches[2 * i + 1], 61, -6, -8, -0.7);
+      slope(this.shoulders[i], 17, 26, 10, -0.26);
+      slope(this.arches[2 * i], 32, -2, -8, -0.26);
+      slope(this.arches[2 * i + 1], 67, -37, -13, -0.98);
       hip
         .set(sx * 13, 2, 0)
         .applyQuaternion(q)
