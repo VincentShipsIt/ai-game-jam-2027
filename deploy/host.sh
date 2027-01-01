@@ -21,6 +21,10 @@ healthy() {
   docker logs --tail 50 "$name" >&2
   return 1
 }
+# A version that cannot read every town stays offline, and the running one is not touched.
+if docker inspect "$name" >/dev/null 2>&1; then
+  docker run --rm --network none --volume "$name:/data" "$name:$sha" bun town.js check
+fi
 # The old and the new server must never write the same file, so the old one stops first. The pages
 # keep asking, so nobody loses a reward in these seconds.
 if docker inspect "$name" >/dev/null 2>&1; then

@@ -39,6 +39,33 @@ if put three "$broken.tar.gz"; then echo "FAILED: a broken version went online" 
 must "the version before is back" "$(running)" "goliath-falls-town:two true"
 must "and answers" "$(ask $site /api/health)" '"ok":true'
 
+# A town that no version can read stands for a version that forgot how to read old towns.
+spoil() {
+  docker exec goliath-falls-town bun -e \
+    "new (require('bun:sqlite').Database)('/data/towns.sqlite').run(\"$1\")"
+}
+spoil "INSERT INTO towns (secret, state, seen) VALUES ('spoiled', '{}', 0)"
+started="$(docker inspect -f '{{.State.StartedAt}}' goliath-falls-town)"
+if put four "$pack"; then echo "FAILED: a version that cannot read every town went online" >&2; exit 1; fi
+must "the running version was not touched" "$(docker inspect -f '{{.State.StartedAt}}' goliath-falls-town)" "$started"
+spoil "DELETE FROM towns WHERE secret = 'spoiled'"
+
+# The backup, restored into an empty server.
+kept="$(mktemp -d)"
+bash backup.sh "$kept" env
+for day in $(seq 10 27); do echo old >"$kept/towns-2026-12-$day.sqlite.gz"; done
+bash backup.sh "$kept" env
+must "fourteen copies stay" "$(ls "$kept" | wc -l | tr -d ' ')" 14
+must "the oldest go first" "$(ls "$kept" | head -n 1)" towns-2026-12-15
+mkdir "$kept/restored"
+gunzip -c "$(ls "$kept"/towns-*.gz | tail -n 1)" >"$kept/restored/towns.sqlite"
+chmod -R a+rwX "$kept"
+docker run -d --name restored -p 8791:8790 -v "$kept/restored:/data" goliath-falls-town:two >/dev/null
+must "a town opens from the backup" "$(curl -fsS --retry 10 --retry-all-errors --retry-delay 1 \
+  http://127.0.0.1:8791/api/town -X POST -H "authorization: Bearer $key" -d '{}')" '"town"'
+if bash backup.sh "$kept" false; then echo "FAILED: a failed backup looked fine" >&2; exit 1; fi
+must "a failed backup removes nothing" "$(ls -d "$kept"/towns-* | wc -l | tr -d ' ')" 14
+
 if bash host.sh four "file://$pack" 0000 gateway "$site"; then echo "FAILED: took a wrong file" >&2; exit 1; fi
 if put five "$pack" 'not { a site'; then echo "FAILED: a broken gateway file stayed" >&2; exit 1; fi
 must "the gateway's file is as before" "$(cat /etc/caddy/Caddyfile)" "$before"
