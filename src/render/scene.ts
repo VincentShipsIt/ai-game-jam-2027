@@ -238,7 +238,6 @@ export class View {
   draw(world: World, me: Fighter, look: Vector3, dt: number, time: number) {
     this.giant.draw(dt, time);
     this.keel?.draw(time);
-    this.runoff?.draw(dt, world.time, this.quality.bloom);
     this.town.draw(time);
     this.mouth.group.visible = world.outcome === "calm";
     if (this.mouth.group.visible) {
@@ -288,6 +287,7 @@ export class View {
     }
     this.echoes.draw(dt);
     this.spray.update(dt);
+    this.runoff?.draw(dt, world.time, this.quality.bloom);
     this.stones.update(dt, this.camera.position);
     this.chase.follow(world, me, look, dt);
     this.sea.uniforms.time.value = time;
