@@ -41,7 +41,7 @@ Every fighter is the same kind of object with a slot for whoever controls it: a 
 Direction given on January 1, 2027. Not built yet.
 
 1. A giant walks toward the town. The big fight is an event for everyone: online, people hunt it together; alone, the computer fills the company.
-2. It falls, and its dead body stays on the map.
+2. It falls, and its body stays on the map. Take the heart and the body is dead. Spare it and the giant lies down alive and lets people in: the same dungeons and portal, less bronze, and it may help in the last battle.
 3. The body holds small dungeons of a few minutes each, for one person or a small group. They give the goods that the town and the way onward need.
 4. Everyone fills one shared goal. It grows with the number of people, so one person can fill it alone.
 5. Full, it opens a portal behind the falls. People have to find it.

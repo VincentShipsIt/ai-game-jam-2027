@@ -27,9 +27,10 @@ async function join(page: Page, name: string) {
   await page.getByRole("button", { name: "Join the company" }).click();
   await expect(page).toHaveURL(/index\.html/, slow);
 }
+/** Empty until the page has started the hunt. */
 const drawn = (page: Page, id: string) =>
   page.evaluate(
-    (id) => (window as unknown as { hunt: Hunt }).hunt.view.town.shown.get(id) ?? "",
+    (id) => (window as unknown as { hunt?: Hunt }).hunt?.view.town.shown.get(id) ?? "",
     id,
   );
 const bronze = (page: Page) => page.locator("#goods dd").nth(2).locator("span");
