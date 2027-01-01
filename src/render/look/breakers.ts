@@ -10,14 +10,16 @@ import {
   Vector4,
 } from "three";
 import { type Box, random } from "../../sim/boxes";
-import { weather } from "../storm";
+import { breakLight, weather } from "../storm";
 
 const vertex = `
 attribute vec4 seed;
-uniform vec4 source;
+uniform vec4 source,fire;
+uniform vec3 sun;
 uniform float age,depth;
 varying vec2 q;
 varying vec4 spray;
+varying vec2 light;
 void main(){
   float a=seed.x*6.283185+source.x*.12;
   vec2 dir=vec2(cos(a),sin(a));
@@ -61,6 +63,7 @@ void main(){
   vec2 xz=source.xy+rim+dir*radius;
   vec3 p=vec3(xz.x-t*t*mix(1.7,3.8,veil),y,xz.y);
   vec4 eye=viewMatrix*vec4(p,1.);
+  light=vec2(pow(max(0.,dot(normalize(p-cameraPosition),sun)),4.),fire.w*exp(-.076*distance(p,fire.xyz)));
   if(sheet>.5){
     eye.xyz+=mat3(viewMatrix)*vec3(-dir.y,0.,dir.x)*q.x*width;
   }else{
@@ -78,6 +81,7 @@ uniform sampler2D grain;
 uniform float age;
 varying vec2 q;
 varying vec4 spray;
+varying vec2 light;
 void main(){
   vec2 uv=q*vec2(5.,3.)+spray.y-vec2(0.,age*3.);
   vec2 billow=texture2D(grain,uv/256.).rg;
@@ -92,12 +96,17 @@ void main(){
     float flute=smoothstep(.51,.81,billow.x+.25*(lace.y-.5));
     edge=(1.-smoothstep(.43,1.,abs(q.x)))*(1.-smoothstep(.72,.99,lip));
     density=smoothstep(.14,.55,fleck+.47*(lace.x-.5)-.08*q.y);
-    water=mix(vec3(.008,.04,.063),vec3(.09,.27,.36),fleck*fleck+.31*flute);
-    water+=vec3(1.3,1.56,1.68)*(rim+.24*flute*fleck);
+    water=mix(vec3(.012,.024,.044),vec3(.1,.18,.24),fleck*fleck+.31*flute);
+    water+=vec3(.45,.6,.75)*(rim+.24*flute*fleck);
+    water+=vec3(2.1,1.62,1.04)*(.25+.88*light.x)*rim*(.23+lace.r);
+    // The thin torn edge transmits light even on a shaded landing.
+    water+=vec3(1.7,1.44,1.12)*smoothstep(.56,.84,lip)*(.29+lace.y);
   }else if(spray.w>.5) {
     density=smoothstep(.08,.84,fleck);
     water=vec3(.27,.44,.55);
   }
+  water*=.76+.74*light.x;
+  water+=vec3(1.46,.38,.057)*light.y*(.24+fleck+.48*q.y);
   gl_FragColor=vec4(water,spray.x*edge*density);
   #include <colorspace_fragment>
 }`;
@@ -108,7 +117,7 @@ export class Breakers {
   private cursor = 0;
   private readonly pool;
   private readonly limbs;
-  constructor(scene: Scene, contacts: Box[], wakes: Vector4[], detail: boolean) {
+  constructor(scene: Scene, contacts: Box[], wakes: Vector4[], fire: Vector4, detail: boolean) {
     this.limbs = contacts.map((part) => ({
       part,
       raised: false,
@@ -131,6 +140,8 @@ export class Breakers {
         new ShaderMaterial({
           uniforms: {
             grain: { value: weather },
+            fire: { value: fire },
+            sun: { value: breakLight },
             age: { value: 0 },
             depth: { value: 0 },
             source: { value: new Vector4() },

@@ -16,7 +16,7 @@ export function whitecaps(sea: ShaderMaterial, detail: boolean) {
   const card = new PlaneGeometry(2, 2);
   geo.index = card.index;
   geo.setAttribute("position", card.attributes.position);
-  const seeds = Float32Array.from({ length: 4 * (detail ? 15000 : 1800) }, rand);
+  const seeds = Float32Array.from({ length: 4 * (detail ? 7200 : 900) }, rand);
   geo.setAttribute("seed", new InstancedBufferAttribute(seeds, 4));
   const mesh = new Mesh(
     geo,
@@ -55,12 +55,12 @@ export function whitecaps(sea: ShaderMaterial, detail: boolean) {
       float lane=exp(-length(normalize(xz-cameraPosition.xz+.0001)-normalize(sun.xz))*11.);
       float lampLight=exp(-.51*distance(p,lamp));
       float glint=smoothstep(.43,.88,seed.z)*lane;
-      vec3 color=vec3(.68,.86,1.)+vec3(14.,11.8,9.1)*glint+vec3(2.4,1.22,.39)*lampLight;
+      vec3 color=vec3(.1,.16,.22)+vec3(10.,7.8,5.1)*glint+vec3(2.4,1.22,.39)*lampLight;
       float alpha=arc*strength*smoothstep(1.7,4.2,-view.z)*(1.-smoothstep(36.,77.,-view.z));
-      tint=vec4(color,alpha);
+      tint=vec4(color,alpha*smoothstep(.01,.26,lane+lampLight));
       q=position.xy;
-      float radius=(.012+.043*seed.z*seed.z)*min(1.,.13*abs(view.z));
-      view.xy+=radius*vec2(q.x-.45*q.y,q.y*(1.5+abs(.5-t)*4.));
+      float radius=(.006+.053*seed.z*seed.z*seed.z)*min(1.,.13*abs(view.z));
+      view.xy+=radius*vec2(q.x-.45*q.y,q.y*(1.2+abs(.5-t)*3.));
       gl_Position=projectionMatrix*view;
     }`,
       fragmentShader: `varying vec2 q;varying vec4 tint;
@@ -73,7 +73,7 @@ export function whitecaps(sea: ShaderMaterial, detail: boolean) {
   // The opaque sea has already selected the live or light reflection.
   // Follow it when adaptive quality falls during a hunt.
   mesh.onBeforeRender = () => {
-    geo.instanceCount = sea.uniforms.liveReflection.value ? seeds.length / 4 : 1800;
+    geo.instanceCount = sea.uniforms.liveReflection.value ? seeds.length / 4 : 900;
   };
   mesh.frustumCulled = false;
   return mesh;

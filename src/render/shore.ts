@@ -47,6 +47,7 @@ export function water(scene: Scene, detail = true, hunt = false) {
     company: { value: company },
     warnings: { value: Array.from({ length: 8 }, () => new Vector4(0, 0, -1, 0)) },
     feet: { value: Array.from({ length: 4 }, () => new Vector4(0, 0, 0, 0)) },
+    fire: { value: new Vector4(0, 0, 0, 0) },
     lamp: { value: new Vector3() },
     hunter: { value: new Vector4(0, 0, 0, 0) },
   });

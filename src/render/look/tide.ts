@@ -163,7 +163,7 @@ const surf = `
 varying vec3 p; varying vec4 reflected;
 uniform sampler2D image,grain,rocks;
 uniform vec3 fog,eyeAt,sun,lamp;
-uniform vec4 feet[4],hunter,wakes[5];
+uniform vec4 feet[4],hunter,wakes[5],fire;
 uniform float time;
 uniform bool liveReflection;
 vec4 field(vec2 q){return texture2D(grain,q/256.);}
@@ -173,6 +173,7 @@ void main(){
   float d=length(ray);
   vec2 dir=normalize(ray.xz+.0001);
   vec2 q=vec2(p.x,p.z+.17*p.x);
+  float nearSea=1.-smoothstep(3.,14.,d);
   vec2 wind=vec2(-1.35,.76)*time;
   vec3 wash=field(q*vec2(.23,.58)-wind*.43).rgb-.5;
   vec3 broad=field(q*vec2(.96,2.8)-wind+wash.xy*1.78).rgb-.5;
@@ -237,12 +238,13 @@ void main(){
   // A crest supplies foam, but even fresh white water has open channels.
   float crest=smoothstep(.22,.74,ridge+.32*wash.x+.18*broad.y);
   foam=max(foam,min(1.,crest+.22*coast));
-  vec2 comb=field(q*vec2(1.7,11.)-wind*1.6+wash.xy*4.+broad.rg*.8).xy;
+  vec2 comb=field(q*vec2(3.2,9.)-wind*1.6+wash.xy*4.+broad.rg*.8).xy;
   vec2 cell=texture2D(grain,(q*vec2(16.,24.)-wind*4.+comb*2.+broad.rg*3.)/256.,-2.1).rg;
   float streak=.48*comb.x+.28*(broad.b+.5)+.24*(ripple.r+.5);
   float lace=1.-smoothstep(.03,.16,abs(streak-.55+.18*(cell.r-.5)));
   float holes=smoothstep(.37,.69,streak+.28*(cell.g-.5)+.26*wash.y);
   float white=foam*(.58*lace+.61*holes)*smoothstep(.34,.69,comb.y+.43*chop.y);
+  white*=1.-nearSea*.66*(1.-smoothstep(.33,.68,cell.y+.52*ripple.x));
   c*=.64+.42*smoothstep(.19,.82,cell.x+.41*ripple.y);
   c=mix(c,vec3(.52,.67,.76)*(.85+.5*back+.81*lane),min(.96,white));
   // Narrow facets flash in the light path. Keep small reflections distinct
@@ -255,9 +257,19 @@ void main(){
   float lip=abs(ridge-.52+.18*wash.y+.14*broad.z+.16*ripple.x);
   float curl=sin(dot(q,vec2(-.76,2.1))-time*3.1+2.7*wash.y+1.7*broad.r+.87*sin(phase.x));
   float fold=smoothstep(.35,1.,curl+.37*ripple.y+.35*chop.z);
-  c+=vec3(.031,.076,.109)*fold*(.16+broken+.53*wash.x)*(1.-smoothstep(8.,28.,d));
+  c+=vec3(.031,.076,.109)*fold*(.16+broken+.53*wash.x)*(1.-nearSea*.62)*(1.-smoothstep(8.,28.,d));
   c+=vec3(.39,.55,.63)*(1.-smoothstep(.01,.12,lip))*(.08+holes)*broken;
   c+=vec3(14.,12.,10.)*spark*spark*lane*(.26+crest+white)*sqrt(shine);
+  vec3 towardsFire=fire.xyz-p;
+  float hearth=exp(-length(towardsFire)*.071)*fire.w;
+  float reflectionFire=0.;
+  if(liveReflection){
+    vec2 path=fire.xz-eyeAt.xz;
+    float beam=abs(dot(vec2(-dir.y,dir.x),path)+ripple.y*1.5+broad.x);
+    reflectionFire=exp(-beam*.85)*step(0.,dot(path,dir));
+  }
+  c+=vec3(1.,.263,.04)*hearth*(.14+.68*glint+reflectionFire*(.8+3.*glint));
+  c+=vec3(1.,.29,.041)*exp(-2.2*distance(p,lamp))*(.21+glint);
   c=mix(c,fog,1.-exp(-d*d*.000005));
   gl_FragColor=vec4(c,1.);
   #include <colorspace_fragment>
