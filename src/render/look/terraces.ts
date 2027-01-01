@@ -31,9 +31,9 @@ function stone(
     const dx = Math.sin(a) * r * scale,
       dz = Math.cos(a) * d * scale;
     return [
-      [x + dx + dz * tilt, y + h * [-1, -0.28, -0.057, 0, 0.048][j] + 0.026 * rand(), z + dz],
+      [x + dx + dz * tilt, y + h * [-1, -0.28, -0.057, 0, 0.048][j] + 0.016 * cuts[i % 9], z + dz],
       (moss
-        ? ["#253335", "#425035", "#657533", "#abb54b", "#667934"]
+        ? ["#241335", "#425035", "#657533", "#879344", "#344d31"]
         : ["#29313a", "#48434b", "#a29181", "#ceba9b", "#958375"])[j],
       0.66 + 0.48 * rand(),
     ];
@@ -135,21 +135,21 @@ export function island(f: Floor, rand: () => number, garden: Garden) {
         );
     }
   }
-  const scatter = f.wet ? Math.floor(f.hx * 2) : Math.ceil(f.hx * f.hz * 0.6);
+  const scatter = f.wet ? Math.floor(f.hx * 2) : Math.ceil(f.hx * f.hz * 0.32);
   for (let i = 0; i < scatter; i++) {
     const x = (rand() - 0.5) * 2 * (f.hx - 1.4),
       z = (rand() - 0.5) * 2 * (f.hz - 1.4);
     if (f.round && Math.hypot(x, z) > f.hx - 1.6) continue;
     if (f.wet && Math.abs(x) < 6) continue;
-    const moss = rand() < 0.38;
+    const moss = rand() < 0.46;
     stone(
       s,
       rand,
       x + f.x,
       f.top + 0.025 + rand() * 0.068,
       z + f.z,
-      0.48 + rand() * 0.95,
-      0.57 + rand() * 0.67,
+      0.38 + rand() * 1.35,
+      0.47 + rand() * 1.03,
       0.38,
       moss,
     );
@@ -158,11 +158,11 @@ export function island(f: Floor, rand: () => number, garden: Garden) {
   }
   if (f.z === -27) {
     for (const side of [-1, 1])
-      for (let i = 0; i < 28; i++) {
-        const x = side * (2.1 + rand() * 5),
+      for (let i = 0; i < 17; i++) {
+        const x = side * ((side < 0 ? 2.45 : 4.7) + rand() * 5),
           z = 5.56 - rand() * 3;
         stone(s, rand, x, 0.095 + rand() * 0.22, z, 0.83, 0.68, 0.67, true);
-        garden.fern(x, 0.2, z, 0.79 + rand() * 0.93, rand() * tau);
+        garden.fern(x, 0.2, z, 0.48 + rand() * 1.08, rand() * tau);
       }
   }
   return rock(s);
@@ -187,8 +187,8 @@ export function terraces(rand: () => number, garden: Garden, falls: Sculpt, holl
           (hollow ? reach * 9 : 0);
         return { x, y };
       };
-      const wall = Array.from({ length: 253 }, (_, i) => {
-        const z = 42 - i * 1.25;
+      const wall = Array.from({ length: 241 }, (_, i) => {
+        const z = 36 - i * 1.25;
         return { ...profile(z), z, cut: rand() };
       });
       s.grid(wall.length - 1, 8, (_u, _v, i, j) => {
@@ -215,8 +215,8 @@ export function terraces(rand: () => number, garden: Garden, falls: Sculpt, holl
             c < 0.42 ? "#43444b" : "#393942",
             "#354034",
             "#697838",
-            "#acb449",
-            "#7d903e",
+            "#899542",
+            "#425a31",
             "#435434",
             "#263c32",
           ][j],
@@ -224,8 +224,8 @@ export function terraces(rand: () => number, garden: Garden, falls: Sculpt, holl
         ];
       });
       for (const { x, y, z, cut } of wall) {
-        if (cut > 0.54) {
-          for (let j = 0; j < 4; j++) {
+        if (cut > 0.66) {
+          for (let j = 0; j < 3; j++) {
             const dz = z + rand() - 0.5;
             s.sweep(
               j ? "#55642f" : "#8c9138",
@@ -241,7 +241,7 @@ export function terraces(rand: () => number, garden: Garden, falls: Sculpt, holl
         if (cut < 0.078)
           garden.pine(
             x + side * 2,
-            y + 0.46,
+            y + 0.12,
             z,
             3 + rand() * 4.6,
             (side === 1 ? Math.PI : 0) + rand() - 0.5,
@@ -270,16 +270,43 @@ export function terraces(rand: () => number, garden: Garden, falls: Sculpt, holl
         });
       }
     }
+  // Scalloped coves behind the last pool and behind the arrival shelf.
   for (const end of [-1, 1])
-    for (let i = -5; i <= 5; i++) {
-      const x = i * 9,
-        z = end < 0 ? -265 + Math.abs(i) * 2 : 35 - Math.abs(i) * 2;
-      const y = 4 + rand() * 9;
-      for (let j = 0; j < 8; j++) {
-        const px = x + rand() * 8 - 4;
-        stone(s, rand, px, y - rand() * 6, z + rand() * 9, 5, 7, 32, true);
+    for (let layer = 0; layer < 3; layer++) {
+      const ridge = Array.from({ length: 94 }, (_, i) => {
+        const x = i - 47,
+          z =
+            (end < 0 ? -250 : 24) +
+            end * (layer * 8 - 0.007 * x * x + 2 * Math.cos(x * 0.25 + layer));
+        const y =
+          2 + layer * 7 + Math.sin(x * 0.29 + layer) * 1.6 + Math.abs(x) * 0.12 + rand() * 0.84;
+        return { x, y, z };
+      });
+      s.grid(93, 6, (_u, _v, i, j) => {
+        const { x, y, z } = ridge[i];
+        return [
+          [
+            x,
+            [-14, y - 7, y - 1 - rand() * 3, y - 0.29, y, y + 0.55, y + 0.89][j],
+            z + end * [3, 1, 0.4, 0, 0, 1.3, 13][j],
+          ],
+          ["#242633", "#2f3440", "#424554", "#384536", "#859344", "#566a32", "#284335"][j],
+          0.48 + rand() * 0.51,
+        ];
+      });
+      for (const { x, y, z } of ridge) {
+        if (rand() < 0.062) garden.pine(x, y + 0.27, z + end * 2, 3 + rand() * 5, rand() * tau);
+        if (rand() < 0.48)
+          s.sweep(
+            "#455329",
+            [
+              [x, y + 0.16, z, 0.36],
+              [x, y - 0.35, z - end * 0.32, 0.23],
+              [x, y - 1 - rand() * 3, z - end * 0.43, 0],
+            ],
+            3,
+          );
       }
-      garden.pine(x, y - 1, z, 6, rand() * tau);
     }
   return rock(s);
 }

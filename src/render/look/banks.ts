@@ -46,8 +46,8 @@ export function mist(rand: () => number, inside: boolean, clock: { value: number
   const s = new Sculpt();
   for (let i = 0; i < (inside ? 105 : 82); i++) {
     const k = inside ? 1 : 6;
-    const x = (rand() - 0.5) * 95 * k,
-      y = rand() * 8 * k - 1,
+    const x = inside ? (i % 2 ? 1 : -1) * (18 + rand() * 26) : (rand() - 0.5) * 95 * k,
+      y = inside ? rand() * 13 - 2 : rand() * 8 * k - 1,
       z = (inside ? 23 : 130) - rand() * (inside ? 293 : 907);
     const w = (15 + rand() * 40) * k,
       h = (3 + rand() * 8) * k;
@@ -67,7 +67,7 @@ export function mist(rand: () => number, inside: boolean, clock: { value: number
      vec2 st=p.xy*${inside ? ".22" : ".041"}+vec2(time*.1,p.z*.7);
      float a=(.4+n(st)+.5*n(st*3.))*max(0.,1.-length(q*2.-1.));
      a*=smoothstep(${inside ? "7.,26." : "24.,105."},d);
-     gl_FragColor=vec4(vec3(.56,.64,.76),a*.22);
+     gl_FragColor=vec4(vec3(.56,.64,.76),a*${inside ? ".31" : ".22"});
      #include <colorspace_fragment>
    }`,
   });

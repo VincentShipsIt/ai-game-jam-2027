@@ -64,7 +64,7 @@ export class InsideView {
   private readonly wood = new Debris(140, "#8c6453", 15, 1, true);
   private readonly splash = new Debris(160, "#c9c3c9", 22, 0.6);
   private readonly cable: Mesh;
-  private readonly sun = new DirectionalLight("#ffe0ac", 3.2);
+  private readonly sun = new DirectionalLight("#ffe0bd", 2.96);
 
   constructor(
     private readonly renderer: WebGLRenderer,
@@ -76,11 +76,11 @@ export class InsideView {
     const hollow = hall instanceof Hollow ? hall : null;
     const dead = !!hollow && !hollow.living;
     s.background = dead ? drowned : dusk;
-    s.fog = new FogExp2(dead ? drowned : dusk, dead ? 0.0125 : 0.0075);
+    s.fog = new FogExp2(dead ? drowned : dusk, dead ? 0.0125 : 0.0069);
     s.add(
       dead
         ? new HemisphereLight("#cfe4e8", "#42565c", 1.5)
-        : new HemisphereLight("#ffdad2", "#71869c", 1.44),
+        : new HemisphereLight("#f6d5e0", "#647da2", 1.39),
       new AmbientLight("#8b8fa6", 0.4),
       this.sun,
       this.sun.target,
@@ -117,7 +117,7 @@ export class InsideView {
       new PointsMaterial({
         map: glow(),
         color: "#ffc46b",
-        size: 0.5,
+        size: 0.32,
         transparent: true,
         depthWrite: false,
         blending: AdditiveBlending,
@@ -200,8 +200,8 @@ export class InsideView {
     for (const bud of this.buds) bud(dt, time);
     const beat =
       Math.max(0, Math.sin(time * 2.4)) ** 6 + 0.5 * Math.max(0, Math.sin(time * 2.4 - 0.9)) ** 8;
-    this.pulse?.(beat, hall.cuts, time, hall.lean);
-    this.heartLight.intensity = this.pulse ? 230 + beat * 340 : 0;
+    this.pulse?.(beat, hall.cuts, time, hall.lean, hall.outcome === "spare");
+    this.heartLight.intensity = this.pulse ? (298 + beat * 426) * (1 - hall.cuts / 3) : 0;
     for (const d of this.deposits) d(dt, time);
     if (hall instanceof Hollow) {
       this.deep.position.y = hall.tide;
@@ -212,7 +212,8 @@ export class InsideView {
       }
     }
     this.water.uniforms.time.value = time;
-    this.breathe(hall.lean, this.quality.shadows);
+    this.water.uniforms.pulse.value = this.pulse ? (1 + 0.45 * beat) * (1 - hall.cuts / 3) : 0;
+
     this.pollen.position.set(
       Math.sin(time * 0.13) * 3 + hall.lean * 20,
       Math.sin(time * 0.2) * 1.5,
@@ -270,6 +271,7 @@ export class InsideView {
         eye.y = Math.max(eye.y, base + (top + 0.48 - base) / t);
       }
     }
+    this.breathe(hall.lean, this.quality.shadows, eye);
     this.wood.update(dt, eye);
     this.splash.update(dt, eye);
     for (const s of this.spirits) s.draw(dt, time, eye, me.pos);

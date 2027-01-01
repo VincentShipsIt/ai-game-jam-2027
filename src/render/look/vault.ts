@@ -46,7 +46,7 @@ export function vault(
       float fine=abs(n(2.6*u)-.48);
       float pulse=pow(.5+.5*sin(time*2.4+p.z*.035+u.x*.2),6.);
       float shine=smoothstep(.03,.46,blood)*.64+n(u*.68)*.59+grain+pulse*.15;
-      vec3 c=mix(vec3(.18,.044,.094),vec3(1.,.51,.32),shine);
+      vec3 c=mix(vec3(.14,.032,.064),vec3(1.,.38,.29),shine);
       c*=.64+.36*smoothstep(.002,.047,fine);
       c+=vec3(.54,.18,.18)*smoothstep(.72,1.22,shine);
       c=mix(vec3(.054,.044,.082),c,smoothstep(3.,43.,p.y));
@@ -74,18 +74,18 @@ export function vault(
   for (let i = 0; i < 17; i++)
     for (const side of [-1, 1]) {
       const z = 24 - 18 * i + rand() * 5;
-      const rise = 29 + rand() * 8;
-      const span = 1.41 + rand() * 0.16;
+      const rise = 27 + rand() * 9;
+      const span = 1.31 + rand() * 0.21;
       const radius = 46 + rand() * 4;
       const curve = (v: number, b: number): Point => {
         const a = span * v;
         const w =
-          (6.3 - 3.63 * v) *
+          (5.65 - 3.65 * v) *
           (0.96 + 0.097 * Math.sin(4 * b + v * 5)) *
           Math.min(1, Math.sqrt(1 - v) * 2.64);
         return [
           side * (radius + w * Math.cos(b)) * Math.cos(a),
-          -3 + (rise + w * Math.cos(b)) * Math.sin(a) + v ** 4 * 1.6,
+          -3 + (rise + w * Math.cos(b)) * Math.sin(a) + v ** 4 * 0.77,
           z + w * Math.sin(b) + v * v * 8 + Math.sin(5 * v) * 3,
         ];
       };
@@ -125,9 +125,9 @@ export function vault(
         for (let j = 0; j <= 16; j++) {
           const t = j / 16,
             x = (t * 54 + 2.6 * Math.sin(t * 12 + i)) * side;
-          const y = 43 * Math.sqrt(1 - (x / 63) ** 2) + Math.cos(t * 13 + i + arm) * 1.3;
+          const y = 40 * Math.sqrt(1 - (x / 63) ** 2) + Math.cos(t * 13 + i + arm) * 1.3;
           const depth = z + angle * t * 32 + Math.sin(t * 11 + arm * 2) * 3;
-          branch.push([x, y, depth, (arm === 1 ? 2.36 : 1.04) * (1 - t ** 1.5)]);
+          branch.push([x, y, depth, (arm === 1 ? 2.96 : 1.35) * (1 - t ** 1.5)]);
           if (j > 2 && j % 3 === 0)
             cords.sweep(
               "#984952",
@@ -152,7 +152,7 @@ export function vault(
   for (const s of [ribs, cords]) {
     const m = rock(s);
     scene.add(m);
-    reflect(m);
+    if (s === ribs) reflect(m);
   }
   const light = shafts.mesh(
     new ShaderMaterial({

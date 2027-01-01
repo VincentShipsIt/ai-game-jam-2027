@@ -28,17 +28,23 @@ export function flower(scene: Scene, bud: Bud) {
       [x * 0.36, 2, z * 0.36, 0.26],
       [z * 0.5, 4, x * 0.5, 0.21],
       [-x * 0.52, 8, -z * 0.52, 0.31],
-      [x * 2, 13, z * 3, 0.42],
-      [x * 7, 19, z * 4, 0.69],
-      [x * 12, 27, z * 8, 1.3],
+      [x * 1.6 + z * 2, 11, z * 1.4 - x * 2, 0.5],
+      [x * 4 + z, 14, z * 3 - x, 0.6],
+      [x * 8, 18, z * 4, 0.83],
+      [x * 13, 22, z * 9, 1.15],
+      [x * 18, 30, z * 12, 1.6],
     ]);
   }
   petal.grid(7, 10, (u, v) => {
     const w = u * 2 - 1,
       r = Math.sin(v * Math.PI) ** 0.72;
     return [
-      [w * r * 0.86, -v * 3.1, r * (1.31 - 0.38 * w * w) + v * 0.15],
-      Math.abs(w) > 0.98 ? "#ffdaa0" : v < 0.3 ? "#8e4a50" : "#f2a89c",
+      [
+        w * r * 0.99 + Math.sin(v * Math.PI) * v * 0.54,
+        -v * 3.1,
+        r * (1.53 - 0.48 * w * w + 0.09 * Math.cos(w * 9)) + v * 0.15,
+      ],
+      Math.abs(w) > 0.98 ? "#ffdaa0" : v < 0.3 ? "#89364b" : "#fa8e86",
       0.7 + v * 0.44,
     ];
   });
@@ -52,7 +58,7 @@ export function flower(scene: Scene, bud: Bud) {
     return p;
   });
   core.oval("#ffdb89", [0, 0, 0], 0.89, 1.17, 0.89, 12);
-  const lamp = core.mesh(new MeshBasicMaterial({ vertexColors: true }));
+  const lamp = core.mesh(new MeshBasicMaterial({ vertexColors: true, fog: false }));
   const light = new PointLight("#ffc065", 0, 46, 1.6);
   const shine = halo(glow(), 9, "#ff922f");
   lamp.add(shine);
@@ -84,24 +90,24 @@ export function heart(scene: Scene) {
       6.9 *
         Math.sin(Math.PI * v) ** 0.59 *
         (0.54 + 0.71 * v) *
-        (0.96 + 0.047 * Math.sin(8 * a + v * 5) + 0.028 * Math.cos(4 * a - 4 * v)) +
+        (0.96 + 0.105 * Math.sin(6 * a + v * 7) + 0.058 * Math.cos(3 * a - 5 * v)) +
       pad;
     return [
       Math.sin(t) * r - 0.68 * (1 - v) ** 3,
-      -7.65 + v * 13.4 + 1.36 * Math.abs(Math.sin(t)) * Math.sin(v * Math.PI) ** 0.55 * v ** 3,
+      -7.65 + v * 13.4 + 2.1 * Math.abs(Math.sin(t)) * Math.sin(v * Math.PI) ** 0.55 * v ** 3,
       Math.cos(t) * r * 0.78,
     ];
   };
   s.grid(84, 46, (u, v) => [surface(tau * u, v), "#ffffff"]);
   for (let i = 0; i < 13; i++) {
-    const offset = (i * tau) / 13;
+    const offset = (i * tau) / 13 + rand() * 0.23;
     const path = (v: number) =>
       offset +
-      0.14 * Math.sin(v * 10 + i) +
-      0.065 * Math.sin(19 * v + i * 6) +
+      0.24 * Math.sin(v * 9 + i) +
+      0.067 * Math.sin(17 * v + i * 6) +
       0.017 * Math.cos(54 * v + i);
     const vein = (start: number, length: number, turn: number, width: number) => {
-      veins.grid(4, 26, (u, v) => {
+      veins.grid(4, 18, (u, v) => {
         const t = start + length * v;
         return [
           surface(path(t) + turn * v + (u - 0.5) * width * (1 - 0.88 * v), t, 0.055),
@@ -110,15 +116,25 @@ export function heart(scene: Scene) {
         ];
       });
     };
-    vein(0.88, -0.85, 0, 0.105);
+    vein(0.91, -0.89, 0, 0.095 + rand() * 0.104);
     for (let j = 0; j < 4; j++)
-      vein(0.74 - j * 0.14, -0.11 - rand() * 0.13, (j % 2 ? 1 : -1) * 0.39, 0.041);
-    const [x, y, z] = surface(path(0.12), 0.12);
+      vein(0.74 - j * 0.14, -0.11 - rand() * 0.13, (j % 2 ? 1 : -1) * 0.35, 0.068);
+    const [x, y, z] = surface(path(0.15), 0.15);
+    const length = 0.53 + rand() * 1.34;
+    veins.loft(
+      "#ffe3a2",
+      [
+        [y - length - 0.16, 0, 0, x, z],
+        [y - length, 0.078, 0.078, x, z],
+        [y - length + 0.31, 0, 0, x, z],
+      ],
+      6,
+    );
     veins.sweep(
       "#e99751",
       [
         [x, y, z, 0.043],
-        [x, y - 1.6 * rand(), z, 0],
+        [x, y - length, z, 0.013],
       ],
       4,
     );
@@ -136,7 +152,7 @@ export function heart(scene: Scene) {
         Math.sin(t) * r,
         2 + v * 30 + 1.8 * Math.sin(v * 11 + i),
         Math.cos(t) * r * 0.72,
-        (1.8 - 0.95 * v) * (0.9 + 0.16 * Math.cos(16 * v)),
+        (2.15 - 1.05 * v) * (0.9 + 0.16 * Math.cos(16 * v)),
       ]);
     }
     branches.sweep(i % 3 ? "#975755" : "#77474c", path, 10);
@@ -159,25 +175,41 @@ export function heart(scene: Scene) {
      void main(){
        vec2 q=vec2(atan(p.x,p.z)*4.,p.y*.48);
        q.x-=q.y*.77+.5*sin(q.y*1.4);
-       float grain=n(q*.7)*.34+n(q*2.)*.18+n(q*6.)*.07;
-       float core=exp(-dot(p.xy,p.xy)*.117);
-       vec3 c=mix(vec3(.091,.027,.048),vec3(.62,.27,.189),grain+.19*m.y+.25*pow(1.-abs(m.z),2.));
-       c+=vec3(1.,.51,.15)*core*(.46+beat*.42);
+       float grain=n(q*.7)*.54+n(q*2.)*.32+n(q*6.)*.14;
+       float core=exp(-p.x*p.x*.12-p.y*p.y*.042);
+       float rim=pow(1.-clamp(abs(m.z),0.,1.),2.);
+       float fold=abs(sin(q.x*1.55+grain*3.1));
+       vec3 c=mix(vec3(.045,.016,.034),vec3(.54,.188,.113),grain+.19*m.y+.25*rim);
+       c*=.53+.47*fold;
+       c+=vec3(1.,.46,.092)*(core*(1.12+beat*.64)*(.46+grain+fold*.41)+.31*rim);
+       c+=vec3(1.,.36,.06)*smoothstep(.72,.99,grain);
+       for(int i=0;i<3;i++){
+         float g=float(i);
+         float seam=abs(p.y+3.1-g*2.85+p.x*(.47-g*.43)+grain*.9);
+         if(g<cuts)c=mix(c,vec3(.075,.017,.007),1.-smoothstep(.02,.23,seam));
+       }
        gl_FragColor=vec4(c*(1.-cuts*.18),1.);
        #include <colorspace_fragment>
      }`,
   });
-  const fibre = veins.mesh(new MeshBasicMaterial({ vertexColors: true, side: DoubleSide }));
+  const fibre = veins.mesh(
+    new MeshBasicMaterial({ vertexColors: true, side: DoubleSide, fog: false }),
+  );
   fibre.castShadow = false;
-  const bloom = halo(glow(), 14, "#ff9b37");
-  bloom.position.z = 5.28;
+  const bloom = halo(glow(), 27, "#ff9b37");
+  bloom.position.z = 6.6;
+  bloom.renderOrder = 3;
   const drop = new Sculpt();
   drop.loft("#ffd379", [
     [0, 0, 0],
-    [0.23, 0.165, 0.165],
+    [0.08, 0.132, 0.132],
+    [0.21, 0.17, 0.17],
+    [0.48, 0.094, 0.094],
     [1, 0, 0],
   ]);
-  const tear = drop.mesh(new MeshBasicMaterial({ vertexColors: true }));
+  const tear = drop.mesh(new MeshBasicMaterial({ vertexColors: true, fog: false }));
+  const glint = halo(glow(), 2.8, "#ffaf3d");
+  tear.add(glint);
   root.add(s.mesh(flesh), fibre, bloom, tear);
   reflect(root);
   fibre.layers.disable(1);
@@ -186,12 +218,13 @@ export function heart(scene: Scene) {
   wood.castShadow = false;
   wood.position.copy(HEART);
   scene.add(wood);
-  return (beat: number, cuts: number, time: number, lean: number) => {
-    flesh.uniforms.beat.value = beat;
+  return (beat: number, cuts: number, time: number, lean: number, spared: boolean) => {
+    flesh.uniforms.beat.value = spared ? 1 : beat;
     flesh.uniforms.cuts.value = cuts;
     root.scale.set(1 + 0.049 * beat, 1 + 0.027 * beat, 1 + 0.049 * beat);
     root.rotation.z = Math.sin(time * 0.7) * 0.03 - lean * 0.7;
-    bloom.material.opacity = (0.15 + beat * 0.13) * (1 - cuts * 0.23);
+    bloom.material.opacity = (spared ? 0.72 : 0.29 + beat * 0.16) * (1 - cuts / 3);
+    tear.visible = cuts < 3;
     fibre.material.color.setScalar((0.89 + beat * 0.71) * (1 - 0.18 * cuts));
     tear.position.set(-0.68, -7.7 - 7.5 * ((time * 0.51) % 1) ** 2, 0);
   };

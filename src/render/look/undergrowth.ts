@@ -1,10 +1,12 @@
 import {
+  CanvasTexture,
   DoubleSide,
   InstancedMesh,
   type Matrix4,
   MeshStandardMaterial,
   Object3D,
   type Scene,
+  type Vector3,
 } from "three";
 import { random } from "../../sim/boxes";
 import { paint, Sculpt, tau } from "./sculpt";
@@ -15,26 +17,26 @@ function fern() {
     const a = i * 2.4,
       r = 0.36 + 0.37 * Math.sin(i * 17) ** 2;
     s.grid(2, 3, (u, v) => {
-      const w = (u - 0.5) * 0.24 * Math.sin(v * Math.PI) ** 0.6;
+      const w = (u - 0.5) * 0.178 * Math.sin(v * Math.PI) ** 0.6;
       return [
         [
           Math.cos(a) * r * v - Math.sin(a) * w,
-          (0.9 - r) * v + 0.32 * Math.sin(v * 2.9) - Math.abs(w) * 0.46,
+          (0.9 - r) * v + 0.275 * Math.sin(v * 3.35) - Math.abs(w) * 0.46,
           Math.sin(a) * r * v + Math.cos(a) * w,
         ],
-        v === 0 ? "#23322b" : u === 0.5 ? "#97ad50" : "#456136",
+        v === 0 ? "#23322b" : u === 0.5 ? "#54753c" : "#233e31",
       ];
     });
   }
   for (let i = 0; i < 5; i++) {
     const a = (i * tau) / 5;
     s.grid(2, 2, (u, v) => {
-      const w = (u - 0.5) * 0.18 * (v === 0 ? 0 : v === 1 ? 0.46 : 1);
+      const w = (u - 0.5) * 0.121 * (v === 0 ? 0 : v === 1 ? 0.46 : 1);
       return [
         [
-          Math.sin(a) * v * 0.19 + Math.cos(a) * w,
-          0.51 + 0.06 * v + Math.abs(w) * 0.4,
-          Math.cos(a) * v * 0.19 - Math.sin(a) * w,
+          Math.sin(a) * v * 0.132 + Math.cos(a) * w,
+          0.47 + 0.06 * v + Math.abs(w) * 0.4,
+          Math.cos(a) * v * 0.132 - Math.sin(a) * w,
         ],
         v === 0 ? "#ffc776" : i % 2 ? "#ff8b97" : "#ffc6b3",
       ];
@@ -44,7 +46,28 @@ function fern() {
 }
 
 /** Fold the crown into overlapping sprays. The low twigs follow the bend of the trunk. */
-function pine() {
+function needles() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 128;
+  const g = canvas.getContext("2d")!,
+    rand = random(52);
+  // Clusters of broken strokes leave sky visible through the needles.
+  for (let i = 0; i < 64; i++) {
+    const x = 24 + rand() * 208,
+      y = 42 + rand() * 42 + (x - 128) ** 2 * 0.0011;
+    for (let j = 0; j < 21; j++) {
+      const dy = rand() * 32 - 16;
+      g.fillStyle =
+        dy < -9 ? (rand() > 0.8 ? "#bdba74" : "#6c8443") : dy < 0 ? "#3b5f38" : "#243f35";
+      g.beginPath();
+      g.ellipse(x + rand() * 29 - 14, y + dy, rand() * 8 + 2, rand() * 4 + 2, rand() - 0.5, 0, tau);
+      g.fill();
+    }
+  }
+  return new CanvasTexture(canvas);
+}
+function pine(crown: Sculpt) {
   const s = new Sculpt(),
     rand = random(304);
   s.sweep(
@@ -74,7 +97,7 @@ function pine() {
       ],
       4,
     );
-    for (let j = 0; j < 6; j++) {
+    for (let j = 0; j < 4; j++) {
       const dx = x + (rand() - 0.5) * 0.45,
         dz = z + (rand() - 0.5) * 0.32,
         dy = y + rand() * 0.094,
@@ -88,19 +111,18 @@ function pine() {
           ],
           3,
         );
-      s.grid(7, 3, (u, _v, _i, l) => {
-        const a = u * tau,
-          w = l === 0 || l === 3 ? 0 : r * (0.54 + rand() * 0.66);
-        return [
+      const angle = rand() * tau;
+      for (let k = 0; k < 2; k++) {
+        const turn = angle + k * Math.PI * 0.5;
+        crown.grid(1, 1, (u, v) => [
           [
-            dx + w * Math.sin(a),
-            dy + [-0.05, -0.01, 0.037, 0.06][l] + rand() * 0.026,
-            dz + w * Math.cos(a),
+            dx + (u - 0.5) * r * 3 * Math.cos(turn),
+            dy + (v - 0.5) * r * 1.52,
+            dz + (u - 0.5) * r * 3 * Math.sin(turn),
           ],
-          ["#182624", "#20372e", "#405838", "#8f9849"][l],
-          0.63 + rand() * 0.62,
-        ];
-      });
+          v ? "#ffffff" : "#839183",
+        ]);
+      }
     }
   }
   return s;
@@ -119,9 +141,10 @@ export function undergrowth(scene: Scene, time: { value: number }) {
     place.updateMatrix();
     list.push(place.matrix.clone());
   }
-  function batch(s: Sculpt, list: Matrix4[]) {
+  function batch(s: Sculpt, list: Matrix4[], canopy = false) {
     const material = new MeshStandardMaterial({
-      map: paint().map,
+      map: canopy ? needles() : paint().map,
+      alphaTest: canopy ? 0.44 : 0,
       vertexColors: true,
       side: DoubleSide,
       flatShading: true,
@@ -140,7 +163,7 @@ export function undergrowth(scene: Scene, time: { value: number }) {
         );
     };
     const mesh = new InstancedMesh(s.geometry(), material, list.length);
-    list.forEach((m, i) => mesh.setMatrixAt(i, m));
+    mesh.frustumCulled = false;
     scene.add(mesh);
     return mesh;
   }
@@ -150,12 +173,27 @@ export function undergrowth(scene: Scene, time: { value: number }) {
     fern: (x: number, y: number, z: number, size: number, angle: number) =>
       plant(plants, x, y, z, size, angle),
     finish() {
-      const tree = batch(pine(), trees),
+      const crown = new Sculpt();
+      const tree = batch(pine(crown), trees),
+        canopy = batch(crown, trees, true),
         leaf = batch(fern(), plants);
-      return (roll: number, detail: boolean) => {
+      function visible(list: Matrix4[], meshes: InstancedMesh[], eye: Vector3, limit: number) {
+        let n = 0;
+        for (const m of list) {
+          const e = m.elements;
+          if ((eye.x - e[12]) ** 2 + (eye.z - e[14]) ** 2 > limit ** 2) continue;
+          for (const mesh of meshes) mesh.setMatrixAt(n, m);
+          n++;
+        }
+        for (const mesh of meshes) {
+          mesh.count = n;
+          mesh.instanceMatrix.needsUpdate = true;
+        }
+      }
+      return (roll: number, detail: boolean, eye: Vector3) => {
         lean.value = roll;
-        tree.count = detail ? trees.length : Math.ceil(trees.length * 0.6);
-        leaf.count = detail ? plants.length : Math.ceil(plants.length * 0.45);
+        visible(trees, [tree, canopy], eye, detail ? 166 : 95);
+        visible(plants, [leaf], eye, detail ? 68 : 32);
       };
     },
   };
