@@ -15,8 +15,8 @@ export function shelf(
   const turn = rand() * 1.25 - 0.625,
     w = 0.57 + rand() * 2.58,
     d = 0.35 + rand() * 0.94;
-  const height = 0.015 + rand() * 0.12;
-  const count = brush ? 11 : 7;
+  const height = 0.038 + rand() * 0.116;
+  const count = brush ? 9 : 7;
   const cuts = Array.from({ length: count }, (_, i) => {
     const a = (tau * i) / count,
       r = 0.59 + 0.53 * rand();
@@ -68,7 +68,7 @@ export function wetSlate(sea?: ShaderMaterial) {
       float wash=1.-smoothstep(.0,.075,p.y-waveHeight(p.xz)+.043*(film.r-.5));
       vec3 c=tint*(.27+.76*fissure.x)*(.42+.64*n.y);
       c+=vec3(.69,.76,.88)*gloss*(.05+.67*smoothstep(.47,.87,fissure.y));
-      c+=wash*vec3(.25,.33,.41)*(.14+.97*smoothstep(.36,.86,film.y));
+      c+=wash*vec3(.19,.28,.35)*(.06+.93*smoothstep(.51,.89,film.y));
       float contact=hunter.w*(1.-smoothstep(.1,1.,hunter.z));
       c*=1.-.73*contact*(1.-smoothstep(.12,.91,distance(hunter.xy,p.xz)));
       gl_FragColor=vec4(mix(c,fog,1.-exp(-d*d*.000005)),1.);

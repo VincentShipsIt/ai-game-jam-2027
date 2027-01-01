@@ -39,7 +39,9 @@ export function water(scene: Scene, detail = true) {
   const mesh = new Mesh(new PlaneGeometry(2, 2, steps, steps).rotateX(-Math.PI / 2), material);
   mesh.frustumCulled = false;
   pool(mesh);
-  scene.add(mesh, mist(random(11), false, material.uniforms.time));
+  const haze = mist(random(11), false, material.uniforms.time);
+  haze.scale.y = 0.59;
+  scene.add(mesh, haze);
   return material;
 }
 
@@ -54,9 +56,9 @@ export function shore(scene: Scene, sea?: ShaderMaterial, detail = !!sea) {
   for (let row = 0; row < 10; row++) {
     const stones = new Sculpt();
     // Low reefs in the central channel break up the long run between the cliffs.
-    const extra = detail && row >= 2 && row <= 4 ? 58 : 0;
+    const extra = detail && row >= 2 && row <= 4 ? 52 : 0;
     for (let i = 0; i < 31 + extra; i++) {
-      const x = (rand() - 0.5) * (i < 31 ? 380 : 100),
+      const x = (rand() - 0.5) * (i < 31 ? 380 : 69),
         z = -730 + row * 90 + rand() * 90;
       for (let j = 0; j < (detail ? 3 : 2); j++)
         shelf(stones, brush, x + rand() * 5, z + rand() * 3, rand);
@@ -97,7 +99,7 @@ function foamMask() {
   mask.width = 1024;
   mask.height = 2048;
   const brush = mask.getContext("2d")!;
-  brush.setTransform(2, 0, 0, 2, 512, 1610);
+  brush.setTransform(2, 0, 0, 2, 512, 1608);
   brush.fillStyle = "#fff";
   brush.shadowColor = "white";
   brush.shadowBlur = 4;

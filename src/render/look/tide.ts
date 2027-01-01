@@ -167,7 +167,7 @@ void main(){
   float crossWind=length(dir-normalize(sun.xz)+vec2(.21*ripple.r+.14*broad.z,0.));
   float glint=smoothstep(.025,.31,slope+chop.y*.46);
   c+=vec3(1.,.93,.84)*exp(-crossWind*9.5)*(.08+glint*5.7)*sqrt(shine);
-  // A lantern this close can disappear between texels in the half-size mirror.
+  // A lantern this close can disappear between texels in the small mirror.
   // Scatter it around its true reflection point, only on the near side.
   vec2 light=lamp.xz-eyeAt.xz;
   float along=dot(dir,light);

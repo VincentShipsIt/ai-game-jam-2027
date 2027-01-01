@@ -21,18 +21,20 @@ export function headlands(scene: Scene, clock?: { value: number }) {
           top = ridge * (0.31 + tier * 0.36) * (0.82 + rand() * 0.32),
           width = 39 + rand() * 29,
           depth = 41 + rand() * 19;
-        const n = clock ? 22 : 14;
-        const cut = Array.from({ length: n }, () => 0.83 + rand() * 0.24);
+        const n = clock ? 20 : 12;
+        const cut = Array.from({ length: n }, () => 0.78 + rand() * 0.34);
         const lip = Array.from(
           { length: n },
-          (_, i) => top * (0.94 + 0.08 * Math.sin((2 * tau * i) / n) + rand() * 0.075),
+          (_, i) => top * (0.94 + 0.11 * Math.sin((2 * tau * i) / n) + rand() * 0.075),
         );
         const spill = Math.round(n * (side === 1 ? 0.79 : 0.21));
         // A low shelf with a dark recess under the upper return.
         coast.grid(n, 7, (u, _v, i, j) => {
           const a = tau * u,
             k = i % n;
-          const radius = cut[k] * [1.23, 1.14, 1.1, 0.94, 0.9, 0.95, 0.89, 0][j];
+          const radius =
+            (cut[k] + (j > 0 && j < 5 ? 0.09 * Math.sin(7 * k + j) : 0)) *
+            [1.23, 1.14, 1.1, 0.94, 0.9, 0.95, 0.89, 0][j];
           const h = j === 7 ? top * 1.06 : lip[k] * [0, 0.34, 0.41, 0.43, 0.83, 0.97, 1, 1.06][j];
           return [
             [x + Math.sin(a) * width * radius, j === 0 ? -12 : h, z + Math.cos(a) * depth * radius],
@@ -40,7 +42,7 @@ export function headlands(scene: Scene, clock?: { value: number }) {
             (0.42 + rand() * 0.78) * (cut[k] - 0.59) * 2.65,
           ];
         });
-        if (!clock || tier === 2 || rand() < 0.52) continue;
+        if (!clock || tier === 2 || rand() < 0.4) continue;
         const a = (tau * spill) / n,
           r = cut[spill] * 0.905;
         const span = 2 + rand() * 6;
@@ -61,12 +63,14 @@ export function headlands(scene: Scene, clock?: { value: number }) {
   for (let i = 0; i < 23; i++) {
     const x = -360 + 32 * i,
       z = -869 - rand() * 140,
-      h = 32 + rand() * 96;
+      h = 20 + rand() * 68;
     coast.loft(
       "#445263",
       [
-        [-10, 92, 55, x, z],
-        [h * 0.76, 77, 49, x + 7, z],
+        [-10, 86, 55, x, z],
+        [h * 0.38, 79, 51, x + 4, z],
+        [h * 0.43, 56, 39, x + 10, z],
+        [h * 0.79, 54, 38, x + 14, z],
         [h, 52, 36, x + 21, z],
         [h + 2, 0, 0, x + 22, z],
       ],
@@ -77,10 +81,10 @@ export function headlands(scene: Scene, clock?: { value: number }) {
     new ShaderMaterial({
       vertexColors: true,
       side: DoubleSide,
-      uniforms: { strokes: { value: paint().map }, fog: { value: SKY } },
+      uniforms: { grain: { value: weather }, strokes: { value: paint().map }, fog: { value: SKY } },
       vertexShader: `varying vec3 p,tint;
     void main(){p=position;tint=color;gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);}`,
-      fragmentShader: `varying vec3 p,tint;uniform sampler2D strokes;uniform vec3 fog;
+      fragmentShader: `varying vec3 p,tint;uniform sampler2D strokes,grain;uniform vec3 fog;
     void main(){
       vec3 n=normalize(cross(dFdx(p),dFdy(p)));
       float d=distance(cameraPosition,p);
@@ -88,9 +92,12 @@ export function headlands(scene: Scene, clock?: { value: number }) {
       float wet=pow(max(0.,dot(n,normalize(vec3(-.4,.75,-.53)))),5.);
       vec3 rock=tint*brush*(.54+1.18*abs(n.y)+.92*wet)+.047*wet*brush;
       float strata=texture2D(strokes,p.xz/54.+p.y*vec2(.002,.003)).r;
-      rock*=.38+1.06*strata;
-      float haze=smoothstep(200.,940.,d)*.92+.094*(1.-smoothstep(2.,31.,p.y));
-      gl_FragColor=vec4(mix(rock,fog,min(.97,haze*(.63+.42*strata))),1.);
+      vec2 joints=texture2D(grain,(p.xz+vec2(.11,.035)*p.y)/970.).rg;
+      float fissure=smoothstep(.21,.56,joints.x+strata*.23-.15);
+      rock*=(.37+1.25*strata)*(.37+fissure*.97);
+      rock+=.063*brush*smoothstep(.61,.86,joints.y)*smoothstep(.0,.54,n.y+.16);
+      float haze=smoothstep(237.,965.,d)*.89+.094*(1.-smoothstep(2.,31.,p.y));
+      gl_FragColor=vec4(mix(rock,fog,min(.97,haze*(.63+.26*strata+.11*fissure))),1.);
       #include <colorspace_fragment>
     }`,
     }),
@@ -113,7 +120,7 @@ export function headlands(scene: Scene, clock?: { value: number }) {
       vec2 p=vec2(q.x*9.,q.y*4.-time*1.6);
       float flow=texture2D(grain,p/256.).r*.7+texture2D(grain,p/91.).g*.3;
       float edge=1.-smoothstep(.15,.55,abs(q.x-.5)+.22*(.5-flow));
-      float a=edge*(.24+.65*flow)*(1.-smoothstep(.46,1.,q.y))*(1.-smoothstep(250.,650.,d));
+      float a=edge*(.23+.82*flow)*(1.-smoothstep(.46,1.,q.y))*(1.-smoothstep(250.,650.,d));
       gl_FragColor=vec4(.34,.44,.55,a);
       #include <colorspace_fragment>
     }`,

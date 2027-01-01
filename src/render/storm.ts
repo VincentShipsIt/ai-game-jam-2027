@@ -3,6 +3,7 @@ import {
   BufferGeometry,
   DataTexture,
   Float32BufferAttribute,
+  HalfFloatType,
   LinearFilter,
   LinearMipmapLinearFilter,
   LineSegments,
@@ -46,6 +47,7 @@ export function sky() {
         fog: { value: SKY },
         time: { value: 0 },
         calm: { value: 0 },
+        direct: { value: true },
       },
       vertexShader: `varying vec3 ray;
         void main(){
@@ -53,7 +55,7 @@ export function sky() {
           gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*ray,1.);
           gl_Position.z=gl_Position.w;
         }`,
-      fragmentShader: `varying vec3 ray; uniform vec3 sun,fog; uniform sampler2D grain;uniform float time,calm;
+      fragmentShader: `varying vec3 ray; uniform vec3 sun,fog; uniform sampler2D grain;uniform float time,calm;uniform bool direct;
         vec4 field(vec2 p){return texture2D(grain,(p+.5)/256.);}
         void main(){
           vec3 d=normalize(ray);
@@ -80,6 +82,9 @@ export function sky() {
           base+=vec3(.61,.65,.73)*shafts*exp(-abs(x)*2.9)*smoothstep(0.,.19,sun.y-d.y);
           base*=.74+.45*veil;
           base+=calm*vec3(.11,.14,.16);
+          // Direct renders (including the light preset) skip the HDR finish.
+          // Roll off the highlights before converting to display colour.
+          if(direct) base/=1.+.56*max(0.,max(base.r,base.b)-.17);
           gl_FragColor=vec4(mix(fog,base,smoothstep(.0,.32,d.y+.07*(cloud-.5))),1.);
           #include <colorspace_fragment>
         }`,
@@ -87,6 +92,10 @@ export function sky() {
   );
   mesh.frustumCulled = false;
   mesh.renderOrder = 10;
+  mesh.onBeforeRender = (renderer) => {
+    mesh.material.uniforms.direct.value =
+      renderer.getRenderTarget()?.texture.type !== HalfFloatType;
+  };
   reflect(mesh);
   return mesh;
 }
