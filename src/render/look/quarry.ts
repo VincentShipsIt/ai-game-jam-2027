@@ -11,6 +11,7 @@ import {
 import { random } from "../../sim/boxes";
 import type { Giant } from "../../sim/giant";
 import { glow } from "../shapes";
+import { seaMist } from "./coast";
 import { block } from "./masonry";
 import { type Point, paint, Sculpt } from "./sculpt";
 
@@ -30,13 +31,13 @@ function house() {
       s.grid(1, 1, (u, v) => [
         [x + 0.31 * (u - 0.5), 0.96 + v * 0.37, side * 0.99],
         "#ffad42",
-        x === 0.32 ? 1 : 5,
+        x === 0.32 ? 0.8 : 2.5,
       ]);
     for (const x of [-0.97, 0.32, 0.97])
       s.grid(1, 1, (u, v) => [
         [x + 0.31 * (u - 0.5), 0.31 + v * 0.39, side * 0.99],
         "#ff9726",
-        x < 0 ? 6 : 3,
+        x < 0 ? 2.7 : 1.8,
       ]);
     s.grid(1, 1, (u, v) => [[side * 1.44, 1.64 + v * 0.76, (u - 0.5) * 2 * (1 - v)], stone]);
   }
@@ -70,7 +71,7 @@ function crane() {
   block(s, brass, 0, 4.16, 0, 3.76, 0.18, 2);
   block(s, stone, 5.3, 2.54, 0, 1.13, 0.77, 0.94);
   for (const x of [-0.96, -0.3, 0.36])
-    s.grid(1, 1, (u, v) => [[x + u * 0.36, 3.23 + v * 0.51, 0.89], "#ffbd50", 6]);
+    s.grid(1, 1, (u, v) => [[x + u * 0.36, 3.23 + v * 0.51, 0.89], "#ffbd50", 2.6]);
   return s.geometry();
 }
 
@@ -79,8 +80,9 @@ export function quarry(g: Giant) {
   const group = new Group(),
     works = new Sculpt(),
     rand = random(361);
-  const houses = new InstancedMesh(house(), paint(), 144);
-  const cranes = new InstancedMesh(crane(), paint(), 12);
+  const stonework = seaMist(paint());
+  const houses = new InstancedMesh(house(), stonework, 144);
+  const cranes = new InstancedMesh(crane(), stonework, 12);
   houses.count = cranes.count = 0;
   const stacks: Vector3[] = [];
   const o = new Object3D();
@@ -96,7 +98,7 @@ export function quarry(g: Giant) {
     const flank = g.flanks[side > 0 ? 1 : 0];
     const local = (x: number, y: number, z: number) =>
       g.torso.toLocal(flank.toWorld(new Vector3(side * x, y, z), new Vector3()), new Vector3());
-    for (const [i, x] of [-81, -70, -52, -36, -27, -11, 2, 15].entries()) {
+    for (const [i, x] of [-81, -70, -60, -36, -27, -11, 2, 15].entries()) {
       const high = i % 2 === 1;
       const p = local(x, high ? 12.6 : -1, high ? 11 : 19.8);
       const width = high ? 10 : 12;
@@ -178,7 +180,7 @@ export function quarry(g: Giant) {
       works.grid(1, 1, (u, v) => [
         [p.x + u * 0.19, p.y + 0.98 + v * 0.32, p.z + 0.55],
         "#ffae46",
-        7,
+        2.7,
       ]);
     }
     for (let i = 0; i < 8; i++) {
@@ -196,7 +198,7 @@ export function quarry(g: Giant) {
       if (i === 1 || i === 6) place(cranes, p.x + side * 3, p.y, p.z, side > 0 ? -0.3 : 3.48, 0.98);
     }
   }
-  const bank = works.mesh(paint());
+  const bank = works.mesh(stonework);
   bank.castShadow = false;
   const steam = new BufferGeometry();
   const pos = new Float32BufferAttribute(new Float32Array(stacks.length * 21 * 3), 3);

@@ -24,7 +24,7 @@ export function coastRadius(a: number, power: number) {
 
 /** Sea haze builds near the waterline and clears within climbing distance. */
 let wetChalk: MeshStandardMaterial | undefined;
-function seaMist(stone: MeshStandardMaterial) {
+export function seaMist(stone: MeshStandardMaterial) {
   if (wetChalk) return wetChalk;
   wetChalk = stone.clone();
   wetChalk.onBeforeCompile = (shader) => {
@@ -34,7 +34,11 @@ function seaMist(stone: MeshStandardMaterial) {
       shader.vertexShader.replace(
         "#include <project_vertex>",
         `#include <project_vertex>
-      vec3 cliff = (modelMatrix * vec4(transformed, 1.)).xyz;
+      vec4 local = vec4(transformed, 1.);
+      #ifdef USE_INSTANCING
+        local = instanceMatrix * local;
+      #endif
+      vec3 cliff = (modelMatrix * local).xyz;
       mist = smoothstep(18., 125., length(mvPosition.xyz)) *
         (1. - smoothstep(-16., 57., cliff.y + 3.5 * sin(cliff.x * .21)));`,
       );
@@ -138,10 +142,9 @@ function headland(s: Sculpt, part: Box, side: number, slope: number, rand: () =>
       4,
     );
   }
-  // Clear channels down the face for the three falls.
+  // The widest break in the scales leaves the portal behind the twin falls clear.
   for (const [from, to] of [
     [-94, -61],
-    [-53, -48],
     [-44, -22],
     [-18, 23],
   ]) {
