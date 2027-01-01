@@ -113,22 +113,6 @@ html:has(.page) {
   justify-content: space-between;
   align-items: center;
 }
-h2 {
-  margin: 0;
-  font-size: 20px;
-}
-.level {
-  display: flex;
-  gap: 4px;
-}
-.level i {
-  width: 9px;
-  height: 14px;
-  background: #0e1820;
-}
-.level i.on {
-  background: var(--gold);
-}
 #buildings p {
   margin: 0;
   font-size: 15px;
@@ -146,9 +130,6 @@ h2 {
   margin-top: auto;
   padding-top: 6px;
   font-variant-numeric: tabular-nums;
-}
-.cost .short {
-  color: #ff9a84;
 }
 #buildings button {
   padding: 12px;

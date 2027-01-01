@@ -138,3 +138,33 @@ test("a full goal opens the portal, and it leads to the next map", async ({ page
   await page.getByRole("link", { name: "Your town" }).click();
   await expect(page.locator("#way-title")).toHaveText("Map 2", slow);
 });
+
+test("a better hook bought on the hunter page is in your hands in the hunt", async ({ page }) => {
+  await page.goto("/");
+  await expect(page).toHaveURL(/hunter\.html/, slow);
+  // Someone new only chooses a name and a coat.
+  await expect(page.locator("#gear")).toBeHidden();
+  await join(page, "Ren");
+  await page.evaluate(() => {
+    const town = JSON.parse(localStorage.getItem("town")!);
+    town.goods = { timber: 100, stone: 100, bronze: 100 };
+    town.levels.forge = 1;
+    localStorage.setItem("town", JSON.stringify(town));
+  });
+  await page.getByRole("link", { name: "Your hunter" }).click();
+  await expect(page.locator("#weapons")).toContainText("Hook-lance", slow);
+  await page.getByRole("button", { name: "Reel: Improve" }).click();
+  await expect(page.locator("#purse")).toContainText("70 bronze", slow);
+  await page.getByRole("button", { name: "Save and go back" }).click();
+  await expect(page).toHaveURL(/index\.html/, slow);
+  await expect
+    .poll(
+      () =>
+        page.evaluate(
+          () =>
+            (window as unknown as { hunt?: { me: { rig: { range: number } } } }).hunt?.me.rig.range,
+        ),
+      slow,
+    )
+    .toBe(75);
+});
