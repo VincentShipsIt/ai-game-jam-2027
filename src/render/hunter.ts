@@ -130,7 +130,12 @@ export class HunterLook {
   private pace = 0;
   private lastStep = new Vector3();
 
-  constructor(scene: Scene, world: Company) {
+  private airborne = false;
+  constructor(
+    scene: Scene,
+    world: Company,
+    private readonly splash?: (at: Vector3, speed: number) => void,
+  ) {
     const count = world.fighters.length;
     this.coats = new InstancedMesh(
       soldier(),
@@ -214,6 +219,7 @@ export class HunterLook {
       : Math.hypot(me.vel.x, me.vel.z);
     if (climb) this.lastStep.copy(climb.local);
     this.pace += ((me.state === "ground" || climb ? Math.min(1, speed / 9) : 0) - this.pace) * k;
+    const lastLift = Math.cos(this.stride);
     this.stride += dt * (5 + Math.min(speed, 14) * 0.76) * this.pace;
     this.swing = Math.max(0, this.swing - dt * (hook ? 2.45 : 3));
     const wave = Math.sin(this.stride),
@@ -311,6 +317,17 @@ export class HunterLook {
         pitch = 0.82;
       } else if (hook) end.set(side * 0.26, 0.125 - height, side * 0.36);
       leg(start, end, bend.set(side * 0.29, 0, 1), pitch);
+      if (
+        this.splash &&
+        me.pos.y < 0.15 &&
+        me.state === "ground" &&
+        (this.airborne || (run > 0.4 && lastLift * side > 0 && lift === 0))
+      ) {
+        this.splash(
+          delta.copy(end).applyQuaternion(h.quaternion).add(h.position),
+          this.airborne ? 5 : 3.85 * run,
+        );
+      }
 
       start.set(side * 0.239, 0.485, 0).applyQuaternion(body.quaternion);
       if (hook)
@@ -340,5 +357,6 @@ export class HunterLook {
             0.07 * Math.sin(time * 6 + side);
       skirt.rotation.z = side * (0.04 + run * 0.055 + 0.091 * hit);
     }
+    this.airborne = air || zip;
   }
 }

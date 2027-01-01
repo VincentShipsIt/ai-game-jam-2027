@@ -32,7 +32,7 @@ import { portal } from "./look/portal";
 import { picture } from "./picture";
 import { PlainLook } from "./plain";
 import { Quality } from "./quality";
-import { glow, SKY, STONE, UP } from "./shapes";
+import { SKY, STONE, UP } from "./shapes";
 import { shore, sky, water } from "./shore";
 import { breakLight, rain } from "./storm";
 import { TownLook } from "./town";
@@ -57,7 +57,7 @@ export class View {
   private readonly cables: InstancedMesh;
   private readonly hookHead: Mesh;
   private readonly rings: Mesh[] = [];
-  private readonly spray = new Spray(glow());
+  private readonly spray = new Spray(this.quality.hdr ? 1850 : 320);
   private readonly stones = new Debris(160, STONE, 30);
   private readonly sea: ShaderMaterial;
   readonly town: TownLook;
@@ -100,7 +100,9 @@ export class View {
         : world.giant instanceof Serpent
           ? new AqueductLook(s, world.giant, land)
           : new PlainLook(s, world.giant, land);
-    this.hunters = new HunterLook(s, world);
+    this.hunters = new HunterLook(s, world, (at, speed) =>
+      this.spray.burst(at, this.quality.hdr ? 117 : 27, speed, 0.14),
+    );
     this.mouth.group.visible = false;
     this.portal.group.visible = false;
     s.add(this.mouth.group, this.portal.group);
@@ -155,8 +157,8 @@ export class View {
   kick(at: Vector3, size: number) {
     const near = Math.max(0, 1 - at.distanceTo(this.camera.position) / 230);
     this.chase.bump(near * size * 0.022);
-    this.spray.burst(at, 90 + size * 3, 14 + size * 0.45, 9);
-    this.stones.burst(at, 8, 12 + size * 0.3, 0.8, 9);
+    this.spray.burst(at, this.quality.hdr ? 750 : 150, 15 + size * 0.45, 9);
+    this.stones.burst(at, 5, 10 + size * 0.24, 0.31, 9);
     return near;
   }
   rip(plate: Plate) {
@@ -169,8 +171,9 @@ export class View {
     this.stones.burst(at, caught ? 16 : 4, caught ? 13 : 7, caught ? 0.7 : 0.35, 2);
     if (caught) this.chase.bump(0.55);
   }
-  strike() {
+  strike(at: Vector3, hit: boolean) {
     this.hunters.strike();
+    if (hit) this.stones.burst(at, 21, 7, 0.13, 0.19);
   }
   dye(color: string) {
     this.hunters.dye(color);
@@ -260,7 +263,7 @@ export class View {
     }
     this.echoes.draw(dt);
     this.spray.update(dt);
-    this.stones.update(dt);
+    this.stones.update(dt, this.camera.position);
     this.chase.follow(world, me, look, dt);
     this.sea.uniforms.time.value = time;
     this.sea.uniforms.eyeAt.value.copy(this.camera.position);
