@@ -255,18 +255,11 @@ export function heart(scene: Scene) {
   wood.castShadow = false;
   wood.position.copy(HEART);
   scene.add(wood);
-  return (
-    beat: number,
-    cuts: number,
-    time: number,
-    lean: number,
-    spared: boolean,
-    eye: Vector3,
-  ) => {
+  return (beat: number, cuts: number, time: number, spared: boolean, eye: Vector3) => {
     flesh.uniforms.beat.value = spared ? 1 : beat;
     flesh.uniforms.cuts.value = cuts;
     root.scale.set(1 + 0.049 * beat, 1 + 0.027 * beat, 1 + 0.049 * beat);
-    root.rotation.z = Math.sin(time * 0.7) * 0.03 - lean * 0.7;
+    root.rotation.z = Math.sin(time * 0.7) * 0.03;
     const far = Math.min(1, Math.max(0, (eye.distanceTo(HEART) - 45) / 117));
     bloom.material.opacity = (spared ? 0.72 : 0.108 + beat * 0.084 + far * 0.52) * (1 - cuts / 3);
     tear.visible = cuts < 3;

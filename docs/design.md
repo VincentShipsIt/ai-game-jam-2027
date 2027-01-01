@@ -58,7 +58,7 @@ The second stretch inside Keelpicker is a square tube of house fronts that rolls
 - Two seconds before it turns the giant groans and the windows of the coming wall light up. Run to that wall, or hook a lamp. The lamps hang on the axle and never turn.
 - The old floor tips up. Who is still on it slides down, crashes into the gutter and loses 10 health. Defenders who crash lose their balance, so a turn is also the best moment to strike: hang from a lamp, and drop on them while they get up.
 - A planted lance holds you until the ground is about 50 degrees steep, which shortens the slide.
-- The giant does not lean in this stretch. One thing moves at a time.
+- The street hangs on the spokes of the great wheel, which stands at its open end, held by a latch. Before each turn the latch lifts, the wheel trembles, and the screen says so.
 
 ### Hushbill's lung
 
@@ -67,7 +67,7 @@ The second stretch inside Hushbill breathes: eight seconds in, six seconds out.
 - **In:** the floor is flat and the wind blows toward the far edge. It carries walkers along a little, and a planted lance stops that. It never pushes anybody over the edge who stands on their feet. Whoever is in the air goes faster. A defender thrown by the third strike is taken along, and over the edge if it is close.
 - Fish fly with the wind. Hook one and it carries you above the fight. Let go to drop on somebody; before the edge the cable comes off by itself.
 - **Out:** the folds in the floor glow for a second and a half, then rise into four walls of five and a half metres. They stop shots, hooks and people, so you fight whoever is in the same room. Stand on a fold, and it lifts you.
-- The giant does not lean in this stretch.
+- The screen announces every breath, in and out.
 
 ### Breakpalm's salt terrace
 
@@ -76,7 +76,6 @@ Built on January 1, 2027, in plain shapes. It is the second stretch inside Break
 - The floor is white salt in tiles of about four metres. Each metre you run wears a tile down, so about two crossings break it. It shakes for 0.6 seconds and then drops. Walking softly with Shift does no harm, just as outside.
 - The third strike throws a defender. On salt that is already cracked it falls through; on whole salt it only cracks it. So you can run a floor thin and then throw them on it.
 - Defenders are light and never crack the salt by themselves, and they do not step into a hole. A hole between you and them is a shield.
-- When the giant leans, everyone without a planted lance slides, also into the holes.
 - The salt grows back after 14 seconds, so the way on can never be lost. A fall costs health and leads back to the landing. The landing and the raised stones are rock and never break.
 
 ### How Keelpicker fights
@@ -141,7 +140,7 @@ One button does everything, and what the hook bites decides what it is for.
 4. Two plates gone from one leg: it falls to its knees and its hands become ramps.
 5. On its body, it will try to shake you off. Brace, or hang from the cable.
 6. Tear off the chest plate and go in.
-7. Inside, the giant keeps trying to get up and the whole hall leans. Plant the lance to stand firm; whoever is off balance slides, defenders too.
+7. Inside, the fallen giant lies still and the floor does not tilt. _Changed on January 2, 2027: the hall used to lean left and right, and nobody could see why._ Only two rooms move, each for a reason you can see and with a warning every time: Keelpicker's street turns with its great wheel, and Hushbill's lung breathes.
 8. Each stretch ends at a closed bud. It opens when its guards are gone, and the hook carries you on.
 9. The guardian follows the rule of the giants: hold its shoulder plates and let its own movement tear them off. Then it can be beaten, and it kneels.
 10. At the heart: three cuts take it, laying down the lance spares it.

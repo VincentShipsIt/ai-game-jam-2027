@@ -135,7 +135,7 @@ export type InsideEvent =
   | { type: "bloom"; bud: Bud }
   | { type: "rise" }
   | { type: "groan" }
-  | { type: "sway" }
+  | { type: "turn" }
   | { type: "land"; at: Vector3; size: number }
   | { type: "kneel" }
   | { type: "cut"; left: number }
@@ -204,11 +204,6 @@ export class Inside {
   time = 0;
   area = 0;
   outcome: "fighting" | "take" | "spare" | "lost" | "out" = "fighting";
-  /** Sideways lean of the whole hall, in radians. */
-  lean = 0;
-  /** Counts down to the next time the giant heaves. Below zero it is leaning. */
-  swayIn = 11;
-  private swaySide: 1 | -1 = 1;
   cuts = 0;
   /** 0 to 1 while someone lays down the lance at the heart. */
   mercy = 0;
@@ -410,7 +405,6 @@ export class Inside {
     this.events = [];
     if (this.outcome !== "fighting") return;
     this.time += dt;
-    this.sway(dt);
     this.salt?.step(dt);
     if (this.street && this.area === 1) this.roll(this.street, dt);
     if (this.lung && this.area === 1) this.breathe(this.lung, dt);
@@ -432,7 +426,7 @@ export class Inside {
     const { isWarning, isTurning } = street;
     street.step(dt);
     if (street.isWarning && !isWarning) this.events.push({ type: "groan" });
-    if (street.isTurning && !isTurning) this.events.push({ type: "sway" });
+    if (street.isTurning && !isTurning) this.events.push({ type: "turn" });
     for (const f of this.fighters) {
       if (f.state === "down" || !street.reaches(f.pos.z)) continue;
       const isPlanted = !!this.inputs.get(f.id)?.brace;
@@ -479,31 +473,6 @@ export class Inside {
       else if (s.pos.z > back + 2) s.pos.z -= L.drift * 0.4 * lung.wind * dt;
       lung.keep(s.pos, s.vel, step);
     }
-  }
-
-  protected sway(dt: number) {
-    const S = T.inside.sway;
-    // The street and the lung move on their own clock. Both at once would be a mess.
-    if ((this.street || this.lung) && this.area === 1) this.swayIn = S.every;
-    const before = this.swayIn;
-    this.swayIn -= dt;
-    if (before > S.warn && this.swayIn <= S.warn) this.events.push({ type: "groan" });
-    if (before > 0 && this.swayIn <= 0) {
-      this.swaySide = this.rand() < 0.5 ? -1 : 1;
-      this.events.push({ type: "sway" });
-    }
-    let goal = 0;
-    if (this.swayIn < 0) {
-      goal = Math.sin(Math.min(1, -this.swayIn / S.time) * Math.PI) * S.lean * this.swaySide;
-      if (-this.swayIn >= S.time) this.swayIn = S.every * (0.8 + this.rand() * 0.5);
-    }
-    // At the heart everything holds still while you choose.
-    if (this.choosing) goal = 0;
-    this.lean += (goal - this.lean) * (1 - Math.exp(-7 * dt));
-  }
-  /** How fast the ground slides sideways right now. */
-  private get slide() {
-    return (this.lean / T.inside.sway.lean) * T.inside.sway.push;
   }
 
   protected progress() {
@@ -605,9 +574,7 @@ export class Inside {
         if (a.lengthSq() < 0.01) a.copy(fwd).negate();
         f.vel.copy(a.normalize()).multiplyScalar(F.dodgeSpeed);
       } else if (f.dodge <= 0) {
-        // The lance is planted while the giant leans. Otherwise you walk softly, as outside.
-        const soft = this.swayIn < 0 ? 0 : F.quiet;
-        a.multiplyScalar(input.brace ? soft : f.strike > 0 ? F.run * 0.4 : F.run);
+        a.multiplyScalar(input.brace ? F.quiet : f.strike > 0 ? F.run * 0.4 : F.run);
         b.copy(a).sub(f.vel).setY(0);
         const max = F.accel * dt;
         if (b.length() > max) b.setLength(max);
@@ -616,7 +583,6 @@ export class Inside {
       f.vel.y = 0;
       if (Math.hypot(f.vel.x, f.vel.z) > 1) f.facing = Math.atan2(f.vel.x, f.vel.z);
       f.pos.addScaledVector(f.vel, dt);
-      if (!input.brace) f.pos.x += this.slide * dt;
       const floor = this.footing(f.pos, dt, f.vel);
       const speed = Math.hypot(f.vel.x, f.vel.z);
       if (speed > F.quiet + 1 && floor === this.salt?.top)
@@ -886,7 +852,6 @@ export class Inside {
     f.pos.addScaledVector(b, 4 * dt);
     if (d > h.length + 1) f.pos.addScaledVector(n, Math.min(d - h.length, 22 * dt));
     if (d < h.length) h.length = Math.max(5, d);
-    if (!input.brace) f.pos.x += this.slide * dt;
     const floor = this.footing(f.pos, dt);
     if (floor < f.pos.y - 0.9) {
       f.release();
@@ -1117,8 +1082,6 @@ export class Inside {
       if (s.mood !== "stagger") s.set("stagger");
     const free = s.mood === "stagger";
     a.copy(s.pos).addScaledVector(s.vel, dt);
-    const slides = s.kind !== "guardian";
-    if (slides) a.x += this.slide * (free ? 1 : 0.35) * dt;
     const ground = this.floorAt(a.x, a.z, s.pos.y);
     if (s.kind === "guardian") {
       const r = Math.hypot(a.x - CHAMBER.x, a.z - CHAMBER.z);

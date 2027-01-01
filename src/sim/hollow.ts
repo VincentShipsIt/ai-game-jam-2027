@@ -68,8 +68,6 @@ export class Hollow extends Inside {
   protected override get deep() {
     return Math.max(-11, (this.tide ?? -11) - 2.5);
   }
-  /** The giant lies still. Only the water moves in here. */
-  protected override sway() {}
   override touching() {
     return null;
   }

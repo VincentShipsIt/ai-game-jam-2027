@@ -18,7 +18,6 @@ export function createInsideBot(choice: "take" | "spare" = "take", skill = 0.7) 
     wait = Math.max(0, wait - T.step);
     eye(me, from);
     const face = (p: Vector3) => input.look.copy(p).sub(from).normalize();
-    if (hall.swayIn < 0.15) input.brace = true;
     if (hall.choosing) {
       input.brace = false;
       face(to.copy(HEART).setY(from.y));

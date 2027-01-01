@@ -246,11 +246,7 @@ export class InsideView {
     this.water.uniforms.hunter.value.copy(me.pos);
     this.water.uniforms.pulse.value = this.pulse ? (1 + 0.45 * beat) * (1 - hall.cuts / 3) : 0;
 
-    this.pollen.position.set(
-      Math.sin(time * 0.13) * 3 + hall.lean * 20,
-      Math.sin(time * 0.2) * 1.5,
-      0,
-    );
+    this.pollen.position.set(Math.sin(time * 0.13) * 3, Math.sin(time * 0.2) * 1.5, 0);
     let n = 0;
     for (const shot of hall.shots.slice(0, 24)) {
       o.position.copy(shot.pos);
@@ -270,7 +266,6 @@ export class InsideView {
       mesh.scale.set(r.radius, 1, r.radius);
       (mesh.material as MeshBasicMaterial).opacity = 1 - (r.radius / r.max) ** 3;
     }
-    this.chase.roll = hall.lean * 0.75;
     this.chase.follow(hall, me, look, dt);
     // Looking up at the heart can put the chase camera below a raised pool.
     // Keep the entire sight line above each terrace the camera crosses.
@@ -292,9 +287,8 @@ export class InsideView {
       }
     }
     for (const bud of this.buds) bud(dt, time, eye, me.pos);
-    this.pulse?.(beat, hall.cuts, time, hall.lean, hall.outcome === "spare", eye);
+    this.pulse?.(beat, hall.cuts, time, hall.outcome === "spare", eye);
     this.breathe(
-      hall.lean,
       this.quality.shadows,
       eye,
       me.state === "air" && !Number.isFinite(floor) ? me.pos : undefined,
