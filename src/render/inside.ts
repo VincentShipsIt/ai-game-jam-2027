@@ -110,7 +110,9 @@ export class InsideView {
     this.ripple = land.ripple;
     this.deep = land.deep;
     this.breathe = land.breathe;
-    this.salt = hall.salt && new SaltFloor(s, hall.salt, quality.shadows, this.deep.position.y);
+    this.salt =
+      hall.salt &&
+      new SaltFloor(s, hall.salt, quality.shadows, this.deep.position.y, hall.floors, this.water);
     this.street = hall.street && new StreetLook(s, hall.street);
     this.lung = hall.lung && new LungLook(s, hall.lung);
     this.buds = hall.buds.map((b) => flower(s, b));
@@ -230,7 +232,7 @@ export class InsideView {
       Math.max(0, Math.sin(time * 2.4)) ** 6 + 0.5 * Math.max(0, Math.sin(time * 2.4 - 0.9)) ** 8;
     this.heartLight.intensity = this.pulse ? (365 + beat * 395) * (1 - hall.cuts / 3) : 0;
     for (const d of this.deposits) d(dt, time);
-    this.street?.draw(time, dt);
+    this.street?.draw(time, dt, me.pos, this.quality.shadows);
     this.lung?.draw(time, dt);
     if (hall instanceof Hollow) {
       this.deep.position.y = hall.tide;

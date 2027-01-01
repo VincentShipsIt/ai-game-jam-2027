@@ -12,6 +12,7 @@ import {
   SphereGeometry,
 } from "three";
 import { random } from "../../sim/boxes";
+import { TUBE } from "../../sim/street";
 import { type Point, Sculpt, tau } from "./sculpt";
 import { rock } from "./terraces";
 import { noise, reflect } from "./tide";
@@ -84,7 +85,14 @@ export function vault(
   time: { value: number },
   rand: () => number,
   falls: Sculpt,
+  street: boolean,
 ) {
+  // The square street sweeps out a cylinder. Arch the vault above both sets of bearings.
+  function clearance(z: number) {
+    if (!street) return 0;
+    const away = Math.max(0, z - TUBE.front - 4, TUBE.back - z - 4);
+    return Math.max(0, 1 - away / 17);
+  }
   const skin = new ShaderMaterial({
     side: BackSide,
     uniforms: {
@@ -119,9 +127,19 @@ export function vault(
     }`,
   });
   skin.addEventListener("dispose", () => skin.uniforms.veins.value.dispose());
-  const roof = new Mesh(new CylinderGeometry(63, 63, 372, 48, 1, true).rotateX(Math.PI / 2), skin);
+  const roof = new Mesh(
+    new CylinderGeometry(63, 63, 372, 48, street ? 24 : 1, true).rotateX(Math.PI / 2),
+    skin,
+  );
   roof.position.set(0, 0, -103);
   roof.scale.y = 0.74;
+  if (street) {
+    const p = roof.geometry.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const y = p.getY(i);
+      if (y > 0) p.setY(i, y * (1 + 0.25 * clearance(p.getZ(i) + roof.position.z)));
+    }
+  }
   const cap = new Mesh(new SphereGeometry(65, 32, 14, Math.PI, Math.PI), skin);
   cap.position.set(0, 0, -249);
   cap.scale.y = 0.76;
@@ -138,7 +156,7 @@ export function vault(
   for (let i = 0; i < 17; i++)
     for (const side of [-1, 1]) {
       const z = 24 - 18 * i + rand() * 5;
-      const rise = 27 + rand() * 9;
+      const rise = 27 + rand() * 9 + 31 * Math.max(clearance(z), clearance(z + 9));
       const span = 1.31 + rand() * 0.21;
       const radius = 46 + rand() * 4;
       const curve = (v: number, b: number): Point => {
@@ -176,7 +194,7 @@ export function vault(
             4,
           );
         }
-        if (i % 3 === 0)
+        if (i % 3 === 0 && !clearance(at))
           falls.grid(5, 7, (u, v) => [
             [x + u * 1.7, y + 0.25 - v * (y + 10), at + 0.26 + Math.sqrt(v) * 3],
             "#fff",
@@ -189,8 +207,11 @@ export function vault(
         for (let j = 0; j <= 16; j++) {
           const t = j / 16,
             x = (t * 54 + 3.8 * Math.sin(t * 12 + i) * t) * side;
-          const y = 42 * Math.sqrt(1 - (x / 63) ** 2) + Math.cos(t * 13 + i + arm) * 2.2;
           const depth = z + angle * t * 32 + Math.sin(t * 11 + arm * 2) * 5 * t;
+          const y =
+            15 * clearance(depth) +
+            42 * Math.sqrt(1 - (x / 63) ** 2) +
+            Math.cos(t * 13 + i + arm) * 2.2;
           branch.push([x, y, depth, (arm === 1 ? 3.05 : 1.55) * (1 - t ** 1.5)]);
           if (j > 2 && j % 3 === 0)
             cords.sweep(
@@ -207,6 +228,7 @@ export function vault(
       }
       if (i % 2 === (side > 0 ? 1 : 0)) {
         const x = side * (18 + rand() * 15);
+        if (clearance(z)) continue;
         shafts.grid(1, 1, (u, v) => [
           [x + (u - 0.5) * (13 + 8 * v) + v * 28, 41 - v * 47, z - 5 + v * 12],
           "#fff",
