@@ -1,15 +1,19 @@
 import {
+  DepthStencilFormat,
   DepthTexture,
   HalfFloatType,
   type PerspectiveCamera,
   type Scene,
   ShaderMaterial,
+  UnsignedInt248Type,
   Vector2,
+  Vector3,
   type WebGLRenderer,
   WebGLRenderTarget,
 } from "three";
 import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";
 import type { Quality } from "./quality";
+import { breakLight } from "./storm";
 
 const vertexShader = `varying vec2 st;
 void main(){ st=uv; gl_Position=vec4(position.xy,0.,1.); }`;
@@ -27,7 +31,7 @@ export function picture(renderer: WebGLRenderer, quality: Quality) {
 }
 
 const grades = {
-  outside: { exposure: 0.87, warmth: 0.0, glow: 0.32 },
+  outside: { exposure: 0.79, warmth: 0.0, glow: 0.42 },
   inside: { exposure: 1, warmth: 1, glow: 0.24 },
 };
 
@@ -35,22 +39,33 @@ class Picture {
   private readonly size = new Vector2();
   private readonly frame = new WebGLRenderTarget(1, 1, {
     type: HalfFloatType,
-    depthTexture: new DepthTexture(1, 1),
+    stencilBuffer: true,
+    depthTexture: new DepthTexture(1, 1, UnsignedInt248Type),
   });
   private readonly bright = new WebGLRenderTarget(1, 1, {
     type: HalfFloatType,
     depthBuffer: false,
   });
   private readonly soft = this.bright.clone();
+  private readonly haze = this.bright.clone();
+  private readonly wide = this.bright.clone();
   private readonly pixel = new Vector2();
   private readonly extract = new ShaderMaterial({
-    uniforms: { source: { value: this.frame.texture }, pixel: { value: this.pixel } },
+    uniforms: {
+      source: { value: this.frame.texture },
+      pixel: { value: this.pixel },
+      shore: { value: false },
+    },
     vertexShader,
-    fragmentShader: `varying vec2 st; uniform sampler2D source; uniform vec2 pixel;
+    fragmentShader: `varying vec2 st; uniform sampler2D source; uniform vec2 pixel; uniform bool shore;
     vec3 glint(vec2 offset){
       vec3 c=texture2D(source,st+pixel*offset).rgb;
       float gold=smoothstep(.22,.62,c.r-c.b);
       float peak=max(c.r,max(c.g,c.b));
+      if(shore){
+        vec3 hot=vec3(1.,.51,.19)*gold*smoothstep(.67,1.6,peak);
+        return min(c,vec3(3.))*smoothstep(.88,1.7,peak)+hot*1.72;
+      }
       return min(c,vec3(6.))*smoothstep(1.05-.43*gold,1.8-.7*gold,peak);
     }
     void main(){
@@ -73,6 +88,10 @@ class Picture {
       source: { value: this.frame.texture },
       depth: { value: this.frame.depthTexture },
       bloom: { value: this.bright.texture },
+      wide: { value: this.wide.texture },
+      shore: { value: false },
+      sun: { value: new Vector3() },
+      frustum: { value: new Vector2() },
       pixel: { value: this.pixel },
       contact: { value: false },
       clipPlanes: { value: new Vector2() },
@@ -85,7 +104,10 @@ class Picture {
     fragmentShader: `
     #include <tonemapping_pars_fragment>
     varying vec2 st;
-    uniform sampler2D source,depth,bloom;
+    uniform sampler2D source,depth,bloom,wide;
+    uniform bool shore;
+    uniform vec3 sun;
+    uniform vec2 frustum;
     uniform float exposure, warmth, glow;
     uniform bool contact;
     uniform vec2 clipPlanes;
@@ -96,6 +118,18 @@ class Picture {
       vec2 delta=(z-vec2(a,b))/max(.0001,1.-z);
       float jump=max(abs(delta.x),abs(delta.y));
       return smoothstep(.009,.058,delta.x+delta.y)*(1.-smoothstep(.042,.103,jump));
+    }
+    // Look towards the opening for a gap in the depth buffer. Catch light
+    // on the near side of a silhouette, tapering away from the sky.
+    vec3 backlight(vec2 q){
+      float z=texture2D(depth,st).r;
+      vec2 dir=normalize(sun.xy+2.*q*frustum*sun.z+.00001);
+      vec2 stepUV=dir*pixel;
+      vec2 farDepth=vec2(texture2D(depth,st+stepUV*1.3).r,texture2D(depth,st+stepUV*3.4).r);
+      vec2 edge=smoothstep(.09,.48,(farDepth-z)/max(.00001,1.-z));
+      float exposed=smoothstep(-.4,.74,-sun.z);
+      float rim=dot(edge,vec2(.34,.093))*exposed;
+      return vec3(1.,.79,.49)*rim;
     }
     void main(){
       vec3 c=texture2D(source,st).rgb;
@@ -111,12 +145,25 @@ class Picture {
             +crease(z,r*.56)+crease(z,vec2(-r.x,r.y)*.56));
         }
       }
-      if(glow>0.) c+=texture2D(bloom,st).rgb*glow;
       vec2 q=st-.5;
-      c*=exposure*(1.-.22*smoothstep(.08,.51,dot(q,q)));
-      c*=mix(vec3(.94,.99,1.065),vec3(1.04,1.,.98),warmth);
-      c=ACESFilmicToneMapping(c);
-      c+=mix(vec3(.003,.006,.011),vec3(.006,.004,.008),warmth)*(1.-c);
+      if(shore){
+        c+=backlight(q);
+        if(glow>0.) c+=glow*(texture2D(bloom,st).rgb+.93*texture2D(wide,st).rgb);
+        c*=exposure*(1.-.41*smoothstep(.027,.43,dot(q,q)));
+        float luma=dot(c,vec3(.2126,.7152,.0722));
+        c=mix(vec3(luma),c,1.12);
+        c*=mix(vec3(.84,.94,1.11),vec3(1.04,1.,.93),smoothstep(.04,.77,luma));
+        // Compress only the shoulder so the hot cloud border holds its colour.
+        c/=1.+.11*max(0.,max(c.r,max(c.g,c.b))-1.4);
+        c=ACESFilmicToneMapping(max(vec3(.0),c));
+        c+=vec3(.0015,.003,.006)*(1.-c);
+      }else{
+        if(glow>0.) c+=texture2D(bloom,st).rgb*glow;
+        c*=exposure*(1.-.22*smoothstep(.08,.51,dot(q,q)));
+        c*=mix(vec3(.94,.99,1.065),vec3(1.04,1.,.98),warmth);
+        c=ACESFilmicToneMapping(c);
+        c+=mix(vec3(.003,.006,.011),vec3(.006,.004,.008),warmth)*(1.-c);
+      }
       gl_FragColor=vec4(c,1.);
       #include <colorspace_fragment>
     }`,
@@ -128,6 +175,7 @@ class Picture {
     private readonly renderer: WebGLRenderer,
     private readonly quality: Quality,
   ) {
+    if (this.frame.depthTexture) this.frame.depthTexture.format = DepthStencilFormat;
     this.supported = renderer.extensions.has("EXT_color_buffer_float");
     const gl = renderer.getContext() as WebGL2RenderingContext;
     const counts =
@@ -144,6 +192,8 @@ class Picture {
     this.frame.samples = this.samples;
     for (const target of [this.bright, this.soft])
       target.setSize(Math.ceil(x / 4), Math.ceil(y / 4));
+    for (const target of [this.haze, this.wide])
+      target.setSize(Math.ceil(x / 16), Math.ceil(y / 16));
   }
 
   private pass(material: ShaderMaterial, target: WebGLRenderTarget | null) {
@@ -168,6 +218,12 @@ class Picture {
       renderer.render(scene, camera);
       const grade = grades[mood],
         u = this.finish.uniforms;
+      u.shore.value = this.extract.uniforms.shore.value = mood === "outside";
+      if (u.shore.value) {
+        u.sun.value.copy(breakLight).transformDirection(camera.matrixWorldInverse);
+        const projection = camera.projectionMatrix.elements;
+        u.frustum.value.set(1 / projection[0], 1 / projection[5]);
+      }
       u.contact.value = quality.contact;
       u.clipPlanes.value.set(camera.near, camera.far);
       u.warmth.value = grade.warmth;
@@ -182,6 +238,14 @@ class Picture {
         b.source.value = this.soft.texture;
         b.stepSize.value.set(0, 1.45 / this.bright.height);
         this.pass(this.blur, this.bright);
+        if (u.shore.value) {
+          b.source.value = this.bright.texture;
+          b.stepSize.value.set(1.86 / this.wide.width, 0);
+          this.pass(this.blur, this.haze);
+          b.source.value = this.haze.texture;
+          b.stepSize.value.set(0, 1.86 / this.wide.height);
+          this.pass(this.blur, this.wide);
+        }
       }
       this.pass(this.finish, null);
     } finally {

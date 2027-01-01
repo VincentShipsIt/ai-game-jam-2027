@@ -41,6 +41,7 @@ export function spindrift(sea: ShaderMaterial, detail: boolean, outlets: number[
         sun: { value: breakLight },
         time: sea.uniforms.time,
         lamp: sea.uniforms.lamp,
+        fire: sea.uniforms.fire,
         falls: sea.uniforms.falls,
       },
       vertexShader: `
@@ -84,6 +85,7 @@ export function spindrift(sea: ShaderMaterial, detail: boolean, outlets: number[
     varying vec3 p;
     varying vec4 mist;
     uniform vec3 lamp;
+    uniform vec4 fire;
     uniform float time;
     uniform sampler2D grain;
     void main(){
@@ -96,7 +98,9 @@ export function spindrift(sea: ShaderMaterial, detail: boolean, outlets: number[
       float mask=1.-smoothstep(.06,1.,dot(q,q)+.62*(.46-vapour));
       float density=smoothstep(.29,.74,vapour+.32*mist.y*(curtains-.5));
       float nearSea=1.-smoothstep(1.,16.,p.y);
-      vec3 haze=mix(vec3(.21,.32,.45),vec3(.73,.82,.92),vapour+mist.w*.37);
+      vec3 haze=mix(vec3(.039,.071,.12),vec3(.26,.41,.58),vapour);
+      haze+=vec3(1.52,1.16,.71)*mist.w*mist.w*(.18+vapour);
+      haze+=vec3(2.4,.61,.09)*fire.w*exp(-.073*distance(p,fire.xyz));
       haze+=vec3(1.,.51,.13)*exp(-.27*distance(p,lamp));
       float alpha=mist.z*mask*density*(.57+.59*nearSea)*smoothstep(-.3,.96,p.y)*smoothstep(5.,11.,distance(p,cameraPosition));
       gl_FragColor=vec4(haze,alpha);

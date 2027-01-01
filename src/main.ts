@@ -72,8 +72,9 @@ let light = 0;
 let learned = 0;
 /** Frames spent walking quietly. After a second or two the hint about it goes away. */
 let crept = 0;
-/** Frames spent swinging. */
+/** Swings done so far. */
 let swung = 0;
+let wasSwinging = false;
 let ended = false;
 /** The town is looked at once a second, so a building finished during the hunt appears in it. */
 let nextVisit = 0;
@@ -720,8 +721,11 @@ function hud() {
 
 /** What the cable can do, for the first ten seconds you spend on it. */
 function swingHint() {
-  if (me.state !== "swing" || swung > 600) return "";
-  swung++;
+  const isSwinging = me.state === "swing";
+  if (wasSwinging && !isSwinging && me.airTime > 0.6) swung++;
+  wasSwinging = isSwinging;
+  // Three real swings, and you know it.
+  if (!isSwinging || swung >= 3) return "";
   return me.airTime < 1.4 ? "W A S D to swing, Space to reel in" : "Let go to fly, then hook again";
 }
 

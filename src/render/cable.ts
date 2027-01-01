@@ -18,6 +18,9 @@ import { T } from "../sim/tuning";
 import { UP } from "./shapes";
 
 const segments = 20;
+/** Points in the lit trail, and the seconds between two of them. */
+const TRAIL = 22;
+const GAP = 1 / 60;
 const hand = new Vector3(),
   along = new Vector3(),
   across = new Vector3(),
@@ -69,6 +72,10 @@ export class Cable {
     size: 0,
   }));
   private next = 0;
+  /** Where the lantern was, newest first. */
+  private readonly path = Array.from({ length: TRAIL }, () => new Vector3());
+  private readonly ribbon = strokes(TRAIL - 1, 0.85);
+  private since = 0;
 
   constructor(scene: Scene) {
     this.line.frustumCulled = false;
@@ -77,7 +84,8 @@ export class Cable {
     this.tip.visible = false;
     this.wind.material.color.copy(ice);
     this.sparks.material.color.copy(gold);
-    scene.add(this.line, this.tip, this.wind, this.sparks);
+    this.ribbon.material.color.copy(gold);
+    scene.add(this.line, this.tip, this.wind, this.sparks, this.ribbon);
   }
 
   /** The blade stays off the shaft until the trailing line comes back. */
@@ -181,6 +189,29 @@ export class Cable {
     }
     this.line.count = segments;
     this.line.instanceMatrix.needsUpdate = true;
+  }
+
+  /** A line of light from the lantern shows the arc you fly. */
+  trail(at: Vector3, bright: number, dt: number) {
+    if (at.distanceToSquared(this.path[0]) > 900) for (const p of this.path) p.copy(at);
+    this.since += dt;
+    if (this.since >= GAP) {
+      this.since %= GAP;
+      const oldest = this.path.pop()!;
+      this.path.unshift(oldest.copy(at));
+    }
+    this.ribbon.count = bright > 0.02 ? this.path.length - 1 : 0;
+    for (let i = 0; i < this.ribbon.count; i++) {
+      along.subVectors(this.path[i], this.path[i + 1]);
+      const span = along.length();
+      const width = 0.075 * bright * (1 - i / this.ribbon.count);
+      o.position.lerpVectors(this.path[i], this.path[i + 1], 0.5);
+      o.quaternion.setFromUnitVectors(UP, span ? along.divideScalar(span) : UP);
+      o.scale.set(width, span * 0.62, width);
+      o.updateMatrix();
+      this.ribbon.setMatrixAt(i, o.matrix);
+    }
+    if (this.ribbon.count) this.ribbon.instanceMatrix.needsUpdate = true;
   }
 
   private streaks(me: Fighter, dt: number, reduced: boolean) {

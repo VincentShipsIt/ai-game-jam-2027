@@ -19,7 +19,8 @@ function share(c: Color, base: Color) {
 export function dyeCloth(figure: Object3D, color: string) {
   const dye = new Color(color);
   figure.traverse((part) => {
-    if (!(part instanceof Mesh)) return;
+    // The outline shares its shape with the coat, so it must not be dyed a second time.
+    if (!(part instanceof Mesh) || part.name === "ghost") return;
     const shown = part.geometry.getAttribute("color") as BufferAttribute | undefined;
     if (!shown) return;
     part.userData.cloth ??= shown.clone();

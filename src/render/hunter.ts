@@ -5,6 +5,7 @@ import {
   Group,
   InstancedMesh,
   type Material,
+  Mesh,
   MeshStandardMaterial,
   Object3D,
   Points,
@@ -20,7 +21,17 @@ import { T } from "../sim/tuning";
 import type { Flow, World } from "../sim/world";
 import { Cable } from "./cable";
 import { dyeCloth } from "./look/dye";
-import { coat, extremity, head, hookLance, lantern, limb, oilskin, tail } from "./look/outfit";
+import {
+  coat,
+  extremity,
+  ghost,
+  head,
+  hookLance,
+  lantern,
+  limb,
+  oilskin,
+  tail,
+} from "./look/outfit";
 import { Sculpt } from "./look/sculpt";
 import { reflect } from "./look/tide";
 import { glow, UP } from "./shapes";
@@ -186,6 +197,19 @@ export class HunterLook {
     reflect(this.coats);
     reflect(this.lanterns);
     reflect(this.hero);
+    const solid: Mesh[] = [];
+    this.hero.traverse((m) => {
+      if (m instanceof Mesh && m.material === this.material) solid.push(m);
+    });
+    const outline = ghost();
+    for (const m of solid) {
+      // After all the stone, so that stone in front has already won its pixels.
+      m.renderOrder = 4;
+      const copy = new Mesh(m.geometry, outline);
+      copy.name = "ghost";
+      copy.renderOrder = 5;
+      m.add(copy);
+    }
     scene.add(this.coats, this.lanterns, this.hero);
   }
 
@@ -237,7 +261,13 @@ export class HunterLook {
       this.flow("release", me.vel.length());
     this.wasSwinging = me.state === "swing";
     this.drawHero(me, look, dt, time, onBell, reduced);
+    const fast = (me.vel.length() - T.swing.flow) / (T.swing.fast - T.swing.flow);
+    const edge: { value: number } = this.material.userData.rush;
+    const bright = me.state === "ground" ? 0 : Math.max(0, Math.min(1, fast));
+    edge.value += (bright - edge.value) * (1 - Math.exp(-6 * dt));
     this.cable.draw(me, this.lance, dt, time, reduced);
+    this.lamp.getWorldPosition(at);
+    this.cable.trail(at, reduced ? 0 : edge.value, dt);
   }
 
   private drawHero(

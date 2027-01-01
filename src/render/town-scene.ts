@@ -21,7 +21,7 @@ export class TownScene {
 
   constructor(canvas: HTMLCanvasElement) {
     const quality = new Quality();
-    this.renderer = new WebGLRenderer({ canvas, antialias: quality.smooth });
+    this.renderer = new WebGLRenderer({ canvas, antialias: quality.smooth, stencil: true });
     this.renderer.shadowMap.enabled = true;
     const s = this.scene;
     s.background = SKY;
