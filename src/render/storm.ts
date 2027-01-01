@@ -14,7 +14,7 @@ import { random } from "../sim/boxes";
 import { reflect } from "./look/tide";
 import { SKY } from "./shapes";
 
-export const breakLight = new Vector3(-0.14, 0.78, -1).normalize();
+export const breakLight = new Vector3(-0.09, 0.53, -1).normalize();
 
 // Tileable, filtered noise keeps distant flecks from crawling across the sky and sea.
 function grain() {
@@ -64,25 +64,38 @@ export function sky() {
           vec2 q=vec2(d.x,d.y)*vec2(9.,14.)+vec2(time*.031,2.4);
           q+=field(q*.7).ba*.69;
           float veil=.47*field(q).r+.27*field(q*2.4).g+.17*field(q*5.3).b+.09*field(q*12.).a;
-          float gap=length((d-sun)*vec3(.87,1.22,1.));
-          float edge=gap+.24*(veil-.5)+.117*(cloud-.5);
-          float openSky=1.-smoothstep(.006,.138,edge);
-          float shine=exp(-gap*6.4);
-          float bank=smoothstep(.22,.74,.72*cloud+.28*veil);
-          float rim=exp(-24.*abs(edge-.142))*(.25+.75*bank);
-          vec3 base=mix(vec3(.012,.023,.039),vec3(.124,.167,.234),bank*bank);
-          base+=vec3(.57,.65,.79)*shine*(.15+bank*1.22)+vec3(.31,.33,.38)*rim;
-          base=mix(base,vec3(1.84,1.67,1.49)*(1.-.49*veil),openSky);
-          // Hanging veils of silver rain fan out from the gap.
-          float x=(d.x-sun.x+.23*(sun.y-d.y))/(.21+abs(sun.y-d.y));
-          float shafts=smoothstep(.15,.55,-d.z)*(field(vec2(x*13.,time*.075)).x*.58+field(vec2(x*39.,time*.12)).y*.22+.2);
-          base+=vec3(.61,.65,.73)*shafts*exp(-abs(x)*2.9)*smoothstep(0.,.19,sun.y-d.y);
-          base*=.74+.45*veil;
+          vec3 fromSun=d-sun;
+          float gap=length(fromSun*vec3(.75,1.26,.84));
+          vec2 rag=field(q*1.72+vec2(time*.013,0.)).xy-.5;
+          float folds=.64*(veil-.5)+.39*(cloud-.5)+.095*rag.x;
+          float edge=gap+folds+.047*rag.y;
+          float window=1.-smoothstep(.052,.24,edge);
+          vec2 banks=vec2(d.x+.23*d.y,d.y)*vec2(6.1,13.)+vec2(time*.061,-time*.018);
+          banks+=field(banks*.77).rg*.91;
+          float lower=direct?veil:dot(vec4(field(banks).r,field(banks*2.35).b,field(banks*5.7).g,field(banks*13.).a),vec4(.49,.27,.15,.09));
+          float cover=smoothstep(.32,.68,lower+.95*gap-.095*exp(-gap*6.));
+          float billow=smoothstep(.22,.78,.62*cloud+.38*veil);
+          float silver=exp(-abs(edge-.211)*18.);
+          float radius=exp(-gap*4.8);
+          vec3 base=mix(vec3(.003,.007,.019),vec3(.076,.124,.194),billow*billow);
+          base+=vec3(.28,.37,.52)*radius*(.21+billow);
+          base+=vec3(1.73,.91,.32)*silver*radius*(.45+veil);
+          base=mix(base,vec3(2.6,1.6,.69)*(.38+.86*cloud)+vec3(3.3)*radius*radius,window*(1.-.97*cover));
+          // Project streamers from the same opening all the way to the sea.
+          float drop=sun.y-d.y;
+          float x=(d.x-sun.x+.08*drop)/(.14+abs(drop));
+          vec2 beams=vec2(x+.074*sin(time*.16),time*.035);
+          float shafts=field(beams*vec2(5.,1.)).x*.59+field(beams*vec2(17.,2.)).y*.29
+                       +field(beams*vec2(61.,3.)).w*.12;
+          float rays=smoothstep(.1,.8,-d.z)*smoothstep(.0,.15,drop)*exp(-abs(x)*1.64);
+          base+=mix(vec3(.26,.41,.62),vec3(3.21,2.41,1.37),smoothstep(.32,.78,shafts))*rays;
+          base*=.63+.54*veil;
+          base+=vec3(.91,.42,.13)*radius*2.7*cover*(1.-cover)*window;
           base+=calm*vec3(.11,.14,.16);
           // Direct renders (including the light preset) skip the HDR finish.
           // Roll off the highlights before converting to display colour.
-          if(direct) base/=1.+.56*max(0.,max(base.r,base.b)-.17);
-          gl_FragColor=vec4(mix(fog,base,smoothstep(.0,.32,d.y+.07*(cloud-.5))),1.);
+          if(direct) base/=1.+.53*max(0.,max(base.r,base.b)-.17);
+          gl_FragColor=vec4(mix(fog*.57,base,smoothstep(-.075,.23,d.y+.08*(cloud-.5))),1.);
           #include <colorspace_fragment>
         }`,
     }),
