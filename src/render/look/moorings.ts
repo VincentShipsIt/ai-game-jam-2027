@@ -6,7 +6,7 @@ import { type Point, paint, Sculpt, tau } from "./sculpt";
 const brass = "#edc799",
   pale = "#ffe1b3",
   iron = "#48383a",
-  red = "#bf3938";
+  red = "#8e2927";
 function hoop(s: Sculpt, x: number, y: number, r: number, t: number, side: number) {
   s.grid(32, 8, (u, v, i, j) => {
     const a = tau * u,
@@ -97,8 +97,8 @@ export function shield(wood: boolean, hub = false) {
         10,
         (u, v) => [
           at(u * 1.84 - 0.92, v * 1.84 - 0.92),
-          hub ? "#782832" : rand() < 0.14 ? "#ce5850" : red,
-          0.65 + rand() * 0.78,
+          hub ? "#68212a" : rand() < 0.14 ? "#a34932" : red,
+          0.49 + rand() * 0.96,
         ],
         2,
       );

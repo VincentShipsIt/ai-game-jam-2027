@@ -2,6 +2,7 @@ import { type Object3D, Quaternion, type Scene, Vector3 } from "three";
 import type { Box } from "../sim/boxes";
 import { type Plate, smooth } from "../sim/giant";
 import type { Keelpicker } from "../sim/keelpicker";
+import { T } from "../sim/tuning";
 import { beak, chitin, claw, leg, mantle } from "./look/chitin";
 import { shield, winch } from "./look/moorings";
 import { Sculpt } from "./look/sculpt";
@@ -24,6 +25,7 @@ export class KeelpickerLook {
   private readonly plates = new Map<Plate, Cover>();
   private readonly fallen: { piece: Cover; vel: Vector3; life: number }[] = [];
   private readonly neck;
+  private readonly tips: Object3D[] = [];
   private readonly red = shield(false);
   private timber?: Cover;
 
@@ -35,11 +37,13 @@ export class KeelpickerLook {
     const shell = this.skin;
     this.parts.push([g.head, this.face.group], [g.torso, mantle(shell)]);
     for (const i of [0, 1]) {
-      const foot = claw(shell, i ? 1 : -1);
+      const side = i ? 1 : -1;
+      const { heel: foot, blades } = claw(shell, side);
+      this.tips.push(blades);
       reflect(foot);
       this.parts.push(
-        [g.upper[i], leg(shell, false)],
-        [g.fore[i], leg(shell, true)],
+        [g.upper[i], leg(shell, false, side)],
+        [g.fore[i], leg(shell, true, side)],
         [g.foot[i], foot],
       );
     }
@@ -47,7 +51,7 @@ export class KeelpickerLook {
     // The front of the mantle and the root of the bill separate when the head dips.
     const s = new Sculpt();
     s.sweep(
-      "#413048",
+      "#30272f",
       [
         [0, 0, 0, 11],
         [0, 0, 0.4, 11.8],
@@ -120,12 +124,16 @@ export class KeelpickerLook {
         }
       }
       part.scale.setScalar(extent);
-      if (g.foot.includes(box) && g.mood === "brace") {
-        const dig = smooth(g.clock / 0.78);
-        part.rotateX(0.088 * dig);
-        part.position.y -= 0.53 * dig;
-      }
     }
+    // The heel stays level for riders as the four hooks break the surface.
+    const k = T.keelpicker;
+    const release = k.warn + 2 * (k.pull + k.breath);
+    const dig = g.jammed
+      ? 1 - smooth(g.clock / 0.7)
+      : g.mood === "brace"
+        ? smooth((g.clock - 0.37) / 0.43) * (1 - smooth((g.clock - release + 0.52) / 0.52))
+        : 0;
+    for (const blade of this.tips) blade.rotation.x = 0.31 * dig;
     g.torso.toWorld(this.neck.position.set(0, 0, 11 * extent), this.neck.position);
     g.head.toWorld(reach.set(0, 0, -13 * extent), reach).sub(this.neck.position);
     this.neck.position.y += tuck;

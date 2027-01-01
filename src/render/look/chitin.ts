@@ -11,10 +11,10 @@ import { smooth } from "../../sim/giant";
 import type { Keelpicker } from "../../sim/keelpicker";
 import { paint, Sculpt, tau } from "./sculpt";
 
-const violet = "#806588",
-  black = "#231a2b",
-  worn = "#ebbd95",
-  plum = "#55435b";
+const violet = "#4b4050",
+  black = "#17141a",
+  worn = "#c29873",
+  plum = "#352d38";
 type Section = [z: number, width: number, height: number, y: number];
 
 /** Fine, flaking scales under the much larger overlapping plates. Project in local
@@ -46,21 +46,65 @@ export function chitin() {
         c.lineTo(-0.44, 1);
         c.lineTo(-0.98, 0.27);
         c.fillStyle = shade;
-        c.globalAlpha = 0.24;
+        c.globalAlpha = 0.39;
         c.fill();
         if (edge) {
-          c.lineWidth = 0.09;
+          c.lineWidth = 0.14;
           c.strokeStyle = "#ffe5c0";
-          c.globalAlpha = 0.76;
+          c.globalAlpha = 0.89;
           c.stroke();
         }
       }
   }
+  // Salt pits have a polished lower lip. Run old fractures through several scales
+  // at once, with a second, paler edge where the shell has worn away.
+  c.setTransform(1, 0, 0, 1, 0, 0);
+  c.globalAlpha = 0.89;
+  for (let i = 0; i < 38; i++) {
+    const x = rand() * 512,
+      y = rand() * 512;
+    for (let k = 0; k < 12; k++) {
+      const tx = (x + rand() * 39) % 512,
+        ty = (y + rand() * 22) % 512,
+        r = rand() ** 3 * 5 + 0.7;
+      c.beginPath();
+      c.ellipse(tx, ty + r * 0.44, r * 1.25, r, 0.4, 0, tau);
+      c.fillStyle = "#f1c79a";
+      c.fill();
+      c.beginPath();
+      c.ellipse(tx, ty, r * 1.3, r, 0.4, 0, tau);
+      c.fillStyle = "#291c1f";
+      c.fill();
+    }
+  }
+  for (let i = 0; i < 11; i++) {
+    const x = 70 + rand() * 372,
+      y = 65 + rand() * 365;
+    c.beginPath();
+    c.moveTo(x, y);
+    let dx = 0,
+      dy = 0;
+    for (let k = 0; k < 13; k++) {
+      dx += rand() * 7 - 1;
+      dy += rand() * 9 - 2;
+      c.lineTo(x + dx, y + dy);
+      if (k === 6) {
+        c.lineTo(x + dx - 12, y + dy + 19);
+        c.moveTo(x + dx, y + dy);
+      }
+    }
+    c.strokeStyle = "#f7ce96";
+    c.lineWidth = 6.1;
+    c.stroke();
+    c.strokeStyle = "#1a1517";
+    c.lineWidth = 3.4;
+    c.stroke();
+  }
   const map = new CanvasTexture(tile);
   map.wrapS = map.wrapT = RepeatWrapping;
   skin.map = skin.bumpMap = map;
-  skin.bumpScale = 0.12;
-  skin.roughness = 0.54;
+  skin.bumpScale = 0.43;
+  skin.roughness = 0.57;
   return skin;
 }
 
@@ -91,7 +135,7 @@ function scute(
   sections: Section[],
   seed: number,
   sweep = 0,
-  sides = 32,
+  sides = 28,
   x = 0,
   bone = false,
 ) {
@@ -107,18 +151,23 @@ function scute(
         b = Math.sin(a);
       const [z, w, h, y] = sections[j];
       const cut = chips[i % sides];
-      const rim = j === lip;
-      const ridge = 1 + 0.025 * Math.cos(7 * a + v) + 0.014 * Math.cos(13 * a) - 0.022 * cut;
-      const edge = Math.max(0, 1 - Math.abs(j - lip) * 0.45);
-      const light = (0.77 + rand() * 0.32) * (0.88 + 0.24 * c) * (j === 0 ? 0.52 : 1);
-      const px = x + b * w * ridge,
-        py = y + c * h * ridge,
-        pz = z + edge * (sweep * (c - 0.6 * Math.cos(3 * a)) - cut * 0.68);
-      return [
-        bone ? [px, -pz, py] : [px, py, pz],
-        j > lip ? black : rim ? (cut > 0.72 ? worn : "#d8a386") : c < -0.25 ? plum : violet,
-        light,
-      ];
+      // The lapped rim is raised between splits and cut back at chips. Offset
+      // adjacent courses so the breaks do not form straight lines along the leg.
+      const lobe = 3 * a + seed * 2.39;
+      const wave = Math.cos(lobe) + 0.39 * Math.sin(5 * a + seed);
+      const ridge = 1 + 0.028 * wave + 0.024 * Math.cos(9 * a + v) - 0.038 * cut;
+      const edge = Math.max(0, 1 - Math.abs(j - lip) * 0.42);
+      const light = (0.69 + rand() * 0.44) * (0.9 + 0.21 * c) * (j <= 1 ? 0.54 : 1);
+      const flare = 1 + edge * (0.037 * wave - 0.095 * cut);
+      const px = x + b * w * ridge * flare,
+        py = y + c * h * ridge * flare;
+      const offset = bone ? wave * 0.91 + c * 0.58 : c - 0.58 * Math.cos(3 * a) + wave * 0.28;
+      const pz = z + edge * (sweep * offset - cut * 1.22);
+      let tint = c < -0.25 ? plum : violet;
+      if (j > lip) tint = black;
+      else if (j === lip) tint = cut > 0.57 ? "#e4bd8b" : "#b18765";
+      else if (cut > 0.52 && j === lip - 1) tint = "#866450";
+      return [bone ? [px, -pz, py] : [px, py, pz], tint, light];
     },
     Math.max(1, sections[1][1] / 3),
   );
@@ -149,29 +198,31 @@ export function mantle(material: Material) {
   return shellMesh(s, material);
 }
 
-export function leg(material: Material, fore: boolean) {
+export function leg(material: Material, fore: boolean, side: number) {
   const s = new Sculpt(),
     w = fore ? 8.5 : 9.5;
-  s.oval(black, [0, 0, 0], w * 0.94, 16, w * 0.94, 16);
-  for (const sign of [-1, 1]) s.oval(plum, [0, sign * 10, 0], w * 0.84, 6, w * 0.84, 16);
-  const count = fore ? 6 : 4,
-    step = 21 / count;
-  for (let i = 0; i < count; i++) {
-    const z = -11 + i * step,
-      r = w * (1 + 0.08 * Math.sin((i * 4) / count) - ((fore ? 0.21 : 0.12) * i) / count);
+  s.oval(black, [0, 0, 0], w * 0.83, 16, w * 0.83, 14);
+  for (const sign of [-1, 1]) s.oval(plum, [0, sign * 10, 0], w * 0.82, 6, w * 0.82, 14);
+  // Long shoulder lames give way to narrower, more mobile plates at the wrist.
+  const stops = fore ? [-11, -5.7, -1.2, 2.1, 6.6, 10.7] : [-11, -3.8, 1.3, 7.6, 11];
+  for (let i = 1; i < stops.length; i++) {
+    const z = stops[i - 1],
+      end = stops[i],
+      f = i / stops.length;
+    const r = w * (0.94 + 0.14 * Math.sin(4 * f) - (fore ? 0.12 : 0) * f);
     scute(
       s,
       [
-        [z - 1, r * 0.78, r * 0.78, 0],
-        [z, r * 0.93, r * 0.93, 0],
-        [z + step * 0.67, r, r, 0],
-        [z + step, r * 1.015, r * 1.015, 0],
-        [z + step + 0.26, r, r, 0],
-        [z + step + 0.21, r * 0.86, r * 0.86, 0],
-        [z + step - 0.1, 0, 0, 0],
+        [z - 2, r * 0.76, r * 0.76, 0],
+        [z - 0.5, r * 0.93, r * 0.93, 0],
+        [end - 1.94, r, r, 0],
+        [end - 0.26, r * 1.05, r * 1.05, 0],
+        [end + 0.1, r * 1.04, r * 1.04, 0],
+        [end - 0.08, r * 0.93, r * 0.93, 0],
+        [end - 1.2, 0, 0, 0],
       ],
-      167 + i,
-      0.72,
+      167 + i + side * 13,
+      1.05,
       20,
       0,
       true,
@@ -180,8 +231,43 @@ export function leg(material: Material, fore: boolean) {
   return shellMesh(s, material);
 }
 
+// Clusters on the sides of the heel have fluted walls, a dark opening and streaming kelp.
+function fouling(s: Sculpt, side: number, rand: () => number) {
+  for (const z of [-8, -4, 0.2]) {
+    for (let i = 0; i < 7; i++) {
+      const y = rand() * 3.2 - 1.3,
+        b = z + rand() * 2.9 - 1.45;
+      const x = 11.49 - 0.24 * y * y - 0.43 * Math.max(0, -b - 8),
+        size = 0.26 + rand() ** 2 * 0.63;
+      s.grid(5, 3, (u, _v, k, j) => {
+        const r = size * [1.2, 0.73, 0.47, 0.29][j];
+        return [
+          [
+            side * (x + [-1.4, 0.86 * size, 0.96 * size, 0.56 * size][j]),
+            y + r * Math.sin(tau * u),
+            b + r * Math.cos(tau * u),
+          ],
+          j === 3 ? black : j === 0 ? "#57493b" : k % 2 ? "#bea482" : "#928573",
+        ];
+      });
+      if (i % 2) continue;
+      const length = 2.3 + rand() * 3.5;
+      s.grid(1, 5, (u, v) => [
+        [
+          side * (x - 1.18 + Math.sin(v * Math.PI * 0.72) * 1.12 + 0.35 * Math.sin(v * 9)),
+          y - v * length,
+          b + v * 0.78 + 0.35 * Math.sin(v * 6) + u * 0.85 * (1 - v),
+        ],
+        v < 0.5 ? "#796537" : "#464626",
+      ]);
+    }
+  }
+}
+
 export function claw(material: Material, side: number) {
-  const s = new Sculpt();
+  const s = new Sculpt(),
+    tips = new Sculpt(),
+    rand = random(515 + side);
   scute(
     s,
     [
@@ -198,46 +284,65 @@ export function claw(material: Material, side: number) {
     61,
     1.3,
   );
-
+  fouling(s, side, rand);
+  // Pivot the blades four metres ahead of the wrist. The roots stay inside
+  // the knuckles even when the tips point down.
+  const pivot = 4;
   for (let i = 0; i < 4; i++) {
-    const x = (i - 1.5) * 5.82,
-      end = 15 - 0.86 * (i - 1.5) ** 2 + side * x * 0.07;
-
+    const x = side * [-8.23, -2.61, 3.12, 8.74][i],
+      end = [11.31, 15.4, 13.64, 10.36][i];
+    const radius = [3.03, 3.48, 3.16, 2.63][i],
+      root = end * 0.47;
     scute(
       s,
       [
         [-4, 0, 0, 0],
-        [-2, 3.3, 4, 0],
-        [4, 3.1, 4.42, 0],
-        [7, 2.95, 4.35, 0],
-        [9, 2.94, 4.22, 0],
-        [9.2, 2.91, 4, 0],
-        [8.95, 2.8, 3.8, 0],
-        [8, 0, 0, 0],
+        [-2, radius * 1.14, 4, 0],
+        [root * 0.52, radius, 4.57, 0],
+        [root - 0.42, radius, 4.3, 0],
+        [root, radius * 0.98, 4.14, 0],
+        [root - 0.2, radius * 0.86, 3.7, 0],
+        [root - 1, 0, 0, 0],
       ],
       41 + i,
-      0.52,
-      16,
+      0.79,
+      14,
       x,
     );
-    s.grid(16, 6, (u, v, k, j) => {
-      const [z, r, h, y] = [
-        [6, 2.8, 4, 0],
-        [9, 2.9, 4, 0],
-        [11, 2.71, 4, -0.14],
-        [end - 1, 2.6, 3.6, -0.78],
-        [end, 2.1, 2.8, -1.7],
-        [end + 0.35, 1.62, 1.7, -2.83],
-        [end + 0.26, 0, 0, -3.3],
-      ][j];
+    const crack = [1, 12, 2, 13][i];
+    const sections: Section[] = [
+      [root - 3, 0.9, 3.7, 0],
+      [root, 0.92, 3.89, -0.15],
+      [end * 0.7, 0.83, 3.7, -0.38],
+      [end * 0.9, 0.74, 3.2, -1.01],
+      [end, 0.66, 2.68, -1.93],
+      [end + 0.09, 0.61, 1.63, -3.24],
+      [end - 0.83, 0.54, 1.27, -3.96],
+      [end - 1, 0, 0, -4.07],
+    ];
+    tips.grid(14, sections.length - 1, (u, v, k, j) => {
+      const [z, w, h, y] = sections[j];
+      const cut = k === crack && j >= 2 && j < 6;
+      const a = tau * u,
+        c = Math.cos(a),
+        tip = v * v;
+      const chip = cut ? 0.92 : k === 0 || k === 14 || w === 0 ? 0 : rand() * 0.28;
       return [
-        [x + r * Math.sin(tau * u) - side * v * v * 0.74, y + h * Math.cos(tau * u), z],
-        j > 3 ? "#a77a64" : k % 4 === 0 ? "#715060" : plum,
-        0.78 + 0.23 * Math.cos(tau * u),
+        [
+          x + w * radius * Math.sin(a) - side * tip * (i === 0 ? 1.54 : 0.7),
+          y + h * c - chip,
+          z - pivot - chip * tip + side * Math.sin(a) * 0.56 * tip * w,
+        ],
+        cut ? black : j >= 5 ? "#bb9165" : j === 4 ? "#a07957" : j === 3 ? "#564039" : plum,
+        0.68 + 0.23 * c + 0.29 * rand(),
       ];
     });
   }
-  return shellMesh(s, material);
+  const heel = shellMesh(s, material),
+    blades = shellMesh(tips, material);
+  blades.position.z = pivot;
+  heel.add(blades);
+  return { heel, blades };
 }
 
 /** One continuous arched plate, folding back under itself along both saws. */
@@ -279,13 +384,109 @@ function bill(s: Sculpt, lower: boolean) {
         const chip = x * (1 - tip) * (rand() - 0.5) * 0.32;
         return [
           [side * w * x, edge + h * y + (lower ? 1 : -1) * tooth + chip, z + chip],
-          i >= 10 ? black : i === 8 || i === 7 ? worn : i === 6 ? "#986d6c" : lower ? plum : violet,
+          i >= 10 ? black : i === 8 || i === 7 ? worn : i === 6 ? "#74503d" : lower ? plum : violet,
           0.68 + rand() * 0.54,
         ];
       },
       2,
     );
   }
+}
+
+function socket(face: Sculpt, eyes: Sculpt, side: number) {
+  // The brow and cheek close over the margins of a cloudy, recessed cornea.
+  face.oval(black, [side * 12.23, 2, -3.8], 0.78, 2.15, 3.2, 14);
+  face.oval(plum, [side * 10.51, -0.22, -4.11], 2.65, 4.27, 5.64, 16);
+  eyes.grid(22, 6, (u, v) => {
+    const a = tau * u,
+      r = Math.sin(v * 1.53),
+      cloud = 0.18 * Math.sin(5 * a + 11 * v) * r;
+    return [
+      [
+        side * (13.06 + 0.44 * Math.cos(v * 1.53)),
+        2 + 0.89 * r * Math.sin(a) - 0.24 * r * Math.cos(a),
+        -3.8 + 1.14 * r * Math.cos(a),
+      ],
+      v > 0.74 ? "#4a4346" : v > 0.46 ? "#948978" : "#c3c0ae",
+      1.01 - 0.44 * v + cloud - 0.37 * r * Math.sin(a),
+    ];
+  });
+  face.grid(24, 4, (u, _v, _i, j) => {
+    const a = tau * u,
+      r = [1, 1.14, 1.33, 1.56, 2.4][j];
+    return [
+      [
+        side * [13.26, 13.54, 13.77, 13.68, 12.51][j],
+        2 + r * 0.86 * Math.sin(a) - 0.24 * r * Math.cos(a),
+        -3.8 + r * 1.15 * Math.cos(a),
+      ],
+      [black, "#614c49", plum, black, black][j],
+    ];
+  });
+  // The hood extends down the bridge of the bill, casting a deep shadow.
+  const brow = [
+    [-14, 10.24, 4.6],
+    [-10, 13.21, 3.48],
+    [-7.4, 13.55, 2.77],
+    [-5.7, 13.88, 2.94],
+    [-4.7, 14, 2.98],
+    [-3.6, 14.2, 2.82],
+    [-2.24, 13.73, 2.22],
+    [-1.31, 13.55, 1.56],
+    [0.74, 12.44, 1.38],
+    [3.1, 10.97, 1.67],
+    [6.71, 9.21, 2.63],
+  ];
+  face.grid(brow.length - 1, 5, (_u, _v, i, j) => {
+    const [z, w, h] = brow[i],
+      swelling = Math.sin((i / (brow.length - 1)) * Math.PI);
+    const [dx, dy] = [
+      [-2.9, -0.34],
+      [-0.41, -0.09],
+      [0, 0.16],
+      [-0.17, 0.73],
+      [-1.32, 2.01],
+      [-5.14, 4.62],
+    ][j];
+    return [
+      [side * (w + dx), h + dy * (0.91 + 0.22 * swelling), z],
+      j < 2 ? black : j === 2 ? "#9e7a65" : violet,
+      0.68 + ((i * 3 + j) % 7) * 0.07,
+    ];
+  });
+  // The lower eyelid sweeps forward into a split cheek plate. Roll the thin
+  // exposed rim down around the jaw hinge and bury both ends in the shell.
+  const cheek = [
+    [-13, 10.4, 1.9],
+    [-10, 13, 1.36],
+    [-8, 13.2, 1.71],
+    [-6, 13.8, 1.38],
+    [-4.7, 13.93, 0.98],
+    [-3.4, 13.94, 0.76],
+    [-2.2, 13.81, 0.94],
+    [-1, 13.46, 1.24],
+    [0.54, 13.13, 1.32],
+    [1.75, 12.42, 1.18],
+    [3.32, 11.44, 1.37],
+    [6, 9, 1.98],
+  ];
+  face.grid(cheek.length - 1, 5, (_u, _v, i, j) => {
+    const [z, w, h] = cheek[i];
+    const [dx, dy] = [
+      [-2.1, 0.14],
+      [-0.2, 0],
+      [0.04, -0.23],
+      [-0.27, -0.88],
+      [-1.21, -1.7],
+      [-4.7, -2.4],
+    ][j];
+    const fold = Math.sin((i / (cheek.length - 1)) * Math.PI);
+    return [
+      [side * (w + dx), h + dy * (1 + fold), z - 1.6 * fold * (j / 5)],
+      j === 0 || j === 5 ? black : j === 1 ? "#956d56" : violet,
+      0.7 + ((i * 3 + j) % 7) * 0.07,
+    ];
+  });
 }
 
 export function beak(material: Material) {
@@ -298,9 +499,10 @@ export function beak(material: Material) {
   face.oval(black, [0, -0.8, -13], 12.2, 9.3, 14, 24);
   bill(face, false);
   bill(jaw, true);
+  // Stop short of both sockets even where the chipped lip flares out.
   for (let i = 0; i < 3; i++) {
-    const z = -27 + i * 7.24,
-      w = 13.7 - i * 0.23;
+    const z = -27 + i * 5.84,
+      w = 13.7 - i * 0.35;
     scute(
       face,
       [
@@ -318,50 +520,7 @@ export function beak(material: Material) {
     );
   }
   for (const side of [-1, 1]) {
-    const x = side * 12.23;
-    face.oval(black, [x, 2, -3.8], 1.14, 2.5, 3.55, 14);
-    face.oval(plum, [side * 10.51, -0.22, -4.11], 2.65, 4.27, 5.64, 16);
-    eyes.grid(20, 8, (u, v) => {
-      const r = 1.38 * Math.sin(v * Math.PI * 0.56),
-        a = tau * u;
-      return [
-        [
-          x + side * (0.8 + 1.24 * Math.cos(v * Math.PI * 0.56)),
-          2 + r * Math.sin(a),
-          -3.8 + r * Math.cos(a),
-        ],
-        v > 0.86 ? "#5a4345" : "#fff0d6",
-        1.24 - 0.65 * v,
-      ];
-    });
-    eyes.oval("#ffffff", [x + side * 1.91, 2.53, -3.46], 0.12, 0.24, 0.29);
-    for (const top of [-1, 1]) {
-      face.sweep(
-        top > 0 ? violet : "#775669",
-        [
-          [side * 11, 2 + top * 2.7, -12, 2],
-          [side * 13.1, 2 + top * 1.96, -7, 1.34],
-          [side * 13.3, 2 + top * 1.76, -4.1, 0.71],
-          [side * 12.8, 1.7 + top * 1.16, -1.81, 0.65],
-          [side * 10.77, 1.13, 2.36, 0.43],
-        ],
-        10,
-      );
-    }
-    // Two hooked cheek shields overlap the hinge. Offset their ridges to leave a deep groove.
-    for (const n of [0, 1]) {
-      const z = -10 - 3 * n;
-      face.sweep(
-        n ? plum : violet,
-        [
-          [side * 9.1, 8.35, z - 6, 1.96],
-          [side * 12.23, 6.42, z - 2, 1.76],
-          [side * 13.46, 4.92, z + 3, 1.03],
-          [side * 12.84, 3.54, z + 8, 0.12],
-        ],
-        8,
-      );
-    }
+    socket(face, eyes, side);
     jaw.sweep(
       plum,
       [
@@ -422,22 +581,21 @@ export function beak(material: Material) {
       );
     }
   }
-  const pupil = eyes.mesh(
+  const lens = eyes.mesh(
     new MeshStandardMaterial({
       vertexColors: true,
       side: DoubleSide,
-      emissive: "#8a7567",
-      roughness: 0.16,
+      roughness: 0.49,
     }),
   );
-  pupil.castShadow = false;
+  lens.castShadow = false;
   const pivot = new Group(),
     lower = shellMesh(jaw, material),
     wood = splinters.mesh(paint());
   pivot.position.z = -9;
   lower.position.z = wood.position.z = 9;
   pivot.add(lower, wood);
-  group.add(shellMesh(face, material), pivot, pupil);
+  group.add(shellMesh(face, material), pivot, lens);
   return {
     group,
     draw(g: Keelpicker, time: number) {
@@ -450,7 +608,7 @@ export function beak(material: Material) {
           2.4 * smooth((t - impact + 0.28) / 0.28) +
           1.4 * smooth((t - impact - 0.3) / 0.95)
         : 0;
-      pupil.visible = g.mood !== "dead";
+      lens.visible = g.mood !== "dead";
       pivot.rotation.x = g.lying ? -0.073 : 0.014 * Math.sin(time * 1.9) + snap * 0.117;
       wood.scale.z = eating
         ? 0.96 + 0.29 * smooth((t - 1.7) / 0.36) - 0.29 * smooth((t - 2.2) / 1.8)
