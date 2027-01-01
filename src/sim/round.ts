@@ -10,7 +10,7 @@ export interface Round {
   /** Counts from 0. */
   map: number;
   phase: Phase;
-  /** How many people the goal is made for. Fixed when the giant falls, so nobody can raise it. */
+  /** How many people the goal is made for. Online, these are the people gathering here now. */
   people: number;
   given: Goods;
   /** The giant on this shore was spared, so it lies there alive. */
@@ -57,6 +57,12 @@ export function giantFell(r: Round, people: number, spared = false): string {
   return "";
 }
 
+/** Opens the portal once nothing is missing. The goal also shrinks when people leave. */
+export function openIfFull(r: Round) {
+  const whole = goal(r);
+  if (r.phase === "gather" && GOODS.every((g) => r.given[g] >= whole[g])) r.phase = "portal";
+}
+
 /** Moves goods from a stock into the shared goal, never more than it has or the goal still needs. */
 export function give(r: Round, stock: Goods, offer: Goods): { given: Goods; error: string } {
   const given: Goods = { timber: 0, stone: 0, bronze: 0 };
@@ -69,7 +75,7 @@ export function give(r: Round, stock: Goods, offer: Goods): { given: Goods; erro
     stock[g] -= given[g];
     r.given[g] += given[g];
   }
-  if (GOODS.every((g) => r.given[g] >= whole[g])) r.phase = "portal";
+  openIfFull(r);
   return { given, error: GOODS.some((g) => given[g] > 0) ? "" : "Nothing that is still needed" };
 }
 

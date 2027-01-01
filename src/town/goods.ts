@@ -14,6 +14,12 @@ export const goodsText = (goods: Goods) =>
     .map((g) => `${Math.floor(goods[g])} ${g}`)
     .join(" and ");
 
+/** Who fills this goal with you. */
+export const together = (mates: readonly string[]) =>
+  mates.length > 3
+    ? `You gather with ${mates.slice(0, 2).join(", ")} and ${mates.length - 2} others. Everyone fills the same goal.`
+    : `You gather with ${mates.join(", ").replace(/, ([^,]*)$/, " and $1")}. Everyone fills the same goal.`;
+
 export function clock(seconds: number) {
   const s = Math.max(0, Math.ceil(seconds));
   return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, "0")} s`;
