@@ -1,13 +1,13 @@
-import { Group, type Mesh, Vector3 } from "three";
+import { Group, Mesh, MeshBasicMaterial, RingGeometry, Vector3 } from "three";
 import { joint } from "../../sim/boxes";
-import type { Spirit } from "../../sim/inside";
+import { CHAMBER, type Spirit } from "../../sim/inside";
 import { T } from "../../sim/tuning";
 import { UP } from "../shapes";
 import { paint, Sculpt, tau } from "./sculpt";
 import { reflect } from "./tide";
 
-const bark = "#49393b",
-  grain = "#987660",
+const bark = "#342c32",
+  grain = "#826655",
   pearl = "#fff0d6",
   gold = "#ffce80";
 const a = new Vector3(),
@@ -35,7 +35,7 @@ function body() {
   for (let i = 0; i < 7; i++) {
     const t = (i * tau) / 7;
     s.sweep(
-      i % 2 ? "#72534b" : "#564342",
+      i % 2 ? "#614842" : "#473639",
       [
         [0.18 * Math.sin(t), 0, 0.15 * Math.cos(t), 0.047],
         [0.12 * Math.sin(t + 1), 0.31, -0.11 + 0.12 * Math.cos(t + 1), 0.064],
@@ -66,7 +66,7 @@ function body() {
   return s;
 }
 
-function head(singer: boolean) {
+function head(singer: boolean, big: boolean) {
   const s = new Sculpt();
   s.oval(bark, [0, 0, 0], 0.17, 0.205, 0.165);
   for (let i = -2; i <= 2; i++) {
@@ -78,7 +78,39 @@ function head(singer: boolean) {
         [i * 0.075, 0.21, -0.19, 0.078],
         [i * 0.122, 0.37 - 0.061 * k, -0.33, 0.055],
         [i * 0.147, 0.43 - 0.12 * k, -0.59, 0.036],
-        [i * 0.16, 0.58 - 0.15 * k, -0.81 + 0.1 * k, 0],
+        [i * 0.16, 0.49 - 0.13 * k, -0.73 + 0.06 * k, 0.018],
+        [i * 0.19, 0.61 - 0.16 * k, -(big ? 1.12 : 0.9) + 0.13 * k, 0],
+      ],
+      5,
+    );
+  }
+  for (const d of [-1, 1]) {
+    s.sweep(
+      "#332a2f",
+      [
+        [0.11 * d, 0, -0.04, 0.069],
+        [0.23 * d, 0.12, -0.18, 0.042],
+        [0.31 * d, 0.2, -0.44, 0.032],
+        [0.32 * d, 0.37, -0.58, 0],
+      ],
+      5,
+    );
+    s.sweep(
+      grain,
+      [
+        [0, 0.079, -0.18, 0.034],
+        [0.13 * d, 0.32, -0.35, 0.024],
+        [0.15 * d, 0.31, -0.54, 0.014],
+        [0.18 * d, 0.4, -0.78, 0],
+      ],
+      4,
+    );
+    s.sweep(
+      "#996439",
+      [
+        [0.14 * d, 0.04, 0.03, 0.044],
+        [0.21 * d, 0.05, 0.08, 0.029],
+        [0.22 * d, 0.17, 0.12, 0],
       ],
       5,
     );
@@ -86,17 +118,39 @@ function head(singer: boolean) {
   // A fluted, beak-like valve with a thin gilt lip.
   s.grid(12, 9, (u, v) => {
     const w = u * 2 - 1;
-    const r = (0.015 + 0.197 * Math.sin(Math.PI * v) ** 0.66) * (0.76 + 0.41 * v);
+    const r = (0.015 + 0.225 * Math.sin(Math.PI * v) ** 0.66) * (0.76 + 0.41 * v);
     return [
       [
         w * r,
-        0.294 - 0.66 * (1 - v),
-        0.32 - 0.23 * v * v - 0.109 * w * w + 0.012 * Math.cos(w * 14),
+        0.324 - 0.732 * (1 - v) + 0.062 * w * w,
+        0.374 - 0.24 * v * v - 0.177 * w * w + 0.018 * Math.cos(w * 14),
       ],
       Math.abs(w) > 0.92 || v > 0.98 ? gold : pearl,
-      1 - 0.36 * w * w,
+      1.24 - 0.57 * w * w,
     ];
   });
+  // Recesses in the bone, with only a sliver of reflected light.
+  for (const side of [-1, 1]) {
+    s.sweep(
+      "#463835",
+      [
+        [side * 0.042, -0.067, 0.335, 0],
+        [side * 0.096, 0.017, 0.308, 0.022],
+        [side * 0.145, 0.085, 0.234, 0],
+      ],
+      5,
+    );
+    s.sweep(
+      gold,
+      [
+        [0, -0.39, 0.395, 0],
+        [0, -0.09, 0.361, 0.011],
+        [0, 0.16, 0.265, 0.008],
+        [0, 0.31, 0.16, 0],
+      ],
+      4,
+    );
+  }
   if (singer)
     for (const d of [-1, 1])
       s.sweep(gold, [
@@ -107,24 +161,31 @@ function head(singer: boolean) {
   return s;
 }
 
-function skirt() {
+function skirt(big: boolean) {
   const s = new Sculpt();
   for (let row = 0; row < 3; row++) {
-    const n = 10 - row;
+    const n = (big ? 10 : 7) - row;
     for (let i = 0; i < n; i++) {
       const angle = ((i + 0.45 * row) * tau) / n;
-      const length = (1 - 0.225 * row) * (0.85 - 0.19 * Math.cos(angle));
-      s.grid(5, 5, (u, v) => {
+      const length =
+        (1 - 0.194 * row) * (0.93 - 0.19 * Math.cos(angle) + 0.091 * Math.sin(angle * 5));
+      s.grid(big ? 8 : 5, big ? 8 : 5, (u, v) => {
         const w = u * 2 - 1;
-        const t = angle + w * 0.46 * Math.sin(Math.PI * v) ** 0.63 + 0.29 * v;
+        const t = angle + w * 0.46 * Math.sin(Math.PI * v) ** 0.63 + 0.43 * v;
         const r =
-          0.172 + length * (0.58 * v + 0.17 * Math.sin(v * Math.PI)) + 0.063 * row - 0.065 * w * w;
+          0.172 +
+          length * ((big ? 0.81 : 0.71) * v + 0.15 * Math.sin(v * Math.PI)) +
+          0.063 * row -
+          0.065 * w * w;
         const bronze = row === 2 && i % 2 === 0;
         return [
           [
             Math.sin(t) * r,
-            0.16 + 0.034 * row - length * (0.79 * v + 0.055 * w * w) + 0.035 * Math.sin(t * 5),
-            Math.cos(t) * r - v * 0.14,
+            0.16 +
+              0.034 * row -
+              length * (0.84 * v + 0.13 * w * w - 0.22 * v ** 4 + 0.04 * Math.sin(v * 6)) +
+              0.035 * Math.sin(t * 5),
+            Math.cos(t) * r - v * 0.23,
           ],
           bronze
             ? u === 0 || u === 1 || v === 1
@@ -133,7 +194,7 @@ function skirt() {
             : u === 0 || u === 1
               ? "#c4a684"
               : pearl,
-          0.53 + 0.22 * row + 0.24 * v - 0.13 * w * w,
+          0.36 + 0.19 * row + 0.49 * v - 0.19 * w * w + 0.14 * Math.cos(w * 9 + v * 2),
         ];
       });
     }
@@ -145,14 +206,14 @@ function shoulder() {
   for (let i = 0; i < 2; i++)
     s.grid(14, 7, (u, v) => {
       const a = (u - 0.5) * 4.3,
-        r = 0.49 * Math.sin(0.07 + v * 1.55) * (1 - 0.14 * i);
+        r = 0.52 * Math.sin(0.07 + v * 1.55) * (1 - 0.14 * i);
       return [
         [
           r * Math.cos(a) - 0.24,
-          0.38 * Math.cos(v * 1.85) - 0.17 * i - 0.105 * Math.cos(4 * a) * v ** 4,
+          0.31 * Math.cos(v * 1.72) - 0.126 * i - 0.067 * Math.cos(4 * a) * v ** 4,
           r * Math.sin(a),
         ],
-        v > 0.84 || u === 0 || u === 1 ? gold : "#479c91",
+        v === 1 || u === 0 || u === 1 ? gold : v > 0.84 ? "#664838" : i ? "#1d4b4c" : "#29685e",
         0.84 + 0.24 * Math.cos(a * 4),
       ];
     });
@@ -164,17 +225,19 @@ function blade() {
     [-0.27, 0, 0, 0.036],
     [0.21, 0, 0, 0.04],
   ]);
+  for (const x of [-0.24, -0.16, 0.06, 0.17, 0.31])
+    s.oval("#bc8956", [x, 0, 0], 0.021, 0.061, 0.061);
   s.oval(gold, [0.12, 0, 0], 0.063, 0.166, 0.094);
   for (const side of [-1, 1])
     s.grid(5, 18, (u, v) => {
-      const width = 0.24 * Math.sin(Math.PI * v) ** 0.71 + 0.1 * (1 - v);
+      const width = 0.295 * Math.sin(Math.PI * v) ** 0.71 + 0.1 * (1 - v);
       return [
         [
-          0.14 + v * 1.74,
-          0.31 * Math.sin(Math.PI * v) - 0.19 * v * v + (u - 0.5) * width,
+          0.14 + v * 1.95,
+          -0.21 * Math.sin(Math.PI * v) + 0.55 * v ** 4 + (u - 0.5) * width,
           side * 0.19 * width * Math.sin(u * Math.PI),
         ],
-        u === 0 || v === 0 ? gold : u < 0.5 ? "#cfbebe" : pearl,
+        u === 0 || v === 0 ? gold : u < 0.5 ? "#98817c" : pearl,
         1.12,
       ];
     });
@@ -204,6 +267,18 @@ function segment(leg: boolean, lower: boolean) {
     ],
     4,
   );
+  for (const d of [-1, 1])
+    s.sweep(
+      d === 1 ? "#483538" : "#302833",
+      [
+        [w * d, 0, 0, w * 0.32],
+        [w * d * 0.79, 0.28, -d * w * 0.94, w * 0.42],
+        [-w * d * 0.31, 0.58, -w * d * 0.82, w * 0.39],
+        [-w * d * 0.75, 0.82, 0, w * 0.22],
+        [-w * d * 0.39, 1, w * d * 0.53, 0],
+      ],
+      4,
+    );
   if (lower) {
     if (leg)
       s.sweep(bark, [
@@ -250,7 +325,8 @@ function limb(root: Group, leg: boolean) {
 export class SpiritLook {
   readonly root = new Group();
   private readonly torso = body().mesh(paint());
-  private readonly shells = skirt().mesh(paint());
+  private readonly shells;
+  private readonly warning;
   private readonly mask;
   private readonly sword;
   private readonly limbs = [-1, 1].map((side) => ({
@@ -264,7 +340,8 @@ export class SpiritLook {
 
   constructor(readonly spirit: Spirit) {
     const big = spirit.kind === "guardian";
-    this.mask = head(spirit.kind === "singer").mesh(paint().clone());
+    this.shells = skirt(big).mesh(paint());
+    this.mask = head(spirit.kind === "singer", big).mesh(paint().clone());
     this.mask.material.emissive.set("#ff963e");
     this.mask.position.set(0, 1.24, 0.215);
     this.torso.add(this.mask);
@@ -273,10 +350,20 @@ export class SpiritLook {
     reflect(this.shells);
     if (big) {
       this.root.scale.setScalar(2.15);
-      this.sword = blade().mesh(paint());
+      const bronze = paint().clone();
+      bronze.metalness = 0.19;
+      bronze.roughness = 0.38;
+      this.sword = blade().mesh(paint().clone());
+      this.sword.material.emissive.set("#ff9138");
+      this.warning = new Mesh(
+        new RingGeometry(0.973, 1, 80).rotateX(-Math.PI / 2),
+        new MeshBasicMaterial({ color: "#fff0c4", transparent: true, depthWrite: false }),
+      );
+      this.root.add(this.warning);
+      reflect(this.sword);
       this.root.add(this.sword);
       for (const side of [-1, 1]) {
-        const plate = shoulder().mesh(paint());
+        const plate = shoulder().mesh(bronze);
         plate.scale.x = side;
         this.plates.push(plate);
         this.root.add(plate);
@@ -325,11 +412,31 @@ export class SpiritLook {
     const leap = s.move === "leap",
       sweep = s.move === "sweep",
       shot = s.move === "shot";
+    if (this.warning && this.sword) {
+      // A sweep reaches the whole circle. A leap only commits to a landing once airborne.
+      const landing = leap && strike;
+      this.warning.visible = !!(wind && sweep) || landing;
+      if (this.warning.visible) {
+        const ring = this.warning;
+        if (landing)
+          ring.position
+            .subVectors(s.aim, s.pos)
+            .applyAxisAngle(UP, -s.facing)
+            .divideScalar(this.root.scale.x);
+        else ring.position.set(0, 0, 0);
+        ring.position.y = 0.076 + (landing ? (CHAMBER.top - s.pos.y) / this.root.scale.x : 0);
+        ring.scale.setScalar((landing ? 4 : T.inside.guardian.reach) / this.root.scale.x);
+        ring.material.opacity = landing
+          ? 0.28 + (0.67 * s.clock) / T.inside.guardian.leap
+          : 0.2 + 0.66 * wind;
+      }
+      this.sword.material.emissiveIntensity = wind ** 2 * 1.03 + (strike ? 0.38 : 0);
+    }
     const sink = kneel
       ? 0.78
       : stagger
         ? 0.39
-        : rise * 0.64 + wind * (leap ? 0.59 : 0.31) + recover * 0.38 + (strike ? 0.21 : 0);
+        : rise * 0.64 + wind * (leap ? 0.68 : 0.36) + recover * 0.38 + (strike ? 0.21 : 0);
     const lean = kneel
       ? 0.83
       : stagger
@@ -337,7 +444,7 @@ export class SpiritLook {
         : rise * 0.78 + recover * 0.66 + (strike ? (sweep ? 0.16 : 0.53) : -wind * 0.36) + 0.11;
     const twist = stagger
       ? -0.52
-      : wind * (sweep ? 1.3 : 0.66) + (strike ? -0.59 : 0.14 * Math.sin(t));
+      : wind * (sweep ? 1.42 * s.turn : 0.66) + (strike ? -0.59 : 0.14 * Math.sin(t));
     const bdy = this.torso;
     bdy.position.y += (1.2 + 0.034 * Math.sin(t * 2) - sink - bdy.position.y) * k;
     bdy.rotation.x += (lean - bdy.rotation.x) * k;
@@ -345,17 +452,17 @@ export class SpiritLook {
     bdy.rotation.z += ((stagger ? 0.46 : 0.1 * Math.sin(t)) - bdy.rotation.z) * k;
     this.root.position.y -= 2 * rise ** 2;
     this.mask.rotation.x = 0.22 + 0.13 * Math.cos(t) + wind * 0.48 + (kneel ? 0.52 : 0);
-    this.mask.material.emissiveIntensity = wind * 0.29 + (strike ? 0.16 : 0);
+    this.mask.material.emissiveIntensity = wind ** 2 * 0.46 + (strike ? 0.16 : 0);
     this.shells.position.copy(bdy.position);
     this.shells.rotation.y = 0.35 * Math.cos(t) + 0.53 * twist;
-    this.shells.rotation.x = 0.17 * speed - 0.36 * sink;
+    this.shells.rotation.x = 0.26 * speed - 0.44 * sink + 0.044 * Math.cos(2 * t);
     for (const { side, arm, leg } of this.limbs) {
       const step = Math.sin(t * 3.1) * side * speed;
       a.set(side * 0.13, 0, 0).add(bdy.position);
       b.set(
-        side * (0.24 + 0.32 * sink),
+        side * ((big ? 0.41 : 0.29) + 0.36 * sink),
         0.069 + Math.max(0, step) * 0.22,
-        kneel ? -0.65 : step * 0.42 + side * (wind * 0.51 + 0.1),
+        kneel ? -0.65 : step * 0.42 + side * (wind * 0.58 + 0.17),
       );
       leg(a, b, pole.set(side * 0.45, 0, 1), k);
       a.set(side * 0.32, 0.8, 0)
@@ -364,14 +471,14 @@ export class SpiritLook {
       b.set(side * (0.89 + 0.14 * Math.sin(t)), 1.44 + side * 0.24 * Math.sin(t), 0.26);
       if (wind) {
         if (shot) b.set(side * 0.22, 2.4, 0.74);
-        else if (sweep) b.set(side * 1.09, 1.76, -0.38 * side);
+        else if (sweep) b.set(side * 1.26, 1.54, -0.62 * side * s.turn);
         else if (leap) b.set(side * 0.64, 0.61, -0.77);
-        else if (side > 0) b.set(0.73, 2.68, -0.26);
+        else if (side > 0) b.set(0.82, 2.84, -0.43);
         else b.set(-0.74, 1.35, 0.96);
       } else if (strike) {
         if (sweep) b.set(side * 1.3, 1.72, 0.05);
-        else if (leap && s.clock < 0.75) b.set(side * 0.46, 2.85, 0.13);
-        else if (side > 0 || shot) b.set(side * 0.28, 1.37, 1.46);
+        else if (leap && s.clock < T.inside.guardian.leap * 0.72) b.set(side * 0.46, 2.85, 0.13);
+        else if (side > 0 || shot) b.set(side * 0.28, 1.21, 1.52);
         else b.set(-1.07, 1.65, -0.45);
       } else if (stagger) b.set(side * 1.19, 1.04, -0.77);
       else if (kneel || recover || rise) b.set(side * 0.47, kneel ? 0.09 : 0.52, 0.78);
