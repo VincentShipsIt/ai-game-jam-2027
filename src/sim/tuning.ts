@@ -10,6 +10,8 @@ export const T = {
     /** The company loosens a plate up to this share. A person has to finish it. */
     aiLimit: 0.55,
     maxAiHooksPerPlate: 5,
+    /** Fighters braver than this do not plant the lance in the wind. */
+    brave: 0.93,
   },
   fighter: {
     run: 12,
@@ -119,6 +121,31 @@ export const T = {
     fallen: 15,
     rest: 9,
   },
+  /** The giant on stilts. Everything it does follows one breath. */
+  hushbill: {
+    /** It walks while it breathes out. */
+    stride: 15,
+    swing: 1,
+    settle: 0.35,
+    steps: 3,
+    /** How high it stands when empty, and how far each gulp of air lifts it. */
+    tall: 50,
+    lift: 6.5,
+    /** The reed whistles, then it gulps three times, then it is silent, then it stabs. */
+    whistle: 2.2,
+    gulps: 3,
+    gulp: 0.65,
+    between: 0.85,
+    hush: 1.1,
+    fall: 0.32,
+    stuck: 1.6,
+    /** The wind in front of its bill, and how far it reaches. Someone who runs makes 12. */
+    wind: 19,
+    far: 130,
+    gullet: { radius: 8, damage: 40 },
+    fallen: 15,
+    rest: 9,
+  },
   plate: {
     leg: 150,
     shoulder: 90,
@@ -128,6 +155,8 @@ export const T = {
     collar: 260,
     ring: 150,
     hub: 240,
+    shutter: 150,
+    reed: 240,
   },
   hit: {
     step: { radius: 11, damage: 55, ring: 24, ringDamage: 12 },
