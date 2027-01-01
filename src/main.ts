@@ -174,7 +174,7 @@ function react() {
         }
         break;
       case "strike":
-        view.strike();
+        if (e.who === me.id) view.strike(e.at, e.hit);
         sound.strike(e.hit);
         break;
       case "haul":

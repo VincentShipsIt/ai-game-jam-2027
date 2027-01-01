@@ -1,6 +1,6 @@
 import {
-  BackSide,
   BoxGeometry,
+  CanvasTexture,
   ConeGeometry,
   InstancedMesh,
   Mesh,
@@ -9,8 +9,8 @@ import {
   Object3D,
   PlaneGeometry,
   type Scene,
-  ShaderMaterial,
-  SphereGeometry,
+  type ShaderMaterial,
+  Vector4,
 } from "three";
 import { random } from "../sim/boxes";
 import { T } from "../sim/tuning";
@@ -18,48 +18,29 @@ import { mist, slab } from "./look/banks";
 import { paint, Sculpt, tau } from "./look/sculpt";
 import { reflect, tide } from "./look/tide";
 import { SKY } from "./shapes";
+import { breakLight, weather } from "./storm";
 
-const rand = random(11);
-
-export function sky() {
-  const mesh = new Mesh(
-    new SphereGeometry(1420, 44, 24),
-    new ShaderMaterial({
-      side: BackSide,
-      depthWrite: false,
-      vertexShader:
-        "varying vec3 d; void main(){ d=normalize(position); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }",
-      fragmentShader: `varying vec3 d;
-        float h(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5); }
-        float n(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+1.),f.x),f.y); }
-        void main(){
-          vec2 p=d.xz/(max(d.y,.0)+.28)*2.2;
-          p+=.13*n(p*4.)+.06*n(p*12.);
-          float c=n(p)*.42+n(p*2.3+4.)*.26+n(p*5.1)*.17+n(p*16.)*.1+n(p*32.)*.05;
-          vec3 base=mix(vec3(.27,.34,.42),vec3(.62,.68,.72),smoothstep(.35,.72,c));
-          float sun=pow(max(0.,dot(d,normalize(vec3(-.55,.42,-.72)))),7.);
-          base+=vec3(.95,.76,.44)*sun*.55*smoothstep(.3,.7,c);
-          vec3 fog=vec3(${SKY.r.toFixed(4)},${SKY.g.toFixed(4)},${SKY.b.toFixed(4)});
-          gl_FragColor=vec4(mix(fog,base*base,smoothstep(.0,.3,d.y)),1.);
-          #include <colorspace_fragment>
-        }`,
-    }),
-  );
-  mesh.frustumCulled = false;
-  reflect(mesh);
-  return mesh;
-}
-
+export { sky } from "./storm";
 /** Shallow water over dark rock, with ripples that catch the sky. */
-export function water(scene: Scene) {
+export function water(scene: Scene, detail = true) {
   const { material, pool } = tide(SKY);
-  const mesh = new Mesh(new PlaneGeometry(3600, 3600).rotateX(-Math.PI / 2), material);
+  Object.assign(material.uniforms, {
+    grain: { value: weather },
+    sun: { value: breakLight },
+    rocks: { value: null },
+    feet: { value: Array.from({ length: 4 }, () => new Vector4(0, 0, 0, 0)) },
+    hunter: { value: new Vector4(0, 0, 0, 0) },
+  });
+  const steps = detail ? 96 : 1;
+  const mesh = new Mesh(new PlaneGeometry(2, 2, steps, steps).rotateX(-Math.PI / 2), material);
+  mesh.frustumCulled = false;
   pool(mesh);
-  scene.add(mesh, mist(rand, false, material.uniforms.time));
+  scene.add(mesh, mist(random(11), false, material.uniforms.time));
   return material;
 }
 
-export function shore(scene: Scene) {
+export function shore(scene: Scene, sea?: ShaderMaterial) {
+  const rand = random(11);
   const slate = new MeshStandardMaterial({ color: "#3a464c", flatShading: true, roughness: 0.9 });
   const coast = new Sculpt();
   for (let i = 0; i < 40; i++) {
@@ -92,6 +73,24 @@ export function shore(scene: Scene) {
       5,
     );
   }
+  // Stagger the far headlands so their overlapping rims dissolve into the sea mist.
+  if (sea)
+    for (let i = 0; i < 26; i++) {
+      const x = (i % 2 ? -1 : 1) * (360 - (i % 13) * 26);
+      const z = -800 - rand() * 110 - (i % 13) * 11;
+      const h = 35 + rand() * 74;
+      coast.loft(
+        "#4c6076",
+        [
+          [-10, 92, 55, x, z],
+          [h * 0.68, 77, 49, x + 7, z],
+          [h * 0.91, 68, 43, x + 18, z],
+          [h, 49, 32, x + 24, z],
+          [h + 2, 0, 0, x + 22, z],
+        ],
+        11,
+      );
+    }
   const banks = coast.mesh(paint());
   const pos = banks.geometry.attributes.position,
     uv = banks.geometry.attributes.uv;
@@ -100,24 +99,43 @@ export function shore(scene: Scene) {
   banks.castShadow = false;
   reflect(banks);
   scene.add(banks);
+  // Paint the same footprints into a top-down foam mask. No extra scene render.
+  const brush = sea ? foamMask() : null;
+  if (brush && sea) sea.uniforms.rocks.value = new CanvasTexture(brush.canvas);
+  const wet = paint().clone();
+
+  wet.color.set("#667682");
+  wet.roughness = 0.66;
+  wet.roughnessMap = wet.map;
   for (let row = 0; row < 10; row++) {
     const stones = new Sculpt();
-    for (let i = 0; i < 31; i++) {
-      const x = (rand() - 0.5) * 380,
+    // Low reefs in the central channel break up the long run between the cliffs.
+    const extra = sea && row >= 2 && row <= 4 ? 47 : 0;
+    for (let i = 0; i < 31 + extra; i++) {
+      const x = (rand() - 0.5) * (i < 31 ? 380 : 100),
         z = -730 + row * 90 + rand() * 90;
-      for (let j = 0; j < 3; j++)
-        slab(
-          stones,
-          x + rand() * 6,
-          rand() * 0.22,
-          z + rand() * 6,
-          0.6 + rand() * 2.2,
-          0.6 + rand() * 1.7,
-          0.52,
-          rand,
-        );
+      for (let j = 0; j < (sea ? 3 : 2); j++) {
+        const sx = x + rand() * 6,
+          sz = z + rand() * 4,
+          w = 0.9 + rand() * 3.8,
+          d = 0.45 + rand() * 1.25;
+        slab(stones, sx, rand() * 0.13, sz, w, d, 0.38, rand);
+        if (!brush) continue;
+        brush.beginPath();
+        brush.ellipse(sx, sz, w, d, 0, 0, tau);
+        brush.fill();
+      }
     }
-    const rocks = stones.mesh(paint());
+    const rocks = stones.mesh(wet);
+    // Fracture the broad flat tops. The variation is below a boot sole, but keeps
+    // a whole shelf from flashing white when a glancing reflection crosses it.
+    const { position, uv } = rocks.geometry.attributes;
+    for (let i = 0; i < position.count; i++) {
+      const x = position.getX(i),
+        z = position.getZ(i);
+      position.setY(i, position.getY(i) + 0.056 * Math.sin(2.4 * x + z) * Math.cos(1.7 * z));
+      uv.setXY(i, x * 0.37 + z * 0.13, z * 0.62);
+    }
     rocks.castShadow = false;
     scene.add(rocks);
   }
@@ -145,4 +163,16 @@ export function shore(scene: Scene) {
     windows.setMatrixAt(i, o.matrix);
   }
   scene.add(houses, roofs, windows);
+}
+
+function foamMask() {
+  const mask = document.createElement("canvas");
+  mask.width = 1024;
+  mask.height = 2048;
+  const brush = mask.getContext("2d")!;
+  brush.setTransform(2, 0, 0, 2, 512, 1610);
+  brush.fillStyle = "#fff";
+  brush.shadowColor = "white";
+  brush.shadowBlur = 4;
+  return brush;
 }

@@ -1,0 +1,182 @@
+import {
+  DepthTexture,
+  HalfFloatType,
+  type PerspectiveCamera,
+  type Scene,
+  ShaderMaterial,
+  Vector2,
+  type WebGLRenderer,
+  WebGLRenderTarget,
+} from "three";
+import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";
+import type { Quality } from "./quality";
+
+const vertexShader = `varying vec2 st;
+void main(){ st=uv; gl_Position=vec4(position.xy,0.,1.); }`;
+
+const pictures = new WeakMap<WebGLRenderer, Picture>();
+
+/** One set of buffers shared by the shore, hall and every subsequent visit. */
+export function picture(renderer: WebGLRenderer, quality: Quality) {
+  let result = pictures.get(renderer);
+  if (!result) {
+    result = new Picture(renderer, quality);
+    pictures.set(renderer, result);
+  }
+  return result;
+}
+
+const grades = {
+  outside: { exposure: 0.87, warmth: 0.0, glow: 0.32 },
+  inside: { exposure: 1, warmth: 1, glow: 0.24 },
+};
+
+class Picture {
+  private readonly size = new Vector2();
+  private readonly frame = new WebGLRenderTarget(1, 1, {
+    type: HalfFloatType,
+    depthTexture: new DepthTexture(1, 1),
+  });
+  private readonly bright = new WebGLRenderTarget(1, 1, {
+    type: HalfFloatType,
+    depthBuffer: false,
+  });
+  private readonly soft = this.bright.clone();
+  private readonly pixel = new Vector2();
+  private readonly extract = new ShaderMaterial({
+    uniforms: { source: { value: this.frame.texture }, pixel: { value: this.pixel } },
+    vertexShader,
+    fragmentShader: `varying vec2 st; uniform sampler2D source; uniform vec2 pixel;
+    vec3 glint(vec2 offset){
+      vec3 c=texture2D(source,st+pixel*offset).rgb;
+      float gold=smoothstep(.22,.62,c.r-c.b);
+      float peak=max(c.r,max(c.g,c.b));
+      return min(c,vec3(6.))*smoothstep(1.05-.43*gold,1.8-.7*gold,peak);
+    }
+    void main(){
+      gl_FragColor=vec4(.25*(glint(vec2(1,1))+glint(vec2(-1,1))+glint(vec2(1,-1))+glint(vec2(-1,-1))),1.);
+    }`,
+  });
+  private readonly blur = new ShaderMaterial({
+    uniforms: { source: { value: this.bright.texture }, stepSize: { value: new Vector2() } },
+    vertexShader,
+    fragmentShader: `varying vec2 st; uniform sampler2D source; uniform vec2 stepSize;
+    void main(){
+      vec2 a=stepSize*1.38,b=stepSize*3.23;
+      gl_FragColor=texture2D(source,st)*.228
+        +(texture2D(source,st+a)+texture2D(source,st-a))*.316
+        +(texture2D(source,st+b)+texture2D(source,st-b))*.07;
+    }`,
+  });
+  private readonly finish = new ShaderMaterial({
+    uniforms: {
+      source: { value: this.frame.texture },
+      depth: { value: this.frame.depthTexture },
+      bloom: { value: this.bright.texture },
+      pixel: { value: this.pixel },
+      contact: { value: false },
+      exposure: { value: 1 },
+      warmth: { value: 0 },
+      glow: { value: 0 },
+    },
+    vertexShader,
+    toneMapped: false,
+    fragmentShader: `
+    #include <tonemapping_pars_fragment>
+    varying vec2 st;
+    uniform sampler2D source,depth,bloom;
+    uniform float exposure, warmth, glow;
+    uniform bool contact;
+    uniform vec2 pixel;
+    // Opposed samples cancel the slope of a flat surface. Reject unrelated silhouettes.
+    float crease(float z,vec2 offset){
+      float a=texture2D(depth,st+offset).r,b=texture2D(depth,st-offset).r;
+      vec2 delta=(z-vec2(a,b))/max(.0001,1.-z);
+      return smoothstep(.012,.14,delta.x+delta.y)*(1.-smoothstep(.2,.8,length(delta)));
+    }
+    void main(){
+      vec3 c=texture2D(source,st).rgb;
+      if(contact){
+        float z=texture2D(depth,st).r;
+        vec2 r=pixel*clamp((1.-z)*280.,1.5,6.);
+        c*=1.-.085*(crease(z,vec2(r.x,0))+crease(z,vec2(0,r.y))
+          +crease(z,r*.56)+crease(z,vec2(-r.x,r.y)*.56));
+      }
+      if(glow>0.) c+=texture2D(bloom,st).rgb*glow;
+      vec2 q=st-.5;
+      c*=exposure*(1.-.22*smoothstep(.08,.51,dot(q,q)));
+      c*=mix(vec3(.94,.99,1.065),vec3(1.04,1.,.98),warmth);
+      c=ACESFilmicToneMapping(c);
+      c+=mix(vec3(.003,.006,.011),vec3(.006,.004,.008),warmth)*(1.-c);
+      gl_FragColor=vec4(c,1.);
+      #include <colorspace_fragment>
+    }`,
+  });
+  private readonly quad = new FullScreenQuad();
+  private readonly supported: boolean;
+  private readonly samples: number;
+  constructor(
+    private readonly renderer: WebGLRenderer,
+    private readonly quality: Quality,
+  ) {
+    this.supported = renderer.extensions.has("EXT_color_buffer_float");
+    const gl = renderer.getContext() as WebGL2RenderingContext;
+    const counts =
+      this.supported && quality.smooth
+        ? (gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGBA16F, gl.SAMPLES) as Int32Array)
+        : [];
+    this.samples = counts.find((n) => n <= 4) ?? 0;
+  }
+
+  resize() {
+    const { x, y } = this.renderer.getDrawingBufferSize(this.size);
+    this.pixel.set(1 / x, 1 / y);
+    this.frame.setSize(x, y);
+    this.frame.samples = this.samples;
+    for (const target of [this.bright, this.soft])
+      target.setSize(Math.ceil(x / 4), Math.ceil(y / 4));
+  }
+
+  private pass(material: ShaderMaterial, target: WebGLRenderTarget | null) {
+    this.renderer.setRenderTarget(target);
+    this.quad.material = material;
+    this.quad.render(this.renderer);
+  }
+
+  render(scene: Scene, camera: PerspectiveCamera, mood: keyof typeof grades) {
+    const { renderer, quality } = this;
+    if (!this.supported || !quality.hdr || (quality.smooth && !this.samples))
+      return renderer.render(scene, camera);
+    if (this.size.x !== renderer.domElement.width || this.size.y !== renderer.domElement.height)
+      this.resize();
+    const reset = renderer.info.autoReset;
+    if (reset) renderer.info.reset();
+    renderer.info.autoReset = false;
+    try {
+      // All scene shaders (including their colorspace chunks) output linear light here.
+      // Only the last pass maps to the display. Direct draws keep the renderer defaults.
+      renderer.setRenderTarget(this.frame);
+      renderer.render(scene, camera);
+      const grade = grades[mood],
+        u = this.finish.uniforms;
+      u.contact.value = quality.contact;
+      u.warmth.value = grade.warmth;
+      u.exposure.value = grade.exposure;
+      u.glow.value = quality.bloom ? grade.glow : 0;
+      if (quality.bloom) {
+        this.pass(this.extract, this.bright);
+        const b = this.blur.uniforms;
+        b.source.value = this.bright.texture;
+        b.stepSize.value.set(1.45 / this.bright.width, 0);
+        this.pass(this.blur, this.soft);
+        b.source.value = this.soft.texture;
+        b.stepSize.value.set(0, 1.45 / this.bright.height);
+        this.pass(this.blur, this.bright);
+      }
+      this.pass(this.finish, null);
+    } finally {
+      renderer.setRenderTarget(null);
+      renderer.info.autoReset = reset;
+    }
+  }
+}
