@@ -340,7 +340,7 @@ export class HunterLook {
       ) {
         this.splash(
           delta.copy(end).applyQuaternion(h.quaternion).add(h.position),
-          this.airborne ? 5 : 3.85 * run,
+          this.airborne ? 5.4 : 4.5 * run,
         );
       }
 
@@ -351,8 +351,6 @@ export class HunterLook {
           .applyQuaternion(this.lance.quaternion)
           .add(this.lance.position);
       else if (side < 0) end.copy(this.lance.position);
-      else if (hit > 0.12)
-        end.set(0, 0.35, 0).applyQuaternion(this.lance.quaternion).add(this.lance.position);
       else if (wall) end.set(0.28, 0.808 + step * 0.18, 0.41);
       else if (down) end.set(0.46, -0.11, 0.78);
       else if (air) end.set(0.82, 0.354, 0.24);
@@ -362,6 +360,10 @@ export class HunterLook {
           0.04 + run * 0.2 + 0.12 * hit,
           0.137 + 0.326 * step * run - 0.32 * hit,
         );
+      if (!hook && side > 0 && hit > 0) {
+        delta.set(0, 0.35, 0).applyQuaternion(this.lance.quaternion).add(this.lance.position);
+        end.lerp(delta, Math.min(1, hit * 2.6));
+      }
       arm(start, end, bend.set(side * 0.8, -1, -0.63), this.lance.rotation.x);
       skirt.rotation.x = down
         ? 1.5

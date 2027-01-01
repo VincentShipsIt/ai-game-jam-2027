@@ -16,7 +16,7 @@ const wool = "#213552",
  * Clone the material so wet cloth never changes the paint on the cliffs or the giant. */
 export function oilskin() {
   const m = paint().clone();
-  m.roughness = 0.63;
+  m.roughness = 0.77;
   m.onBeforeCompile = (shader) => {
     const varying = "varying vec3 clothNormal;\n";
     shader.vertexShader =
@@ -32,7 +32,7 @@ export function oilskin() {
         `vec3 fold=normalize(clothNormal);
       float rim=1.-min(1.,abs(dot(fold,normalize(vViewPosition))));
       float sky=smoothstep(-.4,.75,fold.y);
-      outgoingLight+=vec3(.39,.5,.68)*pow(rim,4.)*(.23+.77*sky);
+      outgoingLight+=vec3(.39,.5,.68)*pow(rim,5.)*(.17+.54*sky);
       outgoingLight+=diffuseColor.rgb*.14;
       #include <opaque_fragment>`,
       );

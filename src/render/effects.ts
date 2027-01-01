@@ -64,7 +64,7 @@ export class Spray {
           q=position.xy;
           view.xy+=axis*q.y*extent+vec2(axis.y,-axis.x)*q.x*width;
           float life=min(1.,t*12./launch.y);
-          float clearance=smoothstep(.55+width*4.,1.8+width*10.,-view.z);
+          float clearance=smoothstep(.55+width*6.,1.8+width*16.,-view.z);
           opacity=clearance*(1.-smoothstep(.26,1.,life))*(1.-smoothstep(.55,1.42,t));
           seed=origin.x*7.+origin.z;
           light=.55+.65*max(0.,normalize(launch.xyz).y)-life*.3;
@@ -75,7 +75,7 @@ export class Spray {
           vec2 p=q*vec2(4.,2.)+seed;
           float fleck=texture2D(grain,p/256.).x*.65+texture2D(grain,p*3.2/256.).y*.35;
           float feather=1.-smoothstep(.03,1.,dot(q,q));
-          float a=opacity*feather*smoothstep(.18,.73,fleck);
+          float a=opacity*feather*smoothstep(.24,.76,fleck);
           gl_FragColor=vec4(mix(vec3(.29,.44,.64),vec3(1.48,1.5,1.51),fleck)*light,a);
           #include <colorspace_fragment>
         }`,

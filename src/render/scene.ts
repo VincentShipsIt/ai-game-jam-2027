@@ -48,6 +48,7 @@ export class View {
   readonly scene = new Scene();
   private readonly chase = new ChaseCamera();
   readonly camera = this.chase.lens;
+  private readonly rim = new DirectionalLight("#e3ebff", 2.45);
   private readonly sun = new DirectionalLight("#fff1df", 4.1);
   private readonly clouds = sky();
   private readonly rain = rain();
@@ -76,9 +77,8 @@ export class View {
     const s = this.scene;
     s.background = SKY;
     s.fog = new FogExp2("#8399b2", 0.00152);
-    const rim = new DirectionalLight("#e3ebff", 2.45);
-    rim.position.set(-1, 0.74, 0.24);
-    s.add(this.fill, rim, this.sun, this.sun.target);
+    this.rim.position.set(-1, 0.74, 0.24);
+    s.add(this.fill, this.rim, this.sun, this.sun.target);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
     const cam = this.sun.shadow.camera;
@@ -91,7 +91,7 @@ export class View {
     s.add(this.clouds, this.rain);
     this.rain.visible = false;
     this.sea = water(s, this.quality.hdr);
-    shore(s, this.sea);
+    shore(s, this.quality.hdr ? this.sea : undefined);
     this.town = new TownLook(s);
     const land = (at: Vector3, size: number) => this.kick(at, size);
     this.giant =
@@ -141,6 +141,7 @@ export class View {
   }
 
   private resize() {
+    this.rim.visible = this.quality.hdr;
     this.renderer.setPixelRatio(this.quality.pixelRatio);
     this.renderer.setSize(innerWidth, innerHeight, false);
     picture(this.renderer, this.quality).resize();
@@ -270,7 +271,7 @@ export class View {
     this.sun.target.position.copy(me.pos).lerp(world.giant.body, 0.35).setY(0);
     this.sun.position.copy(this.sun.target.position).addScaledVector(breakLight, 255);
     const calm = world.outcome === "calm";
-    this.fill.intensity = calm ? 2 : 1.24;
+    this.fill.intensity = calm ? 2 : this.quality.hdr ? 1.24 : 1.72;
     this.clouds.material.uniforms.time.value = time;
     this.clouds.material.uniforms.calm.value = calm ? 1 : 0;
     this.rain.visible = !calm && this.quality.bloom;

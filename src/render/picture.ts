@@ -114,18 +114,25 @@ class Picture {
   });
   private readonly quad = new FullScreenQuad();
   private readonly supported: boolean;
+  private readonly samples: number;
   constructor(
     private readonly renderer: WebGLRenderer,
     private readonly quality: Quality,
   ) {
     this.supported = renderer.extensions.has("EXT_color_buffer_float");
+    const gl = renderer.getContext() as WebGL2RenderingContext;
+    const counts =
+      this.supported && quality.smooth
+        ? (gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGBA16F, gl.SAMPLES) as Int32Array)
+        : [];
+    this.samples = counts.find((n) => n <= 4) ?? 0;
   }
 
   resize() {
     const { x, y } = this.renderer.getDrawingBufferSize(this.size);
     this.pixel.set(1 / x, 1 / y);
     this.frame.setSize(x, y);
-    this.frame.samples = this.quality.smooth ? 4 : 0;
+    this.frame.samples = this.samples;
     for (const target of [this.bright, this.soft])
       target.setSize(Math.ceil(x / 4), Math.ceil(y / 4));
   }
@@ -138,7 +145,8 @@ class Picture {
 
   render(scene: Scene, camera: PerspectiveCamera, mood: keyof typeof grades) {
     const { renderer, quality } = this;
-    if (!this.supported || !quality.hdr) return renderer.render(scene, camera);
+    if (!this.supported || !quality.hdr || (quality.smooth && !this.samples))
+      return renderer.render(scene, camera);
     if (this.size.x !== renderer.domElement.width || this.size.y !== renderer.domElement.height)
       this.resize();
     const reset = renderer.info.autoReset;

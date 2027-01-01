@@ -61,15 +61,15 @@ export function sky() {
           p+=field(p*.78).rg*.91+field(p*2.7).ba*.29;
           float cloud=dot(vec4(field(p).x,field(p*2.27).y,field(p*5.6).b,field(p*14.).a),vec4(.45,.28,.18,.09));
           float edge=field(p*27.).r-.5;
-          float gap=length((d-sun)*vec3(.87,1.36,1.))+.38*(cloud-.5)+.023*edge;
+          float gap=length((d-sun)*vec3(.87,1.36,1.))+.31*(cloud-.47)+.046*edge;
           float shine=exp(-max(.0,gap)*6.);
           float rim=smoothstep(.35,.8,cloud+.09*edge);
           vec3 base=mix(vec3(.016,.029,.048),vec3(.115,.155,.224),rim*rim);
           base+=vec3(.76,.81,.94)*shine*(.54+rim*1.35);
-          base+=vec3(3.2,3.05,2.85)*(1.-smoothstep(.015,.102,gap));
+          base+=vec3(2.65,2.44,2.28)*(1.-smoothstep(.002,.086,gap));
           // Hanging veils of silver rain fan out from the gap.
           float x=(d.x-sun.x+.23*(sun.y-d.y))/(.16+abs(sun.y-d.y));
-          float shafts=field(vec2(x*13.,time*.075)).x*.58+field(vec2(x*39.,time*.12)).y*.22+.2;
+          float shafts=smoothstep(.15,.55,-d.z)*(field(vec2(x*13.,time*.075)).x*.58+field(vec2(x*39.,time*.12)).y*.22+.2);
           base+=vec3(.36,.43,.53)*shafts*exp(-abs(x)*2.8)*smoothstep(0.,.21,sun.y-d.y);
           base+=calm*vec3(.11,.14,.16);
           gl_FragColor=vec4(mix(fog,base,smoothstep(.0,.32,d.y+.07*(cloud-.5))),1.);
