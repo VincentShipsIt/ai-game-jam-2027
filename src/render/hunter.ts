@@ -259,13 +259,13 @@ export class HunterLook {
     this.weapon.blade.visible = !hook;
     const angle = hook ? Math.atan2(Math.hypot(at.x, at.z), at.y - 1.23) : 0;
     if (hook) {
-      // Both gauntlets share the shaft. Pull it to the sternum on a haul.
+      // Haul past the right hip so the butt clears the coat as the elbows fold.
       this.lance.position.set(
-        -0.187,
+        -0.218 - haul * 0.044,
         0.437 + 0.13 * Math.cos(angle) - haul * 0.154,
-        0.416 + body.rotation.x * 0.37 - haul * 0.167,
+        0.396 + body.rotation.x * 0.37 - haul * 0.097,
       );
-      this.lance.rotation.set(angle, 0, 0.035);
+      this.lance.rotation.set(angle, 0, -0.205, "XYZ");
     } else {
       this.lance.position.set(
         -0.492 - hit * 0.167,
