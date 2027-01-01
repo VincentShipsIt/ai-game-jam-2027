@@ -1,9 +1,20 @@
+import { load, save } from "../town/save";
+import { type Mood, Music, type Style } from "./music";
+
+const STYLES: (Style | "off")[] = ["voices", "strings", "horns", "off"];
+const KEPT = "music";
+const LOUD = 0.24;
+
 /** All sound is made in code for now, so nothing has to be downloaded or licensed. */
 export class Sound {
   private ctx: AudioContext | null = null;
   private out!: GainNode;
   private wind!: GainNode;
   private noise!: AudioBuffer;
+  private music!: Music;
+  private musicOut!: GainNode;
+  /** What plays now. */
+  style: Style | "off" = STYLES.find((s) => s === load(KEPT)) ?? "voices";
   private heart?: ReturnType<typeof setInterval>;
   private cable!: { gain: GainNode; osc: OscillatorNode };
 
@@ -51,6 +62,27 @@ export class Sound {
     osc.connect(band).connect(cg).connect(this.out);
     osc.start();
     this.cable = { gain: cg, osc };
+    this.musicOut = ctx.createGain();
+    this.musicOut.gain.value = 0;
+    this.musicOut.connect(this.out);
+    this.music = new Music(ctx, this.musicOut, "voices");
+    this.tune();
+  }
+
+  /** What the music should follow. Call it with every picture. */
+  mood(now: Mood) {
+    if (this.ctx?.state === "running" && this.style !== "off") this.music.play(now);
+  }
+  /** Who plays: voices, strings, horns, or nobody. The choice is remembered. */
+  swap() {
+    this.style = STYLES[(STYLES.indexOf(this.style) + 1) % STYLES.length];
+    save(KEPT, this.style);
+    this.tune();
+  }
+  private tune() {
+    if (!this.ctx) return;
+    if (this.style !== "off") this.music.style = this.style;
+    this.musicOut.gain.setTargetAtTime(this.style === "off" ? 0 : LOUD, this.ctx.currentTime, 0.1);
   }
 
   private burst(freq: number, time: number, volume: number, type: BiquadFilterType = "lowpass") {
