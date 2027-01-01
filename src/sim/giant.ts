@@ -44,7 +44,6 @@ export type Mood =
   | "slam"
   | "sweep"
   | "bite"
-  | "crash"
   | "brace"
   | "roll"
   | "eat"
@@ -58,7 +57,7 @@ export type Mood =
   | "asleep";
 
 export type GiantEvent =
-  | { type: "impact"; kind: "step" | "knuckle" | "stomp" | "slam" | "coil"; at: Vector3 }
+  | { type: "impact"; kind: "step" | "knuckle" | "stomp" | "slam"; at: Vector3 }
   | { type: "roar" }
   | { type: "fall" }
   /** It put on new armour. */

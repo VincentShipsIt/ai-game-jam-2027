@@ -9,7 +9,7 @@ import { eye, World } from "../src/sim/world";
 const K = T.keelpicker;
 
 function hunt(seed = 1, size?: number) {
-  const world = new World(seed, 2, size);
+  const world = new World(seed, 1, size);
   return { world, me: world.join()!, giant: world.giant as Keelpicker };
 }
 function play(seed: number, seconds: number, jam = false) {

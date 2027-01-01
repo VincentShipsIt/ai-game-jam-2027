@@ -20,10 +20,8 @@ import {
 import type { Fighter } from "../sim/fighter";
 import { Giant, type Plate } from "../sim/giant";
 import { Keelpicker } from "../sim/keelpicker";
-import { Serpent } from "../sim/serpent";
 import { T } from "../sim/tuning";
 import { eye, type World } from "../sim/world";
-import { AqueductLook } from "./aqueduct";
 import { ChaseCamera } from "./camera";
 import { Echoes } from "./echoes";
 import { Debris, Spray } from "./effects";
@@ -50,7 +48,7 @@ export class View {
   private readonly chase = new ChaseCamera();
   readonly camera = this.chase.lens;
   private readonly sun = new DirectionalLight("#ffe9c4", 2.6);
-  private readonly giant: GiantLook | AqueductLook | PlainLook;
+  private readonly giant: GiantLook | PlainLook;
   private readonly hunters: HunterLook;
   private readonly cables: InstancedMesh;
   private readonly hookHead: Mesh;
@@ -99,9 +97,7 @@ export class View {
     this.giant =
       world.giant instanceof Giant
         ? new GiantLook(s, world.giant, land)
-        : world.giant instanceof Serpent
-          ? new AqueductLook(s, world.giant, land)
-          : new PlainLook(s, world.giant, land);
+        : new PlainLook(s, world.giant, land);
     this.hunters = new HunterLook(s, world);
     this.mouth.group.visible = false;
     this.portal.group.visible = false;

@@ -4,7 +4,6 @@ import type { Colossus } from "./colossus";
 import { Fighter, type Input, idle } from "./fighter";
 import { Giant, type Plate } from "./giant";
 import { Keelpicker } from "./keelpicker";
-import { Serpent } from "./serpent";
 import { NO_PERKS, type Perks } from "./town";
 import { T } from "./tuning";
 
@@ -84,14 +83,14 @@ export class World {
   portalOpen = false;
   private readonly side: number;
 
-  /** `map` picks the giant: 0 walks on two legs, 1 crawls on three coils, 2 wears a wheel. */
+  /** `map` picks the giant: 0 is Breakpalm, 1 is Keelpicker. */
   constructor(
     seed = 1,
     readonly map = 0,
     size: number = T.company.size,
   ) {
     this.side = seed % 2 ? 1 : -1;
-    this.giant = map === 2 ? new Keelpicker() : map === 1 ? new Serpent() : new Giant();
+    this.giant = map === 1 ? new Keelpicker() : new Giant();
     this.rand = random(seed);
     for (let i = 0; i < size; i++) {
       const f = new Fighter(i);
@@ -673,22 +672,15 @@ export class World {
       )
         continue;
       if (this.giant.ramp(box) && f.driver === "person" && f.dodge <= 0) {
-        const axis = this.giant.topOf(box);
-        c.setComponent(axis, box.half.getComponent(axis));
-        this.attach(f, box, c, { axis, sign: 1 });
+        c.y = box.half.y;
+        this.attach(f, box, c, { axis: 1, sign: 1 });
         return;
       }
       // Out through the nearest side.
-      let [axis] = this.giant.sidesOf(box);
-      let out = Number.POSITIVE_INFINITY;
-      for (const i of this.giant.sidesOf(box)) {
-        const gap = box.half.getComponent(i) + 0.6 - Math.abs(c.getComponent(i));
-        if (gap >= out) continue;
-        axis = i;
-        out = gap;
-      }
-      const at = c.getComponent(axis);
-      c.setComponent(axis, at + Math.sign(at || 1) * out);
+      const x = box.half.x + 0.6 - Math.abs(c.x);
+      const z = box.half.z + 0.6 - Math.abs(c.z);
+      if (x < z) c.x += Math.sign(c.x || 1) * x;
+      else c.z += Math.sign(c.z || 1) * z;
       box.toWorld(c, b);
       f.pos.x = b.x;
       f.pos.z = b.z;

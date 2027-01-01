@@ -123,7 +123,7 @@ test("the second hunt can be played from its start to the body", async ({ page }
   const skip = (seconds: number) =>
     page.evaluate((s) => (window as unknown as { hunt: Hunt }).hunt.skip(s), seconds);
   await page.goto("/?bot&map=1&seed=1");
-  await expect(page.locator("#goal")).toHaveText("Break both bands on one coil");
+  await expect(page.locator("#goal")).toHaveText("Tear two ringed plates off the wheel");
   await skip(20);
   await picture(page, info, "second giant");
   await skip(900);
