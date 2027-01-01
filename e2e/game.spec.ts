@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page, type TestInfo, test } from "@playwright/test";
 
 interface Hunt {
   world: {
@@ -8,7 +8,13 @@ interface Hunt {
   };
   me: { pos: { x: number; z: number }; state: string };
   controls: { yaw: number; pitch: number };
+  view: {
+    quality: { shadows: boolean };
+    renderer: { info: { render: { triangles: number } } };
+  };
   skip(seconds: number): void;
+  draw(ms: number): void;
+  hold(still: boolean): void;
 }
 const state = (page: Page) =>
   page.evaluate(() => {
@@ -16,11 +22,26 @@ const state = (page: Page) =>
     return { outcome: world.outcome, time: world.time, x: me.pos.x, z: me.pos.z, state: me.state };
   });
 
+/** The browser says this when the computer has no sound device. The game plays on in silence. */
+const NO_SPEAKERS =
+  "The AudioContext encountered an error from the audio device or the WebAudio renderer.";
+/** Without a graphics card a screenshot waits behind every queued frame, so hold the game still. */
+async function picture(page: Page, info: TestInfo, name: string) {
+  const hold = (still: boolean) =>
+    page.evaluate((s) => (window as unknown as { hunt: Hunt }).hunt.hold(s), still);
+  await hold(true);
+  await info.attach(name, { body: await page.screenshot(), contentType: "image/png" });
+  await hold(false);
+}
+
 let errors: string[] = [];
 test.beforeEach(({ page }) => {
   errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+  page.on(
+    "console",
+    (m) => m.type() === "error" && m.text() !== NO_SPEAKERS && errors.push(m.text()),
+  );
 });
 test.afterEach(() => expect(errors).toEqual([]));
 
@@ -42,7 +63,7 @@ test("a hunt can be played to the end in the browser", async ({ page }, info) =>
   for (const shot of ["charge", "hook", "fight"]) {
     await page.evaluate(() => (window as unknown as { hunt: Hunt }).hunt.skip(14));
     await page.waitForTimeout(400);
-    await info.attach(shot, { body: await page.screenshot(), contentType: "image/png" });
+    await picture(page, info, shot);
   }
   await page.evaluate(() => (window as unknown as { hunt: Hunt }).hunt.skip(600));
   expect((await state(page)).outcome).toBe("won");
@@ -66,6 +87,18 @@ test("the mouse hooks the plate under the crosshair", async ({ page }) => {
   await expect(page.locator("#cable")).toBeVisible();
   await page.mouse.up({ button: "right" });
   await expect.poll(async () => (await state(page)).state, { timeout: 40_000 }).not.toBe("tether");
+});
+
+test("the full picture draws without errors", async ({ page }) => {
+  await page.goto("/?bot&manual&seed=1&picture=full");
+  const drawn = await page.evaluate(() => {
+    const { skip, draw, view } = (window as unknown as { hunt: Hunt }).hunt;
+    skip(14);
+    draw(16);
+    return { shadows: view.quality.shadows, triangles: view.renderer.info.render.triangles };
+  });
+  expect(drawn.shadows).toBe(true);
+  expect(drawn.triangles).toBeGreaterThan(50_000);
 });
 
 test("a browser without 3D gets an explanation", async ({ page }) => {
