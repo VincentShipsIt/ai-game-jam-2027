@@ -108,7 +108,7 @@ export class InsideView {
     this.ripple = land.ripple;
     this.deep = land.deep;
     this.breathe = land.breathe;
-    this.salt = hall.salt && new SaltFloor(s, hall.salt);
+    this.salt = hall.salt && new SaltFloor(s, hall.salt, quality.shadows, this.deep.position.y);
     this.street = hall.street && new StreetLook(s, hall.street);
     this.buds = hall.buds.map((b) => flower(s, b));
     this.pulse = hollow ? null : heart(s);
@@ -227,7 +227,6 @@ export class InsideView {
       Math.max(0, Math.sin(time * 2.4)) ** 6 + 0.5 * Math.max(0, Math.sin(time * 2.4 - 0.9)) ** 8;
     this.heartLight.intensity = this.pulse ? (365 + beat * 395) * (1 - hall.cuts / 3) : 0;
     for (const d of this.deposits) d(dt, time);
-    this.salt?.draw(time);
     this.street?.draw(time, dt);
     if (hall instanceof Hollow) {
       this.deep.position.y = hall.tide;
@@ -271,6 +270,7 @@ export class InsideView {
     // Keep the entire sight line above each terrace the camera crosses.
     const eye = this.camera.position;
     const floor = hall.floorAt(me.pos.x, me.pos.z, me.pos.y);
+    this.salt?.draw(time, me, me.state === "air" && !Number.isFinite(floor));
     if (Number.isFinite(floor) || me.state === "zip") {
       const base = me.pos.y + 1.6;
       for (let i = 1; i <= 16; i++) {
