@@ -325,3 +325,52 @@ a:focus-visible {
 #leave p {
   margin: 0 0 10px;
 }
+#touch {
+  display: none;
+}
+.touched #touch {
+  display: block;
+}
+#view {
+  touch-action: none;
+}
+#touch button {
+  position: absolute;
+  width: 74px;
+  height: 74px;
+  padding: 0;
+  border: 2px solid #ffffff66;
+  border-radius: 50%;
+  background: #0b141c80;
+  color: var(--paper);
+  font-size: 14px;
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+#touch .hook {
+  right: 26px;
+  bottom: 104px;
+  width: 92px;
+  height: 92px;
+}
+#touch .dodge {
+  right: 130px;
+  bottom: 62px;
+}
+#touch .strike {
+  right: 138px;
+  bottom: 152px;
+}
+#touch .brace {
+  right: 44px;
+  bottom: 212px;
+}
+#touch .call {
+  right: 136px;
+  bottom: 242px;
+}
+.touched #call {
+  display: none;
+}

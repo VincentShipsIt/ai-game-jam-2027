@@ -1,7 +1,8 @@
 import type { Vector3 } from "three";
 import { type Input, idle } from "./sim/fighter";
+import { Touch } from "./touch";
 
-/** Keyboard, mouse and controller. Turns them into what the sim understands. */
+/** Keyboard, mouse, controller and touch. Turns them into what the sim understands. */
 export class Controls {
   yaw = Math.PI;
   pitch = -0.08;
@@ -12,8 +13,10 @@ export class Controls {
   private still = 9;
   private readonly keys = new Set<string>();
   private readonly buttons = new Set<number>();
+  private readonly touch: Touch;
 
   constructor(private readonly target: HTMLElement) {
+    this.touch = new Touch(target, (x, y) => this.active && this.turn(x, y));
     window.addEventListener("keydown", (e) => {
       if (e.code === "Space" && this.active) e.preventDefault();
       this.keys.add(e.code);
@@ -38,11 +41,13 @@ export class Controls {
   lock() {
     this.active = true;
     // When a browser refuses, the game still plays: the mouse then works until the window edge.
-    Promise.resolve(this.target.requestPointerLock()).catch(() => {});
+    // Phones have no mouse to capture at all.
+    Promise.resolve(this.target.requestPointerLock?.()).catch(() => {});
   }
   private clear() {
     this.keys.clear();
     this.buttons.clear();
+    this.touch.clear();
   }
   private turn(x: number, y: number) {
     if (x || y) this.still = 0;
@@ -86,6 +91,7 @@ export class Controls {
       input.brace ||= on(6);
       input.call ||= on(3);
     }
+    this.touch.read(input);
     this.look(input.look);
     return input;
   }

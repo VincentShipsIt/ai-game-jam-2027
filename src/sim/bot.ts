@@ -54,6 +54,16 @@ export function createBot(bait = false) {
     };
 
     if (g.chest.broken) {
+      if (
+        me.state === "climb" &&
+        !world.isWound(world.aimAt(from, face(g.chest.box.pos))?.point ?? from)
+      ) {
+        // The stone it stands on is in the way. Off the front, and hook the light from the air.
+        g.chest.outward(from, input.look);
+        input.y = 1;
+        input.dodge = !me.held.dodge;
+        return input;
+      }
       to.copy(g.chest.box.pos);
       if (to.distanceTo(from) < 62) throwAt(to);
       else {

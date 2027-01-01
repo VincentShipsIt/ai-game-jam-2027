@@ -87,6 +87,28 @@ Built on January 1, 2027, in plain shapes. One breath of about fifteen seconds i
 - _Changed: the shutters sit on the ribs, not at the tail._ At the tail they would be above the legs, out of reach of a cable, and far from the stab, so there would be no reason to let go.
 - _Changed: a shutter tears because the body rises, not because it closes._ A closing shutter moves a few metres, and a gulp lifts the giant by more than six. It also shows from far away what part of the breath it is.
 
+## Moving on the cable
+
+Asked for on January 1, 2027: hooking onto a giant should feel fast and agile. It is the same on all three giants, and under the buds inside them. The rules are in `src/sim/cable.ts` and `src/sim/world.ts`, the numbers in `T.swing`.
+
+One button does everything, and what the hook bites decides what it is for.
+
+| You hook           | Hold                                                                                                                  | Tap            |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------- | -------------- |
+| Stone, earth, wood | You swing. Steer with the keys, Space reels in hard. Hands off the keys, and the cable pulls you up to it             | Straight to it |
+| A green plate      | You tear it. Hands off the keys, and you brace in front of it. Steer sideways, and you swing around it while it tears | Straight to it |
+
+- **Holding always does what the crosshair shows.** Gold is a plate and tears, white is stone and swings. So tearing stays as it was, and a swing never starts by accident on a plate. _Not chosen: a second button for swinging. Two hooks to think about in full flight are one too many._
+- **The swing is real.** Gravity speeds you up, the cable never gets longer, and a shorter cable turns faster. Low over the water you skim instead of crashing.
+- **Let go and you keep your speed.** Hook again within 0.8 seconds and you get faster, the sooner the more. In fast flight the keys turn your path.
+- **Arriving fast turns into a run** along the stone, also up a wall. Over an upper edge you vault, over any other edge you fly off. Space kicks off and keeps the run. Shift stops you.
+- **The giant throws you.** The hook moves with the arm or the wheel it sits in, and jumping off adds up to 30 m/s of its speed.
+- Above 54 m/s the air slows you down, and 74 m/s is the limit.
+- A throw in the air also catches stone just beside the crosshair.
+- Blind Breakpalm does not hear anyone who flies.
+- `?bot=swing` circles the giant like this, to look at or to record.
+- With reduced motion switched on in the system, the picture does not widen with speed and hardly shakes.
+
 ## Rules of a hunt
 
 1. The giant walks toward the town. If it arrives, the hunt is lost.

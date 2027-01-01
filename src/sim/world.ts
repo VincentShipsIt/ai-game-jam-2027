@@ -1,5 +1,6 @@
 import { Vector3 } from "three";
 import { type Box, type Face, faceNormal, nearestFace, random, rayBox } from "./boxes";
+import { haste, link, ride, tame } from "./cable";
 import type { Colossus } from "./colossus";
 import { Fighter, type Input, idle } from "./fighter";
 import { PLAIN_RIG } from "./gear";
@@ -30,6 +31,7 @@ export type WorldEvent =
   | { type: "haul"; who: number; at: Vector3; caught: boolean }
   | { type: "strike"; who: number; at: Vector3; hit: boolean }
   | { type: "thrown"; who: number }
+  | { type: "flow"; who: number; part: Flow; speed: number }
   | { type: "roar" }
   | { type: "knees" }
   | { type: "call" }
@@ -42,6 +44,9 @@ export type WorldEvent =
   | { type: "onward"; who: number }
   | { type: "won" }
   | { type: "lost"; why: "town" | "company" };
+
+/** What a fast hunter just did. The sound and the picture follow it. */
+export type Flow = "launch" | "chain" | "release" | "run" | "vault" | "leap" | "land";
 
 export interface Aim {
   box: Box;
@@ -203,6 +208,24 @@ export class World {
       };
     }
     return helped ?? hit;
+  }
+
+  /** Stone just beside the crosshair, for a throw in full flight that would miss. */
+  grabAt(from: Vector3, dir: Vector3, range: number): Aim | null {
+    for (const wide of [0.5, 1])
+      for (let i = 0; i < 8; i++) {
+        const turned = (i / 8) * Math.PI * 2;
+        a.copy(dir).cross(UP).normalize();
+        b.copy(a).cross(dir);
+        const way = new Vector3()
+          .copy(dir)
+          .addScaledVector(a, Math.cos(turned) * wide * T.swing.assist)
+          .addScaledVector(b, Math.sin(turned) * wide * T.swing.assist)
+          .normalize();
+        const aim = this.aimAt(from, way, range, 0);
+        if (aim) return aim;
+      }
+    return null;
   }
 
   private firstPart(from: Vector3, dir: Vector3, range: number) {
@@ -447,6 +470,7 @@ export class World {
   private hurt(f: Fighter, damage: number, from: Vector3, push: number) {
     f.health -= damage;
     f.sinceHurt = 0;
+    f.loose = 99;
     f.release();
     f.on = null;
     this.events.push({ type: "hurt", who: f.id, damage });
@@ -524,6 +548,7 @@ export class World {
     f.dodgeWait = Math.max(0, f.dodgeWait - dt);
     f.strike = Math.max(0, f.strike - dt);
     f.transferWait = Math.max(0, f.transferWait - dt);
+    f.loose += dt;
     f.sinceHurt += dt;
     if (f.sinceHurt > F.regenDelay) f.health = Math.min(100, f.health + F.regen * dt);
 
@@ -538,11 +563,21 @@ export class World {
       f.hook.flight -= dt;
       if (f.hook.flight <= 0) this.hookLands(f);
     } else if (f.hook && !input.hook && f.state === "tether") {
-      f.state = f.hook.hanging ? "air" : "ground";
-      f.airTime = 0;
-      f.release();
+      if (f.hook.hanging) {
+        f.letGo();
+        this.flow(f, "release");
+      } else {
+        f.state = "ground";
+        f.release();
+      }
     }
-    if (press.strike && f.strike <= 0 && f.state !== "zip" && f.state !== "tether")
+    if (
+      press.strike &&
+      f.strike <= 0 &&
+      f.state !== "zip" &&
+      f.state !== "swing" &&
+      f.state !== "tether"
+    )
       this.hit(f, input);
 
     fwd.copy(input.look).setY(0).normalize();
@@ -557,6 +592,9 @@ export class World {
       case "zip":
         this.zip(f, press.dodge, dt);
         break;
+      case "swing":
+        this.swing(f, input, dt);
+        break;
       case "climb":
         this.climb(f, input, press.dodge, dt);
         break;
@@ -570,11 +608,15 @@ export class World {
 
   private throwHook(f: Fighter, input: Input) {
     const from = eye(f, a).clone();
-    const aim = this.aimAt(from, input.look, f.rig.range);
+    const aim =
+      this.aimAt(from, input.look, f.rig.range) ??
+      (f.state === "ground" ? null : this.grabAt(from, input.look, f.rig.range));
     if (!aim) {
       this.events.push({ type: "miss" });
       return;
     }
+    // Thrown again on the way: keep flying until the new one bites.
+    if (f.state === "zip") f.letGo();
     f.hook = {
       flight: aim.distance / T.hook.speed,
       box: aim.box,
@@ -595,6 +637,7 @@ export class World {
     }
     const at = h.box.toWorld(h.local, new Vector3());
     this.events.push({ type: "hook", at, plate: !!h.plate });
+    if (link(f)) this.flow(f, "chain");
     if (h.plate) {
       if (!f.held.hook) {
         // A quick tap on a plate is a pull toward it, like on stone.
@@ -603,7 +646,8 @@ export class World {
         return;
       }
       h.hanging = f.state !== "ground";
-      h.length = h.hanging ? Math.min(T.hook.hang, f.pos.distanceTo(at)) : f.pos.distanceTo(at);
+      h.length = f.pos.distanceTo(at);
+      f.airTime = 0;
       if (h.hanging && f.on) {
         faceNormal(f.on.face, f.on.box, n);
         f.pos.addScaledVector(n, 1.5);
@@ -612,9 +656,83 @@ export class World {
       f.on = null;
       f.state = "tether";
     } else {
+      if (f.held.hook) this.launch(f, at);
+      else f.state = "zip";
       f.on = null;
-      f.state = "zip";
     }
+  }
+
+  private flow(f: Fighter, part: Flow) {
+    this.events.push({ type: "flow", who: f.id, part, speed: f.vel.length() });
+  }
+
+  /** Off your feet and onto the cable, with the speed you have. */
+  private launch(f: Fighter, at: Vector3) {
+    const S = T.swing;
+    if (f.on) {
+      faceNormal(f.on.face, f.on.box, n);
+      f.vel.add(this.toss(f.on.box, f.on.local, c)).addScaledVector(n, 7);
+      f.pos.addScaledVector(n, 1.5);
+    }
+    if (f.state !== "air") {
+      f.vel.addScaledVector(b.copy(at).sub(f.pos).normalize(), S.launch);
+      f.vel.y += S.lift;
+      this.flow(f, "launch");
+    }
+    f.hook!.length = f.pos.distanceTo(at);
+    f.state = "swing";
+    f.airTime = 0;
+  }
+
+  /** Holding on to stone: a swing on a real arc around the hook. */
+  private swing(f: Fighter, input: Input, dt: number) {
+    const S = T.swing;
+    const h = f.hook;
+    if (!h) {
+      f.state = "air";
+      return;
+    }
+    // A new hook is on its way while the old one is gone: keep flying.
+    f.airTime += dt;
+    if (!input.hook) {
+      if (f.airTime < S.tap) {
+        f.state = "zip";
+        return;
+      }
+      f.letGo();
+      this.flow(f, "release");
+      return;
+    }
+    const at = h.box.toWorld(h.local, a);
+    h.box.velocityAt(h.local, dt, c);
+    const isSteering = Math.hypot(input.x, input.y) > 0.2;
+    b.set(0, 0, 0).addScaledVector(fwd, input.y).addScaledVector(right, input.x);
+    ride(f, at, c, b, input.dodge ? S.reel : isSteering ? S.take : S.idle, dt);
+    if (Math.hypot(f.vel.x, f.vel.z) > 2) f.facing = Math.atan2(f.vel.x, f.vel.z);
+    // Skim over the water instead of crashing into it.
+    if (f.pos.y < 0.4) {
+      f.pos.y = 0.4;
+      f.vel.y = Math.max(0, f.vel.y);
+    }
+    if (f.pos.distanceTo(at) < 2.2) {
+      this.arrive(f, at);
+      return;
+    }
+    const box = f.airTime > T.fighter.clear ? this.touching(f.pos, 0.9) : null;
+    if (box) this.attach(f, box, box.toLocal(f.pos, c), nearestFace(c, box.half));
+  }
+
+  /** At the hook itself: into the wound, or onto the stone it sits in. */
+  private arrive(f: Fighter, at: Vector3) {
+    const h = f.hook!;
+    if (this.outcome === "fighting" && this.giant.chest.broken && this.isWound(at)) {
+      f.pos.copy(at);
+      this.finish("won");
+      return;
+    }
+    const part = h.plate ? h.plate.part : h.box;
+    part.toLocal(at, c);
+    this.attach(f, part, c, nearestFace(c, part.half));
   }
 
   private hit(f: Fighter, input: Input) {
@@ -646,9 +764,11 @@ export class World {
       if (f.hook?.plate !== p) continue;
       f.release();
       if (f.state === "tether") {
-        f.state = "air";
+        f.letGo();
         f.airTime = 0;
-        f.vel.set(f.vel.x * 0.5, 8, f.vel.z * 0.5 + 9);
+        // In full swing you fly on. Braced against the armour, it throws you clear.
+        if (f.vel.length() > T.swing.flow) f.vel.y = Math.max(f.vel.y, 0) + 5;
+        else f.vel.set(f.vel.x * 0.5, 8, f.vel.z * 0.5 + 9);
       }
     }
     if (p === this.giant.chest) this.giant.setMood("open");
@@ -666,7 +786,9 @@ export class World {
     } else if (f.dodge <= 0) {
       a.multiplyScalar(input.brace ? F.quiet : f.strike > 0 ? F.run * 0.45 : F.run);
       b.copy(a).sub(f.vel).setY(0);
-      const max = F.accel * dt;
+      // Landed fast: slide out of it instead of stopping dead.
+      f.isSliding &&= !input.brace && Math.hypot(f.vel.x, f.vel.z) > F.run;
+      const max = (f.isSliding ? T.swing.slide : F.accel) * dt;
       if (b.length() > max) b.setLength(max);
       f.vel.add(b);
     }
@@ -738,9 +860,11 @@ export class World {
     f.vel
       .addScaledVector(fwd, input.y * F.airAccel * dt)
       .addScaledVector(right, input.x * F.airAccel * dt);
+    this.bank(f, input, dt);
     f.vel.y -= F.gravity * dt;
+    tame(f.vel, dt);
     f.pos.addScaledVector(f.vel, dt);
-    if (f.airTime > 0.3) {
+    if (f.airTime > F.clear) {
       const box = this.touching(f.pos, 0.9);
       if (box) {
         box.toLocal(f.pos, c);
@@ -757,7 +881,24 @@ export class World {
         this.events.push({ type: "hurt", who: f.id, damage: speed - F.fallSafe });
       }
       f.state = "ground";
+      f.links = 0;
+      // Knocked down is not landed.
+      f.isSliding = f.loose <= f.airTime + F.clear && Math.hypot(f.vel.x, f.vel.z) > F.run + 2;
+      if (f.isSliding) this.flow(f, "land");
     }
+  }
+
+  /** In fast flight the keys turn your path instead of only pushing at it. */
+  private bank(f: Fighter, input: Input, dt: number) {
+    const speed = Math.hypot(f.vel.x, f.vel.z);
+    if (speed < T.swing.flow || Math.hypot(input.x, input.y) < 0.2) return;
+    b.set(0, 0, 0).addScaledVector(fwd, input.y).addScaledVector(right, input.x);
+    const turned = Math.atan2(b.x, b.z) - Math.atan2(f.vel.x, f.vel.z);
+    const left = Math.atan2(Math.sin(turned), Math.cos(turned));
+    // Straight back is a brake, not a turn.
+    if (Math.abs(left) > 2.4) return;
+    const most = T.swing.turn * dt;
+    f.vel.applyAxisAngle(UP, Math.max(-most, Math.min(most, left)));
   }
 
   touching(p: Vector3, pad: number, skip?: Box): Box | null {
@@ -779,9 +920,48 @@ export class World {
     at.setComponent(face.axis, face.sign * box.half.getComponent(face.axis));
     f.on = { box, face: { axis: face.axis, sign: face.sign }, local: at };
     f.state = "climb";
-    f.vel.set(0, 0, 0);
+    this.carry(f);
     f.transferWait = 0.3;
     if (f.hook && f.hook.flight <= 0) f.release();
+  }
+
+  /** What the giant adds when you jump off it: its own speed there, up to a limit. */
+  private toss(box: Box, local: Vector3, out: Vector3) {
+    return box.velocityAt(local, T.step, out).clampLength(0, T.swing.toss);
+  }
+
+  /** Arriving fast turns into a run along the stone. What drove you into it helps you along it. */
+  private carry(f: Fighter) {
+    const S = T.swing;
+    const on = f.on!;
+    const input = this.inputs.get(f.id);
+    // Only your own speed counts. A hand that sweeps into you is no run.
+    if (f.vel.length() < S.flow || !input || input.brace) {
+      f.vel.set(0, 0, 0);
+      return;
+    }
+    f.vel.sub(on.box.velocityAt(on.local, T.step, b));
+    const face = faceNormal(on.face, on.box, new Vector3());
+    const into = Math.max(0, -f.vel.dot(face));
+    f.vel.addScaledVector(face, -f.vel.dot(face)).multiplyScalar(0.9);
+    this.along(input, face, b);
+    f.vel.addScaledVector(b, into * 0.5);
+    if (f.vel.length() > S.run) f.vel.setLength(S.run);
+    if (f.vel.length() > T.fighter.climbTop) this.flow(f, "run");
+  }
+
+  /** Where the keys point on a face. On a wall, forward means up. On top, it means where you look. */
+  private along(input: Input, face: Vector3, out: Vector3) {
+    if (face.y > 0.55) out.copy(fwd).multiplyScalar(input.y).addScaledVector(right, input.x);
+    else {
+      b2.copy(UP).addScaledVector(face, -UP.dot(face)).normalize();
+      across.copy(b2).cross(face).normalize();
+      if (across.dot(right) < 0) across.negate();
+      out.copy(b2).multiplyScalar(input.y).addScaledVector(across, input.x);
+    }
+    out.addScaledVector(face, -out.dot(face));
+    if (out.lengthSq() > 1) out.normalize();
+    return out;
   }
 
   private zip(f: Fighter, leap: boolean, dt: number) {
@@ -796,22 +976,15 @@ export class World {
     b.divideScalar(d || 1);
     f.facing = Math.atan2(b.x, b.z);
     if (leap) {
-      f.vel.copy(b).multiplyScalar(26).addScaledVector(UP, 9);
-      f.release();
-      f.state = "air";
+      f.vel.copy(b.multiplyScalar(Math.max(26, f.vel.length() * 0.85))).addScaledVector(UP, 9);
+      f.letGo();
       f.airTime = 0;
+      this.flow(f, "release");
       return;
     }
-    const speed = T.hook.zip;
+    const speed = haste(f.vel, b, dt);
     if (d < speed * dt + 1.5) {
-      if (this.outcome === "fighting" && this.giant.chest.broken && this.isWound(at)) {
-        f.pos.copy(at);
-        this.finish("won");
-        return;
-      }
-      const part = h.plate ? h.plate.part : h.box;
-      part.toLocal(at, c);
-      this.attach(f, part, c, nearestFace(c, part.half));
+      this.arrive(f, at);
       return;
     }
     f.vel.copy(b).multiplyScalar(speed);
@@ -840,19 +1013,23 @@ export class World {
     faceNormal(on.face, on.box, n);
     const flatTop = n.y > 0.55;
     if (leap) {
+      // Kicking off keeps your run, and a rising arm throws you.
       f.vel
-        .copy(n)
-        .multiplyScalar(flatTop ? 3 : F.leap)
+        .add(this.toss(on.box, on.local, b))
+        .addScaledVector(n, flatTop ? 3 : F.leap)
         .addScaledVector(UP, F.leap);
       f.vel.addScaledVector(fwd, input.y * F.leap).addScaledVector(right, input.x * F.leap);
       f.pos.addScaledVector(n, 1.2);
       f.on = null;
       f.state = "air";
       f.airTime = 0;
+      f.loose = 0;
+      this.flow(f, "leap");
       return;
     }
     const shaking = g.mood === "shake" && g.clock > T.giant.shakeWarn;
     if (input.brace && f.grip > 0) {
+      f.vel.set(0, 0, 0);
       if (shaking) f.grip = Math.max(0, f.grip - dt);
     } else {
       f.grip = Math.min(F.grip, f.grip + dt * 1.5);
@@ -860,18 +1037,8 @@ export class World {
         this.throwOff(f, 10);
         return;
       }
-      // On a wall, forward means up. On top, it means where you look.
-      if (flatTop) a.copy(fwd).multiplyScalar(input.y).addScaledVector(right, input.x);
-      else {
-        b.copy(UP).addScaledVector(n, -UP.dot(n)).normalize();
-        c.copy(b).cross(n).normalize();
-        if (c.dot(right) < 0) c.negate();
-        a.copy(b).multiplyScalar(input.y).addScaledVector(c, input.x);
-      }
-      a.addScaledVector(n, -a.dot(n));
-      if (a.lengthSq() > 0.01) {
-        if (a.lengthSq() > 1) a.normalize();
-        a.multiplyScalar((flatTop ? F.climbTop : F.climbWall) * dt);
+      if (this.pace(f, input, flatTop, dt).lengthSq() > 0.0001) {
+        a.copy(f.vel).multiplyScalar(dt);
         f.facing = flatTop ? Math.atan2(a.x, a.z) : Math.atan2(-n.x, -n.z);
         on.box.toWorld(on.local, b).add(a);
         on.box.toLocal(b, on.local);
@@ -880,7 +1047,9 @@ export class World {
           const h = on.box.half.getComponent(ax);
           const p = on.local.getComponent(ax);
           if (ax === on.face.axis || Math.abs(p) <= h) continue;
-          on.face = { axis: ax, sign: p > 0 ? 1 : -1 };
+          const next: Face = { axis: ax, sign: p > 0 ? 1 : -1 };
+          if (f.vel.length() > T.swing.vault && this.overEdge(f, next)) return;
+          on.face = next;
           on.local.setComponent(ax, on.face.sign * h);
           break;
         }
@@ -891,6 +1060,7 @@ export class World {
           const next = this.touching(b, 0.1, on.box);
           if (next) {
             next.toLocal(b, c);
+            f.vel.add(on.box.velocityAt(on.local, dt, b));
             this.attach(f, next, c, nearestFace(c, next.half));
           }
         }
@@ -903,6 +1073,40 @@ export class World {
       f.state = "ground";
     } else if (this.outcome === "fighting" && g.chest.broken && this.isWound(f.pos))
       this.finish("won");
+  }
+
+  /** Speed along the stone: a climb, or a run that wears off when you arrived faster than that. */
+  private pace(f: Fighter, input: Input, flatTop: boolean, dt: number) {
+    const S = T.swing;
+    const usual = flatTop ? T.fighter.climbTop : T.fighter.climbWall;
+    this.along(input, n, a);
+    const isDriven = a.lengthSq() > 0.01;
+    f.vel.addScaledVector(n, -f.vel.dot(n));
+    const speed = f.vel.length();
+    if (speed < usual + 0.5) return f.vel.copy(a).multiplyScalar(isDriven ? usual : 0);
+    if (isDriven) f.vel.addScaledVector(a, speed * 3.5 * dt);
+    const worn = (isDriven ? S.wear : S.stop) + Math.max(0, f.vel.y / speed) * S.climbing;
+    return f.vel.setLength(Math.max(0, speed - worn * dt));
+  }
+
+  /** A fast run meets an edge. Up over the top it vaults on, anywhere else it flies. */
+  private overEdge(f: Fighter, next: Face) {
+    const on = f.on!;
+    if (faceNormal(next, on.box, b).y > 0.55) {
+      const speed = f.vel.length();
+      f.vel.addScaledVector(n, -speed).addScaledVector(b, -f.vel.dot(b));
+      f.vel.setLength(speed * 0.9);
+      this.flow(f, "vault");
+      return false;
+    }
+    f.vel.add(this.toss(on.box, on.local, c)).addScaledVector(n, 5);
+    f.vel.y += 6;
+    on.box.toWorld(on.local, f.pos).addScaledVector(n, 1.2);
+    f.on = null;
+    f.letGo();
+    f.airTime = 0;
+    this.flow(f, "leap");
+    return true;
   }
 
   /** Holding a plate. The giant does the work; you decide how long to hold on. */
@@ -925,20 +1129,35 @@ export class World {
     let pulled: number;
     if (h.hanging) {
       pulled = c.length() * H.tearHanging;
-      f.vel.y -= T.fighter.gravity * dt;
-      f.vel.addScaledVector(right, input.x * 14 * dt);
-      // Feet against the armour: stay in front of the plate instead of swinging under the body.
-      h.plate.outward(f.pos, b);
-      b2.copy(at).addScaledVector(b, H.braceOut).addScaledVector(UP, -H.braceDown).sub(f.pos);
-      f.vel.addScaledVector(b2, H.braceForce * dt);
-      f.pos.addScaledVector(f.vel, dt);
-      b.copy(f.pos).sub(at);
-      const len = b.length();
-      if (len > h.length) {
-        b.divideScalar(len);
-        f.pos.copy(at).addScaledVector(b, h.length);
-        const out = f.vel.dot(b);
-        if (out > 0) f.vel.addScaledVector(b, -out);
+      const S = T.swing;
+      f.airTime += dt;
+      // Steer sideways and you swing around the plate. Hands off, and you brace in front of it.
+      const isFree =
+        Math.abs(input.x) > 0.3 ||
+        input.dodge ||
+        (f.airTime < 1.2 && b.copy(f.vel).sub(c).length() > S.flow);
+      if (isFree || h.length > H.hang + 0.5) {
+        const reel = input.dodge ? S.reel : Math.min(S.settle, 4 + (h.length - H.hang) * 6);
+        b.copy(right).multiplyScalar(input.x);
+        ride(f, at, c, b, isFree && !input.dodge ? 0 : reel, dt, !isFree);
+      } else {
+        h.length = Math.min(h.length, H.hang);
+        f.vel.y -= T.fighter.gravity * dt;
+        f.vel.addScaledVector(right, input.x * 14 * dt);
+        // Feet against the armour: stay in front of the plate instead of swinging under the body.
+        h.plate.outward(f.pos, b);
+        b2.copy(at).addScaledVector(b, H.braceOut).addScaledVector(UP, -H.braceDown).sub(f.pos);
+        f.vel.addScaledVector(b2, H.braceForce * dt);
+        f.pos.addScaledVector(f.vel, dt);
+        b.copy(f.pos).sub(at);
+        const len = b.length();
+        if (len > h.length) {
+          b.divideScalar(len);
+          f.pos.copy(at).addScaledVector(b, h.length);
+          const out = f.vel.dot(b);
+          if (out > 0) f.vel.addScaledVector(b, -out);
+        }
+        f.vel.multiplyScalar(1 - 1.8 * dt);
       }
       const box = this.touching(f.pos, 0.6);
       if (box) {
@@ -949,7 +1168,6 @@ export class World {
         const into = f.vel.dot(b);
         if (into < 0) f.vel.addScaledVector(b, -into * 1.3);
       }
-      f.vel.multiplyScalar(1 - 1.8 * dt);
       if (f.pos.y < 0) {
         f.pos.y = 0;
         h.hanging = false;
@@ -1105,5 +1323,6 @@ export class World {
 }
 
 const b2 = new Vector3();
+const across = new Vector3();
 const flat = (p: Vector3, q: Vector3) => Math.hypot(p.x - q.x, p.z - q.z);
 export const eye = (f: Fighter, out: Vector3) => out.copy(f.pos).setY(f.pos.y + 1.7);

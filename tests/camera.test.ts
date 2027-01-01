@@ -4,16 +4,17 @@ import { ChaseCamera, near, watchLook } from "../src/render/camera";
 import { createBot } from "../src/sim/bot";
 import { rayBox } from "../src/sim/boxes";
 import { createKeelpickerBot } from "../src/sim/keelpicker-bot";
+import { createSwingBot } from "../src/sim/swing-bot";
 import { World } from "../src/sim/world";
 
 /**
  * Plays a hunt and looks at every frame: can you see the hunter, and is the lens in the stone?
  * `aim` looks where the player aims, otherwise the camera looks by itself as in `?bot`.
  */
-function watch(map: number, bait: boolean, aim: boolean) {
-  const world = new World(1, map);
+function watch(map: number, bait: boolean, aim: boolean, seed: number, isSwinging = false) {
+  const world = new World(seed, map);
   const me = world.join()!;
-  const bot = map ? createKeelpickerBot() : createBot(bait);
+  const bot = isSwinging ? createSwingBot() : map ? createKeelpickerBot() : createBot(bait);
   const chase = new ChaseCamera();
   chase.lens.aspect = 16 / 9;
   const look = new Vector3(0, 0, -1);
@@ -23,7 +24,7 @@ function watch(map: number, bait: boolean, aim: boolean) {
   let frames = 0;
   let seen = 0;
   let inStone = 0;
-  while (world.outcome === "fighting" && frames < 60 * 90) {
+  while (world.outcome === "fighting" && frames < 60 * (isSwinging ? 45 : 90)) {
     const input = bot(world, me);
     if (aim) look.lerp(input.look, 0.125).normalize();
     else look.lerp(watchLook(world, me, goal.copy(look)), 0.04).normalize();
@@ -57,7 +58,19 @@ const hunts = [
 for (const [name, map, bait] of hunts)
   for (const aim of [false, true])
     test(`the hunter stays in view: ${name}, ${aim ? "where the player aims" : "the camera alone"}`, () => {
-      const view = watch(map, bait, aim);
+      // One hunt says little: where the hunter stands differs a lot from seed to seed.
+      const views = [1, 2, 3, 4].map((seed) => watch(map, bait, aim, seed));
+      const view = {
+        seen: views.reduce((sum, v) => sum + v.seen, 0) / views.length,
+        inStone: views.reduce((sum, v) => sum + v.inStone, 0) / views.length,
+      };
       expect(view.seen).toBeGreaterThan(aim ? 0.8 : 0.85);
       expect(view.inStone).toBeLessThan(0.01);
     }, 20_000);
+
+for (const [map, name] of ["Breakpalm", "Keelpicker", "Hushbill"].entries())
+  test(`the hunter stays in view while swinging around ${name}`, () => {
+    const view = watch(map, false, false, 1, true);
+    expect(view.seen).toBeGreaterThan(0.8);
+    expect(view.inStone).toBeLessThan(0.02);
+  }, 20_000);

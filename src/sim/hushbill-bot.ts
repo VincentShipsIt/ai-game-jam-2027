@@ -87,7 +87,10 @@ export function createHushbillBot() {
     if (g.reed.broken || g.low) {
       const goal = g.reed.box.pos;
       const far = stand(g.body.x, g.body.z + 74, goal);
-      if (far < 16 && (g.reed.broken || world.aimAt(from, input.look)?.plate === g.reed))
+      if (
+        far < (g.reed.broken ? 26 : 16) &&
+        (g.reed.broken || world.aimAt(from, input.look)?.plate === g.reed)
+      )
         throwAt(goal);
       return input;
     }

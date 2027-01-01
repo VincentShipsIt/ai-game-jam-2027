@@ -1,5 +1,6 @@
 import { Vector3 } from "three";
 import { Box, type Face, random, rayBox } from "./boxes";
+import { haste, ride } from "./cable";
 import { Fighter, type Input, idle } from "./fighter";
 import { Plate } from "./giant";
 import { LANDING, Salt } from "./salt";
@@ -498,7 +499,8 @@ export class Inside {
       this.pull(f, input, press.strike, dt);
       return;
     }
-    if (press.strike && f.strike <= 0 && f.state !== "zip") this.hit(f);
+    if (press.strike && f.strike <= 0 && f.state !== "zip" && f.state !== "swing") this.hit(f);
+    if (f.state === "swing" && this.swing(f, input, dt)) return;
     if (f.state === "zip") {
       this.zip(f, dt);
       return;
@@ -606,7 +608,9 @@ export class Inside {
     const at = h.box.toWorld(h.local, new Vector3());
     this.events.push({ type: "hook", who: f.id, at, plate: !!h.plate });
     if (h.box.name === "bud") {
-      f.state = "zip";
+      f.state = input.hook ? "swing" : "zip";
+      h.length = f.pos.distanceTo(at);
+      f.airTime = 0;
       return;
     }
     if (h.plate && !h.plate.broken && input.hook && f.state === "ground") {
@@ -632,6 +636,29 @@ export class Inside {
     f.release();
   }
 
+  /** Under a bud you swing as outside. False once it turned into something else. */
+  private swing(f: Fighter, input: Input, dt: number) {
+    const S = T.swing;
+    const h = f.hook;
+    f.airTime += dt;
+    if (!h || !input.hook) {
+      if (h && f.airTime < S.tap) f.state = "zip";
+      else f.letGo();
+      return false;
+    }
+    a.set(0, 0, 0).addScaledVector(fwd, input.y).addScaledVector(right, input.x);
+    const reel = input.dodge ? S.reel : a.lengthSq() > 0.04 ? S.take : S.idle;
+    ride(f, h.box.pos, b.set(0, 0, 0), a, reel, dt);
+    if (Math.hypot(f.vel.x, f.vel.z) > 2) f.facing = Math.atan2(f.vel.x, f.vel.z);
+    const floor = this.floorAt(f.pos.x, f.pos.z, f.pos.y + 1) + 0.4;
+    if (f.pos.y < floor) {
+      f.pos.y = floor;
+      f.vel.y = Math.max(0, f.vel.y);
+    }
+    if (f.pos.distanceTo(h.box.pos) < 3) f.state = "zip";
+    return f.state === "swing";
+  }
+
   private zip(f: Fighter, dt: number) {
     const h = f.hook;
     if (!h) {
@@ -642,7 +669,7 @@ export class Inside {
     const d = a.length();
     a.divideScalar(d || 1);
     f.facing = Math.atan2(a.x, a.z);
-    const speed = T.hook.zip;
+    const speed = haste(f.vel, a, dt);
     if (d < speed * dt + 2) {
       // The bud flings you on toward the next terrace.
       f.vel.set(a.x * 4, 8, -18);
