@@ -15,7 +15,7 @@ const rich = () => {
 };
 const best = () => {
   const gear = newGear();
-  for (const p of PART_IDS) gear.weapons[0].hook[p] = MAX_PART;
+  for (const p of PART_IDS) gear.belt[p] = MAX_PART;
   return rig(gear);
 };
 
@@ -35,7 +35,7 @@ test("a part needs a forge and goods, costs them once and stops at its last leve
     expect(had - t.goods.bronze).toBe(partPrice(i).bronze);
   }
   expect(improve(t, "barbs", 0)).toBe("Fully improved");
-  expect(t.gear.weapons[0].hook).toEqual({ barbs: 3, cable: 0, reel: 0 });
+  expect(t.gear.belt).toEqual({ barbs: 3, cable: 0, reel: 0 });
   t.goods.bronze = 0;
   expect(partRefusal(t, "reel")).toBe("Needs more bronze");
 });
@@ -46,17 +46,31 @@ test("gear survives the save, older saves get a plain hook and broken gear is re
   expect(readTown(JSON.stringify(t))).toEqual(t);
   const { gear: _, ...old } = t;
   expect(readTown(JSON.stringify(old))?.gear).toEqual(newGear());
-  const hook = { barbs: 0, cable: 0, reel: 0 };
-  for (const weapons of [
-    [],
-    [null, null],
-    [{ id: "toString", hook }, null],
-    [{ id: "hook-lance" }, null],
-    [{ id: "hook-lance", hook: { ...hook, reel: 99 } }, null],
-    [{ id: "hook-lance", hook: { ...hook, reel: 0.5 } }, null],
-    [{ id: "hook-lance", hook }],
+  const belt = { barbs: 0, cable: 0, reel: 0 };
+  const blades = { id: "blades" };
+  for (const gear of [
+    { belt, weapons: [] },
+    { belt, weapons: [null, null] },
+    { belt, weapons: [{ id: "toString" }, null] },
+    { weapons: [blades, null] },
+    { belt: { ...belt, reel: 99 }, weapons: [blades, null] },
+    { belt: { ...belt, reel: 0.5 }, weapons: [blades, null] },
+    { belt, weapons: [blades] },
+    { weapons: [{ id: "hook-lance" }, null] },
+    { weapons: [{ id: "hook-lance", hook: { ...belt, reel: 99 } }, null] },
   ])
-    expect(readTown(JSON.stringify({ ...t, gear: { weapons } }))).toBeNull();
+    expect(readTown(JSON.stringify({ ...t, gear }))).toBeNull();
+});
+
+test("hook levels paid for on the old lance move to the belt", () => {
+  const t = rich();
+  const hook = { barbs: 2, cable: 1, reel: 3 };
+  const old = { ...t, gear: { weapons: [{ id: "hook-lance", hook }, null] } };
+  const now = readTown(JSON.stringify(old));
+  expect(now?.gear).toEqual({ belt: hook, weapons: [{ id: "blades" }, null] });
+  expect(now?.goods).toEqual(t.goods);
+  // Read a second time nothing moves any more.
+  expect(readTown(JSON.stringify(now))).toEqual(now);
 });
 
 /** Holds a leg plate on a giant that stands still, and hauls once. */

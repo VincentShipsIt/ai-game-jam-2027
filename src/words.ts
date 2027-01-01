@@ -38,6 +38,14 @@ export function lineFor(land: number, isPhone: boolean, pick: number) {
   return (isPhone && line.thumbs) || line.text;
 }
 
+/** The same hint for thumbs: the names on the buttons instead of keys and mouse. */
+export const forThumbs = (hint: string) =>
+  hint
+    .replace(/[Ll]eft mouse/g, "Strike")
+    .replace(/[Rr]ight mouse/g, "Hook")
+    .replace(/\bSpace\b/g, "Leap")
+    .replace(/\bShift\b/g, "Hold on");
+
 /** Who walks toward you, in the first seconds of a hunt. In the order of `LANDS`. */
 export const INTROS = [
   "Blind, knuckle-walking, carrying Brinecut's salt works. Walk softly, or bait its hand with the horn.",

@@ -101,6 +101,17 @@ export class GiantLook {
   }
 }
 
+/** The plate on the back of a hand: a breastplate that lies flat. */
+function gauntlet(p: Plate, metal: ReturnType<typeof bronze>) {
+  const { x, y, z } = p.box.half;
+  const box = { half: new Vector3(x, z, y) };
+  const flat = armour({ ...p, kind: "chest", box } as Plate, metal);
+  const group = new Group();
+  flat.group.rotation.x = flat.wound.rotation.x = -Math.PI / 2;
+  group.add(flat.group);
+  return { ...flat, group };
+}
+
 /** Shared tearing, wound and falling motion for armour mounted on moving stone. */
 export class PlateLook {
   private readonly plates = new Map<Plate, ReturnType<typeof armour>>();
@@ -112,7 +123,7 @@ export class PlateLook {
   ) {}
   mount(body: Object3D, plates: Plate[], reflection: boolean) {
     for (const p of plates) {
-      const piece = armour(p, this.metal);
+      const piece = p.kind === "hand" ? gauntlet(p, this.metal) : armour(p, this.metal);
       piece.wound.position.copy(p.local);
       piece.wound.visible = false;
       body.add(piece.wound);

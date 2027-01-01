@@ -33,6 +33,7 @@ import { HushbillLook } from "./hushbill";
 import { KeelShore } from "./keel";
 import { KeelpickerLook } from "./keelpicker";
 import { Breakers } from "./look/breakers";
+import { clash } from "./look/clash";
 import { Firelight } from "./look/firelight";
 import { mouth } from "./look/hollow";
 import { portal } from "./look/portal";
@@ -87,6 +88,8 @@ export class View {
   /** The portal stands there, dark, while it still needs goods. */
   isWaiting = false;
   private readonly echoes = new Echoes(this.scene);
+  private readonly sparks = clash(this.scene);
+  private readonly scraps = new Debris(120, "#d39a45", 26);
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -160,7 +163,7 @@ export class View {
       world.fighters.length + 1,
     );
     this.cables.frustumCulled = false;
-    s.add(this.cables, this.spray.mesh, this.stones.mesh, this.impacts.mesh);
+    s.add(this.cables, this.spray.mesh, this.stones.mesh, this.scraps.mesh, this.impacts.mesh);
     for (let i = 0; i < 8; i++) {
       const ring = new Mesh(
         new RingGeometry(0.93, 1, 72).rotateX(-Math.PI / 2),
@@ -217,9 +220,23 @@ export class View {
     this.stones.burst(at, caught ? 16 : 4, caught ? 13 : 7, caught ? 0.7 : 0.35, 2);
     if (caught) this.chase.bump(0.55);
   }
-  strike(at: Vector3, hit: boolean) {
+  strike(at: Vector3, hit: boolean, heavy = false) {
     this.hunters.strike();
-    if (hit) this.stones.burst(at, 21, 7, 0.13, 0.19);
+    if (!hit) return;
+    this.sparks.strike(at, heavy);
+    this.scraps.burst(at, heavy ? 22 : 7, heavy ? 15 : 8, heavy ? 0.2 : 0.11, 0.5);
+    this.chase.bump(heavy ? 0.55 : 0.2, 0.9);
+  }
+  /** Cut in full flight. */
+  pass(at: Vector3, speed: number) {
+    this.sparks.strike(at, true);
+    this.scraps.burst(at, 30, 10 + speed * 0.25, 0.24, 1);
+    this.chase.bump(0.5, 1);
+  }
+  /** Pieces fly off when a plate cracks, and bigger ones when it comes loose. */
+  crack(plate: Plate, stage: number) {
+    this.scraps.burst(plate.box.pos, 24 * stage, 15, 0.35 + 0.35 * stage, 3);
+    this.chase.bump(0.35 * stage, 1.2);
   }
   flow(part: Flow, speed: number) {
     this.hunters.flow(part, speed);
@@ -314,6 +331,8 @@ export class View {
     this.breakers.draw(world.time, this.quality.bloom, dt);
     this.runoff?.draw(dt, world.time, this.quality.bloom);
     this.stones.update(dt, this.camera.position);
+    this.scraps.update(dt, this.camera.position);
+    this.sparks.update(dt);
     this.impacts.update(dt, this.camera.position);
     this.chase.follow(world, me, look, dt);
     if (world.outcome === "won") this.watchFall(world);

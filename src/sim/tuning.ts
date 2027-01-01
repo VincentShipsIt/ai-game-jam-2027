@@ -123,6 +123,16 @@ export const T = {
     catchTear: 15,
     catchStrain: 0.1,
   },
+  /** Breakpalm strikes at whoever sticks to it. Seconds. */
+  slap: {
+    /** It puts up with you this long. */
+    patience: 2.5,
+    /** The hand is over you and still follows. Then it has made up its mind, and comes down. */
+    follow: 1,
+    aim: 1.35,
+    down: 0.2,
+    back: 1.1,
+  },
   giant: {
     hip: 58,
     stance: 14,
@@ -135,7 +145,7 @@ export const T = {
     handLift: 12,
     handAhead: 21,
     stepsBetweenAttacks: 2,
-    kneel: 17,
+    kneel: 12,
     rest: 9,
     shakeWarn: 1.3,
     shake: 3.2,
@@ -227,10 +237,22 @@ export const T = {
     },
     wheel: { from: 130, away: 190, far: 260, hits: 30 },
   },
+  /** Cutting the giant with what you hold. */
+  cut: {
+    /** Share that the plate over the wound lets through while the giant stands. */
+    standing: 0.4,
+    /** Holding on with both legs while it shakes: each blow costs this much grip, in seconds. */
+    grip: 0.18,
+    /** Its own pull on a cable and the company tear this much more of armour made for blades. */
+    heave: 2.6,
+    /** A plate is cracked from the first share on, and loose from the second. */
+    stages: [0.34, 0.67],
+  },
   plate: {
-    leg: 150,
-    shoulder: 90,
-    chest: 260,
+    leg: 520,
+    shoulder: 300,
+    chest: 1100,
+    hand: 300,
     guardian: 90,
     coil: 150,
     collar: 260,
@@ -248,6 +270,8 @@ export const T = {
     /** The bill of the giant that breathes. */
     stab: { radius: 15, damage: 70, ring: 40, ringDamage: 24 },
     sweep: { radius: 13, damage: 45 },
+    /** Its hand on its own body, where you stick. It tears its own armour there. */
+    slap: { radius: 13, damage: 34, tear: 190 },
     ringSpeed: 30,
   },
   call: { time: 8, cooldown: 24 },

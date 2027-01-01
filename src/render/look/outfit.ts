@@ -342,64 +342,73 @@ export function extremity(foot: boolean, material: Material) {
   return s.mesh(material);
 }
 
-export function hookLance(material: Material) {
+/** One hooked blade from the shipyard, along +y from the fist. Plain on purpose: its look comes later. */
+export function hookBlade(material: Material) {
   const s = new Sculpt();
-  s.loft(
-    boot,
-    [
-      [-0.57, 0, 0],
-      [-0.56, 0.026, 0.026],
-      [0.96, 0.025, 0.025],
-      [1.1, 0.034, 0.034],
-    ],
-    8,
-  );
-  for (const y of [-0.55, -0.19, 0.23, 0.83, 1.04]) {
-    s.loft(
-      brass,
-      [
-        [y - 0.03, 0.029, 0.029],
-        [y - 0.02, 0.041, 0.041],
-        [y + 0.017, 0.04, 0.04],
-        [y + 0.025, 0.028, 0.028],
-      ],
-      9,
-    );
-  }
-  s.loft("#41746b", [
-    [0.86, 0.043, 0.043],
-    [1.025, 0.046, 0.046],
+  s.loft(boot, [
+    [-0.17, 0, 0],
+    [-0.16, 0.032, 0.036],
+    [0.14, 0.03, 0.034],
   ]);
-  const tip = new Sculpt();
-  tip.loft(
+  for (const y of [-0.15, 0.14])
+    s.loft(brass, [
+      [y - 0.025, 0.03, 0.035],
+      [y - 0.015, 0.052, 0.06],
+      [y + 0.02, 0.05, 0.058],
+      [y + 0.03, 0.03, 0.035],
+    ]);
+  s.loft(
     "#c9d4df",
     [
-      [1.08, 0.021, 0.081],
-      [1.3, 0.032, 0.091],
-      [1.9, 0, 0],
+      [0.15, 0.02, 0.075],
+      [0.5, 0.03, 0.12],
+      [0.85, 0.028, 0.13, 0, 0.03],
+      [1.1, 0.02, 0.09, 0, 0.11],
+      [1.24, 0.008, 0.03, 0, 0.26],
+      [1.27, 0, 0, 0, 0.34],
     ],
     4,
   );
-  tip.sweep(
-    "#b2bac2",
+  return s.mesh(material);
+}
+/** How far the edge reaches from the fist. */
+export const BLADE = 1.2;
+
+/** The winch on the belt: a cable drum on its side, between two bronze cheeks. */
+export function winch(material: Material) {
+  const s = new Sculpt();
+  const disc = (y: number, r: number, h: number, color: string) =>
+    s.loft(
+      color,
+      [
+        [y - h, 0, 0],
+        [y - h, r, r],
+        [y + h, r, r],
+        [y + h, 0, 0],
+      ],
+      12,
+    );
+  disc(-0.085, 0.15, 0.016, brass);
+  disc(0.085, 0.15, 0.016, brass);
+  disc(0, 0.105, 0.075, "#1b2433");
+  disc(0.115, 0.045, 0.025, iron);
+  const mesh = s.mesh(material);
+  mesh.rotation.z = Math.PI / 2;
+  const belt = new Group();
+  const strap = new Sculpt();
+  strap.loft(
+    boot,
     [
-      [0.002, 1.35, 0.044, 0.047],
-      [0, 1.295, 0.131, 0.033],
-      [0, 1.25, 0.17, 0.021],
-      [0, 1.166, 0.184, 0],
+      [-0.035, 0.232, 0.172],
+      [-0.035, 0.244, 0.184],
+      [0.035, 0.244, 0.184],
+      [0.035, 0.232, 0.172],
     ],
-    5,
+    12,
   );
-  s.sweep(iron, [
-    [0, 0.15, 0, 0.014],
-    [0, 0.29, 0.19, 0.014],
-    [0, 0.39, 0.244, 0.014],
-    [0, 0.51, 0.26, 0.014],
-    [0, 0.64, 0.217, 0.014],
-    [0, 0.74, 0.134, 0.014],
-    [0, 0.82, 0, 0.014],
-  ]);
-  return { shaft: s.mesh(material), blade: tip.mesh(material) };
+  belt.add(mesh, strap.mesh(material));
+  mesh.position.set(-0.29, 0, 0.02);
+  return { belt, drum: mesh };
 }
 
 export function lantern(material: Material, map: Texture) {

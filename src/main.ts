@@ -1,5 +1,5 @@
 import { type Camera, Vector3 } from "three";
-import { breathGuide, farewell, friendGuide, hearing, keelGuide } from "./guide";
+import { bladeGuide, breathGuide, farewell, friendGuide, hearing, keelGuide } from "./guide";
 import { Controls } from "./input";
 import { Sound } from "./render/audio";
 import { bestLook, watchLook } from "./render/camera";
@@ -9,6 +9,7 @@ import { createBot } from "./sim/bot";
 import type { Colossus } from "./sim/colossus";
 import { type Fighter, type Input, idle } from "./sim/fighter";
 import { rig } from "./sim/gear";
+import { Giant } from "./sim/giant";
 import { type Haul, Hollow } from "./sim/hollow";
 import { createHollowBot } from "./sim/hollow-bot";
 import { Hushbill } from "./sim/hushbill";
@@ -21,11 +22,12 @@ import { isDone, LANDS } from "./sim/round";
 import { createSwingBot } from "./sim/swing-bot";
 import { DYES, type Ending, perks } from "./sim/town";
 import { T } from "./sim/tuning";
+import { CUTTERS } from "./sim/weapons";
 import { eye, World } from "./sim/world";
 import { canGive, DONE, goodsText, needText, WAY } from "./town/goods";
 import { openTown } from "./town/store";
 import { choices, hollowStep, insideStep, type Mark, type Step, shoreStep } from "./way";
-import { INTRO_TIME, INTROS, lineFor } from "./words";
+import { forThumbs, INTRO_TIME, INTROS, lineFor } from "./words";
 
 const $ = <E extends HTMLElement>(id: string) => document.getElementById(id) as E;
 /** Only the online version is built with the address of its website. The ZIP has no outside links. */
@@ -100,6 +102,9 @@ let crept = 0;
 /** Swings done so far. */
 let swung = 0;
 let wasSwinging = false;
+/** Blows that hit, and plates cut in flight. The hints about them go away once you know how. */
+let blows = 0;
+let passes = 0;
 let ended = false;
 /** Seconds left to watch the giant go down before you are inside it. */
 let falling = 0;
@@ -140,6 +145,7 @@ function visitTown(now: number) {
   if (!watching) {
     world.supply(perks(state));
     outside.rig = me.rig = rig(state.gear);
+    outside.cutter = me.cutter = CUTTERS[state.gear.weapons[0].id];
     const { phase } = state.round;
     world.portalOpen = phase === "portal" && !isFilling;
     view.isWaiting = phase === "gather" || isFilling;
@@ -239,8 +245,25 @@ function react() {
         }
         break;
       case "strike":
-        if (e.who === me.id) view.strike(e.at, e.hit);
-        sound.strike(e.hit);
+        if (e.who !== me.id) break;
+        view.strike(e.at, e.hit, e.heavy);
+        sound.strike(e.hit, e.heavy);
+        if (e.hit) freeze = e.heavy ? 0.085 : 0.025;
+        if (e.hit) blows++;
+        break;
+      case "pass":
+        if (e.who !== me.id) break;
+        view.pass(e.at, e.speed);
+        sound.strike(true, true);
+        freeze = 0.06;
+        passes++;
+        break;
+      case "crack":
+        view.crack(e.plate, e.stage);
+        sound.crack(e.stage);
+        break;
+      case "slap":
+        sound.impact(view.kick(e.at, 48));
         break;
       case "haul":
         if (e.who !== me.id) break;
@@ -291,7 +314,7 @@ function react() {
               ? "Be beside it when it whistles. A shutter only tears while it breathes in."
               : world.map === 1
                 ? "Hook the wheel each time it digs its claws in. Lead its rolls out to sea."
-                : "Break the plates on one leg first. It cannot walk on its knees."
+                : "Cut both plates off one leg first. It cannot walk on its knees."
             : "Nobody is left to take your place. Dodge through the rings on the ground.",
         );
         break;
@@ -675,7 +698,14 @@ function cable(torn: number, tearing: string, useless = "") {
   $("cable-text").textContent =
     me.strain > 0.72
       ? "Too tight: move toward it or let go"
-      : useless || (now ? "Now! Left mouse" : me.taut > 0 ? tearing : "Haul with left mouse");
+      : useless ||
+        (now
+          ? "Now! Left mouse"
+          : world.giant.isDirect && !hall
+            ? "Left mouse: fly in"
+            : me.taut > 0
+              ? tearing
+              : "Haul with left mouse");
   $("cable").className = now ? "now" : "";
   scale("tear", torn);
   scale("strain", me.strain);
@@ -774,41 +804,70 @@ function hud() {
     $("hint").textContent = swing || words.hint;
     return;
   }
-  $("goal").textContent =
-    g.mood === "shake" && me.state === "climb"
+  if (!(g instanceof Giant)) return;
+  const isNear = plateBar(g);
+  const loose = g.plates.find((p) => p.kind === "leg" && !p.broken && p.tear > p.toughness * 0.67);
+  $("goal").textContent = g.chest.broken
+    ? "The chest is open. Hook into the light"
+    : g.mood === "shake" && me.onGiant
       ? "It is shaking you off!"
-      : g.chest.broken
-        ? "The chest is open. Hook into the light"
-        : g.low
-          ? "It is down! Climb and hook the chest plate"
-          : g.plates.some((p) => p.kind === "shoulder" && p.broken)
-            ? "One arm is weak. Draw that hand down with the horn and it falls"
-            : g.crippled > 0 || g.chest.tear > 30
-              ? "Tear off the chest plate, or break the other leg"
-              : "Break both plates on one leg";
-  let hint = "";
-  if (me.state === "down") hint = "Another fighter takes your place";
-  else if (g.mood === "shake" && me.state === "climb") hint = "Hold Shift to hang on";
-  else if (me.state === "ground" && lostSight(g)) hint = "It is behind you. Turn around";
-  else if (me.state === "climb" && g.low) hint = "Look at the chest plate, then hold right mouse";
-  else if (learned === 0) {
-    const d = Math.hypot(me.pos.x - g.body.x, me.pos.z - g.body.z);
-    hint = aim?.plate
-      ? "Hold right mouse to hook the plate"
-      : d > 62 && me.state === "ground"
-        ? "Run with the company. W to move"
-        : me.state === "ground"
-          ? "Aim at a green plate"
-          : "";
-    if (me.state === "tether") learned = 1;
-  } else if (learned === 1)
-    hint =
-      me.state === "tether"
-        ? "Keep holding. Left mouse to haul, best just as its leg pulls away"
-        : "Dodge through the white rings with Space";
+      : g.low
+        ? "It is down! Cut the chest plate"
+        : g.crippled > 0
+          ? "Cut off the chest plate, or break the other leg"
+          : loose
+            ? "That plate is loose. Cut it off!"
+            : "Cut both plates off one leg";
+  // Always something to fly to.
+  const target = g.chest.broken
+    ? null
+    : g.low || g.crippled > 0
+      ? g.chest
+      : g.plates
+          .filter((p) => p.kind === "leg" && !p.broken)
+          .sort(
+            (p, q) =>
+              q.tear - p.tear || p.box.pos.distanceTo(me.pos) - q.box.pos.distanceTo(me.pos),
+          )[0];
+  if (target && !isNear) point([{ at: target.box.pos, label: "Plate" }], view.camera);
+  let hint = bladeGuide(g, me, isNear, blows < 12 ? 0 : 3);
+  if (!hint && me.state === "ground") {
+    if (lostSight(g)) hint = "It is behind you. Turn around";
+    else if (blows < 12)
+      hint = aim?.plate
+        ? "Hold right mouse to hook the plate"
+        : me.pos.distanceTo(g.body) > 95
+          ? "Run with the company. W to move"
+          : "Aim at a green plate";
+  }
+  if (!hint && passes < 3 && blows > 3 && !me.onGiant && me.state !== "ground")
+    hint = "Hold left mouse in flight: you cut every plate you pass";
   const pace = Math.hypot(me.vel.x, me.vel.z);
   if (me.state === "ground" && pace > 2 && pace < T.fighter.quiet + 1) crept++;
-  $("hint").textContent = swing || hearing(g, me, learned < 2 || crept > 90) || hint;
+  const words = hint || swing || (me.state === "ground" ? hearing(g, me, crept > 90) : "");
+  $("hint").textContent = document.body.classList.contains("touched") ? forThumbs(words) : words;
+}
+
+/** How far the plate in reach is, or the one you cut last. True when a blow would meet one. */
+function plateBar(g: Giant) {
+  const near = world.plateNear(me, controls.look(from));
+  const last = me.cut && world.time - me.cut.time < 2 ? me.cut.plate : null;
+  const plate = near ?? last;
+  if (!plate || plate.broken || (me.state === "tether" && !near)) return !!near;
+  const torn = plate.tear / plate.toughness;
+  $("cable").hidden = false;
+  $("cable").className = "";
+  $("cable-text").textContent =
+    plate === g.chest && !g.gives
+      ? "It gives more when the giant is down"
+      : torn > 0.67
+        ? "Loose"
+        : torn > 0.34
+          ? "Cracked"
+          : "Armour";
+  scale("tear", torn);
+  scale("strain", me.state === "tether" ? me.strain : 0);
+  return !!near;
 }
 
 const isHanging = () => me.state === "swing" || (me.state === "tether" && !!me.hook?.hanging);

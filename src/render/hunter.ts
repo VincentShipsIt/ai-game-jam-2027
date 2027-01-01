@@ -10,7 +10,6 @@ import {
   Object3D,
   Points,
   PointsMaterial,
-  Quaternion,
   type Scene,
   Vector3,
 } from "three";
@@ -23,24 +22,25 @@ import { Cable } from "./cable";
 import { dyeCloth } from "./look/dye";
 import { Loads } from "./look/loads";
 import {
+  BLADE,
   coat,
   extremity,
   ghost,
   head,
-  hookLance,
+  hookBlade,
   lantern,
   limb,
   noOutline,
   oilskin,
   tail,
+  winch,
 } from "./look/outfit";
 import { Sculpt } from "./look/sculpt";
+import { Slash } from "./look/slash";
 import { reflect } from "./look/tide";
 import { glow, UP } from "./shapes";
 
 const o = new Object3D();
-const target = new Object3D(),
-  inverse = new Quaternion();
 const toward = new Vector3(),
   right = new Vector3();
 const at = new Vector3(),
@@ -130,14 +130,22 @@ function reach(parent: Group, material: Material, leg: boolean) {
 
 /** The player's hunter and the company around them. */
 export class HunterLook {
-  /** The cable leaves the ferrule at local y = 1.1. */
-  readonly lance = new Group();
   private readonly coats: InstancedMesh;
   private readonly lanterns: Points;
   private readonly hero = new Group();
   private readonly torso = new Group();
   private readonly material = oilskin();
-  private readonly weapon = hookLance(this.material);
+  private readonly belt = winch(this.material);
+  /** One blade in each hand: left, right. `at` and `to` are where the pose wants it. */
+  private readonly tools = [-1, 1].map(() => ({
+    group: new Group(),
+    at: new Vector3(0, 0.1, 0.2),
+    to: new Vector3(0, -0.4, -0.9),
+    slash: null as Slash | null,
+  }));
+  /** The blow you see: which one of the chain, and where in it. */
+  private blow = { swing: 0, age: 9, lands: 0.07, time: 0.24, isHeavy: false };
+  private lastStrike = 0;
   private readonly hair = head(this.material);
   private readonly lamp = lantern(this.material, glow());
   private readonly sides = [-1, 1].map((side) => ({
@@ -198,9 +206,15 @@ export class HunterLook {
     this.lanterns.frustumCulled = false;
     this.hair.position.y = 0.6;
     this.torso.add(coat(this.material), this.hair, this.lamp);
-    this.lance.add(this.weapon.shaft, this.weapon.blade);
+    this.belt.belt.position.y = 0.02;
+    this.torso.add(this.belt.belt);
+    for (const tool of this.tools) {
+      tool.group.add(hookBlade(this.material));
+      tool.slash = new Slash(scene);
+      this.hero.add(tool.group);
+    }
     for (const { skirt } of this.sides) this.hero.add(skirt);
-    this.hero.add(this.lance, this.torso);
+    this.hero.add(this.torso);
     reflect(this.coats);
     reflect(this.lanterns);
     reflect(this.hero);
@@ -219,12 +233,32 @@ export class HunterLook {
     dyeCloth(this.hero, color);
   }
 
+  /** The point of the blade in the right hand. */
+  tip(out: Vector3) {
+    return this.tools[1].group.localToWorld(out.set(0, BLADE, 0));
+  }
+
   lampPosition(out: Vector3) {
     this.lamp.localToWorld(out.set(0, -0.208, 0));
   }
 
   strike() {
     this.swing = 1;
+  }
+  /** The rules started a blow. Inside a giant they only count the seconds, so count along here. */
+  private follow(me: Fighter, dt: number) {
+    const { blow } = this;
+    blow.age += dt;
+    const isNew = me.strike > this.lastStrike + 0.01;
+    this.lastStrike = me.strike;
+    if (!isNew) return;
+    const { chain } = me.cutter;
+    const isCounted = me.landsIn > 0;
+    blow.time = me.strike + dt;
+    blow.isHeavy = isCounted ? !!chain[me.chain % chain.length].heavy : me.strike > 0.45;
+    blow.lands = isCounted ? me.landsIn + dt : 0.04;
+    blow.swing = isCounted ? me.chain % chain.length : blow.isHeavy ? 3 : blow.swing === 0 ? 1 : 0;
+    blow.age = dt;
   }
 
   flow(part: Flow, speed: number) {
@@ -269,9 +303,91 @@ export class HunterLook {
     edge.value += (bright - edge.value) * (1 - Math.exp(-6 * dt));
     this.hero.updateMatrixWorld();
     this.outline.follow(this.hero.visible);
-    this.cable.draw(me, this.lance, dt, time, reduced);
+    this.cable.draw(me, this.belt.drum, dt, time, reduced);
+    this.belt.drum.rotation.x += me.reel * dt * 0.6;
+    const isCutting =
+      this.blow.age > this.blow.lands * 0.6 && this.blow.age < this.blow.lands + 0.13;
+    for (const [i, { group, slash }] of this.tools.entries()) {
+      const mine = this.blow.swing > 1 || this.blow.swing === 1 - i;
+      const shine = (isCutting && mine ? 1 : 0) + (me.isOut ? 0.55 * edge.value : 0);
+      slash?.draw(
+        group.localToWorld(at.set(0, BLADE, 0.2)),
+        group.localToWorld(end.set(0, BLADE * 0.45, 0)),
+        shine,
+        dt,
+      );
+    }
     this.lamp.getWorldPosition(at);
     this.cable.trail(at, reduced ? 0 : edge.value, dt);
+  }
+
+  /** Where the hands and the blades go. Everything is seen from the hunter: +z is ahead, +x the right. */
+  private pose(
+    me: Fighter,
+    p: {
+      flying: boolean;
+      riding: boolean;
+      hanging: boolean;
+      wall: boolean;
+      down: boolean;
+      tuck: number;
+      run: number;
+      wave: number;
+      time: number;
+    },
+  ) {
+    const { blow } = this;
+    const isStriking = blow.age < blow.time;
+    for (const [i, tool] of this.tools.entries()) {
+      const side = i ? 1 : -1;
+      const { at: hand, to } = tool;
+      let quick = 0.3;
+      if (p.down) {
+        normal.set(side * 0.46, -0.11, 0.78);
+        bend.set(side * 0.3, 0, 1);
+      } else if (me.isOut) {
+        // Spread like wings, edges first.
+        normal.set(side * 0.72, 0.42, 0.24);
+        bend.set(side * 0.86, 0.1, 0.5);
+      } else if (p.flying || p.hanging) {
+        normal.set(side * 0.62, 0.3 - 0.3 * p.tuck, -0.08 + 0.3 * p.tuck);
+        bend.set(side * 0.5, -0.25, -0.85);
+      } else if (p.wall) {
+        // One blade holds on in the stone, the other is free.
+        normal.set(side * 0.34, side < 0 ? 0.84 : 0.34, 0.4);
+        bend.set(side * 0.12, side < 0 ? 0.55 : 0.2, 0.85);
+      } else {
+        normal.set(side * 0.42, 0.06 + 0.06 * p.run, 0.1 + 0.3 * p.wave * -side * p.run);
+        bend.set(side * 0.3, -0.35 + 0.1 * p.run, -0.9);
+      }
+      // Wind-up, cut and follow-through. The right hand begins, then the left, then both.
+      const mine = blow.swing > 1 || blow.swing === 1 - i;
+      if (isStriking && mine) {
+        const back = Math.min(1, blow.age / blow.lands);
+        const cut = Math.min(1, Math.max(0, (blow.age - blow.lands * 0.65) / 0.1));
+        const over = Math.max(0, (blow.age - blow.lands - 0.14) / (blow.time - blow.lands - 0.14));
+        if (blow.isHeavy) {
+          start.set(side * 0.24, 1.02, -0.06).lerp(end.set(side * 0.13, -0.08, 0.6), cut);
+          toward.set(side * 0.1, 0.7, -0.75).lerp(end.set(0, -0.55, 0.85), cut);
+        } else if (blow.swing === 2) {
+          start.set(side * -0.1, 0.45, 0.5).lerp(end.set(side * 0.66, 0.4, 0.2), cut);
+          toward.set(side * -0.9, 0.1, 0.5).lerp(end.set(side * 0.95, 0.1, 0.1), cut);
+        } else {
+          start.set(side * 0.58, 0.78, -0.08).lerp(end.set(side * -0.22, 0.08, 0.55), cut);
+          toward.set(side * 0.55, 0.8, -0.4).lerp(end.set(side * -0.9, -0.25, 0.45), cut);
+          // Halfway the blade points straight ahead.
+          toward.z += 1.1 * Math.sin(Math.PI * cut);
+        }
+        const hold = back * (1 - over * over);
+        normal.lerp(start, hold);
+        bend.lerp(toward, hold);
+        quick = 0.85;
+      }
+      hand.lerp(normal, quick);
+      to.lerp(bend, quick);
+      if (to.lengthSq() < 0.01) to.set(0, 0, 1);
+      tool.group.quaternion.setFromUnitVectors(UP, delta.copy(to).normalize());
+    }
   }
 
   private drawHero(
@@ -282,6 +398,7 @@ export class HunterLook {
     onBell: boolean,
     reduced: boolean,
   ) {
+    this.follow(me, dt);
     const h = this.hero,
       hook = me.hook;
     const hanging = me.state === "tether" && !!hook?.hanging;
@@ -294,7 +411,6 @@ export class HunterLook {
     const k = 1 - Math.exp(-19 * dt);
     const speed = me.vel.length();
     const cast = hook && hook.flight > 0;
-    const returning = !hook && air && this.cable.returning;
     const riding = me.state === "swing" || zip || (hanging && speed > T.swing.flow);
     const flying = air || riding;
     const rush = Math.min(1, speed / T.swing.fast);
@@ -326,8 +442,7 @@ export class HunterLook {
     const haul = hook ? pull : 0,
       hit = hook ? 0 : pull;
     if (hook) hook.box.toWorld(hook.local, at);
-    else if (returning) at.copy(this.cable.anchor);
-    if (hook || returning) at.sub(me.pos).y -= 1.3;
+    if (hook) at.sub(me.pos).y -= 1.3;
     let yaw = me.facing;
     if (wall) yaw = Math.atan2(-normal.x, -normal.z);
     else if (flying && Math.hypot(me.vel.x, me.vel.z) > 2) yaw = Math.atan2(me.vel.x, me.vel.z);
@@ -408,49 +523,7 @@ export class HunterLook {
       0.32 + 0.1 * Math.sin(time * 5),
     );
     this.lamp.position.set(hanging ? 0.292 : 0.242, 0.081, hanging ? -0.266 : -0.213);
-    this.weapon.blade.visible = !hook && !returning;
-    const reaching = riding || cast;
-    if ((hook && reaching) || returning) {
-      // The pole follows the moving anchor in the hunter's banked frame. Keep
-      // the butt outside the shoulder, even on a throw across the chest.
-      toward.copy(at).normalize().applyQuaternion(inverse.copy(h.quaternion).invert());
-      target.position.set(-0.41, 0.54, 0.31).addScaledVector(toward, cast ? 0.44 : 0.39);
-      target.position.x = Math.min(-0.26, target.position.x);
-      target.quaternion.setFromUnitVectors(UP, toward);
-    } else if (hook) {
-      const angle = Math.atan2(Math.hypot(at.x, at.z), at.y);
-      target.position.set(
-        -0.218 - haul * 0.044,
-        0.437 + 0.13 * Math.cos(angle) - haul * 0.154,
-        0.397 + body.rotation.x * 0.37 - haul * 0.16 + load * 0.07,
-      );
-      target.rotation.set(angle, 0, -0.205, "XYZ");
-    } else {
-      target.position.set(
-        -0.492 + hit * 0.29 - (air ? 0.18 * (1 - tuck) : 0),
-        down ? 0.03 : wall ? 0.49 : air ? 0.39 : 0.119 + wave * run * 0.106 + hit * 0.39,
-        down ? 0.47 : wall ? 0.283 : 0.246 + 0.076 * wave * run + 0.36 * hit,
-      );
-      target.rotation.set(
-        down
-          ? 1.51
-          : wall
-            ? 0.18
-            : air
-              ? 1.22 + tuck * 0.36
-              : 1.79 + 0.076 * run * wave + 0.31 * hit,
-        -0.75 + hit * 1.67 + tuck * 0.72,
-        0.045,
-        "YXZ",
-      );
-    }
-    if (flying || cast) {
-      start.set(-0.239, 0.485, 0).applyQuaternion(body.quaternion);
-      target.position.sub(start).clampLength(0, 0.62).add(start);
-    }
-    const grip = 1 - Math.exp(-(hook || returning ? 36 : 20) * dt);
-    this.lance.position.lerp(target.position, grip);
-    this.lance.quaternion.slerp(target.quaternion, grip);
+    this.pose(me, { flying, riding, hanging, wall: !!wall, down, tuck, run, wave, time });
 
     for (const { side, leg, arm, skirt, foot, hand } of this.sides) {
       const step = wave * side;
@@ -512,31 +585,12 @@ export class HunterLook {
       }
 
       start.set(side * 0.239, 0.485, 0).applyQuaternion(body.quaternion);
-      if (hook && !reaching)
-        end
-          .set(0, side > 0 ? 0.205 : -0.104, 0)
-          .applyQuaternion(this.lance.quaternion)
-          .add(this.lance.position);
-      else if (side < 0) end.copy(this.lance.position);
-      else if (reaching) end.set(0.74, 0.25 + bank * 0.16, -0.14);
-      else if (vault) end.set(0.39, 0.3 - 0.58 * vault, 0.6);
-      else if (sliding) end.set(0.62, -0.22, -0.08);
-      else if (wall) end.set(0.28, 0.808 + step * 0.18, 0.41);
-      else if (down) end.set(0.46, -0.11, 0.78);
-      else if (air) end.set(0.82 - 0.53 * tuck, 0.48 - 0.52 * tuck, 0.24 + 0.21 * tuck);
-      else
-        end.set(
-          0.35 + hit * 0.365,
-          0.04 + run * 0.2 + 0.12 * hit,
-          0.137 + 0.326 * step * run - 0.32 * hit,
-        );
-      if (!hook && side > 0 && hit > 0) {
-        delta.set(0, 0.35, 0).applyQuaternion(this.lance.quaternion).add(this.lance.position);
-        end.lerp(delta, Math.min(1, hit * 2.6));
-      }
-      if (side > 0 && (air || reaching || sliding)) end.sub(start).clampLength(0, 0.625).add(start);
-      hand.lerp(end, side < 0 || planted || hit ? 1 : k);
-      arm(start, hand, bend.set(side * 0.8, -1, -0.63), this.lance.rotation.x);
+      const tool = this.tools[side < 0 ? 0 : 1];
+      end.copy(tool.at);
+      delta.copy(end).sub(start).clampLength(0, 0.625).add(start);
+      hand.copy(delta);
+      tool.group.position.copy(hand);
+      arm(start, hand, bend.set(side * 0.8, -1, -0.63), 0);
       const hem = down
         ? 1.5
         : wall

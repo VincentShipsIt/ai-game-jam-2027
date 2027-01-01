@@ -148,9 +148,15 @@ export class Sound {
   hurt() {
     this.tone(140, 50, 0.3, 0.5, "square");
   }
-  strike(hit: boolean) {
-    this.burst(hit ? 2400 : 1300, 0.14, hit ? 0.35 : 0.12, "bandpass");
-    if (hit) this.tone(620, 380, 0.2, 0.14, "triangle");
+  strike(hit: boolean, heavy = false) {
+    this.burst(hit ? 2400 : 1300, heavy ? 0.24 : 0.14, hit ? 0.35 : 0.12, "bandpass");
+    if (hit) this.tone(heavy ? 430 : 620, heavy ? 150 : 380, heavy ? 0.45 : 0.2, 0.14, "triangle");
+    if (hit && heavy) this.tone(120, 46, 0.3, 0.4);
+  }
+  /** Bronze gives way: first a crack, then a groan. */
+  crack(stage: number) {
+    this.burst(3600, 0.3, 0.45, "highpass");
+    this.tone(stage > 1 ? 210 : 540, stage > 1 ? 90 : 260, 0.6, 0.3, "sawtooth");
   }
   roar() {
     this.tone(58, 92, 1.3, 0.7, "sawtooth");

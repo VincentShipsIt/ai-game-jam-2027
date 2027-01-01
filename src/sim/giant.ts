@@ -8,6 +8,7 @@ export type PlateKind =
   | "leg"
   | "shoulder"
   | "chest"
+  | "hand"
   | "guardian"
   | "coil"
   | "collar"
@@ -37,7 +38,8 @@ export class Plate {
   outward(from: Vector3, out: Vector3) {
     if (this.kind === "leg" || this.kind === "coil" || this.kind === "collar")
       out.copy(from).sub(this.box.pos);
-    else if (this.kind === "chest") out.set(0, 0, 1).applyQuaternion(this.part.quat);
+    else if (this.kind === "chest" || this.kind === "hand")
+      out.set(0, 0, 1).applyQuaternion(this.part.quat);
     else out.set(this.side ? 1 : -1, 0, 0).applyQuaternion(this.part.quat);
     return out.setY(0).normalize();
   }
@@ -52,6 +54,7 @@ export type Mood =
   | "stomp"
   | "slam"
   | "sweep"
+  | "slap"
   | "bite"
   | "brace"
   | "roll"
@@ -70,6 +73,8 @@ export type Mood =
 export type GiantEvent =
   | { type: "impact"; kind: "step" | "knuckle" | "stomp" | "slam" | "stab"; at: Vector3 }
   | { type: "roar" }
+  /** Its hand came down on its own body. */
+  | { type: "slap"; at: Vector3 }
   | { type: "fall" }
   /** One part of a breath begins. */
   | { type: "breath"; part: "whistle" | "gulp" | "hush" }
@@ -188,6 +193,17 @@ export class Giant extends Colossus {
         new Vector3(12, 9.5, 1.3),
         0,
       ),
+      ...([0, 1] as const).map(
+        (i) =>
+          new Plate(
+            `hand plate ${i}`,
+            "hand",
+            this.hand[i],
+            new Vector3(0, 5.2, 1),
+            new Vector3(9.5, 1.3, 11),
+            i,
+          ),
+      ),
     ];
     this.parts = [
       this.torso,
@@ -244,7 +260,7 @@ export class Giant extends Colossus {
     const near = Math.min(flat(target, this.feet[0]), flat(target, this.feet[1]));
     const ahead = target.z > this.body.z + 12 && flat(target, this.body) < 72;
     if (near < 30 && !(ahead && this.heard.call)) this.attack("stomp", target);
-    else if (ahead) {
+    else if (ahead && !this.isSore(target.x > this.body.x ? 1 : 0)) {
       // It sweeps after running feet and brings its whole hand down on the horn.
       const mood = this.heard.call || rand() < 0.25 ? "slam" : "sweep";
       const x = Math.min(this.body.x + 50, Math.max(this.body.x - 50, target.x));
@@ -279,6 +295,64 @@ export class Giant extends Colossus {
   }
   get canAct() {
     return this.mood === "walk" && this.stepsLeft <= 0;
+  }
+  override get isDirect() {
+    return true;
+  }
+  /** A hand without its plate is too sore to strike with. */
+  isSore(side: 0 | 1) {
+    return this.plates[7 + side].broken;
+  }
+  /** Who it strikes at, and where that is on its body. */
+  private rider: Fighter | null = null;
+  private readonly spot = { box: this.torso, local: new Vector3(), out: new Vector3() };
+  private slaps = 0;
+  /** The place the hand comes down on. */
+  get slapAt() {
+    return this.spot.box.toWorld(this.spot.local, new Vector3());
+  }
+  /** Seconds until the hand comes down, or null when none is on its way. */
+  get slapIn() {
+    if (this.mood !== "slap" || this.landed) return null;
+    return Math.max(0, this.slow * (T.slap.aim + T.slap.down) - this.clock);
+  }
+  /** An arm without its shoulder plate moves slowly. */
+  private get slow() {
+    return this.plates[4 + this.attackSide].broken ? 1.45 : 1;
+  }
+  /** It feels you cut. The hand comes for you, or the leg you hold on to comes down hard. */
+  override answerRiders(people: Fighter[], patience: number) {
+    if (patience < T.slap.patience) return false;
+    const f = people.find((p) => p.state === "climb" && p.on);
+    if (!f?.on) return false;
+    const part = f.on.box;
+    const leg = [0, 1].find((i) => [this.thigh[i], this.shin[i], this.foot[i]].includes(part)) as
+      | 0
+      | 1
+      | undefined;
+    if (leg !== undefined) {
+      this.attack("stomp", v.copy(this.feet[leg]));
+      this.attackSide = leg;
+      this.stepFrom.copy(this.feet[leg]);
+      return true;
+    }
+    const arm = [0, 1].find((i) => [this.upper[i], this.fore[i], this.hand[i]].includes(part));
+    const near = f.pos.x > this.body.x ? 1 : 0;
+    const first = (arm === undefined ? near : 1 - arm) as 0 | 1;
+    const side = [first, (1 - first) as 0 | 1].find((i) => i !== arm && !this.isSore(i));
+    // Every third time it shakes itself instead, and that gets everybody off.
+    if (side === undefined || ++this.slaps % 3 === 0) return false;
+    this.rider = f;
+    this.mark(f);
+    this.attackSide = side;
+    this.setMood("slap");
+    return true;
+  }
+  private mark(f: Fighter) {
+    if (!f.on) return;
+    this.spot.box = f.on.box;
+    this.spot.local.copy(f.on.local);
+    this.spot.out.set(0, 0, 0).setComponent(f.on.face.axis, f.on.face.sign);
   }
 
   setMood(mood: Mood) {
@@ -330,7 +404,7 @@ export class Giant extends Colossus {
     let twist = 0;
     let quick = 3.2;
     let handSpeed = 3.4;
-    const slow = this.plates[4 + this.attackSide].broken ? 1.45 : 1;
+    const slow = this.slow;
     const s = this.attackSide ? 1 : -1;
 
     for (const i of [0, 1] as const) this.handGoal[i].copy(this.planted[i]);
@@ -413,6 +487,30 @@ export class Giant extends Colossus {
         );
         handSpeed = 10;
         quick = 5;
+        if (back >= 1) this.setMood("walk");
+        break;
+      }
+      case "slap": {
+        const S = T.slap;
+        // It follows you with the hand first. Then it has made up its mind.
+        if (t < S.follow * slow && this.rider) this.mark(this.rider);
+        const late = t - S.aim * slow;
+        const up = smooth(t / (0.8 * slow));
+        const back = smooth((late - S.down - 0.25) / S.back);
+        const g = this.handGoal[this.attackSide];
+        const out = this.spot.out.clone().applyQuaternion(this.spot.box.quat);
+        const at = this.slapAt;
+        // The middle of the hand lies in front of the wrist.
+        at.z -= FINGERS;
+        if (late < 0) at.addScaledVector(out, 27).setY(at.y + 9);
+        else at.addScaledVector(out, 6);
+        g.lerp(at, up * (1 - back));
+        handSpeed = late > 0 && back <= 0 ? 24 : 6;
+        twist = -s * 0.1 * up * (1 - back);
+        if (late > S.down && !this.landed) {
+          this.landed = true;
+          this.events.push({ type: "slap", at: this.slapAt });
+        }
         if (back >= 1) this.setMood("walk");
         break;
       }

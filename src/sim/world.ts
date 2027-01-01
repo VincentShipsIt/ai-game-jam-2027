@@ -30,7 +30,14 @@ export type WorldEvent =
   | { type: "hurt"; who: number; damage: number }
   | { type: "fell"; who: number; at: Vector3 }
   | { type: "haul"; who: number; at: Vector3; caught: boolean }
-  | { type: "strike"; who: number; at: Vector3; hit: boolean }
+  /** A blow lands. `swing` counts the blows of a chain, and `heavy` is the last one. */
+  | { type: "strike"; who: number; at: Vector3; hit: boolean; swing?: number; heavy?: boolean }
+  /** Cut a plate in flight. */
+  | { type: "pass"; who: number; at: Vector3; speed: number }
+  /** A plate cracks (1) or comes loose (2). */
+  | { type: "crack"; plate: Plate; stage: number }
+  /** Its hand came down on its own body. */
+  | { type: "slap"; at: Vector3 }
   | { type: "thrown"; who: number }
   | { type: "flow"; who: number; part: Flow; speed: number }
   | { type: "roar" }
@@ -389,6 +396,7 @@ export class World {
       if (e.type === "roar") this.events.push({ type: "roar" });
       else if (e.type === "fall") this.events.push({ type: "knees" });
       else if (e.type === "mend" || e.type === "breath") this.events.push(e);
+      else if (e.type === "slap") this.slapped(e.at);
       else {
         const h = T.hit[e.kind];
         this.events.push({ type: "impact", at: e.at, size: h.ring });
@@ -402,9 +410,23 @@ export class World {
         for (const f of this.fighters)
           if (f.alive && f.pos.y < 3 && !f.safe && flat(f.pos, e.at) < h.radius)
             this.hurt(f, h.damage, e.at, 24);
-        if (e.kind !== "slam" && e.kind !== "stab" && e.kind !== "knuckle") this.jolt(e.at);
+        // Walking shakes nobody off a giant you are meant to stick to. Only a stomp does.
+        const isCalm = e.kind === "step" && this.giant.isDirect;
+        if (!isCalm && e.kind !== "slam" && e.kind !== "stab" && e.kind !== "knuckle")
+          this.jolt(e.at);
       }
     }
+  }
+
+  /** Its own hand. Whoever is gone in time lets it break its own armour. */
+  private slapped(at: Vector3) {
+    const S = T.hit.slap;
+    this.events.push({ type: "slap", at });
+    for (const f of this.fighters)
+      if (f.alive && f.driver === "person" && f.pos.distanceTo(at) < S.radius)
+        this.hurt(f, S.damage, at, 22);
+    for (const p of this.giant.plates)
+      if (!p.broken && this.edge(p, at, b).distanceTo(at) < S.radius * 0.7) this.tear(p, S.tear);
   }
 
   /** A step shakes whoever hangs on that leg without bracing. */
@@ -467,7 +489,10 @@ export class World {
       return;
     }
     if (!g.canAct) return;
-    if (g.answerRiders(people)) return;
+    if (g.answerRiders(people, this.onBody)) {
+      if (g.isDirect) this.onBody = 0;
+      return;
+    }
     if (this.onBody > T.giant.patienceOnBody) {
       this.onBody = 0;
       g.setMood("shake");
@@ -645,6 +670,7 @@ export class World {
       }
     }
     if (
+      !this.giant.isDirect &&
       press.strike &&
       f.strike <= 0 &&
       f.state !== "zip" &&
@@ -652,6 +678,7 @@ export class World {
       f.state !== "tether"
     )
       this.hit(f, input);
+    if (this.giant.isDirect) this.cutting(f, input, press.strike, dt);
 
     fwd.copy(input.look).setY(0).normalize();
     right.copy(fwd).cross(UP);
@@ -677,6 +704,119 @@ export class World {
     }
     const w = T.field.halfWidth;
     f.pos.x = Math.min(w, Math.max(-w, f.pos.x));
+    if (this.giant.isDirect) this.passing(f);
+  }
+
+  // ---------------------------------------------------------------- cutting
+
+  /** Blows, one after the other for as long as the button is held. */
+  private cutting(f: Fighter, input: Input, press: boolean, dt: number) {
+    const w = f.cutter;
+    f.sinceBlow += dt;
+    const isFlying = f.state === "air" || f.state === "swing" || f.state === "zip";
+    f.isOut = input.strike && isFlying;
+    if (f.landsIn > 0) {
+      f.landsIn -= dt;
+      if (f.landsIn <= 0) this.lands(f, input);
+    }
+    if (f.state === "down") return;
+    // On the cable of a plate the blades pull you in: fly to it, and cut when you arrive.
+    if (press && f.state === "tether" && f.hook?.plate) {
+      // The cable has just pulled tight: this press is a haul, and the giant helps you.
+      if (f.taut > 0 && f.taut < T.hook.catchTime && f.strike <= 0) return;
+      if (this.edge(f.hook.plate, f.pos, b).distanceTo(f.pos) > w.reach) {
+        f.vel.set(0, 0, 0);
+        f.state = "zip";
+        f.on = null;
+        f.strain = 0;
+        this.flow(f, "launch");
+        return;
+      }
+    }
+    if (!input.strike || f.strike > 0 || f.state === "zip") return;
+    // At speed the blades cut by themselves. Blows are for when you are there.
+    if (isFlying && f.vel.length() > w.pass.from) return;
+    if (!press && !this.inReach(f, input.look)) return;
+    if (f.sinceBlow > w.window) f.chain = 0;
+    const blow = w.chain[f.chain % w.chain.length];
+    f.strike = blow.time;
+    f.landsIn = blow.lands;
+    f.sinceBlow = -blow.time;
+    if (f.state === "climb" && input.brace) f.grip = Math.max(0, f.grip - T.cut.grip);
+  }
+
+  /** The plate a blow would meet now, for the screen. */
+  plateNear(f: Fighter, look: Vector3) {
+    return this.inReach(f, look)?.plate ?? null;
+  }
+  /** The nearest plate a blow would meet. Generous: it only has to be near, not under the crosshair. */
+  private inReach(f: Fighter, look: Vector3): { plate: Plate; at: Vector3 } | null {
+    const from = eye(f, new Vector3());
+    let best: { plate: Plate; at: Vector3 } | null = null;
+    let least = Number.POSITIVE_INFINITY;
+    for (const plate of this.giant.plates) {
+      if (plate.broken) continue;
+      const at = this.edge(plate, from, new Vector3());
+      const d = at.distanceTo(from);
+      if (d > f.cutter.reach) continue;
+      // What you look at comes first.
+      const score = d - 4 * b.copy(at).sub(from).normalize().dot(look);
+      if (score >= least) continue;
+      least = score;
+      best = { plate, at };
+    }
+    return best;
+  }
+
+  /** The point of a plate that is nearest to `p`. */
+  private edge(plate: Plate, p: Vector3, out: Vector3) {
+    const { box } = plate;
+    box.toLocal(p, out).clamp(n.copy(box.half).negate(), box.half);
+    return box.toWorld(out, out);
+  }
+
+  private lands(f: Fighter, input: Input) {
+    const w = f.cutter;
+    const swing = f.chain % w.chain.length;
+    const blow = w.chain[swing];
+    f.landsIn = 0;
+    f.chain++;
+    const heavy = !!blow.heavy;
+    const near = this.inReach(f, input.look);
+    const aim = near ? null : this.aimAt(eye(f, a), input.look, w.reach);
+    const at =
+      near?.at ?? aim?.point ?? eye(f, new Vector3()).addScaledVector(input.look, w.reach * 0.5);
+    this.events.push({ type: "strike", who: f.id, at, hit: !!near || !!aim, swing, heavy });
+    if (near || aim) this.noise(f.pos, T.noise.strike, f.id);
+    if (near) this.slice(f, near.plate, blow.cut);
+    else if (aim?.box === this.giant.head) {
+      this.giant.lightHits += heavy ? 3 : 1;
+      if (this.giant.lightHits < 14 || this.giant.low) return;
+      this.giant.lightHits = 0;
+      this.giant.setMood("blind");
+    }
+  }
+
+  /** In flight with the blades out: what you pass is cut, and you do not slow down. */
+  private passing(f: Fighter) {
+    if (!f.isOut) return;
+    const { pass } = f.cutter;
+    for (const p of this.giant.plates) {
+      if (p.broken || this.time - (f.passed.get(p) ?? -9) < pass.again) continue;
+      const at = this.edge(p, b2.copy(f.pos).setY(f.pos.y + 1), new Vector3());
+      if (at.distanceTo(b2) > pass.reach) continue;
+      p.box.velocityAt(p.box.toLocal(at, c), T.step, b);
+      const speed = b.sub(f.vel).length();
+      if (speed < pass.from) continue;
+      f.passed.set(p, this.time);
+      this.events.push({ type: "pass", who: f.id, at, speed });
+      this.slice(f, p, Math.min(pass.most, speed * pass.perSpeed));
+    }
+  }
+
+  private slice(f: Fighter, plate: Plate, cut: number) {
+    f.cut = { plate, time: this.time };
+    this.tear(plate, cut, plate === this.giant.chest && !this.giant.gives ? T.cut.standing : 1);
   }
 
   private throwHook(f: Fighter, input: Input) {
@@ -848,10 +988,22 @@ export class World {
     }
   }
 
-  private tear(p: Plate, pull: number) {
+  /** Armour made for blades is tougher, so a cable has to tear more of it. */
+  private get heave() {
+    return this.giant.isDirect ? T.cut.heave : 1;
+  }
+
+  private tear(
+    p: Plate,
+    pull: number,
+    share = p === this.giant.chest && !this.giant.gives ? T.hook.chestStanding : 1,
+  ) {
     if (p.broken) return;
-    const amount = pull * this.perks.tear;
-    p.tear += p === this.giant.chest && !this.giant.gives ? amount * T.hook.chestStanding : amount;
+    const stage = () => T.cut.stages.filter((s) => p.tear >= s * p.toughness).length;
+    const was = stage();
+    p.tear += pull * this.perks.tear * share;
+    if (p.tear < p.toughness && stage() > was)
+      this.events.push({ type: "crack", plate: p, stage: stage() });
     if (p.tear < p.toughness) return;
     p.tear = p.toughness;
     p.broken = true;
@@ -1261,12 +1413,13 @@ export class World {
       f.strain += (caught ? H.catchStrain : H.haulStrain) * f.rig.strain;
       this.events.push({ type: "haul", who: f.id, at: at.clone(), caught });
       this.noise(f.pos, T.noise.haul, f.id);
-      this.tear(h.plate, (caught ? H.catchTear : H.haulTear) * f.rig.haul);
+      this.tear(h.plate, (caught ? H.catchTear : H.haulTear) * f.rig.haul * this.heave);
       if (!f.hook) return;
     }
     const ease = Math.max(0, toward);
     const lean = Math.max(0, -toward);
-    this.tear(h.plate, (pulled * (1 - 0.45 * ease) * (1 + 0.35 * lean) + 1.2 + lean * 2.5) * dt);
+    const torn = pulled * (1 - 0.45 * ease) * (1 + 0.35 * lean) + 1.2 + lean * 2.5;
+    this.tear(h.plate, torn * this.heave * dt);
     if (!f.hook) return;
     f.strain +=
       pulled * H.strain * f.rig.strain * (1 + 0.4 * lean) * dt -
@@ -1359,7 +1512,7 @@ export class World {
       b.divideScalar(d || 1);
       f.facing = Math.atan2(b.x, b.z);
       if (h.plate.tear < h.plate.toughness * T.company.aiLimit)
-        this.tear(h.plate, Math.max(0, c.dot(b)) * T.company.aiTear * dt);
+        this.tear(h.plate, Math.max(0, c.dot(b)) * T.company.aiTear * this.heave * dt);
       if (d > 50) mind.think = 0;
       return;
     }

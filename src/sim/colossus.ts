@@ -85,8 +85,13 @@ export abstract class Colossus {
   /** It feels who pulls at it. `called` while the company answers a call. */
   feel(_fighters: Fighter[], _called: boolean) {}
 
+  /** True once its fight is built around cutting. The others follow one by one. */
+  get isDirect() {
+    return false;
+  }
+
   /** Some giants strike back at whoever stands on them. True when this one does so now. */
-  answerRiders(_people: Fighter[]) {
+  answerRiders(_people: Fighter[], _patience: number) {
     return false;
   }
 

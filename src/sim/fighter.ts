@@ -3,6 +3,7 @@ import type { Box, Face } from "./boxes";
 import { PLAIN_RIG, type Rig } from "./gear";
 import type { Plate } from "./giant";
 import { T } from "./tuning";
+import { CUTTERS, type Cutter } from "./weapons";
 
 /** What a controller asks for. A person, a network player and a bot all send the same thing. */
 export interface Input {
@@ -54,6 +55,18 @@ export class Fighter {
   hook: Hook | null = null;
   /** What the hook in hand can do. */
   rig: Rig = PLAIN_RIG;
+  /** What the hands hold. */
+  cutter: Cutter = CUTTERS.blades;
+  /** Which blow of the chain is next or under way, and the seconds until it lands. */
+  chain = 0;
+  landsIn = 0;
+  sinceBlow = 99;
+  /** The blades are out: every plate you fly past is cut. */
+  isOut = false;
+  /** When each plate was last cut in flight. */
+  readonly passed = new Map<Plate, number>();
+  /** The plate you cut last, and when. The screen shows how far it is. */
+  cut: { plate: Plate; time: number } | null = null;
   strain = 0;
   /** Seconds since the giant pulled the cable tight. Zero while it hangs loose. */
   taut = 0;

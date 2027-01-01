@@ -1,10 +1,29 @@
 import type { Colossus } from "./sim/colossus";
 import type { Fighter } from "./sim/fighter";
 import type { Friend } from "./sim/friend";
+import type { Giant } from "./sim/giant";
 import type { Hushbill } from "./sim/hushbill";
 import type { Keelpicker } from "./sim/keelpicker";
 import { LANDS } from "./sim/round";
 import { T } from "./sim/tuning";
+
+/** What to do against Breakpalm right now: fly in, cut, stick, and get away in time. */
+export function bladeGuide(g: Giant, me: Fighter, near: boolean, learned: number) {
+  const { slapIn } = g;
+  const isStuck = me.state === "climb";
+  if (me.state === "down") return "Another hunter takes your place";
+  if (slapIn !== null && g.slapAt.distanceTo(me.pos) < T.hit.slap.radius)
+    return "Its hand comes for you. Leap off with Space";
+  if (g.mood === "stomp" && me.on && /thigh|shin|foot/.test(me.on.box.name) && g.clock < 1.6)
+    return "It stomps with this leg. Leap off with Space";
+  if (g.mood === "shake" && me.onGiant) return "Hold Shift to hang on, or leave by cable";
+  if (me.state === "tether")
+    return near ? "Hold left mouse to cut" : "Left mouse: fly in with the blades";
+  if (isStuck && near && learned < 3)
+    return "Hold left mouse to cut. The fourth blow is the heavy one";
+  if (isStuck && !near) return "Climb to a plate, or hook one with right mouse";
+  return "";
+}
 
 /** What the screen says about a giant that hunts by sound. Empty when nothing is urgent. */
 export function hearing(g: Colossus, me: Fighter, knowsQuiet: boolean) {
