@@ -48,7 +48,7 @@ test.beforeEach(({ page }) => {
 test.afterEach(() => expect(errors).toEqual([]));
 
 test("the game opens, starts and obeys the keyboard", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/?seed=1");
   await page.getByRole("button", { name: "Start the hunt" }).click();
   await expect(page.locator("#goal")).toHaveText("Break both plates on one leg");
   const before = await state(page);
@@ -119,20 +119,26 @@ test("the dead body can be climbed, emptied and left with its goods", async ({ p
   await expect(page.locator("#lead")).toContainText(`${timber} timber`);
 });
 
-test("the second hunt can be played from its start to the body", async ({ page }, info) => {
-  const skip = (seconds: number) =>
-    page.evaluate((s) => (window as unknown as { hunt: Hunt }).hunt.skip(s), seconds);
-  await page.goto("/?bot&map=1&seed=1");
-  await expect(page.locator("#goal")).toHaveText("Break both bands on one coil");
-  await skip(20);
-  await picture(page, info, "second giant");
-  await skip(900);
-  expect((await state(page)).outcome).toBe("won");
-  await expect(page.locator("#title")).toHaveText("The heart is yours", { timeout: 40_000 });
-  await page.getByRole("button", { name: "Walk out to the body" }).click();
-  await expect(page.locator("#goal")).toHaveText("Find the way into the body", { timeout: 40_000 });
-  await picture(page, info, "second body");
-});
+for (const [map, name, goal] of [
+  [1, "second", "Break both bands on one coil"],
+  [2, "third", "Break the band on one wrist"],
+] as const)
+  test(`the ${name} hunt can be played from its start to the body`, async ({ page }, info) => {
+    const skip = (seconds: number) =>
+      page.evaluate((s) => (window as unknown as { hunt: Hunt }).hunt.skip(s), seconds);
+    await page.goto(`/?bot&map=${map}&seed=1`);
+    await expect(page.locator("#goal")).toHaveText(goal);
+    await skip(20);
+    await picture(page, info, `${name} giant`);
+    await skip(900);
+    expect((await state(page)).outcome).toBe("won");
+    await expect(page.locator("#title")).toHaveText("The heart is yours", { timeout: 40_000 });
+    await page.getByRole("button", { name: "Walk out to the body" }).click();
+    await expect(page.locator("#goal")).toHaveText("Find the way into the body", {
+      timeout: 40_000,
+    });
+    await picture(page, info, `${name} body`);
+  });
 
 test("the mouse hooks the plate under the crosshair", async ({ page }) => {
   await page.goto("/?seed=1");
@@ -170,7 +176,7 @@ test("a browser without 3D gets an explanation", async ({ page }) => {
   await page.addInitScript(() => {
     HTMLCanvasElement.prototype.getContext = () => null;
   });
-  await page.goto("/");
+  await page.goto("/?seed=1");
   await expect(page.locator("#title")).toHaveText("No 3D here");
   await expect(page.locator("#play")).toBeHidden();
   errors = [];

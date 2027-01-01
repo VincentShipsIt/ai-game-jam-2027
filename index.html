@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>AI Game Jam 2027: first hunt</title>
+    <title>Goliath Falls</title>
     <link rel="stylesheet" href="./src/style.css" />
   </head>
   <body>
@@ -23,8 +23,9 @@
     <div id="light"></div>
     <div id="flash"></div>
     <section id="menu">
-      <h1 id="title">Bring down the mountain</h1>
+      <h1 id="title">Goliath Falls</h1>
       <p id="lead">It walks toward the town. You are too small to break it, so make it break itself.</p>
+      <p id="spoils" role="status" hidden></p>
       <dl>
         <div><dt>Move</dt><dd>W A S D and mouse</dd></div>
         <div><dt>Hook</dt><dd>Hold right mouse or E</dd></div>
@@ -33,7 +34,11 @@
         <div><dt>Strike, haul</dt><dd>Left mouse</dd></div>
         <div><dt>Call the company</dt><dd>Q</dd></div>
       </dl>
-      <button id="play" type="button">Start the hunt</button>
+      <div class="actions">
+        <button id="play" type="button">Start the hunt</button>
+        <a class="button quiet" href="./town.html">Your town</a>
+        <a class="button quiet" href="./hunter.html">Your hunter</a>
+      </div>
     </section>
     <script type="module" src="./src/main.ts"></script>
   </body>

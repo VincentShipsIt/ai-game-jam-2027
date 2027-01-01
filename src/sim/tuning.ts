@@ -167,6 +167,8 @@ export const T = {
   },
   /** The giant lying on the shore. */
   body: { out: 92, mouth: -6, reach: 4.5 },
+  /** The portal to the next map: under an arm, where the falls meet the sea. */
+  portal: { side: 49, front: 3.5, reach: 4 },
   /** The small dungeon in the body. The sea rises in it, so it cannot take long. */
   hollow: {
     tide: { start: -7, speed: 0.088, hurt: 16, deep: 0.5 },
@@ -182,6 +184,6 @@ export const T = {
     /** Share you keep when you fall. */
     saved: 0.5,
     /** Share of the bronze a spared giant lets you take. */
-    spared: 0.5,
+    spared: 0.75,
   },
 } as const;

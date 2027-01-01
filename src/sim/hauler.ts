@@ -34,7 +34,7 @@ export class Hauler extends Colossus {
   readonly plates: Plate[];
   readonly bands: Plate[];
   readonly caps: Plate[];
-  readonly gate: Plate;
+  readonly hatch: Plate;
   readonly front = 112;
 
   readonly hands = BOTH.map((i) => new Vector3(i ? 46 : -46, 4, T.field.giantStart + 52));
@@ -61,14 +61,14 @@ export class Hauler extends Colossus {
     this.caps = BOTH.map((i) =>
       plate(`cap ${i}`, "cap", this.shoulders[i], new Vector3(0, 6, 0), new Vector3(15, 7, 16)),
     );
-    this.gate = plate(
+    this.hatch = plate(
       "gate",
       "gate",
       this.torso,
       new Vector3(0, -20, 20.8),
       new Vector3(16, 13, 1.6),
     );
-    this.plates = [...this.bands, ...this.caps, this.gate];
+    this.plates = [...this.bands, ...this.caps, this.hatch];
     this.parts = [
       this.torso,
       this.head,
@@ -84,7 +84,7 @@ export class Hauler extends Colossus {
   }
 
   get chest() {
-    return this.gate;
+    return this.hatch;
   }
   get holds() {
     return this.bands;
@@ -94,6 +94,10 @@ export class Hauler extends Colossus {
   }
   get ridge() {
     return this.torso;
+  }
+  /** Behind its shoulder, where neither an arm nor the rock it drags is in the way. */
+  gate(side: number, out: Vector3) {
+    return this.toField(out.set(side * 62, 0, -30)).setY(0);
   }
   /** An arm without its shoulder armour hangs limp. */
   limp(i: number) {
@@ -344,7 +348,9 @@ export class Hauler extends Colossus {
       box.quat.identity();
     };
     place(this.torso, 0, 46, 0);
-    place(this.head, 0, 100, 12);
+    // Once it has sunk down for good, its head hangs in front and leaves the way in open.
+    const bow = smooth((-this.height - 20) / 35);
+    place(this.head, 0, 100 - 42 * bow, 12 + 22 * bow);
     place(this.root, 0, 11, -46);
     this.root.pos.y = Math.min(11, 11 + this.height * 0.2);
     for (const i of BOTH) {

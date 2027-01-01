@@ -10,6 +10,7 @@ import {
   MeshBasicMaterial,
   MeshStandardMaterial,
   Object3D,
+  PerspectiveCamera,
   RingGeometry,
   Scene,
   type ShaderMaterial,
@@ -18,17 +19,21 @@ import {
 } from "three";
 import type { Fighter } from "../sim/fighter";
 import { Giant, type Plate } from "../sim/giant";
+import { Serpent } from "../sim/serpent";
 import { T } from "../sim/tuning";
 import { eye, type World } from "../sim/world";
+import { AqueductLook } from "./aqueduct";
 import { ChaseCamera } from "./camera";
 import { Debris, Spray } from "./effects";
 import { GiantLook } from "./giant";
 import { HunterLook } from "./hunter";
 import { mouth } from "./look/hollow";
+import { portal } from "./look/portal";
 import { PlainLook } from "./plain";
 import { Quality } from "./quality";
 import { glow, SKY, STONE, UP } from "./shapes";
 import { shore, sky, water } from "./shore";
+import { TownLook } from "./town";
 
 const v = new Vector3();
 const w = new Vector3();
@@ -42,7 +47,7 @@ export class View {
   private readonly chase = new ChaseCamera();
   readonly camera = this.chase.lens;
   private readonly sun = new DirectionalLight("#ffe9c4", 2.6);
-  private readonly giant: GiantLook | PlainLook;
+  private readonly giant: GiantLook | AqueductLook | PlainLook;
   private readonly hunters: HunterLook;
   private readonly cables: InstancedMesh;
   private readonly hookHead: Mesh;
@@ -50,7 +55,10 @@ export class View {
   private readonly spray = new Spray(glow());
   private readonly stones = new Debris(160, STONE, 30);
   private readonly sea: ShaderMaterial;
+  readonly town: TownLook;
+  private readonly menuCamera = new PerspectiveCamera(46, 1, 0.5, 2600);
   private readonly mouth = mouth();
+  private readonly portal = portal();
 
   constructor(canvas: HTMLCanvasElement, world: World) {
     this.renderer = new WebGLRenderer({
@@ -80,14 +88,18 @@ export class View {
     s.add(sky());
     this.sea = water(s);
     shore(s);
+    this.town = new TownLook(s);
     const land = (at: Vector3, size: number) => this.kick(at, size);
     this.giant =
       world.giant instanceof Giant
         ? new GiantLook(s, world.giant, land)
-        : new PlainLook(s, world.giant, land);
+        : world.giant instanceof Serpent
+          ? new AqueductLook(s, world.giant, land)
+          : new PlainLook(s, world.giant, land);
     this.hunters = new HunterLook(s, world);
     this.mouth.group.visible = false;
-    s.add(this.mouth.group);
+    this.portal.group.visible = false;
+    s.add(this.mouth.group, this.portal.group);
     const rope = new MeshStandardMaterial({ color: "#10151a", roughness: 0.8 });
     this.cables = new InstancedMesh(
       new CylinderGeometry(0.06, 0.06, 1, 5),
@@ -151,6 +163,9 @@ export class View {
   strike() {
     this.hunters.strike();
   }
+  dye(color: string) {
+    this.hunters.dye(color);
+  }
 
   /** Cable from a fighter's hands to a point. */
   private rope(i: number, from: Vector3, to: Vector3) {
@@ -163,12 +178,33 @@ export class View {
     this.cables.setMatrixAt(i, o.matrix);
   }
 
+  /** Before the hunt: your town, with the giant far behind it. */
+  overview(time: number) {
+    const lens = this.menuCamera;
+    lens.aspect = innerWidth / innerHeight;
+    lens.updateProjectionMatrix();
+    this.town.frame(lens, time, 0.3);
+    this.giant.draw(0, time);
+    this.town.draw(time);
+    this.sea.uniforms.time.value = time;
+    this.sea.uniforms.eyeAt.value.copy(lens.position);
+    this.sun.target.position.copy(TownLook.centre);
+    this.sun.position.copy(TownLook.centre).add(w.set(-150, 190, -90));
+    this.renderer.render(this.scene, lens);
+  }
+
   draw(world: World, me: Fighter, look: Vector3, dt: number, time: number) {
     this.giant.draw(dt, time);
+    this.town.draw(time);
     this.mouth.group.visible = world.outcome === "calm";
     if (this.mouth.group.visible) {
       world.mouth(this.mouth.group.position);
       this.mouth.material.uniforms.time.value = time;
+    }
+    this.portal.group.visible = this.mouth.group.visible && world.portalOpen;
+    if (this.portal.group.visible) {
+      world.portal(this.portal.group.position);
+      this.portal.material.uniforms.time.value = time;
     }
     this.hunters.draw(world, me, look, this.camera.position, dt, time);
     let ropes = 0;

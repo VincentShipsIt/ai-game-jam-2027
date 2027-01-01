@@ -50,9 +50,13 @@ export function createHaulerBot(arms = 2) {
       if (me.strain > 0.9) input.hook = false;
       return input;
     }
-    const gate = g.gate.box.pos;
-    if (g.gate.broken) {
-      if (gate.distanceTo(from) < 60) throwAt(gate);
+    const gate = g.hatch.box.pos;
+    if (g.hatch.broken) {
+      if (me.state === "climb" && me.on?.box === g.torso && me.on.face.axis === 2) {
+        // Already on the wall beside it: climb across.
+        face(gate);
+        input.y = Math.sign(gate.y - me.pos.y);
+      } else if (gate.distanceTo(from) < 60) throwAt(gate);
       else {
         face(gate);
         input.y = 1;

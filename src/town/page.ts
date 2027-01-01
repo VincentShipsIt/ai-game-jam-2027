@@ -1,0 +1,212 @@
+import { TownScene } from "../render/town-scene";
+import { GOODS } from "../sim/goods";
+import { goal } from "../sim/round";
+import {
+  BUILDING_IDS,
+  BUILDINGS,
+  type BuildingId,
+  buildSeconds,
+  capacity,
+  income,
+  MAX_LEVEL,
+  planned,
+  price,
+  refusal,
+  type Town,
+} from "../sim/town";
+import { clock, together, WAY } from "./goods";
+import { openTown } from "./store";
+
+const $ = <E extends HTMLElement>(id: string) => document.getElementById(id) as E;
+const store = openTown();
+
+function make(tag: string, className = "", text = "") {
+  const e = document.createElement(tag);
+  e.className = className;
+  e.textContent = text;
+  return e;
+}
+/** Changing text only when it differs keeps screen readers and text selection calm. */
+function write(e: HTMLElement, text: string) {
+  if (e.textContent !== text) e.textContent = text;
+}
+
+const goods = GOODS.map((g) => {
+  const row = make("div");
+  const amount = make("span");
+  const rate = make("small");
+  const value = make("dd");
+  value.append(amount, rate);
+  row.append(make("dt", "", g[0].toUpperCase() + g.slice(1)), value);
+  $("goods").append(row);
+  return { g, amount, rate };
+});
+
+const cards = BUILDING_IDS.map((id) => {
+  const b = BUILDINGS[id];
+  const card = make("article");
+  const head = make("header");
+  const level = make("span", "level");
+  level.setAttribute("role", "img");
+  for (let i = 0; i < MAX_LEVEL; i++) level.append(make("i"));
+  head.append(make("h2", "", b.name), level);
+  const gives = make("p", "gives");
+  const cost = make("p", "cost");
+  const costs = [...GOODS, "time"].map(() => cost.appendChild(make("span")));
+  const button = make("button") as HTMLButtonElement;
+  button.type = "button";
+  button.onclick = () => order(id, button);
+  card.append(head, make("p", "", b.about), gives, cost, button);
+  $("buildings").append(card);
+  return { id, level, gives, costs, button };
+});
+
+const needs = GOODS.map((g) => {
+  const row = make("div");
+  const bar = make("div", "bar");
+  const fill = make("i");
+  bar.append(fill);
+  const text = make("dd");
+  row.append(make("dt", "", g[0].toUpperCase() + g.slice(1)), text, bar);
+  $("needs").append(row);
+  return { g, text, fill };
+});
+$("give").onclick = async () => {
+  write($("status"), await store.give());
+  draw();
+};
+function drawWay(town: Town) {
+  const { phase, map, given } = town.round;
+  write($("way-title"), `Map ${map + 1}`);
+  write($("way-text"), WAY[phase]);
+  const mates = phase === "gather" ? store.mates() : [];
+  $("mates").hidden = !mates.length;
+  write($("mates"), together(mates));
+  $("needs").hidden = $("give").hidden = phase !== "gather";
+  const whole = goal(town.round);
+  for (const { g, text, fill } of needs) {
+    // When someone leaves, the goal shrinks and there can be more than it needs.
+    const there = Math.min(given[g], whole[g]);
+    write(text, `${there} of ${whole[g]}`);
+    fill.style.transform = `scaleX(${there / whole[g]})`;
+  }
+  ($("give") as HTMLButtonElement).disabled = GOODS.every(
+    (g) => given[g] >= whole[g] || town.goods[g] < 1,
+  );
+}
+
+const waiting = new Set<BuildingId>();
+async function order(id: BuildingId, button: HTMLButtonElement) {
+  waiting.add(id);
+  button.disabled = true;
+  write($("status"), await store.build(id));
+  waiting.delete(id);
+  draw();
+}
+
+function drawCards(town: Town) {
+  for (const { id, level, gives, costs, button } of cards) {
+    const now = town.levels[id];
+    const next = planned(town, id);
+    const full = next >= MAX_LEVEL;
+    for (const [i, pip] of [...level.children].entries()) pip.className = i < now ? "on" : "";
+    level.setAttribute("aria-label", `Level ${now} of ${MAX_LEVEL}`);
+    const b = BUILDINGS[id];
+    write(gives, full ? b.gives(MAX_LEVEL) : `Level ${next + 1}: ${b.gives(next + 1)}`);
+    const cost = price(id, next);
+    for (const [i, g] of GOODS.entries()) {
+      costs[i].hidden = full || !cost[g];
+      costs[i].className = town.goods[g] < cost[g] ? "short" : "";
+      write(costs[i], `${cost[g]} ${g}`);
+    }
+    costs[3].hidden = full;
+    write(costs[3], clock(buildSeconds(id, next)));
+    const why = refusal(town, id);
+    button.disabled = !!why || waiting.has(id);
+    write(button, why || (next ? `Build level ${next + 1}` : "Build"));
+    button.setAttribute("aria-label", `${b.name}: ${button.textContent}`);
+  }
+}
+
+function drawQueue(town: Town) {
+  const list = $("queue");
+  while (list.children.length > town.queue.length) list.lastElementChild!.remove();
+  for (const [i, job] of town.queue.entries()) {
+    let row = list.children[i] as HTMLElement | undefined;
+    if (!row) {
+      row = make("li");
+      const bar = make("div", "bar");
+      bar.append(make("i"));
+      row.append(make("b"), make("span"), bar);
+      list.append(row);
+    }
+    const [name, left, bar] = row.children as unknown as HTMLElement[];
+    write(name, BUILDINGS[job.id].name);
+    write(left, i ? "Next" : clock((job.ends - town.at) / 1000));
+    const done = (town.at - job.starts) / (job.ends - job.starts);
+    (bar.firstElementChild as HTMLElement).style.transform =
+      `scaleX(${Math.min(1, Math.max(0, done))})`;
+  }
+}
+
+let scene: TownScene | null = null;
+try {
+  scene = new TownScene($<HTMLCanvasElement>("view"));
+} catch {
+  // Building works without 3D. Only the picture is missing.
+  $("view").hidden = true;
+}
+
+function draw() {
+  const town = store.read();
+  write($("title"), town.hunter ? `${town.hunter.name}'s town` : "Your town");
+  const cap = capacity(town);
+  const more = income(town);
+  for (const { g, amount, rate } of goods) {
+    write(amount, String(Math.floor(town.goods[g])));
+    write(
+      rate,
+      g === "bronze"
+        ? "from giants"
+        : town.goods[g] >= cap
+          ? "store is full"
+          : `+${more[g].toFixed(1)}/s`,
+    );
+  }
+  drawWay(town);
+  drawCards(town);
+  drawQueue(town);
+  scene?.sync(town);
+}
+setInterval(draw, 250);
+draw();
+
+if (store.online) {
+  $("device").hidden = false;
+  $("copy").onclick = async () => {
+    const link = store.link();
+    try {
+      await navigator.clipboard.writeText(link);
+      write($("copy"), "Copied");
+    } catch {
+      prompt("Your link", link);
+    }
+  };
+  const meet = async () => {
+    const towns = await store.neighbours();
+    $("shore").hidden = !towns.length;
+    $("towns").replaceChildren(
+      ...towns.map((t) => {
+        const row = make("li");
+        const levels = Object.values(t.levels).reduce((a, b) => a + b, 0);
+        row.append(
+          make("b", "", t.name),
+          make("span", "", `${levels} levels built, ${t.taken} hearts taken, ${t.spared} spared`),
+        );
+        return row;
+      }),
+    );
+  };
+  void store.ready.then(meet);
+  setInterval(() => document.hidden || meet(), 20_000);
+}

@@ -1,5 +1,9 @@
 import { defineConfig } from "@playwright/test";
 
+/** Another port lets two copies of the project be checked at once on one computer. */
+const PORT = process.env.GAME_PORT ?? "4173";
+export const TOWNS = process.env.TOWN_PORT ?? "4180";
+
 export default defineConfig({
   testDir: "e2e",
   timeout: 150_000,
@@ -8,7 +12,7 @@ export default defineConfig({
   workers: process.env.CI ? 1 : undefined,
   reporter: [["list"]],
   use: {
-    baseURL: "http://localhost:4173",
+    baseURL: `http://localhost:${PORT}`,
     viewport: { width: 1280, height: 720 },
     launchOptions: {
       // The check machines have no graphics card, so they draw in software.
@@ -17,9 +21,17 @@ export default defineConfig({
         : ["--use-angle=default"],
     },
   },
-  webServer: {
-    command: "bun run preview",
-    url: "http://localhost:4173",
-    reuseExistingServer: !process.env.CI,
-  },
+  webServer: [
+    {
+      command: `bunx vite preview --port ${PORT} --strictPort`,
+      url: `http://localhost:${PORT}`,
+      reuseExistingServer: !process.env.CI,
+    },
+    {
+      command: "bun server/town.ts",
+      env: { PORT: TOWNS, TOWN_DATA: ":memory:" },
+      url: `http://localhost:${TOWNS}/api/health`,
+      reuseExistingServer: false,
+    },
+  ],
 });

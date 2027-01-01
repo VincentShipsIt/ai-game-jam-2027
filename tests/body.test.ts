@@ -27,9 +27,14 @@ test("the dead giant lies on the shore and never moves again", () => {
   expect(world.mouth(new Vector3()).y).toBeGreaterThan(30);
 });
 
-test("the second giant lies still when dead, and only breathes when spared", () => {
-  for (const spared of [false, true]) {
-    const { world } = dead(spared, 1);
+test("every other giant lies still when dead, and only breathes when spared", () => {
+  for (const [spared, map] of [
+    [false, 1],
+    [true, 1],
+    [false, 2],
+    [true, 2],
+  ] as const) {
+    const { world } = dead(spared, map);
     const at = world.giant.parts.map((p) => p.pos.clone());
     let moved = 0;
     for (let i = 0; i < 600; i++) {
@@ -59,11 +64,13 @@ test("a spared giant lies in the same place and breathes", () => {
   expect(world.giant.body.z).toBe(dead().world.giant.body.z);
 });
 
-test("a spared giant holds the same goods, with half the bronze", () => {
+test("a spared giant holds the same goods, with less bronze", () => {
   const taken = new Hollow(4, 1, 1).deposits;
   for (const [i, d] of new Hollow(4, 1, 1, true).deposits.entries()) {
     expect(d.box.pos.toArray()).toEqual(taken[i].box.pos.toArray());
-    expect(d.amount).toBe(d.good === "bronze" ? Math.round(taken[i].amount / 2) : taken[i].amount);
+    expect(d.amount).toBe(
+      d.good === "bronze" ? Math.round(taken[i].amount * T.hollow.spared) : taken[i].amount,
+    );
   }
 });
 
@@ -72,8 +79,10 @@ for (const [spared, map] of [
   [true, 0],
   [false, 1],
   [true, 1],
+  [false, 2],
+  [true, 2],
 ] as const) {
-  const giant = `${map ? "second" : "first"} ${spared ? "spared" : "dead"}`;
+  const giant = `${["first", "second", "last"][map]} ${spared ? "spared" : "dead"}`;
   test(`nobody starts inside the ${giant} giant, and walking cannot take you through it`, () => {
     for (const side of [-40, -16, 0, 16, 40])
       for (const turn of [-0.5, 0, 0.5]) {

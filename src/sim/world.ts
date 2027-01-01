@@ -5,6 +5,7 @@ import { Fighter, type Input, idle } from "./fighter";
 import { Giant, type Plate } from "./giant";
 import { Hauler } from "./hauler";
 import { Serpent } from "./serpent";
+import { NO_PERKS, type Perks } from "./town";
 import { T } from "./tuning";
 
 export interface Ring {
@@ -32,6 +33,8 @@ export type WorldEvent =
   | { type: "takeover"; who: number }
   /** Someone found a way into the body on the shore. */
   | { type: "enter"; who: number }
+  /** Someone walked through the portal. */
+  | { type: "onward"; who: number }
   | { type: "won" }
   | { type: "lost"; why: "town" | "company" };
 
@@ -66,11 +69,16 @@ export class World {
   outcome: "fighting" | "won" | "lost" | "calm" = "fighting";
   callLeft = 0;
   callWait = 0;
+  private perks: Perks = NO_PERKS;
   private ringId = 0;
   private onBody = 0;
   private attacks = 0;
   private readonly rand: () => number;
   private readonly inputs = new Map<number, Input>();
+
+  /** Set from outside, once everyone has gathered enough. */
+  portalOpen = false;
+  private readonly side: number;
 
   /** `map` picks the giant: 0 walks on two legs, 1 crawls on three coils, 2 drags itself on two arms. */
   constructor(
@@ -78,6 +86,7 @@ export class World {
     readonly map = 0,
     size: number = T.company.size,
   ) {
+    this.side = seed % 2 ? 1 : -1;
     this.giant = map === 2 ? new Hauler() : map === 1 ? new Serpent() : new Giant();
     this.rand = random(seed);
     for (let i = 0; i < size; i++) {
@@ -86,6 +95,12 @@ export class World {
       f.brain.nerve = this.rand();
       this.fighters.push(f);
     }
+  }
+
+  /** What the town gives. It may grow during the hunt, when a building is finished. */
+  supply(perks: Perks) {
+    this.reserves += perks.reserves - this.perks.reserves;
+    this.perks = perks;
   }
 
   /** A person takes over a computer fighter. Returns null when every slot has a person. */
@@ -215,6 +230,11 @@ export class World {
     return ridge.toWorld(out.set(0, ridge.half.y, T.body.mouth), out);
   }
 
+  /** The foot of the portal. It hides on one of the two sides of the body. */
+  portal(out: Vector3) {
+    return this.giant.gate(this.side, out);
+  }
+
   step() {
     const dt = T.step;
     this.events = [];
@@ -226,6 +246,8 @@ export class World {
           this.stepPerson(f, this.inputs.get(f.id) ?? idle(), dt);
           if (f.state === "climb" && f.pos.distanceTo(this.mouth(a)) < T.body.reach)
             this.events.push({ type: "enter", who: f.id });
+          if (this.portalOpen && f.pos.distanceTo(this.portal(a)) < T.portal.reach)
+            this.events.push({ type: "onward", who: f.id });
         } else this.stepComputer(f, dt);
       }
       return;
@@ -433,7 +455,7 @@ export class World {
 
     if (press.call && this.callWait <= 0) {
       this.callLeft = T.call.time;
-      this.callWait = T.call.cooldown;
+      this.callWait = T.call.cooldown - this.perks.cooldown;
       this.events.push({ type: "call" });
     }
     if (press.hook && f.state !== "tether") this.throwHook(f, input);
@@ -542,8 +564,9 @@ export class World {
     }
   }
 
-  private tear(p: Plate, amount: number) {
+  private tear(p: Plate, pull: number) {
     if (p.broken) return;
+    const amount = pull * this.perks.tear;
     p.tear += p === this.giant.chest && !this.giant.gives ? amount * T.hook.chestStanding : amount;
     if (p.tear < p.toughness) return;
     p.tear = p.toughness;

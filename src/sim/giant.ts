@@ -222,6 +222,12 @@ export class Giant extends Colossus {
   ramp(part: Box) {
     return this.hand.includes(part);
   }
+
+  /** Under an arm, where the falls meet the sea. */
+  gate(side: number, out: Vector3) {
+    return out.set(this.body.x + side * T.portal.side, 0, this.body.z + T.portal.front);
+  }
+
   post(f: Fighter, angle: number, calm: boolean, out: Vector3) {
     const r = (calm ? 75 : 27) + f.brain.nerve * 26;
     // Afterwards they gather in front of the body, on the side of the town.

@@ -34,7 +34,7 @@ No game design document, prompts, art, music, story, levels, code or prototype f
 
 ## Status
 
-- January 1, 2027: the game and Direction B (The Drowned Shore) are approved. Design in `docs/design.md`, art in `concept/`. The name is open.
+- January 1, 2027: the game and Direction B (The Drowned Shore) are approved. Design in `docs/design.md`, art in `concept/`. The name is Goliath Falls.
 - Git history started on January 1, 2027. Never import or backdate.
 - This folder becomes a public repository: no secrets, private project names, machine names or home paths in any file.
 
@@ -42,5 +42,7 @@ No game design document, prompts, art, music, story, levels, code or prototype f
 
 - Bun, Vite, TypeScript and Three.js. `bun run dev`, `bun run test`, `bun run e2e`, `bun run build`, `bun run format`.
 - `src/sim` holds all rules, runs at a fixed 60 steps a second and never touches the page, so tests and a future server can run it. `src/render` only draws what the sim says.
+- `src/sim/town.ts` holds the town's rules, shared by the pages (`town.html`, `hunter.html`), the hunt and the optional server (`server/town.ts`). Pages change the town only through `src/town/store.ts`.
+- To check two copies at once on one computer, set `GAME_PORT` and `TOWN_PORT` for `bun run e2e`.
 - `src/sim/tuning.ts` holds the numbers that decide how the fight feels.
 - `CREDITS.md` lists every AI tool and every reused library. Update it with each addition.

@@ -53,6 +53,9 @@ export abstract class Colossus {
   /** Where a fighter of the company waits for a chance. */
   abstract post(f: Fighter, angle: number, calm: boolean, out: Vector3): void;
 
+  /** Where the portal opens once it lies on the shore. `side` is 1 or -1. */
+  abstract gate(side: number, out: Vector3): Vector3;
+
   /** The axis of a part that points up, and those you can be pushed out along. */
   topOf(_part: Box): Axis {
     return 1;
