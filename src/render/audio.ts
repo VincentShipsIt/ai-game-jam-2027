@@ -10,6 +10,7 @@ export class Sound {
   private ctx: AudioContext | null = null;
   private out!: GainNode;
   private wind!: GainNode;
+  private gust!: BiquadFilterNode;
   private noise!: AudioBuffer;
   private music!: Music;
   private musicOut!: GainNode;
@@ -37,6 +38,7 @@ export class Sound {
     wind.buffer = this.noise;
     wind.loop = true;
     const low = ctx.createBiquadFilter();
+    this.gust = low;
     low.type = "lowpass";
     low.frequency.value = 420;
     const gain = ctx.createGain();
@@ -217,6 +219,12 @@ export class Sound {
       caught ? 0.5 : 0.2,
       "sawtooth",
     );
+  }
+  /** Open the sea wind up at speed. The hush and the quieter air inside still apply. */
+  rush(speed: number) {
+    if (!this.ctx) return;
+    const air = Math.max(0, Math.min(1, (speed - 15) / 45));
+    this.gust.frequency.setTargetAtTime(420 + 2400 * air * air, this.ctx.currentTime, 0.09);
   }
   strain(amount: number) {
     const ctx = this.ctx;
