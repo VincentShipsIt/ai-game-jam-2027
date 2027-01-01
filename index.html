@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>AI Game Jam 2027: first hunt</title>
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+    <div id="hud" hidden>
+      <div id="cross"><i></i></div>
+      <div id="cable" hidden><b id="cable-text"></b><div class="bar"><i id="tear"></i></div><div class="bar thin"><i id="strain"></i></div></div>
+      <p id="goal"></p>
+      <p id="hint"></p>
+      <div id="you"><div class="bar"><i id="health"></i></div><small id="company"></small></div>
+      <div id="town"><small id="town-text">Town</small><div class="bar"><i id="distance"></i></div></div>
+      <div id="call"><kbd>Q</kbd> <span id="call-text">Call the company</span></div>
+    </div>
+    <div id="flash"></div>
+    <section id="menu">
+      <h1 id="title">Bring down the mountain</h1>
+      <p id="lead">It walks toward the town. You are too small to break it, so make it break itself.</p>
+      <dl>
+        <div><dt>Move</dt><dd>W A S D and mouse</dd></div>
+        <div><dt>Hook</dt><dd>Hold right mouse or E</dd></div>
+        <div><dt>Dodge, leap</dt><dd>Space</dd></div>
+        <div><dt>Hang on</dt><dd>Hold Shift</dd></div>
+        <div><dt>Strike</dt><dd>Left mouse</dd></div>
+        <div><dt>Call the company</dt><dd>Q</dd></div>
+      </dl>
+      <button id="play" type="button">Start the hunt</button>
+    </section>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

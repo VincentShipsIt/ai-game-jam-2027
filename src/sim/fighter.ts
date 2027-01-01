@@ -1,0 +1,89 @@
+import { Vector3 } from "three";
+import type { Box, Face } from "./boxes";
+import type { Plate } from "./giant";
+import { T } from "./tuning";
+
+/** What a controller asks for. A person, a network player and a bot all send the same thing. */
+export interface Input {
+  /** Strafe, -1 to 1. */
+  x: number;
+  /** Forward, -1 to 1. */
+  y: number;
+  /** Where the fighter looks. Unit vector. */
+  look: Vector3;
+  hook: boolean;
+  strike: boolean;
+  dodge: boolean;
+  brace: boolean;
+  call: boolean;
+}
+
+export const idle = (): Input => ({
+  x: 0,
+  y: 0,
+  look: new Vector3(0, 0, -1),
+  hook: false,
+  strike: false,
+  dodge: false,
+  brace: false,
+  call: false,
+});
+
+export type State = "ground" | "air" | "zip" | "climb" | "tether" | "down";
+/** Who drives this fighter. Anyone can take over a computer fighter at any time. */
+export type Driver = "computer" | "person";
+
+export interface Hook {
+  /** The hook is still flying until this reaches zero. */
+  flight: number;
+  box: Box;
+  plate: Plate | null;
+  local: Vector3;
+  length: number;
+  hanging: boolean;
+}
+
+export class Fighter {
+  driver: Driver = "computer";
+  state: State = "ground";
+  health = 100;
+  readonly pos = new Vector3();
+  readonly vel = new Vector3();
+  facing = Math.PI;
+  hook: Hook | null = null;
+  strain = 0;
+  grip: number = T.fighter.grip;
+  dodge = 0;
+  dodgeWait = 0;
+  strike = 0;
+  sinceHurt = 99;
+  downFor = 0;
+  airTime = 0;
+  /** Ring ids that already touched this fighter. */
+  lastRing = -1;
+  on: { box: Box; face: Face; local: Vector3 } | null = null;
+  transferWait = 0;
+  held = { hook: false, strike: false, dodge: false, call: false };
+  /** Used by computer fighters. */
+  brain = { think: 0, goal: new Vector3(), plate: null as Plate | null, nerve: 0 };
+
+  constructor(readonly id: number) {}
+
+  get alive() {
+    return this.state !== "down";
+  }
+  get safe() {
+    return this.dodge > T.fighter.dodgeTime - T.fighter.dodgeSafe;
+  }
+  get onGiant() {
+    return (
+      this.state === "climb" ||
+      this.state === "zip" ||
+      (this.state === "tether" && !!this.hook?.hanging)
+    );
+  }
+  release() {
+    this.hook = null;
+    this.strain = 0;
+  }
+}

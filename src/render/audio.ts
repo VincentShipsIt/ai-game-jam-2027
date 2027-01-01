@@ -1,0 +1,133 @@
+/** All sound is made in code for now, so nothing has to be downloaded or licensed. */
+export class Sound {
+  private ctx: AudioContext | null = null;
+  private out!: GainNode;
+  private noise!: AudioBuffer;
+  private cable!: { gain: GainNode; osc: OscillatorNode };
+
+  start() {
+    if (this.ctx) {
+      void this.ctx.resume();
+      return;
+    }
+    const ctx = new AudioContext();
+    this.ctx = ctx;
+    const squash = ctx.createDynamicsCompressor();
+    this.out = ctx.createGain();
+    this.out.gain.value = 0.7;
+    this.out.connect(squash).connect(ctx.destination);
+    this.noise = ctx.createBuffer(1, ctx.sampleRate * 3, ctx.sampleRate);
+    const data = this.noise.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    // Sea wind.
+    const wind = ctx.createBufferSource();
+    wind.buffer = this.noise;
+    wind.loop = true;
+    const low = ctx.createBiquadFilter();
+    low.type = "lowpass";
+    low.frequency.value = 420;
+    const gain = ctx.createGain();
+    gain.gain.value = 0.1;
+    const slow = ctx.createOscillator();
+    slow.frequency.value = 0.11;
+    const depth = ctx.createGain();
+    depth.gain.value = 190;
+    slow.connect(depth).connect(low.frequency);
+    wind.connect(low).connect(gain).connect(this.out);
+    wind.start();
+    slow.start();
+    // The cable sings as it tightens.
+    const osc = ctx.createOscillator();
+    osc.type = "sawtooth";
+    const band = ctx.createBiquadFilter();
+    band.type = "bandpass";
+    band.Q.value = 7;
+    band.frequency.value = 520;
+    const cg = ctx.createGain();
+    cg.gain.value = 0;
+    osc.connect(band).connect(cg).connect(this.out);
+    osc.start();
+    this.cable = { gain: cg, osc };
+  }
+
+  private burst(freq: number, time: number, volume: number, type: BiquadFilterType = "lowpass") {
+    const ctx = this.ctx;
+    if (!ctx || volume < 0.01) return;
+    const s = ctx.createBufferSource();
+    s.buffer = this.noise;
+    const f = ctx.createBiquadFilter();
+    f.type = type;
+    f.frequency.setValueAtTime(freq, ctx.currentTime);
+    f.frequency.exponentialRampToValueAtTime(Math.max(40, freq * 0.25), ctx.currentTime + time);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(volume, ctx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + time);
+    s.connect(f).connect(g).connect(this.out);
+    s.start(0, Math.random());
+    s.stop(ctx.currentTime + time);
+  }
+  private tone(
+    from: number,
+    to: number,
+    time: number,
+    volume: number,
+    type: OscillatorType = "sine",
+  ) {
+    const ctx = this.ctx;
+    if (!ctx || volume < 0.01) return;
+    const o = ctx.createOscillator();
+    o.type = type;
+    o.frequency.setValueAtTime(from, ctx.currentTime);
+    o.frequency.exponentialRampToValueAtTime(to, ctx.currentTime + time);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, ctx.currentTime);
+    g.gain.exponentialRampToValueAtTime(volume, ctx.currentTime + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + time);
+    o.connect(g).connect(this.out);
+    o.start();
+    o.stop(ctx.currentTime + time);
+  }
+
+  impact(near: number) {
+    this.tone(74, 24, 1.3, 0.95 * near);
+    this.burst(900, 1.5, 0.6 * near);
+  }
+  hook(plate: boolean) {
+    this.tone(plate ? 1250 : 520, plate ? 880 : 300, plate ? 0.5 : 0.16, 0.16, "triangle");
+    this.burst(4200, 0.1, 0.25, "highpass");
+  }
+  throwing() {
+    this.burst(2600, 0.2, 0.14, "bandpass");
+  }
+  rip() {
+    this.tone(170, 32, 2.2, 0.8, "sawtooth");
+    this.burst(3200, 2.3, 0.9);
+    this.tone(980, 240, 1.5, 0.22, "triangle");
+  }
+  snap() {
+    this.burst(5200, 0.22, 0.6, "highpass");
+    this.tone(700, 90, 0.35, 0.3, "square");
+  }
+  hurt() {
+    this.tone(140, 50, 0.3, 0.5, "square");
+  }
+  strike(hit: boolean) {
+    this.burst(hit ? 2400 : 1300, 0.14, hit ? 0.35 : 0.12, "bandpass");
+    if (hit) this.tone(620, 380, 0.2, 0.14, "triangle");
+  }
+  roar() {
+    this.tone(58, 92, 1.3, 0.7, "sawtooth");
+    this.tone(87, 44, 2.6, 0.55, "sawtooth");
+    this.burst(600, 2.4, 0.5);
+  }
+  horn() {
+    this.tone(196, 196, 1.5, 0.28, "sawtooth");
+    this.tone(294, 294, 1.5, 0.16, "sawtooth");
+  }
+  strain(amount: number) {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    this.cable.gain.gain.setTargetAtTime(amount * 0.16, ctx.currentTime, 0.05);
+    this.cable.osc.frequency.setTargetAtTime(70 + amount * 130, ctx.currentTime, 0.05);
+  }
+}
