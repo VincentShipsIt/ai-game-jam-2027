@@ -29,6 +29,7 @@ import {
   hookLance,
   lantern,
   limb,
+  noOutline,
   oilskin,
   tail,
 } from "./look/outfit";
@@ -169,10 +170,12 @@ export class HunterLook {
     const count = world.fighters.length;
     this.coats = new InstancedMesh(
       soldier(),
-      new MeshStandardMaterial({ vertexColors: true, flatShading: true }),
+      // Someone who runs past in front is no stone to see the player through.
+      noOutline(new MeshStandardMaterial({ vertexColors: true, flatShading: true })),
       count,
     );
     this.coats.frustumCulled = false;
+    this.coats.renderOrder = 4;
     // The company is reflected in the tide, which has no shadow receiver.
     const lights = new BufferGeometry();
     lights.setAttribute("position", new BufferAttribute(new Float32Array(count * 3), 3));

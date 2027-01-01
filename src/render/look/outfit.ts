@@ -75,15 +75,21 @@ export function ghost(parts: Mesh[]) {
   };
 }
 
+/** Where this cloth shows, the outline behind stone stays away. Draw it after the stone, or stone in
+ * front of the cloth would keep the mark. */
+export function noOutline<M extends Material>(cloth: M) {
+  cloth.stencilWrite = true;
+  cloth.stencilRef = 1;
+  cloth.stencilZPass = ReplaceStencilOp;
+  return cloth;
+}
+
 /** Keep the facets of the painted coat, with a softer grazing highlight over the folds.
  * Clone the material so wet cloth never changes the paint on the cliffs or the giant. */
 export function oilskin() {
   const m = paint().clone();
   m.roughness = 0.9;
-  // The mark that the outline behind stone leaves out.
-  m.stencilWrite = true;
-  m.stencilRef = 1;
-  m.stencilZPass = ReplaceStencilOp;
+  noOutline(m);
   // At speed the edge of the figure lights up, so it stands out from dark stone.
   const rush = { value: 0 };
   m.userData.rush = rush;
