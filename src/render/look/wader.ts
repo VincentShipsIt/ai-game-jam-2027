@@ -140,7 +140,7 @@ export function stilt(skin: Material, shin: boolean, side: number) {
       [next, wide] = stations[k + 1],
       reach = 0.9 + rand() * 0.76;
     const offset = rand() * 0.36 - 0.18;
-    s.grid(8, 4, (u, v, _i, j) => {
+    s.grid(6, 4, (u, v, _i, j) => {
       const a = (u - 0.5) * reach * 2 + offset,
         bow = Math.sin(Math.PI * u);
       const size = r + (wide - r) * v + bow * [0, 0.59, 0.62, 0.39, -0.25][j];
@@ -198,7 +198,7 @@ export function stilt(skin: Material, shin: boolean, side: number) {
     }
     for (let i = 0; i < 9; i++) {
       const t = i / 8;
-      s.grid(7, 3, (u, v) => {
+      s.grid(6, 3, (u, v) => {
         const a = tau * u,
           b = tau * v;
         const arc = (0.62 + 0.21 * Math.sin(b)) * Math.sin(a),
@@ -275,15 +275,15 @@ export function roots(skin: Material, side: number) {
           -4 + reach * v - Math.sign(reach) * Math.abs(u) * 0.82 * toe,
         ];
       }
-      s.grid(profile.length - 1, 12, (_u, v, i, j) => [
+      s.grid(profile.length - 1, 10, (_u, v, i, j) => [
         at(i, v),
-        j >= 10
+        j >= 8
           ? i < 3 || i > 5
             ? "#56412e"
             : "#ae936a"
-          : j === 9
+          : j === 7
             ? "#21181c"
-            : j === 8
+            : j === 6
               ? "#685748"
               : profile[i][1] < 0
                 ? "#241d23"
@@ -315,18 +315,20 @@ export function roots(skin: Material, side: number) {
         ],
         7,
       );
-      for (let j = 0; j < 5; j++) {
-        s.grid(8, 3, (_u, v, i, k) => {
-          const crest = Math.sin((Math.PI * i) / 8);
-          const t = 0.18 + j * 0.127 + 0.123 * v + 0.047 * crest;
-          const [px, y, z] = at(i, t, [-0.18, 0.47, 0.59, -0.23][k]);
-          return [
-            [px, Math.min(y, 3.5) - 0.05, z],
-            k === 2 && j % 3 === 0 ? scar : ash,
-            0.52 + rand() * 0.57,
-          ];
-        });
-      }
+      // Only the two exposed flanks need raised scutes. The dorsal tread
+      // between them is already part of the continuous knuckle surface.
+      for (let j = 0; j < 4; j++)
+        for (const outer of [true, false]) {
+          s.grid(2, 2, (u, v, i, k) => {
+            const t = 0.16 + j * 0.16 + v * 0.107 + 0.042 * u;
+            const [px, y, z] = at(outer ? i + 1 : 7 - i, t, k === 1 ? 0.48 : -0.19);
+            return [
+              [px, Math.min(y, 3.43), z],
+              k === 1 && j % 3 === 0 ? scar : ash,
+              0.51 + rand() * 0.49,
+            ];
+          });
+        }
     }
   }
   return s.mesh(skin);

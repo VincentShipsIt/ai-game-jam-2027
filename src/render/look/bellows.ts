@@ -51,12 +51,12 @@ function barrel(skin: Material, rump: boolean) {
         [28, 0, 0],
       ];
   s.grid(
-    48,
+    32,
     stations.length - 1,
     (u, v, i, j) => {
       const [z, w, h] = stations[j],
         a = tau * u;
-      const r = 1 + 0.013 * Math.sin(13 * a + v * 7) + (i % 48 ? rand() - 0.5 : 0) * 0.024;
+      const r = 1 + 0.013 * Math.sin(13 * a + v * 7) + (i % 32 ? rand() - 0.5 : 0) * 0.024;
       return [
         [Math.sin(a) * w * r, Math.min(h, Math.cos(a) * h * r), z],
         "#42383a",
@@ -145,7 +145,7 @@ export function lung(skin: Material) {
     [4.6, -1.8, soot],
   ];
   ribs.grid(
-    28,
+    24,
     section.length - 1,
     (u, _v, _i, j) => {
       const [z, r, c] = section[j],
@@ -191,7 +191,7 @@ export function lung(skin: Material) {
             [y + 0.82, r, r, x, z],
             [y + 1, r - 0.33, r - 0.33, x, z],
           ],
-          12,
+          10,
         );
         piston.loft(
           brass,
@@ -199,7 +199,7 @@ export function lung(skin: Material) {
             [y + 0.4, r + 0.05, r + 0.05, x, z],
             [y + 0.66, r + 0.05, r + 0.05, x, z],
           ],
-          12,
+          10,
         );
       }
       piston.loft(
@@ -435,7 +435,15 @@ export function valve(reed: boolean, metal: MeshStandardMaterial) {
         ],
         brass,
       ]);
-      for (let j = -2; j <= 2; j++) s.oval(lip, [side * 9.85, j * 3.93, 1.69], 0.33, 0.33, 0.26, 5);
+      for (let j = -2; j <= 2; j++)
+        s.grid(5, 1, (u, v) => [
+          [
+            side * 9.85 + 0.33 * v * Math.sin(tau * u),
+            j * 3.93 + 0.33 * v * Math.cos(tau * u),
+            1.96 - 0.31 * v,
+          ],
+          lip,
+        ]);
     }
   }
   // A cast lifting ring and two stops give the hook a clear seat.

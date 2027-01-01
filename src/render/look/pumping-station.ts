@@ -49,11 +49,11 @@ export function rainCape() {
         const y = 3.5 - depth * (1 - Math.cos(fold)) - 3.02 * tuck - drop * Math.cos(fold);
         return [side * x, y, front - 16 * v + 1.5 * edge * edge * v];
       }
-      shell.grid(12, 8, (u, v, i, j) => [
+      shell.grid(10, 8, (u, v, i, j) => [
         at(u, v),
-        j === 8 || i === 12
+        j === 8 || i === 10
           ? "#e5bd7a"
-          : j === 7 || i === 11
+          : j === 7 || i === 9
             ? "#8f653d"
             : k === 1
               ? "#447269"
@@ -62,7 +62,7 @@ export function rainCape() {
       ]);
       const lip = [0, 0.42, 0.59, 1.87, 2.14, 2.53, 2.86];
       for (const end of [0, 1, 2]) {
-        shell.grid(end === 2 ? 8 : 12, end === 0 ? 1 : lip.length - 1, (u, _v, _i, j) => [
+        shell.grid(end === 2 ? 8 : 10, end === 0 ? 1 : lip.length - 1, (u, _v, _i, j) => [
           end === 2 ? at(1, u, lip[j]) : at(u, end, end === 0 ? j * 2.86 : lip[j]),
           ["#dfb36c", brass, "#3d2920", "#315047", "#a17945", "#63422c", "#231e21"][j],
           0.73 + rand() * 0.49,
@@ -78,11 +78,11 @@ export function rainCape() {
               [y, 0.38, 0.38, x, z],
               [y + 0.33, 0, 0, x, z],
             ],
-            5,
+            4,
           );
         }
       }
-      shell.grid(12, 2, (u, v) => [at(u, v, 2.86), "#211d1f"]);
+      shell.grid(10, 2, (u, v) => [at(u, v, 2.86), "#211d1f"]);
       const [x, y, z] = at(1, 0.72);
       for (let i = 0; i < 5; i++) {
         const w = rand() * 0.72 + 0.21,
@@ -157,7 +157,7 @@ export function station() {
   const trestle = new InstancedMesh(truss.geometry(), paint(), count * 2);
   // Pairs of arched windows and their transoms share one lit mesh.
   for (const x of [-1, 1]) {
-    pane.grid(3, 1, (u, v) => [
+    pane.grid(2, 1, (u, v) => [
       [x * 1.83, 0.66 + v * (1.54 + 0.25 * Math.sin(u * Math.PI)), (u - 0.5) * 0.84],
       "#ffba58",
       1.94,
@@ -182,13 +182,16 @@ export function station() {
     block(works, brass, side * 9.94, 4.55, 0, 0.26, 0.29, 74);
     for (const y of [5.38, 6.12]) block(works, iron, side * 9.95, y, 0, 0.09, 0.09, 73.75);
     for (let i = 0; i < 33; i++)
-      block(works, iron, side * 9.95, 5.51, 2.28 * (i - 16), 0.11, 1.26, 0.11);
+      works.grid(1, 1, (u, v) => [
+        [side * 9.95, 4.91 + 1.26 * v, 2.28 * (i - 16) + 0.12 * u],
+        iron,
+      ]);
     for (let k = 0; k < 6; k++) {
       const z = 30 - k * 12;
       const h = k === 2 || k === 4 ? 5.7 : 3;
       block(walls, brick, x, 5 + h / 2, z, 3.62, h, 10.96);
       for (const e of [-1, 1]) {
-        works.grid(2, 10, (u, v, _i, j) => [
+        works.grid(2, 8, (u, v, _i, j) => [
           [x + e * 2.15 * u, 5 + h + 1.46 * (1 - u), z + (v - 0.5) * 11.5],
           j % 2 === 0 ? "#585256" : slate,
           Math.min(1, 0.29 + Math.hypot(u * 1.65, (v - 0.5) * 11.5 - 3 * side) * 0.27),
@@ -199,7 +202,10 @@ export function station() {
         ]);
         block(works, brass, x + e * 2.11, 5 + h, z, 0.16, 0.19, 11.58);
         for (let i = 0; i < 8; i++)
-          block(works, "#713c30", x + e * 1.83, 5 + h / 2, z + i * 1.5 - 5.25, 0.31, h, 0.16);
+          works.grid(2, 1, (_u, v, j) => [
+            [x + e * (j === 1 ? 2 : 1.805), 5 + h * v, z + i * 1.5 - 5.25 + (j - 1) * 0.13],
+            "#713c30",
+          ]);
       }
       block(works, iron, x, 6.46 + h, z, 0.26, 0.31, 11.67);
       if (k % 2 === 0) {
@@ -237,7 +243,7 @@ export function station() {
           [top - 0.82, 0.75, 0.75, x, dz],
           [top, 0.75, 0.75, x, dz],
         ],
-        10,
+        8,
       );
       works.loft(
         iron,
@@ -246,7 +252,7 @@ export function station() {
           [top, 0.8, 0.8, x, dz],
           [top, 0, 0, x, dz],
         ],
-        10,
+        8,
       );
       works.loft(
         "#36292a",
@@ -255,11 +261,11 @@ export function station() {
           [top - 0.8, 0.78, 0.78, x, dz],
           [top - 0.44, 0.76, 0.76, x, dz],
         ],
-        10,
+        8,
       );
       for (const d of [-1, 1]) block(works, iron, x + d * 0.31, 5 + h / 2, z + 5.57, 0.09, h, 0.09);
       for (let y = 5.28; y < 5 + h; y += 0.43)
-        block(works, brass, x, y, z + 5.58, 0.68, 0.062, 0.07);
+        works.grid(1, 1, (u, v) => [[x + 0.68 * (u - 0.5), y + 0.07 * v, z + 5.62], brass]);
       stacks.push([x, top, dz]);
     }
   }

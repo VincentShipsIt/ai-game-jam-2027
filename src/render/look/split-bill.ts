@@ -115,26 +115,24 @@ export function mask(skin: Material) {
       [10.62, 3.07, "#120e12"],
       [10.6, 0, "#09070b"],
     ];
-    s.grid(20, pipe.length - 1, (u, _v, _i, j) => {
+    s.grid(16, pipe.length - 1, (u, _v, _i, j) => {
       const [z, r, c] = pipe[j];
       return [[side * 4.12 + r * Math.sin(tau * u), -0.8 + r * Math.cos(tau * u), z], c];
     });
-    for (let i = 0; i < 10; i++)
-      s.oval(
-        gilt,
+    for (let i = 0; i < 10; i++) {
+      const a = (tau * i) / 10;
+      s.grid(5, 1, (u, v) => [
         [
-          side * 4.12 + 3.57 * Math.cos((tau * i) / 10),
-          -0.8 + 3.57 * Math.sin((tau * i) / 10),
-          10.93,
+          side * 4.12 + 3.57 * Math.cos(a) + 0.2 * v * Math.sin(tau * u),
+          -0.8 + 3.57 * Math.sin(a) + 0.2 * v * Math.cos(tau * u),
+          11 - 0.12 * v,
         ],
-        0.18,
-        0.18,
-        0.08,
-        5,
-      );
+        gilt,
+      ]);
+    }
   }
   // The vault around the intakes catches only the reflected gold of the throat.
-  s.grid(32, 8, (u, v) => {
+  s.grid(24, 5, (u, v) => {
     const a = (u - 0.5) * Math.PI;
     const r = 1 + 0.009 * Math.sin(a * 16) * v;
     return [
@@ -163,7 +161,7 @@ export function mandible(skin: Material, upper: boolean) {
   const rand = random(31);
   // Past the end of the fan only the underside rises into the stabbing edge.
   const height = (y: number, v: number) =>
-    3 - (3 - sign * y) * (1 - 0.98 * Math.max(0, (v - 0.92) / 0.08) ** 1.5);
+    3 - (3 - sign * y) * (1 - 0.98 * Math.max(0, (v - 0.9) / 0.1) ** 1.5);
   for (const side of sides) {
     // Section through the walking surface, bevel, rolled lip and soft palate.
     const section: [number, number, string][] = [
@@ -190,7 +188,7 @@ export function mandible(skin: Material, upper: boolean) {
     }
     s.grid(
       section.length - 1,
-      20,
+      13,
       (_u, v, i) => {
         const [x, y, c] = section[i],
           w = width(v, upper),
@@ -215,16 +213,16 @@ export function mandible(skin: Material, upper: boolean) {
       // Hard boundaries here, instead of interpolating the mask across dark horn.
       for (let k = 0; k < 3; k++) {
         const end = [0.78, 0.53, 0.31][k];
-        s.grid(4, 9, (u, v, i) => {
+        s.grid(3, 7, (u, v, i) => {
           const w = (k * 2.49 + u * 2.49) * (1 - v ** 1.14);
           return [
             [side * w, 3, -28 + 56 * end * v],
-            i === 0 ? "#604538" : i === 4 ? "#956939" : bone,
+            i === 0 ? "#604538" : i === 3 ? "#956939" : bone,
             (1 - 0.31 * v) * (0.79 + rand() * 0.39),
           ];
         });
       }
-      for (let j = 0; j < 21; j++) {
+      for (let j = 0; j < 13; j++) {
         const z = rand() * 37 - 22,
           x = rand() * 8.6;
         s.sweep(
@@ -266,7 +264,7 @@ export function mandible(skin: Material, upper: boolean) {
       "#524039",
       horn,
     ];
-    s.grid(edge.length - 1, 20, (_u, v, i) => [
+    s.grid(edge.length - 1, 13, (_u, v, i) => [
       vane(v, i),
       i > 6 && i < 11 && v < (i === 8 ? 0.31 : i === 7 ? 0.12 : 0.21) ? "#c4ab80" : edge[i],
       0.65 + 0.45 * rand(),
@@ -282,7 +280,7 @@ export function mandible(skin: Material, upper: boolean) {
     // The outer wall is scored diagonally. Use the same section for the cut
     // and its worn rim to keep both of them on the blade as it bends.
     for (const start of [0.09, 0.26, 0.31, 0.63, 0.67, 0.71, 0.87]) {
-      s.grid(3, 4, (u, v, i) => {
+      s.grid(3, 2, (u, v, i) => {
         const t = start + 0.047 * v + u * 0.012;
         const [x, y, z] = vane(t, 7);
         const low = vane(t, 9)[1];
@@ -294,7 +292,7 @@ export function mandible(skin: Material, upper: boolean) {
     }
   }
   if (!upper)
-    for (let i = 0; i < 19; i++) {
+    for (let i = 0; i < 15; i++) {
       const a = (i % 2 ? 1 : -1) * (0.56 + rand() * 0.43),
         z = 27 - rand() * 5;
       s.sweep(
@@ -325,8 +323,8 @@ export function sails(skin: Material) {
       d = Math.sin(angle);
     for (const side of sides)
       s.grid(
-        30,
-        19,
+        26,
+        16,
         (u, v, i, j) => {
           const arch = Math.sin(Math.PI * v),
             t = u * (0.92 - 0.24 * arch);
@@ -336,7 +334,7 @@ export function sails(skin: Material) {
             Math.sin(7 * tau * u + arch * 5 + Math.sin(17 * u + v * 5)) * 0.21 +
             Math.cos(5 * tau * v) * 0.18;
           const x = width(t, true) * v + width(t, false) * (1 - v);
-          const edge = i > 27;
+          const edge = i > 23;
           const p: Point = [
             side * (x * (0.89 + 0.14 * arch) + arch * (flute + 0.95 * u)),
             (2 * v - 1) * (z * d + y * c),
@@ -344,7 +342,7 @@ export function sails(skin: Material) {
           ];
           return [
             p,
-            i === 28 ? gilt : edge ? horn : i < 6 ? throat : "#e2a04a",
+            i === 24 ? gilt : edge ? horn : i < 6 ? throat : "#e2a04a",
             (0.14 + 1.04 * u) * (1 + flute * 0.49 + 0.07 * Math.sin(j)),
           ];
         },
