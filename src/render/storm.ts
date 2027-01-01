@@ -75,7 +75,7 @@ export function sky() {
           float lower=direct?veil:dot(vec4(field(banks).r,field(banks*2.35).b,field(banks*5.7).g,field(banks*13.).a),vec4(.49,.27,.15,.09));
           float cover=smoothstep(.32,.68,lower+.95*gap-.095*exp(-gap*6.));
           float billow=smoothstep(.22,.78,.62*cloud+.38*veil);
-          float silver=exp(-abs(edge-.211)*18.);
+          float silver=exp(-abs(edge-.211)*mix(5.,18.,1.-smoothstep(.15,.43,gap)))*(1.-smoothstep(.29,.64,gap));
           float radius=exp(-gap*4.8);
           vec3 base=mix(vec3(.003,.007,.019),vec3(.076,.124,.194),billow*billow);
           base+=vec3(.28,.37,.52)*radius*(.21+billow);
@@ -84,11 +84,14 @@ export function sky() {
           // Project streamers from the same opening all the way to the sea.
           float drop=sun.y-d.y;
           float x=(d.x-sun.x+.08*drop)/(.14+abs(drop));
-          vec2 beams=vec2(x+.074*sin(time*.16),time*.035);
+          vec2 beams=vec2(x+.074*sin(time*.16)+.07*(cloud-.5),time*.035+.14*drop);
           float shafts=field(beams*vec2(5.,1.)).x*.59+field(beams*vec2(17.,2.)).y*.29
                        +field(beams*vec2(61.,3.)).w*.12;
-          float rays=smoothstep(.1,.8,-d.z)*smoothstep(.0,.15,drop)*exp(-abs(x)*1.64);
-          base+=mix(vec3(.26,.41,.62),vec3(3.21,2.41,1.37),smoothstep(.32,.78,shafts))*rays;
+          float rays=smoothstep(.1,.8,-d.z)*smoothstep(-.05,.17,drop)*exp(-abs(x)*1.57);
+          float drift=smoothstep(.22,.51,drop);
+          shafts=mix(shafts,.48*shafts+.28*cloud+.24*veil,drift);
+          rays*=1.-drift*(.24+.32*(.5-veil));
+          base+=mix(vec3(.26,.41,.62),vec3(3.21,2.41,1.37),smoothstep(.21,.89,shafts+.14*(cloud-.5)))*rays;
           base*=.63+.54*veil;
           base+=vec3(.91,.42,.13)*radius*2.7*cover*(1.-cover)*window;
           base+=calm*vec3(.11,.14,.16);

@@ -152,8 +152,17 @@ float swellAt(vec2 xz){
 const swell = `varying vec3 p; varying vec4 reflected; uniform mat4 mirror; uniform float time;
 ${openWater}
 void main(){
-  vec2 grid=position.xz;
-  vec2 xz=cameraPosition.xz+grid*(26.+145.*grid*grid+1650.*pow(abs(grid),vec2(12.)));
+  // A fan of concentric arcs follows the horizontal field of view.
+  // Widen it into a disc for a steep downward look or a banking camera.
+  vec3 axis=-vec3(viewMatrix[0].z,viewMatrix[1].z,viewMatrix[2].z);
+  vec2 forward=normalize(axis.xz+.000001);
+  float nearEdge=length(axis.xz)-abs(axis.y)/projectionMatrix[1].y;
+  float halfArc=atan(1./projectionMatrix[0].x,max(.001,nearEdge))+.21;
+  float arc=mix(3.141593,halfArc,smoothstep(.04,.65,nearEdge-abs(viewMatrix[1].x)));
+  float angle=-position.x*arc;
+  float t=.5+.5*position.z;
+  float range=t*(13.+t*(54.+96.*t*t))+1650.*pow(t,18.);
+  vec2 xz=cameraPosition.xz+range*(cos(angle)*forward+sin(angle)*vec2(-forward.y,forward.x));
   p=vec3(xz.x,waveHeight(xz)+swellAt(xz),xz.y);
   reflected=mirror*vec4(p.x,0.,p.z,1.);
   gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
@@ -196,7 +205,7 @@ void main(){
     float amber=smoothstep(.12,.56,max(reflection.r-reflection.b,streak.r-streak.b));
     reflection+=vec3(3.6,1.45,.24)*amber*smoothstep(-.06,.28,chop.r+ripple.y);
     float ledge=texture2D(rocks,vec2(.5,.21484375)+p.xz/vec2(512.,-1024.)).a;
-    foam=ledge*.79;
+    foam=ledge*.79*(1.-smoothstep(38.,61.,length(ray.xz)));
   }
   for(int i=0;i<4;i++){
     vec4 foot=feet[i];

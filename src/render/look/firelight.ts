@@ -19,7 +19,7 @@ import type { World } from "../../sim/world";
  * travels out of the wound, lighting the hunter as well as the stone.
  * The belt lamp and open seams share one depth-tested glow draw. */
 export class Firelight {
-  private readonly light = new PointLight("#ff6819", 0, 72, 1.64);
+  private readonly light = new PointLight("#ff912a", 0, 72, 1.48);
   private readonly source = new Vector3();
   private readonly local = new Vector3();
   private readonly out = new Vector3();
@@ -119,13 +119,13 @@ export class Firelight {
         const burst = plate === this.torn ? flash : 0;
         this.glow(p, 7 + 7 * burst, (detail ? 0.27 : 0.49) * pull + 1.24 * burst);
         if (plate === target) {
-          this.light.position.copy(p).addScaledVector(this.out, 3 + 5 * burst);
-          this.light.intensity = 22 + 124 * pull + 780 * burst;
+          this.light.position.copy(p).addScaledVector(this.out, 6 + 4 * burst);
+          this.light.intensity = 14 + 83 * pull + 510 * burst;
         }
       }
     }
     const l = this.light;
-    this.fire.set(l.position.x, l.position.y, l.position.z, l.intensity / 230);
+    this.fire.set(l.position.x, l.position.y, l.position.z, l.intensity / 169);
     this.glow(lamp, 0.59, detail ? 0.56 : 0.18);
     this.mesh.geometry.instanceCount = this.count;
     this.mesh.visible = true;
