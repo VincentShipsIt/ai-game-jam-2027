@@ -1,0 +1,125 @@
+# Puts main online once its checks are green. Where the server is stays in the secrets of the
+# environment "Production", which only main may use.
+name: Online
+on:
+  workflow_run:
+    workflows: [Check]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+  pull_request:
+    paths: [deploy/**, .github/workflows/online.yml]
+permissions:
+  contents: read
+env:
+  SITE: play.goliathfalls.com
+  SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+jobs:
+  pack:
+    name: Pack the town
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && vars.TOWN_ONLINE == 'yes')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with: { ref: "${{ env.SHA }}", persist-credentials: false }
+      - uses: oven-sh/setup-bun@v2
+        with: { bun-version: 1.4.5 }
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+      - run: |
+          mkdir pack
+          bun build server/town.ts --target bun --outfile pack/town.js
+          cp -R dist pack/dist
+          cp deploy/Dockerfile pack/Dockerfile
+          tar -C pack -czf town.tar.gz .
+      - uses: actions/upload-artifact@v7
+        with: { name: town, path: town.tar.gz }
+
+  rehearse:
+    name: Rehearse on a spare server
+    if: github.event_name == 'pull_request'
+    needs: pack
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { name: town }
+      - run: sudo bash deploy/rehearse.sh town.tar.gz
+
+  online:
+    name: Put it online
+    if: github.event_name != 'pull_request' && vars.TOWN_ONLINE == 'yes' && github.ref == 'refs/heads/main'
+    needs: pack
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: { name: Production, url: "https://play.goliathfalls.com" }
+    concurrency: { group: town-online, cancel-in-progress: false }
+    permissions:
+      contents: write # the release that holds the packed town
+      id-token: write # the short-lived login at AWS
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SERVER: ${{ secrets.TOWN_SERVER }}
+      ADDRESS: ${{ secrets.TOWN_ADDRESS }}
+      ZONE: ${{ secrets.TOWN_ZONE }}
+      GATEWAY: ${{ secrets.TOWN_GATEWAY }}
+    steps:
+      - uses: actions/checkout@v7
+        with: { ref: "${{ env.SHA }}", persist-credentials: false }
+      - uses: actions/download-artifact@v8
+        with: { name: town }
+      - name: Stop if main has moved on
+        id: newest
+        run: |
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" == "$SHA" ]] && echo yes=1 >>"$GITHUB_OUTPUT" ||
+            echo "A newer commit is on main. Its own run puts it online."
+      - name: Release
+        if: steps.newest.outputs.yes
+        run: |
+          gh release view online >/dev/null 2>&1 || gh release create online --prerelease --target "$SHA" \
+            --title "The version online" --notes "What https://$SITE runs. Each change on main replaces it."
+          gh release upload online town.tar.gz --clobber
+      - uses: aws-actions/configure-aws-credentials@v6
+        if: steps.newest.outputs.yes
+        with:
+          role-to-assume: ${{ secrets.TOWN_ROLE }}
+          aws-region: ${{ secrets.TOWN_REGION }}
+          mask-aws-account-id: true
+      - name: Point the name at the server
+        if: steps.newest.outputs.yes
+        run: |
+          aws route53 change-resource-record-sets --hosted-zone-id "$ZONE" --output text --query ChangeInfo.Status \
+            --change-batch "$(jq -cn --arg n "$SITE" --arg a "$ADDRESS" '{Changes: [{Action: "UPSERT",
+              ResourceRecordSet: {Name: $n, Type: "A", TTL: 300, ResourceRecords: [{Value: $a}]}}]}')"
+          # The gateway asks for a certificate at once, and failed tries count against all its sites.
+          for _ in $(seq 1 30); do
+            [[ "$(dig +short A "$SITE" @1.1.1.1)" == "$ADDRESS" && "$(dig +short A "$SITE" @8.8.8.8)" == "$ADDRESS" ]] && exit 0
+            sleep 10
+          done
+          echo "::error::$SITE does not lead to the server yet, so nothing was changed there"
+          exit 1
+      - name: Start it on the server
+        if: steps.newest.outputs.yes
+        run: |
+          link="https://github.com/$GITHUB_REPOSITORY/releases/download/online/town.tar.gz"
+          sum="$(sha256sum town.tar.gz | cut -d ' ' -f 1)"
+          run="echo $(base64 -w0 deploy/host.sh) | base64 -d | bash -s -- $SHA $link $sum $GATEWAY $SITE"
+          id="$(aws ssm send-command --instance-ids "$SERVER" --document-name AWS-RunShellScript \
+            --parameters "$(jq -cn --arg run "$run" '{commands: ["set -o pipefail", $run]}')" \
+            --query Command.CommandId --output text)"
+          status=Pending
+          for _ in $(seq 1 100); do
+            sleep 3
+            status="$(aws ssm get-command-invocation --command-id "$id" --instance-id "$SERVER" --query Status --output text 2>/dev/null || echo Pending)"
+            case "$status" in Pending | InProgress | Delayed) ;; *) break ;; esac
+          done
+          aws ssm get-command-invocation --command-id "$id" --instance-id "$SERVER" \
+            --query '[StandardOutputContent, StandardErrorContent]' --output text
+          [[ "$status" == Success ]]
+      - name: Ask it from outside
+        if: steps.newest.outputs.yes
+        run: curl -fsS --retry 20 --retry-all-errors --retry-delay 5 "https://$SITE/api/health"

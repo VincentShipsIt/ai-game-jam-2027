@@ -14,22 +14,12 @@ import {
   refusal,
   type Town,
 } from "../sim/town";
+import { make, pips, write } from "./dom";
 import { canGive, clock, together, WAY } from "./goods";
 import { openTown } from "./store";
 
 const $ = <E extends HTMLElement>(id: string) => document.getElementById(id) as E;
 const store = openTown();
-
-function make(tag: string, className = "", text = "") {
-  const e = document.createElement(tag);
-  e.className = className;
-  e.textContent = text;
-  return e;
-}
-/** Changing text only when it differs keeps screen readers and text selection calm. */
-function write(e: HTMLElement, text: string) {
-  if (e.textContent !== text) e.textContent = text;
-}
 
 const goods = GOODS.map((g) => {
   const row = make("div");
@@ -46,10 +36,8 @@ const cards = BUILDING_IDS.map((id) => {
   const b = BUILDINGS[id];
   const card = make("article");
   const head = make("header");
-  const level = make("span", "level");
-  level.setAttribute("role", "img");
-  for (let i = 0; i < MAX_LEVEL; i++) level.append(make("i"));
-  head.append(make("h2", "", b.name), level);
+  const level = pips(MAX_LEVEL);
+  head.append(make("h2", "", b.name), level.row);
   const gives = make("p", "gives");
   const cost = make("p", "cost");
   const costs = [...GOODS, "time"].map(() => cost.appendChild(make("span")));
@@ -107,8 +95,7 @@ function drawCards(town: Town) {
     const now = town.levels[id];
     const next = planned(town, id);
     const full = next >= MAX_LEVEL;
-    for (const [i, pip] of [...level.children].entries()) pip.className = i < now ? "on" : "";
-    level.setAttribute("aria-label", `Level ${now} of ${MAX_LEVEL}`);
+    level.show(now);
     const b = BUILDINGS[id];
     write(gives, full ? b.gives(MAX_LEVEL) : `Level ${next + 1}: ${b.gives(next + 1)}`);
     const cost = price(id, next);

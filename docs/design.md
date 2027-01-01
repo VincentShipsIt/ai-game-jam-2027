@@ -151,12 +151,21 @@ Asked for on January 1, 2027: an online part where you gather and build in a web
 - There is one hunter for now, with a name and four coat colours.
 - `src/sim/town.ts` holds the rules. The browser, the tests and the server run the same file.
 
+### What a hunter carries
+
+Chosen on January 1, 2027.
+
+- Every weapon has a hook. A hunter can carry two weapons. Today there is one, the hook-lance, so the second place is empty.
+- First only the hook gets better. It has three parts with three levels each: barbs (your hauls tear more), cable (tension rises more slowly) and reel (the hook flies farther).
+- Each weapon keeps its own hook levels. They are bought on the hunter page with timber, stone and bronze, and need a forge in the town. The forge itself helps everyone's hooks.
+- Next: more weapons, then armour. A full bag is possible later. `src/sim/gear.ts` holds what a hunter carries, and the save can grow.
+
 ### Offline and online
 
 - The entry keeps the town in the browser and needs no server.
 - `bun run online` starts the same game with a small server (`server/town.ts`, one SQLite file). The town then opens on any device with its secret link, and other towns on the shore are listed.
 - The browser only sends wishes. Goods, building times and rewards are worked out on the server, and a hunt that ended faster than it can be played pays nothing. It does not prove that a person played it.
-- The server runs as one small container next to other services on a machine we already have, so it adds no cost. `deploy/town.sh` puts main there. Its data is one file on that machine, without a backup.
+- The server runs as one small container next to other services on a machine we already have, so it adds no cost. `.github/workflows/online.yml` puts main there after its checks, and nothing else does. Its data is one file on that machine, without a backup.
 
 ## Order of work
 

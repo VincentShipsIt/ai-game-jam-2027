@@ -190,6 +190,25 @@ h1 {
   font-weight: 700;
   text-wrap: balance;
 }
+h2 {
+  margin: 0;
+  font-size: 20px;
+}
+.level {
+  display: flex;
+  gap: 4px;
+}
+.level i {
+  width: 9px;
+  height: 14px;
+  background: #0e1820;
+}
+.level i.on {
+  background: var(--gold);
+}
+.cost .short {
+  color: #ff9a84;
+}
 #lead {
   margin: 0;
   max-width: 44ch;

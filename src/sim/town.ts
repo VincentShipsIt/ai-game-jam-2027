@@ -2,6 +2,7 @@
  * The town behind the hunt. Time passes in it while nobody looks, so every function takes the
  * current time in milliseconds. The browser and the server run this same file.
  */
+import { type Gear, isGear, MAX_PART, newGear, type PartId, partPrice } from "./gear";
 import { GOODS, type Good, type Goods } from "./goods";
 import { giantFell, give, isRound, newRound, type Round, stepThrough } from "./round";
 
@@ -88,7 +89,7 @@ export const BUILDINGS: Record<BuildingId, Building> = {
   },
   forge: {
     name: "Forge",
-    about: "Turns torn plates into better hooks.",
+    about: "Turns torn plates into better hooks. Improve your own on the hunter page.",
     gives: (l) => `Plates tear ${Math.round(l * RULES.tear * 100)}% faster`,
     cost: { timber: 60, stone: 120, bronze: 60 },
     seconds: 30,
@@ -122,6 +123,7 @@ export interface Town {
   spared: number;
   /** How far this town is on its way to the next map. */
   round: Round;
+  gear: Gear;
 }
 
 export function newTown(now: number): Town {
@@ -136,6 +138,7 @@ export function newTown(now: number): Town {
     taken: 0,
     spared: 0,
     round: newRound(),
+    gear: newGear(),
   };
 }
 
@@ -192,10 +195,32 @@ export function refusal(t: Town, id: BuildingId): string {
   const level = planned(t, id);
   if (level >= RULES.maxLevel) return "Fully built";
   if (t.queue.length >= RULES.queue) return "The builders are busy";
-  const cost = price(id, level);
+  return missing(t, price(id, level));
+}
+function missing(t: Town, cost: Goods) {
   const short = GOODS.filter((g) => t.goods[g] < cost[g]);
   const last = short.pop();
   return last ? `Needs more ${short.length ? `${short.join(", ")} and ${last}` : last}` : "";
+}
+
+/** Why a part of the hook in hand cannot be improved now, or an empty string when it can. */
+export function partRefusal(t: Town, id: PartId): string {
+  const level = t.gear.weapons[0].hook[id];
+  if (level >= MAX_PART) return "Fully improved";
+  if (!t.levels.forge) return "Needs a forge in your town";
+  return missing(t, partPrice(level));
+}
+
+/** Improves one part of the hook in hand. It is ready at once. */
+export function improve(t: Town, id: PartId, now: number): string {
+  settle(t, now);
+  const why = partRefusal(t, id);
+  if (why) return why;
+  const { hook } = t.gear.weapons[0];
+  const cost = partPrice(hook[id]);
+  for (const g of GOODS) t.goods[g] -= cost[g];
+  hook[id]++;
+  return "";
 }
 
 export function build(t: Town, id: BuildingId, now: number): string {
@@ -288,12 +313,14 @@ export function readTown(text: string | null): Town | null {
   try {
     const t = JSON.parse(text ?? "null") as Town | null;
     if (t && t.round === undefined) t.round = newRound();
+    if (t && t.gear === undefined) t.gear = newGear();
     const whole =
       t?.version === 1 &&
       [t.at, t.hunts, t.taken, t.spared].every(count) &&
       GOODS.every((g) => count(t.goods[g])) &&
       BUILDING_IDS.every((id) => Number.isInteger(t.levels[id]) && count(t.levels[id])) &&
       isRound(t.round) &&
+      isGear(t.gear) &&
       Array.isArray(t.queue) &&
       t.queue.every((j) => Object.hasOwn(BUILDINGS, j.id) && count(j.starts) && count(j.ends)) &&
       (t.hunter === null || setHunter({ ...t }, t.hunter.name, t.hunter.dye) === "");

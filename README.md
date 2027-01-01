@@ -23,5 +23,8 @@ Between hunts you build your town. To keep it on a server and open it on your ph
 bun run online
 ```
 
+The website, goliathfalls.com, is the plain page in `site/`. Look at it with `bunx serve site/public`.
+
 - [Design](docs/design.md)
+- [Helping out](CONTRIBUTING.md)
 - [Credits and AI tools](CREDITS.md)
