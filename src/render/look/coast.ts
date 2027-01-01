@@ -314,18 +314,39 @@ export function coastline(part: Box, g: Giant, material: MeshStandardMaterial) {
       pine(s, x, z, 2.4 + rand() * 4.6, rand, h.y - 0.1);
     }
   } else if (torso) {
-    // End the neck inside the round crown, on the head's turning axis.
-    s.sweep(
-      shale,
-      [
-        [0, 12, 8, 8.7],
-        [0, 12, 16, 6.7],
-        [0, 13, 20, 5.2],
-        [0, 14, 24, 4.8],
-        [0, 14, 26, 3.8],
-        [0, 14, 28, 0],
-      ],
-      18,
+    // The head swings around the same point in every pose, even with its chin
+    // lifted. Flare the last section inside the crown around that pivot.
+    const nape = [
+      [5, 8, 0],
+      [9, 10, 9.2],
+      [14, 11, 8.3],
+      [17, 12, 7.3],
+      [20, 13.1, 6.4],
+      [23, 14.1, 5.9],
+      [25, 14.5, 6],
+      [27, 14.5, 6.3],
+      [29, 14.1, 6.1],
+      [31, 13.5, 5.1],
+      [33, 12.5, 3.2],
+      [34, 12, 0],
+    ];
+    s.grid(
+      20,
+      nape.length - 1,
+      (u, v, i, j) => {
+        const [z, y, radius] = nape[j];
+        const a = (u % 1) * tau + 0.13;
+        const ridge = Math.sin(a * 7 - v * 3);
+        const chip = i % 20 ? rand() - 0.5 : 0;
+        const r = radius * (1 + 0.048 * ridge + 0.072 * chip);
+        const up = Math.cos(a);
+        return [
+          [r * Math.sin(a), y + r * up, z + chip * radius * 0.14],
+          up > 0.45 ? chalk : up < -0.5 ? flint : shale,
+          0.8 + 0.14 * ridge + 0.18 * chip,
+        ];
+      },
+      3,
     );
   } else if (foot) {
     for (let i = 0; i < 4; i++) {
