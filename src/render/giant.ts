@@ -3,10 +3,12 @@ import type { Box } from "../sim/boxes";
 import type { Giant, Plate } from "../sim/giant";
 import { armour } from "./look/armour";
 import { bell } from "./look/bell";
+import { chalk } from "./look/chalk";
 import { coastline } from "./look/coast";
 import { falls } from "./look/falls";
+import { bronze } from "./look/foundry";
 import { wrist } from "./look/limbs";
-import { quarry } from "./look/quarry";
+import { quarry, railway } from "./look/quarry";
 import { paint } from "./look/sculpt";
 import { reflect } from "./look/tide";
 import { glow } from "./shapes";
@@ -32,6 +34,10 @@ export class GiantLook {
     onLand: (at: Vector3, size: number) => void,
   ) {
     const stone = paint();
+    const hand = chalk("hand"),
+      arm = chalk("arm"),
+      track = chalk("track"),
+      rock = chalk("stone");
     this.town = quarry(g);
     this.head = bell(stone, glow(), g.head.half);
     this.armour = new PlateLook(scene, onLand);
@@ -40,7 +46,13 @@ export class GiantLook {
       if (part === g.head) body.add(this.head.group);
       else {
         const mesh = coastline(part, g, stone);
+        if (g.hand.includes(part)) {
+          mesh.material = hand;
+          mesh.layers.enable(1);
+        } else if (g.fore.includes(part) || g.upper.includes(part)) mesh.material = arm;
+        else if (mesh.material === stone) mesh.material = rock;
         body.add(mesh);
+        if (part === g.ridge || part === g.back) body.add(railway(part, track));
         const fore = g.fore.indexOf(part);
         if (fore >= 0) this.wrists.push(wrist(mesh, part, g.hand[fore]));
       }
@@ -56,7 +68,7 @@ export class GiantLook {
         g.plates.filter((p) => p.part === part),
         g.shin.includes(part),
       );
-      if (g.foot.includes(part) || part === g.head || g.hand.includes(part)) reflect(body);
+      if (g.foot.includes(part) || part === g.head) reflect(body);
       scene.add(body);
       this.parts.push([part, body]);
     }
@@ -90,14 +102,11 @@ export class GiantLook {
 export class PlateLook {
   private readonly plates = new Map<Plate, ReturnType<typeof armour>>();
   private readonly loose: { mesh: Object3D; vel: Vector3; spin: Vector3; life: number }[] = [];
-  private readonly metal = paint().clone();
+  private readonly metal = bronze();
   constructor(
     private readonly scene: Scene,
     private readonly onLand: (at: Vector3, size: number) => void,
-  ) {
-    this.metal.roughness = 0.54;
-    this.metal.metalness = 0.18;
-  }
+  ) {}
   mount(body: Object3D, plates: Plate[], reflection: boolean) {
     for (const p of plates) {
       const piece = armour(p, this.metal);

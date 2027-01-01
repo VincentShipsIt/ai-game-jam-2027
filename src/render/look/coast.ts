@@ -71,18 +71,21 @@ function scales(
     [0.092, 0.16, "#ffe3a2"],
     [0.1, 0, "#564330"],
     [0.13, 0, "#326d6c"],
-    [0.36, 0, "#5e9586"],
+    [0.35, 0, "#5e9586"],
+    [0.37, 0, "#152b32"],
+    [0.39, 0.06, "#bcad71"],
     [0.62, 0, "#4c8d86"],
-    [0.86, 0, "#416f68"],
     [1, 0, "#325c59"],
   ];
-  s.grid(count * 6, fold.length - 1, (u, _v, i, j) => {
+  s.grid(count * 4, fold.length - 1, (u, _v, i, j) => {
     const [t, d, c] = fold[j];
-    const wave = 1 - ((i % 6) / 3 - 1) ** 2;
+    const wave = 1 - ((i % 4) / 2 - 1) ** 2;
     const p = at(start + (end - start) * u, t + 0.18 * wave * (1 - t));
-    const offset = d + 0.22 * wave - (i === 0 || i === count * 6 ? 1.6 : 0);
+    const offset = d + 0.22 * wave - (i === 0 || i === count * 4 ? 1.6 : 0);
     if (edge) p[0] += edge * offset;
     else p[2] += offset;
+    // Patina collects in the joints between neighbouring scales.
+    if (i % 4 === 0 && j > 6) return [p, "#1c4340", 0.69];
     return [p, j > 6 && rand() < 0.16 ? "#928d68" : c, j < 6 ? 1.38 : 0.79 + 0.57 * rand()];
   });
 }
@@ -108,7 +111,7 @@ function headland(s: Sculpt, part: Box, side: number, slope: number, rand: () =>
     [-0.91, 1, moss],
     [0, 1, moss],
   ];
-  const cuts = Array.from({ length: 73 }, () => rand());
+  const cuts = Array.from({ length: 51 }, () => rand());
   s.grid(cuts.length + 1, beds.length - 1, (_, _v, col, j) => {
     const i = Math.max(0, Math.min(cuts.length - 1, col - 1));
     const u = i / (cuts.length - 1);
@@ -127,7 +130,7 @@ function headland(s: Sculpt, part: Box, side: number, slope: number, rand: () =>
       0.73 + 0.33 * seam + 0.12 * Math.sin(j * 3 + u * 13),
     ];
   });
-  for (let i = 0; i < 38; i++) {
+  for (let i = 0; i < 30; i++) {
     const x = h.x * (-0.96 + (1.58 * (i + rand())) / 38);
     const w = 1.3 + 2.4 * rand();
     const z = h.z - w * 0.81;
@@ -167,7 +170,7 @@ function headland(s: Sculpt, part: Box, side: number, slope: number, rand: () =>
 /** Shelves run from the nape into both upper arms, cupping the bell from behind. */
 function shoulder(s: Sculpt, part: Box, side: number, rand: () => number) {
   const h = part.half;
-  s.grid(20, 12, (u, v) => {
+  s.grid(16, 10, (u, v) => {
     const a = u * tau;
     const t = 2 * v - 1;
     const r = coastRadius(a, 3) * (1 - t ** 4) ** 0.36;
@@ -197,7 +200,7 @@ export function coastline(part: Box, g: Giant, material: MeshStandardMaterial) {
   const large = hill || torso;
   if (g.arches.includes(part)) {
     const crest = part.name.startsWith("rib");
-    s.grid(10, 14, (u, v) => {
+    s.grid(8, 12, (u, v) => {
       const x = 2 * v - 1,
         a = u * tau;
       const r = 0.89 + 0.26 * x * x + 0.12 * Math.sin(5 * a + 11 * v);
@@ -223,8 +226,8 @@ export function coastline(part: Box, g: Giant, material: MeshStandardMaterial) {
     arm(s, h, fore, part === (fore ? g.fore : g.upper)[0] ? -1 : 1);
     return s.mesh(material);
   }
-  const cols = large ? 48 : 32;
-  const rows = large ? 10 : 9;
+  const cols = torso ? 48 : hill ? 32 : 20;
+  const rows = torso ? 10 : 6;
   const seams = Array.from({ length: cols }, () => rand());
   const chips = Array.from({ length: cols * (rows + 5) }, () => rand());
   // A chipped outer crust with deep vertical seams and sloping beds of sediment.
@@ -246,14 +249,15 @@ export function coastline(part: Box, g: Giant, material: MeshStandardMaterial) {
       const x = cap ? 0 : Math.sin(a) * (r * h.x - cut) * waist;
       const z = cap ? 0 : Math.cos(a) * (r * h.z - cut) * (torso ? 1 - 0.09 * y * y : 1);
       const height =
-        ridge && y === 1
+        (ridge || part === g.back) && y === 1
           ? h.y
           : y * h.y +
             (edge ? 0.45 * y : 0) +
             (cap ? 0 : 0.45 * phase + (chip - 0.5) * 0.54) +
             (torso && y < 0 ? (1.45 + 1.37 * Math.sin(3 * a)) * y * y : 0);
       const cave = torso && z < -3 && y < 0.52;
-      const light = (0.59 + seam * 0.43 + chip * 0.2) * (y < -0.78 ? 0.66 : 1);
+      const light =
+        (0.59 + seam * 0.43 + chip * 0.2) * (y < -0.78 ? 0.38 : torso && y < -0.43 ? 0.68 : 1);
       const color = cave
         ? "#364351"
         : hill && v > 0.86
@@ -271,9 +275,9 @@ export function coastline(part: Box, g: Giant, material: MeshStandardMaterial) {
   );
   if (hill) {
     // Wind scours the edge into separate vertical chalk faces under the turf.
-    for (let i = 0; i < 32; i++) {
-      const x = ((i % 16) + rand()) / 8 - 1;
-      const z = i < 16 ? 1 : -1;
+    for (let i = 0; i < 20; i++) {
+      const x = ((i % 10) + rand()) / 5 - 1;
+      const z = i < 10 ? 1 : -1;
       const px = x * (h.x - 2);
       const pz = z * (h.z - 0.65 - Math.abs(x) ** 6 * 2.7);
       const w = h.x * (0.045 + 0.054 * rand());
@@ -307,7 +311,7 @@ export function coastline(part: Box, g: Giant, material: MeshStandardMaterial) {
         );
     const trees = ridge ? 0 : 6;
     for (let i = 0; i < trees; i++) {
-      const x = (rand() - 0.5) * 1.84 * h.x,
+      const x = (i % 2 ? 1 : -1) * (0.56 + rand() * 0.32) * h.x,
         z = (i % 2 ? (rand() - 0.5) * 1.7 : 0.79 + rand() * 0.14) * h.z;
       const size = 1.6 + rand() * 3.2;
       s.oval(i % 3 ? moss : "#49594b", [x, h.y - 0.14, z], size, 1.27, size * 0.82, 5);
@@ -356,9 +360,9 @@ export function coastline(part: Box, g: Giant, material: MeshStandardMaterial) {
   } else {
     // Round knuckles overlap the next bone even at full flexion.
     for (const side of [-1, 1]) {
-      s.oval("#c9c7bb", [0, side * (h.y - 1), 0], h.x + 0.4, h.x * 0.83, h.z + 0.35, 15);
-      for (let i = 0; i < 9; i++) {
-        const a = (tau * i) / 9;
+      s.oval("#c9c7bb", [0, side * (h.y - 1), 0], h.x + 0.4, h.x * 0.83, h.z + 0.35, 10);
+      for (let i = 0; i < 6; i++) {
+        const a = (tau * i) / 6;
         const x = Math.sin(a) * h.x,
           z = Math.cos(a) * h.z;
         s.sweep(
@@ -369,7 +373,7 @@ export function coastline(part: Box, g: Giant, material: MeshStandardMaterial) {
             [x * 0.93, side * (h.y - 4), z * 0.93, 1.2],
             [x * 0.85, side * h.y * 0.31, z * 0.85, 0],
           ],
-          5,
+          4,
         );
       }
     }
@@ -405,13 +409,11 @@ function pine(
     [0, 0.04],
     [0.29, 0.04],
     [0.24, 0.23],
-    [0.51, 0.115],
-    [0.45, 0.19],
     [0.71, 0.07],
     [0.63, 0.15],
     [1, 0],
   ];
-  s.grid(5, layers.length - 1, (u, _v, _i, j) => {
+  s.grid(4, layers.length - 1, (u, _v, _i, j) => {
     const [rise, r] = layers[j],
       a = u * tau;
     const width = h * r * (0.84 + rand() * 0.24);

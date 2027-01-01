@@ -165,7 +165,10 @@ function react() {
         sound.throwing();
         break;
       case "flow":
-        if (e.who === me.id && e.part !== "run") sound.throwing();
+        if (e.who === me.id) {
+          view.flow(e.part, e.speed);
+          if (e.part !== "run") sound.throwing();
+        }
         break;
       case "mend":
         view.mend(e.plate);
@@ -793,6 +796,7 @@ function frame(now: number) {
   $("light").style.opacity = String(light);
   flash = Math.max(0, flash - dt * 1.4);
   $("flash").style.opacity = String(flash);
+  sound.rush(live ? me.vel.length() : 0);
   sound.strain(me.state === "tether" ? me.strain : 0);
   sound.mood(
     hall

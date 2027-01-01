@@ -31,27 +31,22 @@ export function arm(s: Sculpt, h: Vector3, fore: boolean, side: number) {
     [24.6, 0.48],
     [25, 0],
   ];
-  s.grid(
-    24,
-    stations.length - 1,
-    (u, v, i, j) => {
-      const [y, width] = stations[j];
-      const a = u * tau;
-      const sine = Math.sin(a),
-        cosine = Math.cos(a);
-      const flute = Math.sin(6 * a + v * 3) + 0.6 * Math.cos(9 * a - v * 4);
-      const chip = i % 24 === 0 ? 0 : rand() - 0.5;
-      const r = width * (1 + 0.037 * flute + 0.079 * chip);
-      const curve = Math.sin(Math.PI * v);
-      return [
-        [h.x * sine * r + side * 0.51 * curve, y + chip * width, h.z * cosine * r - 0.58 * curve],
-        cosine < -0.65 || flute < -0.91 ? ash : ivory,
-        0.88 + 0.1 * flute + 0.19 * chip - 0.24 * Math.abs(2 * v - 1) ** 6,
-      ];
-    },
-    3,
-    true,
-  );
+  s.grid(24, stations.length - 1, (u, v, i, j) => {
+    const [y, width] = stations[j];
+    const a = u * tau;
+    const sine = Math.sin(a),
+      cosine = Math.cos(a);
+    const flute = Math.sin(6 * a + v * 3) + 0.6 * Math.cos(9 * a - v * 4);
+    const chip = i % 24 === 0 ? 0 : rand() - 0.5;
+    const r = width * (1 + 0.037 * flute + 0.079 * chip);
+    const curve = Math.sin(Math.PI * v);
+    return [
+      [h.x * sine * r + side * 0.51 * curve, y + chip * width, h.z * cosine * r - 0.58 * curve],
+      cosine < -0.65 || flute < -0.91 ? ash : ivory,
+      0.88 + 0.1 * flute + 0.19 * chip - 0.24 * Math.abs(2 * v - 1) ** 6,
+      [u + 0.5, y / 52 + 0.5],
+    ];
+  });
 }
 
 /** When the forearm lies across the heel after a slam the two boxes overlap.
@@ -104,7 +99,7 @@ const shell = limpet();
 export function palm(h: Vector3, material: Material, side: number) {
   const s = new Sculpt(),
     rand = random(side > 0 ? 731 : 51);
-  const colonies = 28,
+  const colonies = 20,
     end = new Vector3();
   const shells = new InstancedMesh(shell, material, 3 * colonies);
   const o = new Object3D();
@@ -113,13 +108,10 @@ export function palm(h: Vector3, material: Material, side: number) {
   // ellipse all the way to the box edge, even when the length changes.
   const sections = [
     [-1, 1],
-    [-0.88, 1],
     [-0.62, 1],
     [-0.38, 1],
-    [-0.15, 1],
-    [0.07, 1],
+    [-0.04, 1],
     [0.26, 1],
-    [0.44, 1],
     [0.58, 1],
     [0.66, 1],
     [0.75, 0.97],
@@ -233,11 +225,13 @@ export function palm(h: Vector3, material: Material, side: number) {
     const x = Math.abs(normal.getX(i)),
       y = Math.abs(normal.getY(i)),
       z = Math.abs(normal.getZ(i));
-    uv.setXY(
-      i,
-      (x > y && x > z ? position.getZ(i) : position.getX(i)) / 6,
-      (y >= x && y > z ? position.getZ(i) : position.getY(i)) / 6,
-    );
+    const px = position.getX(i),
+      py = position.getY(i),
+      pz = position.getZ(i);
+    // Keep the entire back in one chart. Wet sides use only the salt fringe.
+    if (y >= x && y > z && normal.getY(i) < 0)
+      uv.setXY(i, 0.5 + px / (2 * h.x), 0.5 + pz / (2 * h.z));
+    else uv.setXY(i, 0.14 + (x > y && x > z ? py : px) / 81, (z > x && z >= y ? py : pz) / 26);
   }
   mesh.add(shells);
   return mesh;

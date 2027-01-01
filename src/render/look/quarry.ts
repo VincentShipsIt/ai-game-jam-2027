@@ -3,15 +3,17 @@ import {
   Float32BufferAttribute,
   Group,
   InstancedMesh,
+  type Material,
   Object3D,
   Points,
   PointsMaterial,
   Vector3,
 } from "three";
-import { random } from "../../sim/boxes";
+import { type Box, random } from "../../sim/boxes";
 import type { Giant } from "../../sim/giant";
 import { glow } from "../shapes";
 import { seaMist } from "./coast";
+import { canvas, lamp, texture } from "./foundry";
 import { block } from "./masonry";
 import { type Point, paint, Sculpt } from "./sculpt";
 
@@ -20,28 +22,73 @@ const iron = "#2b323b",
   stone = "#9c9989",
   brass = "#deb875";
 
-function house() {
-  const s = new Sculpt();
-  block(s, stone, 0, 0.81, 0, 2.86, 1.66, 1.92);
-  block(s, iron, 0, 1.64, 0, 3.04, 0.15, 2.16);
+// Each terrace has over a hundred windows. Paint the small panes into the
+// wall instead of drawing two triangles per light at every distance.
+function rowHouses() {
+  const s = new Sculpt([0.5, 0.93]);
+  const face = canvas(256, 192, "#ded2ba");
+  const lights = canvas(256, 192, "black");
+  const rand = random(456);
+  for (let y = 27; y < 192; y += 12) {
+    face.fillStyle = "#736a5b88";
+    face.fillRect(0, y, 256, 2);
+    for (let x = 0; x < 256; x += 32) face.fillRect(x + (y % 24), y, 2, 12);
+  }
+  for (const x of [0, 54, 118, 182, 248]) {
+    face.fillStyle = iron;
+    face.fillRect(x, 25, 8, 167);
+  }
+  for (const y of [26, 107, 182]) {
+    face.fillStyle = "#3c3830";
+    face.fillRect(0, y, 256, 11);
+  }
+  for (const x of [32, 91, 154, 215])
+    for (const y of [66, 142]) {
+      face.fillStyle = "#27282a";
+      face.fillRect(x - 18, y - 25, 36, 55);
+      if (rand() < 0.28) continue;
+      lamp(lights, x, y, 47);
+      lights.fillStyle = rand() < 0.55 ? "#ffbb52" : "#d67322";
+      for (const dx of [-13, 2]) for (const dy of [-21, 2]) lights.fillRect(x + dx, y + dy, 11, 18);
+    }
+  const shade = face.createLinearGradient(0, 27, 0, 192);
+  shade.addColorStop(0, "#171f27e6");
+  shade.addColorStop(0.35, "#30353752");
+  shade.addColorStop(1, "#2121259e");
+  face.fillStyle = shade;
+  face.fillRect(0, 27, 256, 165);
+  for (let i = 0; i < 4; i++) {
+    face.fillStyle = i % 2 ? "#716857" : "#39434d";
+    face.fillRect(0, 4 * i, 256, 1);
+  }
+  const material = paint().clone();
+  lights.fillStyle = "black";
+  lights.fillRect(0, 0, 256, 26);
+  material.map = texture(face);
+  material.emissiveMap = texture(lights);
+  material.emissive.set(0xffffff);
   for (const side of [-1, 1]) {
-    s.grid(1, 1, (u, v) => [[(u - 0.5) * 3.11, 1.68 + 0.72 * v, side * 1.14 * (1 - v)], slate]);
-    s.grid(3, 1, (_u, v, i) => [[(i - 1.5) * 0.62, 0.24 + v * 1.18, side * 0.97], "#503623"]);
-    for (const x of [-0.97, -0.32, 0.32, 0.97])
-      s.grid(1, 1, (u, v) => [
-        [x + 0.31 * (u - 0.5), 0.96 + v * 0.37, side * 0.99],
-        "#ffad42",
-        x === 0.32 ? 0.8 : 2.5,
-      ]);
-    for (const x of [-0.97, 0.32, 0.97])
-      s.grid(1, 1, (u, v) => [
-        [x + 0.31 * (u - 0.5), 0.31 + v * 0.39, side * 0.99],
-        "#ff9726",
-        x < 0 ? 2.7 : 1.8,
-      ]);
+    s.grid(1, 1, (u, v) => [
+      [(u - 0.5) * 2.86, 1.69 * v, side * 0.96],
+      "#e9dcc3",
+      1,
+      [u, v * 0.86],
+    ]);
+    s.grid(1, 1, (u, v) => [
+      [side * 1.43, 1.69 * v, (u - 0.5) * 1.92],
+      "#d4c6b1",
+      1,
+      [u * 0.72, v * 0.86],
+    ]);
+    s.grid(1, 1, (u, v) => [
+      [(u - 0.5) * 3.11, 1.68 + 0.72 * v, side * 1.14 * (1 - v)],
+      slate,
+      1,
+      [u, 0.92 + 0.07 * v],
+    ]);
     s.grid(1, 1, (u, v) => [[side * 1.44, 1.64 + v * 0.76, (u - 0.5) * 2 * (1 - v)], stone]);
   }
-  return s.geometry();
+  return new InstancedMesh(s.geometry(), material, 144);
 }
 
 function crane() {
@@ -53,7 +100,7 @@ function crane() {
         [...a, r],
         [...b, r],
       ],
-      4,
+      3,
     );
   for (const side of [-1, 1]) {
     beam([side * 0.94, 0, 0], [0, 4.2, 0], 0.21);
@@ -81,7 +128,7 @@ export function quarry(g: Giant) {
     works = new Sculpt(),
     rand = random(361);
   const stonework = seaMist(paint());
-  const houses = new InstancedMesh(house(), stonework, 144);
+  const houses = rowHouses();
   const cranes = new InstancedMesh(crane(), stonework, 12);
   houses.count = cranes.count = 0;
   const stacks: Vector3[] = [];
@@ -168,7 +215,7 @@ export function quarry(g: Giant) {
           [p.x, p.y, p.z + 0.5, 0.15],
           [p.x, p.y + 1, p.z + 0.5, 0.09],
         ],
-        4,
+        3,
       );
       // Loaded quarry carts and lamps mark the line at night.
       if (i % 7 === 1 || i % 7 === 2) {
@@ -232,4 +279,61 @@ export function quarry(g: Giant) {
       pos.needsUpdate = true;
     },
   };
+}
+
+// A flush tram bed through the salt works. The centre stays clear all the way
+// up the slope. Brass posts and slack cable frame the edge of each crossing.
+export function railway(part: Box, material: Material) {
+  const h = part.half,
+    road = new Sculpt([0.19, 0.5]);
+  const length = h.z - 1.6;
+  const repeats = part.name === "ridge" ? 1 : 2;
+  road.grid(1, 1, (u, v) => [
+    [(u - 0.5) * 14.4, h.y + 0.026, length * (2 * v - 1)],
+    "#ffffff",
+    1,
+    [0.275 + 0.45 * u, v * repeats],
+  ]);
+  for (const side of [-1, 1]) {
+    const x = side * 6.37,
+      count = 4 * repeats,
+      stride = (2 * length) / count;
+    for (let i = 0; i < count; i++) {
+      const z = -length + (i + 0.5) * stride;
+      road.loft(
+        "#4b4230",
+        [
+          [h.y - 0.16, 0.14, 0.14, x, z],
+          [h.y + 1.3, 0.1, 0.1, x, z],
+        ],
+        5,
+      );
+      road.grid(6, 2, (u, _v, _i, j) => {
+        const r = [0.19, 0.19, 0][j];
+        return [
+          [
+            x + Math.cos(u * Math.PI * 2) * r,
+            h.y + [1.14, 1.52, 1.69][j],
+            z + Math.sin(u * Math.PI * 2) * r,
+          ],
+          j === 2 ? "#674d2a" : "#ffbd50",
+          j === 2 ? 1 : 2,
+          [0.0625, 0.9375],
+        ];
+      });
+      if (i + 1 < count)
+        road.sweep(
+          "#684929",
+          [
+            [x, h.y + 1, z, 0.057],
+            [x, h.y + 0.64, z + stride * 0.5, 0.057],
+            [x, h.y + 1, z + stride, 0.057],
+          ],
+          3,
+        );
+    }
+  }
+  const mesh = road.mesh(material);
+  mesh.castShadow = false;
+  return mesh;
 }
