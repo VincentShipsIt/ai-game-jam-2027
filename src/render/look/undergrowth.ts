@@ -76,7 +76,7 @@ function pine(crown: Sculpt) {
   s.sweep(
     "#32272b",
     [
-      [0, -0.12, 0, 0.115],
+      [0, -0.19, 0, 0.115],
       [0.15, 0.22, 0, 0.069],
       [0.09, 0.43, 0.04, 0.055],
       [0.28, 0.6, 0, 0.046],
@@ -93,7 +93,7 @@ function pine(crown: Sculpt) {
     s.sweep(
       "#382c2c",
       [
-        [0.09 + k * 0.23, 0.37 + 0.39 * k, 0, 0.034],
+        [0.09 + k * 0.27, 0.4 + 0.39 * k, 0, 0.034],
         [x * 0.69 + 0.08, y - 0.11, z * 0.76, 0.024],
         [x, y - 0.095, z, 0.014],
         [x + 0.07, y, z, 0],
@@ -169,7 +169,8 @@ export function undergrowth(scene: Scene, time: { value: number }) {
         "#include <alphatest_fragment>",
         `
         #include <alphatest_fragment>
-        if(length(vViewPosition)<1.9)discard;
+        float radius=length(vViewPosition.xy);
+        if(length(vViewPosition)<1.9||(radius<1.46&&vViewPosition.z<7.))discard;
       `,
       );
     };
@@ -188,6 +189,8 @@ export function undergrowth(scene: Scene, time: { value: number }) {
       const tree = batch(pine(crown), trees),
         canopy = batch(crown, trees, true),
         leaf = batch(fern(), plants);
+      const crowns = [tree, canopy],
+        flowers = [leaf];
       function visible(list: Matrix4[], meshes: InstancedMesh[], eye: Vector3, limit: number) {
         let n = 0;
         for (const m of list) {
@@ -203,8 +206,8 @@ export function undergrowth(scene: Scene, time: { value: number }) {
       }
       return (roll: number, detail: boolean, eye: Vector3) => {
         lean.value = roll;
-        visible(trees, [tree, canopy], eye, detail ? 166 : 95);
-        visible(plants, [leaf], eye, detail ? 68 : 32);
+        visible(trees, crowns, eye, detail ? 166 : 95);
+        visible(plants, flowers, eye, detail ? 68 : 32);
       };
     },
   };

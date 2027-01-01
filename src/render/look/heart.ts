@@ -5,6 +5,7 @@ import {
   PointLight,
   type Scene,
   ShaderMaterial,
+  type Vector3,
 } from "three";
 import { random } from "../../sim/boxes";
 import { type Bud, HEART } from "../../sim/inside";
@@ -65,7 +66,11 @@ export function flower(scene: Scene, bud: Bud) {
   group.add(stem.mesh(paint()), lamp, light);
   scene.add(group);
   let open = 0;
-  return (dt: number, time: number) => {
+  return (dt: number, time: number, eye: Vector3, hunter: Vector3) => {
+    // During a zip the flower can pass between the lens and the hunter.
+    const d = eye.distanceTo(group.position);
+    group.visible =
+      d > 4 && !(bud.open && d + hunter.distanceTo(group.position) < eye.distanceTo(hunter) + 1.85);
     open += ((bud.open ? 1 : 0) - open) * (1 - Math.exp(-4 * dt));
     petals.forEach((p, i) => {
       p.rotation.x = -open * (1.24 + (i % 2) * 0.44) - 0.025 * Math.cos(time * 2 + i);
@@ -236,12 +241,20 @@ export function heart(scene: Scene) {
   wood.castShadow = false;
   wood.position.copy(HEART);
   scene.add(wood);
-  return (beat: number, cuts: number, time: number, lean: number, spared: boolean) => {
+  return (
+    beat: number,
+    cuts: number,
+    time: number,
+    lean: number,
+    spared: boolean,
+    eye: Vector3,
+  ) => {
     flesh.uniforms.beat.value = spared ? 1 : beat;
     flesh.uniforms.cuts.value = cuts;
     root.scale.set(1 + 0.049 * beat, 1 + 0.027 * beat, 1 + 0.049 * beat);
     root.rotation.z = Math.sin(time * 0.7) * 0.03 - lean * 0.7;
-    bloom.material.opacity = (spared ? 0.72 : 0.123 + beat * 0.084) * (1 - cuts / 3);
+    const far = Math.min(1, Math.max(0, (eye.distanceTo(HEART) - 45) / 117));
+    bloom.material.opacity = (spared ? 0.72 : 0.108 + beat * 0.084 + far * 0.35) * (1 - cuts / 3);
     tear.visible = cuts < 3;
     fibre.material.color.setScalar((0.89 + beat * 0.71) * (1 - 0.18 * cuts));
     tear.position.set(-0.68, -7.7 - 7.5 * ((time * 0.51) % 1) ** 2, 0);

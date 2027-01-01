@@ -19,16 +19,16 @@ export function rock(s: Sculpt) {
       noise +
       "\n" +
       shader.fragmentShader.replace(
-        "#include <map_fragment>",
+        "#include <color_fragment>",
         `
-      #include <map_fragment>
+      #include <color_fragment>
       vec2 grain=stoneAt.xz+stoneAt.y*vec2(.26,.41);
       float stain=n(grain*.48)+.62*n(grain*1.7)+.39*n(grain*5.);
       float canopy=n(grain*.14);
       diffuseColor.rgb*=.41+.38*stain+.46*canopy;
-      float moss=smoothstep(.86,1.14,stain)*smoothstep(.0,.017,diffuseColor.g-diffuseColor.b);
-      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.13,.185,.054)*stain,moss*.58);
-      diffuseColor.rgb+=vec3(.24,.16,.056)*smoothstep(1.19,1.62,stain)*moss;
+      float moss=smoothstep(.78,1.17,stain)*smoothstep(.0,.04,diffuseColor.g-diffuseColor.r*.9)*smoothstep(.0,.032,diffuseColor.g-diffuseColor.b);
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.101,.143,.048)*stain,moss*.58);
+      diffuseColor.rgb+=vec3(.17,.124,.038)*smoothstep(1.19,1.62,stain)*moss;
     `,
       );
   };
@@ -87,12 +87,12 @@ export function island(f: Floor, rand: () => number, garden: Garden, hall: Insid
     return { x, z, rx, rz, bulge, moss: Math.sin(i * 0.47) + 0.56 * Math.cos(i * 0.84) > -0.43 };
   });
   const step = f.hx < 12;
-  const base = step ? f.top - 2.6 : -14;
+  const base = -14;
   s.grid(n, 7, (_u, _v, i, j) => {
     const { x, z, rx, rz, bulge: b, moss } = edge[i % n];
     const setback = [
-      step ? -b * 0.94 : 2.6 - b,
-      step ? -0.42 * b : 2.1 - b * 2,
+      3.7 - b * 2.7,
+      1.75 - b * 2.2,
       step ? -0.19 * b : b * 0.28,
       -0.21 * b,
       0,
@@ -103,7 +103,7 @@ export function island(f: Floor, rand: () => number, garden: Garden, hall: Insid
     const y = [
       base,
       f.top + (base - f.top) * 0.55,
-      f.top - 0.34 - b ** 2 * 0.63,
+      f.top - 0.41 - b ** 2 * (step ? 0.47 : 1.75),
       f.top - 0.13,
       f.top + 0.02,
       f.top + 0.08 * b,
@@ -147,17 +147,32 @@ export function island(f: Floor, rand: () => number, garden: Garden, hall: Insid
           garden.fern(bx + rx * 0.74, floor + 0.052, bz + rz * 0.74, 0.82, rand() * tau);
       }
     }
+    if (!step && moss && i % 2) {
+      const bx = f.x + x,
+        bz = f.z + z;
+      const drop = 1.7 + b * 4.3;
+      s.sweep(
+        "#354535",
+        [
+          [bx - rx * 0.32, f.top + 0.095, bz - rz * 0.32, 0.26],
+          [bx + rx * 0.21, f.top - 0.42, bz + rz * 0.21, 0.48],
+          [bx + rx * 0.19, f.top - 0.36 * drop, bz + rz * 0.19, 0.28],
+          [bx + rx * 0.09, f.top - drop, bz + rz * 0.09, 0],
+        ],
+        4,
+      );
+    }
     if (!moss && i % 3) continue;
-    const px = f.x + x - rx * 0.48,
-      pz = f.z + z - rz * 0.48;
+    const px = f.x + x - rx * 0.54,
+      pz = f.z + z - rz * 0.54;
     stone(
       s,
       rand,
       px,
       f.top + 0.013 + b ** 2 * 0.19,
       pz,
-      0.49 + b * 0.55,
-      0.45 + b * 0.61,
+      0.49 + b * 0.39,
+      0.45 + b * 0.45,
       0.5 + b * 0.39,
       moss,
     );
@@ -198,7 +213,7 @@ export function island(f: Floor, rand: () => number, garden: Garden, hall: Insid
         );
     }
   }
-  const scatter = f.wet ? Math.floor(f.hx * 2) : Math.ceil(f.hx * f.hz * 0.32);
+  const scatter = f.wet ? Math.floor(f.hx * 2) : Math.ceil(f.hx * f.hz * 0.29);
   for (let i = 0; i < scatter; i++) {
     const x = (rand() - 0.5) * 2 * (f.hx - 1.4),
       z = (rand() - 0.5) * 2 * (f.hz - 1.4);
@@ -220,6 +235,18 @@ export function island(f: Floor, rand: () => number, garden: Garden, hall: Insid
       garden.fern(x + f.x, f.top + 0.06, z + f.z, 0.36 + rand() * 0.4, rand() * tau);
   }
   if (f.wet && !f.round) {
+    // A thick root anchors the pine behind the rim.
+    s.sweep(
+      "#382e2b",
+      [
+        [-10, -4, 5.4, 0.51],
+        [-9.8, -1, 6.42, 1.13],
+        [-9.1, 0.04, 5.27, 0.53],
+        [-8, 0.19, 4.12, 0.28],
+        [-6.3, 0.04, 4.64, 0],
+      ],
+      7,
+    );
     for (const side of [-1, 1])
       for (let i = 0; i < 17; i++) {
         const x = side * ((side < 0 ? 2.45 : 4.7) + rand() * 5),
@@ -303,14 +330,13 @@ export function terraces(rand: () => number, garden: Garden, falls: Sculpt, holl
             );
           }
         }
-        if (cut < 0.078)
-          garden.pine(
-            x + side * 2,
-            y + 0.12,
-            z,
-            3 + rand() * 4.6,
-            (side === 1 ? Math.PI : 0) + rand() - 0.5,
-          );
+        if (cut < 0.078) {
+          const height = 3 + rand() * 4.6;
+          const angle = (side === 1 ? Math.PI : 0) + rand() - 0.5;
+          // Keep the taller crowns in the windows between ribs.
+          if (layer > 0 && Math.abs(z - 27 - Math.round((z - 27) / 18) * 18) < 5.4) continue;
+          garden.pine(x + side * 2, y + 0.12, z, height, angle);
+        }
       }
       const cascades =
         side < 0

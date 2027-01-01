@@ -6,7 +6,7 @@ import {
   PlaneGeometry,
   type Scene,
   ShaderMaterial,
-  type Vector3,
+  Vector3,
 } from "three";
 import { random } from "../../sim/boxes";
 import { HEART, type Inside } from "../../sim/inside";
@@ -29,23 +29,32 @@ export function country(scene: Scene, hall: Inside, living: boolean, tideAt?: ()
   // Keep the shared tide camera and quality switch. Sheltered pools have much shorter ripples.
   water.uniforms.heart = { value: HEART };
   water.uniforms.pulse = { value: 0 };
+  water.uniforms.hunter = { value: new Vector3() };
+  water.uniforms.guardian = { value: hall.guardian?.pos ?? new Vector3(0, -999, 0) };
   water.fragmentShader = `
   varying vec3 p;
   varying vec4 reflected;
   uniform sampler2D image;
   uniform bool liveReflection;
-  uniform vec3 eyeAt,heart,fog;
+  uniform vec3 eyeAt,heart,fog,hunter,guardian;
   uniform float time,pulse;
   ${noise}
+  vec2 wake(vec3 at,float scale) {
+    float r=distance(at.xz,p.xz)/scale;
+    float weight=(1.-smoothstep(.15,1.5,abs(p.y-at.y)))*(1.-smoothstep(.3,2.4,r));
+    return vec2((1.-smoothstep(.1,.76,r))*weight,sin(r*13.-time*6.)*weight);
+  }
   void main(){
     vec3 ray=p-eyeAt;
+    vec2 ripples=wake(hunter,.72)+wake(guardian,1.27);
     float d=length(ray);
     vec2 dir=normalize(ray.xz+.0001);
     float low=n(p.xz*.52+vec2(time*.23,0.))-.5;
     vec2 q=vec2(p.x+low,p.z+low*.13);
     float ripple=n(q*vec2(1.15,7.3)+time*vec2(.26,1.13))-.5;
     float silk=n(q*vec2(2.4,16.)-vec2(0.,time*1.7))-.5;
-    float slope=(.39*low+.69*ripple+.26*silk)/(1.+d*.018);
+    float crossWave=n(q*vec2(4.,1.4)+vec2(time*.67,0.))-.5;
+    float slope=(.32*low+.56*ripple+.26*silk+.23*crossWave+.16*ripples.y)/(1.+d*.018);
     float shine=pow(1.-clamp(-ray.y/d,0.,1.),2.);
     vec3 reflection=fog*(.34+.44*n(q*.12+low*.13));
     if(liveReflection){
@@ -62,6 +71,8 @@ export function country(scene: Scene, hall: Inside, living: boolean, tideAt?: ()
     glow+=exp(-ring*.46)*(.69+.26*cos(wave*6.)*exp(-abs(wave)));
     c+=vec3(1.,.452,.155)*glow*pulse;
     c+=vec3(.29,.32,.4)*smoothstep(.18,.48,slope)*.3;
+    c+=vec3(.46,.31,.24)*smoothstep(.71,1.,ripples.y);
+    c*=1.-.56*clamp(ripples.x,0.,1.);
     gl_FragColor=vec4(mix(c,fog,1.-exp(-d*d*.000061)),1.);
     #include <colorspace_fragment>
   }`;
@@ -97,6 +108,17 @@ export function country(scene: Scene, hall: Inside, living: boolean, tideAt?: ()
         ]);
       }
     }
+    if (f.round)
+      for (const angle of [-1.32, -0.81, -0.73, 0.27, 0.39, 0.98, 1.69, 2.38]) {
+        falls.grid(6, 9, (u, v) => {
+          const a = angle + 0.13 * u,
+            r = f.hx - 0.16 + 2.42 * Math.sqrt(v);
+          return [
+            [f.x + Math.sin(a) * r, f.top + 0.13 - v * (f.top + 11), f.z + Math.cos(a) * r],
+            "#fff",
+          ];
+        });
+      }
     scene.add(island(f, rand, garden, hall));
     if (!f.wet) continue;
     const wet = new Mesh(
@@ -111,7 +133,7 @@ export function country(scene: Scene, hall: Inside, living: boolean, tideAt?: ()
   const { banks, fringe } = terraces(rand, garden, falls, !!tideAt);
   scene.add(banks, fringe);
   reflect(banks);
-  if (!tideAt) garden.pine(-9.78, -0.31, 6.63, 9.15, -0.06);
+  if (!tideAt) garden.pine(-10.14, -0.31, 6.63, 9.15, -0.06);
   const sway = garden.finish();
   const stream = falls.mesh(
     new ShaderMaterial({

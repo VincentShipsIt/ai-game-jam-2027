@@ -212,10 +212,8 @@ export class InsideView {
 
   draw(hall: Inside, me: Fighter, look: Vector3, dt: number, time: number) {
     this.hunters.draw(hall, me, look, this.camera.position, dt, time);
-    for (const bud of this.buds) bud(dt, time);
     const beat =
       Math.max(0, Math.sin(time * 2.4)) ** 6 + 0.5 * Math.max(0, Math.sin(time * 2.4 - 0.9)) ** 8;
-    this.pulse?.(beat, hall.cuts, time, hall.lean, hall.outcome === "spare");
     this.heartLight.intensity = this.pulse ? (298 + beat * 426) * (1 - hall.cuts / 3) : 0;
     for (const d of this.deposits) d(dt, time);
     if (hall instanceof Hollow) {
@@ -227,6 +225,7 @@ export class InsideView {
       }
     }
     this.water.uniforms.time.value = time;
+    this.water.uniforms.hunter.value.copy(me.pos);
     this.water.uniforms.pulse.value = this.pulse ? (1 + 0.45 * beat) * (1 - hall.cuts / 3) : 0;
 
     this.pollen.position.set(
@@ -286,6 +285,8 @@ export class InsideView {
         eye.y = Math.max(eye.y, base + (top + 0.48 - base) / t);
       }
     }
+    for (const bud of this.buds) bud(dt, time, eye, me.pos);
+    this.pulse?.(beat, hall.cuts, time, hall.lean, hall.outcome === "spare", eye);
     this.breathe(hall.lean, this.quality.shadows, eye);
     this.wood.update(dt, eye);
     this.splash.update(dt, eye);
