@@ -4,6 +4,7 @@ import {
   MeshBasicMaterial,
   PointLight,
   type Scene,
+  ShaderChunk,
   ShaderMaterial,
   type Vector3,
 } from "three";
@@ -218,6 +219,19 @@ export function heart(scene: Scene) {
   const fibre = veins.mesh(
     new MeshBasicMaterial({ vertexColors: true, side: DoubleSide, fog: false }),
   );
+  // With MSAA the pixel centre can fall outside a thin vein. Sample its colour inside the triangle.
+  fibre.material.onBeforeCompile = (shader) => {
+    const centroid = (chunk: string) =>
+      chunk.replace("varying vec4 vColor;", "centroid varying vec4 vColor;");
+    shader.vertexShader = shader.vertexShader.replace(
+      "#include <color_pars_vertex>",
+      centroid(ShaderChunk.color_pars_vertex),
+    );
+    shader.fragmentShader = shader.fragmentShader.replace(
+      "#include <color_pars_fragment>",
+      centroid(ShaderChunk.color_pars_fragment),
+    );
+  };
   fibre.castShadow = false;
   const bloom = halo(glow(), 27, "#ff9b37");
   bloom.position.z = 6.6;
