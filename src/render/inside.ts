@@ -110,7 +110,9 @@ export class InsideView {
     this.ripple = land.ripple;
     this.deep = land.deep;
     this.breathe = land.breathe;
-    this.salt = hall.salt && new SaltFloor(s, hall.salt, quality.shadows, this.deep.position.y);
+    this.salt =
+      hall.salt &&
+      new SaltFloor(s, hall.salt, quality.shadows, this.deep.position.y, hall.floors, this.water);
     this.street = hall.street && new StreetLook(s, hall.street);
     this.lung = hall.lung && new LungLook(s, hall.lung);
     this.buds = hall.buds.map((b) => flower(s, b));

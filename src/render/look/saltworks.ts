@@ -7,6 +7,7 @@ import { noise } from "./tide";
 /** Remains of the brine works. Everything along a breakable edge hangs outside the cut. */
 export function saltworks(scene: Scene, salt: Salt, detail: boolean) {
   const rand = random(548);
+  const grow = random(196);
   const wood = new Sculpt(),
     brine = new Sculpt();
   const { top } = salt;
@@ -47,6 +48,25 @@ export function saltworks(scene: Scene, salt: Salt, detail: boolean) {
           ],
           8,
         );
+      }
+      // Crystals climb the abandoned posts, always beyond the walking edge.
+      if ((i + (side > 0 ? 1 : 0)) % 2 === 0) {
+        for (let k = 0; k < (detail ? 13 : 5); k++) {
+          const a = grow() * Math.PI * 2,
+            r = 0.036 + grow() * 0.067;
+          const dx = Math.cos(a) * 0.18,
+            dz = Math.sin(a) * 0.18;
+          const tip = high + 0.13 + grow() * 0.56;
+          wood.loft(
+            k % 3 ? "#ffebd4" : "#eab3a4",
+            [
+              [high - 0.22, r, r, x + dx, last + dz],
+              [tip - 0.09, r * 0.8, r * 0.8, x + dx * 1.8, last + dz * 1.8],
+              [tip, 0, 0, x + dx * 1.87, last + dz * 1.87],
+            ],
+            4,
+          );
+        }
       }
       if (i < 6) {
         const rope: [number, number, number, number][] = [];

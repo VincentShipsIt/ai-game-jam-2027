@@ -1,25 +1,62 @@
-import { Box3, InstancedMesh, Matrix4, Quaternion, type Scene, Sphere, Vector3 } from "three";
+import {
+  Box3,
+  type BufferGeometry,
+  InstancedBufferAttribute,
+  InstancedMesh,
+  type Material,
+  Matrix4,
+  type Scene,
+  type ShaderMaterial,
+  Sphere,
+  Vector3,
+} from "three";
 import { random } from "../sim/boxes";
 import type { Fighter } from "../sim/fighter";
-import { LANDING, type Salt, TILE, type Tile } from "../sim/salt";
+import type { Floor } from "../sim/inside";
+import { type Salt, TILE, type Tile } from "../sim/salt";
 import { T } from "../sim/tuning";
 import { halite } from "./look/halite";
+import { saltBloom } from "./look/saltBloom";
+import { fracture, pan } from "./look/saltCuts";
 import { SaltDust } from "./look/saltDust";
 import { saltworks } from "./look/saltworks";
 
-const wide = (TILE.hx * 2) / 3,
-  long = (TILE.hz * 2) / 3;
 const at = new Vector3();
-const size = new Vector3();
-const turn = new Quaternion();
-const axis = new Vector3();
 const m = new Matrix4();
+const CRUST = 1.94;
 
-/** One batch of nine independently moving shards per tile. The hole is open until the sim restores it. */
+/** Draw only the populated batches. The intact surface needs neither fragments nor joints. */
+class Batch {
+  private readonly state;
+  readonly mesh;
+  constructor(
+    scene: Scene,
+    bounds: Sphere,
+    count: number,
+    geometry: BufferGeometry,
+    material: Material,
+    readonly phasing: number[] = [],
+  ) {
+    this.state = new InstancedBufferAttribute(new Float32Array(count * 4), 4);
+    geometry.setAttribute("state", this.state);
+    this.mesh = new InstancedMesh(geometry, material, count);
+    this.mesh.boundingSphere = bounds;
+    this.mesh.receiveShadow = true;
+    scene.add(this.mesh);
+  }
+  put(tile: Tile, y: number, wear = 0, shake = 0, fall = 0, turn = 0) {
+    const i = this.mesh.count++;
+    this.mesh.setMatrixAt(i, m.makeTranslation(tile.x, y, tile.z));
+    this.state.setXYZW(i, wear, shake, fall, turn);
+  }
+}
 export class SaltFloor {
-  private readonly shards: InstancedMesh;
+  private readonly whole;
+  private readonly bloom;
+  private readonly cracks: Batch[] = [];
+  private readonly batches: Batch[];
   private readonly tiles: Tile[];
-  private readonly salts: number[];
+  private readonly turns: number[];
   private readonly drips;
   private readonly dust;
   private readonly previous;
@@ -30,33 +67,35 @@ export class SaltFloor {
     private readonly salt: Salt,
     detail: boolean,
     private readonly waterY: number,
+    floors: Floor[],
+    water: ShaderMaterial,
   ) {
     this.drips = saltworks(scene, salt, detail);
     this.tiles = salt.tiles.filter((t): t is Tile => !!t);
     this.dust = new SaltDust(scene, detail);
     this.previous = this.tiles.map(() => ({ wear: -1, gone: 0 }));
-    const count = this.tiles.length * 9;
-    this.salts = Array.from({ length: count }, random(31));
-    this.stone = halite(detail, count);
-    this.shards = new InstancedMesh(this.stone.geometry, this.stone.material, count);
+    const count = this.tiles.length;
+    this.turns = Array.from({ length: count }, random(31)).map((t) => Math.floor(t * 32));
+    this.stone = halite(detail, floors, water);
     // Bound the whole flight once, including the lowest visible splash.
     const box = new Box3();
     for (const tile of this.tiles) {
       box.expandByPoint(at.set(tile.x, salt.top, tile.z));
       box.expandByPoint(at.set(tile.x, waterY, tile.z));
     }
-    this.shards.boundingSphere = box.expandByScalar(TILE.hx + 1).getBoundingSphere(new Sphere());
-    this.shards.receiveShadow = true;
-    scene.add(this.shards);
-    for (let i = 0; i < count; i++) {
-      const tile = this.tiles[Math.floor(i / 9)];
-      this.stone.bed.setXY(
-        i,
-        tile.x / wide + (i % 3) - 1,
-        (tile.z - LANDING.z) / long + (Math.floor(i / 3) % 3) - 1,
+    const bounds = box.expandByScalar(TILE.hx + 1).getBoundingSphere(new Sphere());
+    this.whole = new Batch(scene, bounds, count, pan(detail), this.stone.material);
+    for (let i = 0; i < 4; i++) {
+      const cut = fracture(i, detail);
+      this.cracks.push(
+        new Batch(scene, bounds, count, cut.geometry, this.stone.material, cut.phasing),
       );
     }
+    const film = saltBloom(this.stone.falling);
+    this.bloom = new Batch(scene, bounds, count, film.geometry, film.material);
+    this.batches = [this.whole, ...this.cracks, this.bloom];
   }
+
   draw(time: number, me: Fighter, falling: boolean) {
     this.drips.value = time;
     this.stone.falling.set(me.pos.x, me.pos.y + 1, me.pos.z, falling ? 1 : 0);
@@ -66,7 +105,7 @@ export class SaltFloor {
       under &&
       !under.gone &&
       me.state === "ground" &&
-      foot.y === LANDING.top &&
+      foot.y === this.salt.top &&
       time > this.lastStep + 0.096 &&
       under.crack > 0 &&
       Math.hypot(me.vel.x, me.vel.z) > T.fighter.quiet + 1
@@ -74,69 +113,51 @@ export class SaltFloor {
       this.lastStep = time;
       this.dust.burst(time, foot.x, foot.y + 0.035, foot.z, 7, 0.21, 2.4);
     }
-    let dirty = false;
+    const top = this.salt.top;
+    for (let i = 0; i < this.batches.length; i++) this.batches[i].mesh.count = 0;
     for (let j = 0; j < this.tiles.length; j++) {
-      const tile = this.tiles[j];
+      const tile = this.tiles[j],
+        last = this.previous[j];
       const elapsed = T.inside.salt.back - tile.gone;
-      const falls = tile.gone > 0 && elapsed < 1.5;
-      const growing = tile.gone > 0 && !falls;
-      const hidden = growing && tile.gone > 2;
-      const wear = growing ? 0 : tile.crack;
-      const warning = tile.giving > 0;
-      const last = this.previous[j];
-      if (hidden && last.gone > 2 && last.wear === 0) continue;
-      if (!warning && !falls && !growing && last.gone === 0 && last.wear === wear) continue;
-      dirty = true;
-      if (falls && last.gone === 0)
-        this.dust.burst(time, tile.x, LANDING.top, tile.z, 53, 1.96, 6.1);
-      else if (warning && last.wear < 1)
-        this.dust.burst(time, tile.x, LANDING.top, tile.z, 25, 1.68, 3.8);
-      else if (wear - last.wear > 0.29 && last.wear >= 0)
-        this.dust.burst(time, tile.x, LANDING.top, tile.z, 19, 1.38, 3.5);
       const before = T.inside.salt.back - last.gone;
-      last.wear = wear;
+      if (tile.gone > 0 && elapsed < 1.5 && !last.gone)
+        this.dust.burst(time, tile.x, top, tile.z, 53, 1.96, 6.1);
+      else if (tile.giving > 0 && last.wear < 1)
+        this.dust.burst(time, tile.x, top, tile.z, 25, 1.68, 3.8);
+      else if (tile.crack - last.wear > 0.29 && last.wear >= 0 && !tile.gone)
+        this.dust.burst(time, tile.x, top, tile.z, 19, 1.38, 3.5);
+      last.wear = tile.crack;
       last.gone = tile.gone;
-      for (let k = 0; k < 9; k++) {
-        const i = j * 9 + k,
-          odd = this.salts[i];
-        const dx = (k % 3) - 1,
-          dz = Math.floor(k / 3) - 1;
-        // The middle crystal only fills the last opening when its neighbours almost meet.
-        const span = k === 4 ? 0.23 : 1.28 + 0.3 * Math.abs(dx * dz) + 0.39 * odd;
-        const grow = growing ? Math.max(0, 1 - tile.gone / span) : 1;
-        if (!grow) {
-          this.shards.setMatrixAt(i, m.makeScale(0, 0, 0));
-          continue;
-        }
-        const shake = warning ? Math.sin(time * 53 + odd * 40) : 0;
-        const gap = 0.016 + 0.28 * wear;
-        const gravity = 9 + odd * 8;
-        const drop = falls ? gravity * elapsed * elapsed : 0;
-        // Crystals spread along the lip before extending towards the middle.
-        const along = Math.sqrt(grow);
-        const acrossX = dz === 0 ? grow : Math.sqrt(along);
-        const acrossZ = dz === 0 && dx !== 0 ? Math.sqrt(along) : grow;
-        at.set(
-          tile.x + dx * wide * (1.5 - 0.5 * acrossX) + shake * 0.054,
-          LANDING.top - wear * 0.13 * odd - drop + shake * 0.096 - (1 - grow) * 0.45,
-          tile.z + dz * long * (1.5 - 0.5 * acrossZ),
-        );
-        if (
-          falls &&
-          drop >= LANDING.top - this.waterY &&
-          gravity * before * before < LANDING.top - this.waterY
-        )
-          this.dust.burst(time, at.x, this.waterY + 0.1, at.z, 11, 0.59, 8);
-        size.set((wide - gap) * acrossX, 1.1 * along, (long - gap) * acrossZ);
-        axis.set(odd - 0.5, 0, this.salts[(i + 7) % this.salts.length] - 0.5).normalize();
-        turn.setFromAxisAngle(axis, wear * 0.063 + shake * 0.112 + (falls ? elapsed * 1.6 : 0));
-        this.shards.setMatrixAt(i, m.compose(at, turn, size));
-        this.stone.bed
-          .setZ(i, wear)
-          .setW(i, warning ? 0.75 + 0.25 * Math.sin(time * 24) : grow - 1);
+      if (tile.gone > 0 && elapsed >= 1.5) {
+        if (tile.gone < CRUST) this.bloom.put(tile, top, 1 - tile.gone / CRUST);
+        continue;
       }
+      if (!tile.crack) {
+        this.whole.put(tile, top);
+        continue;
+      }
+      const pattern = this.turns[j];
+      const cut = this.cracks[pattern % 4];
+      const flash = tile.giving > 0 ? 0.75 + 0.25 * Math.sin(time * 24) : 0;
+      cut.put(tile, top, tile.crack, flash, tile.gone ? elapsed : 0, Math.floor(pattern / 4));
+      if (tile.gone)
+        for (let k = 0; k < cut.phasing.length; k++) {
+          const gravity = 9 + cut.phasing[k] * 8;
+          if (
+            gravity * elapsed * elapsed >= top - this.waterY &&
+            gravity * before * before < top - this.waterY
+          )
+            this.dust.burst(time, tile.x, this.waterY + 0.1, tile.z, 11, 1.86, 8);
+        }
     }
     this.dust.draw(time);
-    if (dirty) this.shards.instanceMatrix.needsUpdate = this.stone.bed.needsUpdate = true;
+    for (let i = 0; i < this.batches.length; i++) {
+      const mesh = this.batches[i].mesh;
+      mesh.visible = mesh.count > 0;
+      if (mesh.visible) {
+        mesh.instanceMatrix.needsUpdate = true;
+        mesh.geometry.attributes.state.needsUpdate = true;
+      }
+    }
   }
 }
