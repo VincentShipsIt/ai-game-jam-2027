@@ -1,5 +1,6 @@
 import type { Vector4 } from "three";
 import type { Floor, Inside } from "../../sim/inside";
+import { BED } from "../../sim/lung";
 import { paint, Sculpt, tau } from "./sculpt";
 import { noise } from "./tide";
 import type { Garden } from "./undergrowth";
@@ -212,6 +213,12 @@ export function island(
       0.49 + rand() * 0.61,
     ];
   });
+  // Only the cliff belongs here. The lung lays its own skin over the rock.
+  if (f === BED) {
+    const shelf = rock(s, undefined, falling);
+    shelf.position.y = -0.15;
+    return shelf;
+  }
   for (const [i, { x, z, rx, rz, bulge: b, moss }] of edge.entries()) {
     // At a low step the apron of scree rests on the lower playable floor.
     if (step) {
