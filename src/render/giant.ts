@@ -2,8 +2,11 @@ import { Group, type Object3D, Quaternion, type Scene, Vector3 } from "three";
 import type { Box } from "../sim/boxes";
 import type { Giant, Plate } from "../sim/giant";
 import { armour } from "./look/armour";
-import { bell, coastline } from "./look/coast";
+import { bell } from "./look/bell";
+import { coastline } from "./look/coast";
 import { falls } from "./look/falls";
+import { wrist } from "./look/limbs";
+import { quarry } from "./look/quarry";
 import { paint } from "./look/sculpt";
 import { reflect } from "./look/tide";
 import { glow } from "./shapes";
@@ -19,6 +22,8 @@ export class GiantLook {
   private readonly armour: PlateLook;
   private readonly streams: ReturnType<typeof falls>[] = [];
   private readonly head: ReturnType<typeof bell>;
+  private readonly wrists: (() => void)[] = [];
+  private readonly town: ReturnType<typeof quarry>;
 
   constructor(
     scene: Scene,
@@ -27,11 +32,19 @@ export class GiantLook {
     onLand: (at: Vector3, size: number) => void,
   ) {
     const stone = paint();
+    this.town = quarry(g);
     this.head = bell(stone, glow());
     this.armour = new PlateLook(scene, onLand);
     for (const part of g.parts) {
       const body = new Group();
-      body.add(part === g.head ? this.head.group : coastline(part, g, stone));
+      if (part === g.head) body.add(this.head.group);
+      else {
+        const mesh = coastline(part, g, stone);
+        body.add(mesh);
+        const fore = g.fore.indexOf(part);
+        if (fore >= 0) this.wrists.push(wrist(mesh, part, g.hand[fore]));
+      }
+      if (part === g.torso) body.add(this.town.group);
       const flank = g.flanks.indexOf(part);
       if (flank >= 0) {
         const stream = falls(flank ? 1 : -1, part.half);
@@ -59,6 +72,8 @@ export class GiantLook {
       mesh.position.copy(part.pos);
       mesh.quaternion.copy(part.quat);
     }
+    for (const flex of this.wrists) flex();
+    this.town.draw(time);
     for (const stream of this.streams) stream.material.uniforms.time.value = time;
     this.head.flame.visible = g.mood !== "dead";
     this.head.lamp.material.opacity =
