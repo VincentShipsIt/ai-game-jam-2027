@@ -87,6 +87,7 @@ export class View {
     this.renderer = new WebGLRenderer({
       canvas,
       antialias: this.quality.smooth,
+      stencil: true,
       powerPreference: "high-performance",
     });
     this.renderer.shadowMap.enabled = true;

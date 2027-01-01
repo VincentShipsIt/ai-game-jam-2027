@@ -1,5 +1,5 @@
 import { PerspectiveCamera, Vector3 } from "three";
-import { type Box, faceNormal, nearestFace } from "../sim/boxes";
+import { type Box, faceNormal } from "../sim/boxes";
 import type { Fighter } from "../sim/fighter";
 import { Giant, type Plate } from "../sim/giant";
 import { Keelpicker } from "../sim/keelpicker";
@@ -226,6 +226,15 @@ export class ChaseCamera {
         0,
       );
       if (hit) hard = Math.min(hard, Math.max(0.4, hit.distance - 0.8));
+      // Flying past a corner takes a moment. Stay out here, where the outline shows through the
+      // stone, instead of diving into the coat and back.
+      if (me.state !== "ground" && me.state !== "down" && hard < 2)
+        for (let more = 0; more < 15; more += 1.5) {
+          const stay = Math.max(3, this.distance) + more;
+          if (near(world, this.place(this.side, this.up, stay, spot), LENS)) continue;
+          hard = stay;
+          break;
+        }
       const soon = Math.max(Math.min(hard, 4.5), this.room(world, this.side, this.up, SOON));
       const rate = soon < this.distance ? 9 : 5;
       this.distance += (Math.min(hard, soon) - this.distance) * (1 - Math.exp(-rate * dt));
@@ -235,11 +244,21 @@ export class ChaseCamera {
     // Pressed against the stone from every side. Any air is better than a view from within.
     const inside = near(world, lens.position, 0.3);
     if (inside) {
-      const local = inside.toLocal(lens.position, w);
-      const face = nearestFace(local, inside.half);
-      local.setComponent(face.axis, face.sign * (inside.half.getComponent(face.axis) + 0.5));
-      inside.toWorld(local, lens.position);
+      const local = inside.toLocal(lens.position, v.clone());
+      let least = Number.POSITIVE_INFINITY;
+      // Out through the nearest side, but never down: under a hand there is only the sea.
+      for (const axis of [0, 1, 2] as const)
+        for (const sign of [1, -1]) {
+          const half = inside.half.getComponent(axis);
+          const way = half + 0.5 - sign * local.getComponent(axis);
+          if (way >= least) continue;
+          inside.toWorld(w.copy(local).setComponent(axis, sign * (half + 0.5)), spot);
+          if (spot.y < LOW) continue;
+          least = way;
+          lens.position.copy(spot);
+        }
     }
+    lens.position.y = Math.max(LOW, lens.position.y);
 
     // Widen the picture until the hunter fits. The crosshair stays exactly where you aim.
     v.copy(chest).sub(lens.position);
