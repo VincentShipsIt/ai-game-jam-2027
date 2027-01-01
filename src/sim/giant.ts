@@ -54,7 +54,7 @@ export type Mood =
   | "asleep";
 
 export type GiantEvent =
-  | { type: "impact"; kind: "step" | "stomp" | "slam" | "coil"; at: Vector3 }
+  | { type: "impact"; kind: "step" | "knuckle" | "stomp" | "slam" | "coil"; at: Vector3 }
   | { type: "roar" }
   | { type: "fall" };
 
@@ -99,6 +99,10 @@ export class Giant extends Colossus {
   );
   readonly hands = [new Vector3(), new Vector3()];
   private readonly handGoal = [new Vector3(), new Vector3()];
+  /** Where each hand rests on the water. It carries weight until the body has passed over it. */
+  private readonly planted = [new Vector3(), new Vector3()];
+  private readonly reachFrom = new Vector3();
+  private reachLanded = false;
   drop = 0;
   pitch = 0.1;
   roll = 0;
@@ -175,8 +179,11 @@ export class Giant extends Colossus {
       ...this.shoulders,
       ...this.haunches,
     ];
+    for (const i of [0, 1] as const) {
+      this.toField(this.planted[i].set(i ? 37 : -37, 3.5, i ? 2 : 14));
+      this.hands[i].copy(this.planted[i]);
+    }
     this.beginStep();
-    this.restHands(1);
     this.solve();
     this.remember();
   }
@@ -225,7 +232,7 @@ export class Giant extends Colossus {
     return this.mood === "sweep" ? this.hand[this.attackSide] : null;
   }
   ramp(part: Box) {
-    return this.hand.includes(part);
+    return this.mood !== "walk" && this.hand.includes(part);
   }
 
   /** Under an arm, where the falls meet the sea. */
@@ -274,16 +281,15 @@ export class Giant extends Colossus {
     const stride = T.giant.stride * (1 - 0.22 * this.legsBroken);
     this.stepTo.set(this.stepFoot ? T.giant.stance : -T.giant.stance, 0, other.z + stride);
     this.clock = 0;
-    this.landed = false;
-  }
-
-  private restHands(blend: number) {
-    const swing = (this.feet[0].z - this.feet[1].z) * 0.45;
-    for (const i of [0, 1] as const) {
-      v.set(i ? 37 : -37, 13, 15 + (i ? swing : -swing));
-      this.toField(v);
-      this.handGoal[i].lerp(v, blend);
-    }
+    this.landed = this.reachLanded = false;
+    // The hand on the other side reaches out, far enough to hold while the body takes two steps.
+    const hand = this.stepFoot ? 0 : 1;
+    this.reachFrom.copy(this.hands[hand]);
+    this.planted[hand].set(
+      this.body.x + (hand ? 37 : -37),
+      3.5,
+      this.stepTo.z - stride / 2 + T.giant.handAhead,
+    );
   }
 
   step(dt: number) {
@@ -301,12 +307,21 @@ export class Giant extends Colossus {
     const slow = this.plates[4 + this.attackSide].broken ? 1.45 : 1;
     const s = this.attackSide ? 1 : -1;
 
-    this.restHands(1);
+    for (const i of [0, 1] as const) this.handGoal[i].copy(this.planted[i]);
     switch (this.mood) {
       case "walk": {
         const k = smooth(t / G.swing);
         const f = this.feet[this.stepFoot];
         f.lerpVectors(this.stepFrom, this.stepTo, k);
+        const hand = this.stepFoot ? 0 : 1;
+        const over = Math.min(1, t / G.handSwing);
+        const g = this.handGoal[hand].lerpVectors(this.reachFrom, this.planted[hand], smooth(over));
+        g.y += Math.sin(Math.PI * over) * G.handLift;
+        handSpeed = 22;
+        if (over >= 1 && !this.reachLanded) {
+          this.reachLanded = true;
+          this.events.push({ type: "impact", kind: "knuckle", at: g.clone().setY(0) });
+        }
         f.y = Math.sin(Math.PI * Math.min(1, t / G.swing)) * G.lift;
         roll = (this.stepFoot ? 1 : -1) * 0.05 * Math.sin(Math.PI * Math.min(1, t / G.swing));
         if (t >= G.swing && !this.landed) {
@@ -441,8 +456,6 @@ export class Giant extends Colossus {
 
   /** Place every box from the body, the feet and the hands. */
   private solve() {
-    if (this.hands[0].lengthSq() === 0)
-      for (const i of [0, 1] as const) this.hands[i].copy(this.handGoal[i]);
     q.setFromEuler(e.set(this.pitch, this.twist, this.roll, "YXZ"));
     const place = (box: Box, x: number, y: number, z: number, tilt = 0) => {
       box.pos.set(x, y, z).applyQuaternion(q).add(this.body);
