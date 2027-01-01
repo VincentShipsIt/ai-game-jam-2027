@@ -11,6 +11,7 @@ import { Fighter } from "../sim/fighter";
 import { Giant } from "../sim/giant";
 import { GiantLook } from "./giant";
 import { HunterLook } from "./hunter";
+import { Quality } from "./quality";
 import { SKY } from "./shapes";
 import { shore, sky, water } from "./shore";
 
@@ -19,7 +20,8 @@ export class HunterScene {
   private readonly hunters: HunterLook;
 
   constructor(canvas: HTMLCanvasElement) {
-    const renderer = new WebGLRenderer({ canvas, antialias: true });
+    const quality = new Quality();
+    const renderer = new WebGLRenderer({ canvas, antialias: quality.smooth });
     renderer.shadowMap.enabled = true;
     const scene = new Scene();
     scene.background = SKY;
@@ -31,7 +33,6 @@ export class HunterScene {
     const sun = new DirectionalLight("#ffe9c4", 2.9);
     sun.position.copy(me.pos).add(new Vector3(-9, 9, 7));
     sun.target.position.copy(me.pos);
-    sun.castShadow = true;
     sun.shadow.mapSize.set(1024, 1024);
     sun.shadow.camera.left = sun.shadow.camera.bottom = -4;
     sun.shadow.camera.right = sun.shadow.camera.top = 4;
@@ -61,9 +62,11 @@ export class HunterScene {
     let last = 0;
     renderer.setAnimationLoop((ms) => {
       const time = ms / 1000;
+      if (last) quality.frame(time - last);
+      sun.castShadow = quality.shadows;
       const dt = Math.min(0.05, time - last);
       last = time;
-      renderer.setPixelRatio(Math.min(devicePixelRatio, 1.6));
+      renderer.setPixelRatio(quality.pixelRatio);
       renderer.setSize(innerWidth, innerHeight, false);
       const wide = innerWidth > innerHeight;
       lens.aspect = innerWidth / innerHeight;

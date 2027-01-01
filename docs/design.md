@@ -1,6 +1,6 @@
-# Game design
+# Goliath Falls: game design
 
-Approved on January 1, 2027: the game, the look (Direction B, "The Drowned Shore") and large companies. The name is still open. "One World" is the working idea.
+Approved on January 1, 2027: the game, the look (Direction B, "The Drowned Shore") and large companies. The name is Goliath Falls: the giant goes down, and waterfalls run off its shoulders.
 
 ## The game
 

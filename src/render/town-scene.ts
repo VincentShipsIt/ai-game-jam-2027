@@ -7,6 +7,7 @@ import {
   WebGLRenderer,
 } from "three";
 import type { Town } from "../sim/town";
+import { Quality } from "./quality";
 import { SKY } from "./shapes";
 import { shore, sky, water } from "./shore";
 import { TownLook } from "./town";
@@ -19,7 +20,8 @@ export class TownScene {
   private readonly town: TownLook;
 
   constructor(canvas: HTMLCanvasElement) {
-    this.renderer = new WebGLRenderer({ canvas, antialias: true });
+    const quality = new Quality();
+    this.renderer = new WebGLRenderer({ canvas, antialias: quality.smooth });
     this.renderer.shadowMap.enabled = true;
     const s = this.scene;
     s.background = SKY;
@@ -30,7 +32,6 @@ export class TownScene {
     sun.position.x -= 150;
     sun.position.y += 190;
     sun.position.z -= 90;
-    sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
     const cam = sun.shadow.camera;
     cam.left = cam.bottom = -130;
@@ -41,10 +42,15 @@ export class TownScene {
     const sea = water(s);
     shore(s);
     this.town = new TownLook(s);
+    let last = 0;
     this.renderer.setAnimationLoop((ms) => {
       if (document.hidden) return;
+      const time = ms / 1000;
+      if (last) quality.frame(time - last);
+      last = time;
+      sun.castShadow = quality.shadows;
       const box = canvas.parentElement!;
-      const ratio = Math.min(devicePixelRatio, 1.6);
+      const ratio = quality.pixelRatio;
       const { clientWidth: w, clientHeight: h } = box;
       if (canvas.width !== Math.floor(w * ratio) || canvas.height !== Math.floor(h * ratio)) {
         this.renderer.setPixelRatio(ratio);
@@ -52,7 +58,6 @@ export class TownScene {
         this.lens.aspect = w / h;
         this.lens.updateProjectionMatrix();
       }
-      const time = ms / 1000;
       this.town.frame(this.lens, time, 0);
       this.town.draw(time);
       sea.uniforms.time.value = time;
