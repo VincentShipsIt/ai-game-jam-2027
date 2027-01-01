@@ -85,6 +85,8 @@ export class Fighter {
   on: { box: Box; face: Face; local: Vector3 } | null = null;
   transferWait = 0;
   held = { hook: false, strike: false, dodge: false, call: false };
+  /** On the way to the portal with goods from the body. */
+  isCarrying = false;
   /** Used by computer fighters. */
   brain = { think: 0, goal: new Vector3(), plate: null as Plate | null, nerve: 0 };
 

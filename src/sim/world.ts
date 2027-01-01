@@ -94,6 +94,8 @@ export class World {
 
   /** Set from outside, once everyone has gathered enough. */
   portalOpen = false;
+  /** Seconds the company has been bringing goods to the portal. */
+  private carried = 0;
   private readonly side: number;
 
   /** `map` picks the giant: 0 is Breakpalm, 1 is Keelpicker, 2 is Hushbill. */
@@ -291,6 +293,41 @@ export class World {
     return this.giant.split(out);
   }
 
+  /** The company runs the last stretch to the portal with what it found in the body. */
+  fillPortal() {
+    const C = T.carry;
+    const gate = this.portal(new Vector3());
+    const way = b.set(this.giant.body.x, 0, this.giant.body.z + this.giant.front).sub(gate);
+    const far = way.setY(0).length() - C.ahead - C.near;
+    way.normalize();
+    const crew = this.fighters.filter((f) => f.driver === "computer").slice(0, C.people);
+    for (const [i, f] of crew.entries()) {
+      f.release();
+      f.vel.set(0, 0, 0);
+      f.state = "ground";
+      f.isCarrying = true;
+      f.pos.copy(gate).addScaledVector(way, C.near + (far * i) / (C.people - 1));
+      f.pos.x += way.z * ((i % 3) - 1) * C.wide;
+      f.pos.z -= way.x * ((i % 3) - 1) * C.wide;
+      f.brain.goal.copy(gate);
+      f.brain.think = C.most;
+    }
+    this.carried = 0;
+  }
+  /** How much of it is there, from 0 to 1. */
+  get filled() {
+    return 1 - this.fighters.filter((f) => f.isCarrying).length / T.carry.people;
+  }
+  private unload(dt: number) {
+    this.carried += dt;
+    for (const f of this.fighters) {
+      if (!f.isCarrying) continue;
+      if (flat(f.pos, f.brain.goal) > T.carry.drop && this.carried < T.carry.most) continue;
+      f.isCarrying = false;
+      f.brain.think = 1;
+    }
+  }
+
   /** The foot of the portal. It hides on one of the two sides of the body. */
   portal(out: Vector3) {
     return this.giant.gate(this.side, out);
@@ -302,6 +339,7 @@ export class World {
     if (this.outcome === "calm") {
       this.time += dt;
       if (this.giant.mood === "asleep") this.giant.step(dt);
+      this.unload(dt);
       for (const f of this.fighters) {
         if (f.driver === "person") {
           this.stepPerson(f, this.inputs.get(f.id) ?? idle(), dt);
@@ -1336,7 +1374,8 @@ export class World {
     }
     b.copy(mind.goal).sub(f.pos).setY(0);
     const d = b.length();
-    const speed = d > 3 ? T.fighter.run * (0.86 + mind.nerve * 0.16) : 0;
+    const run = f.isCarrying ? T.carry.speed : T.fighter.run * (0.86 + mind.nerve * 0.16);
+    const speed = d > 3 ? run : 0;
     b.divideScalar(d || 1).multiplyScalar(f.dodge > 0 ? 20 : speed);
     f.vel.lerp(b, 1 - Math.exp(-7 * dt)).setY(0);
     f.pos.addScaledVector(f.vel, dt);

@@ -202,6 +202,8 @@ export function serveTowns({ data, dist, port = 0, proxy = false, now = Date.now
       const { timber, stone, bronze } = goods;
       won = bringHaul(town, { timber, stone, bronze }, t);
       fallen = t;
+      const camp = campOf.get(row.id);
+      if (camp) keep(town, camp.id);
     } else if (action === "give") {
       ({ given: won, error } = giveAll(town, t));
       const camp = campOf.get(row.id);

@@ -283,7 +283,10 @@ export class View {
     this.portal.group.visible = this.mouth.group.visible && (world.portalOpen || this.isWaiting);
     if (this.portal.group.visible) {
       world.portal(this.portal.group.position);
-      this.portal.shine(world.portalOpen ? 1 : 0.25, time);
+      this.portal.shine(
+        world.portalOpen ? 1 : world.filled < 1 ? 0.15 + 0.7 * world.filled : 0.15,
+        time,
+      );
     }
     this.hunters.draw(world, me, look, this.camera.position, dt, time);
     let ropes = 0;

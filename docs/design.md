@@ -161,7 +161,7 @@ Every fighter is the same kind of object with a slot for whoever controls it: a 
 
 ## From map to map
 
-Direction given on January 1, 2027. Built for one person and for people online, with three giants. Keelpicker walks on map two in plain shapes. Hushbill walks on map three in plain shapes too. After the third there is a plain end: it says what you chose, and the town can begin again with all that it built. The last scene is still to be built.
+Direction given on January 1, 2027. Built for one person and for people online, with three giants. Keelpicker walks on map two in plain shapes. Hushbill walks on map three in plain shapes too. After the third there is a plain end: it says what you chose, and the town can begin again with all that it built.
 
 1. A giant walks toward the town. The big fight is an event for everyone: online, people hunt it together; alone, the computer fills the company.
 2. It falls, and its body stays on the map. Take the heart and the body is dead. Spare it and the giant lies down alive and lets people in: the same dungeons and portal, less bronze, and it may help in the last battle.
@@ -170,25 +170,25 @@ Direction given on January 1, 2027. Built for one person and for people online, 
 5. Full, it opens a portal behind the falls. It stands there dark while it fills, and a pointer leads to it. _Changed: people used to search for it, and a first player did not know what to do after the fight._
 6. The portal leads to another map with another, bigger giant.
 
-The goal on the first map is 400 timber, 400 stone and 500 bronze, and grows by a quarter on each map. The best hunt pays 360 bronze, so the rest has to come out of the body: about two runs after taking the heart, or five after sparing it. The rules are in `src/sim/round.ts`. The lands are listed there in `LANDS`. A finished town is saved as standing one land past the last, so a land added later is simply its next one.
+One trip into the body is enough, however it went, alone or online. While you are inside, the company finds the rest, and when you come out you see it carried to the portal. What you carried out is yours, for the town, and you can go in again for more. _Changed: the portal cost 1,300 goods and a trip brought 4 to 170, so a first player had to repeat the same trip many times._ Who has the goods in the town can give them instead: 400 timber, 400 stone and 500 bronze for each person, a quarter more on each map. The rules are in `src/sim/round.ts`. The lands are listed there in `LANDS`. A finished town is saved as standing one land past the last, so a land added later is simply its next one.
 
 ### What the screen says after the fall
 
 Somebody who knows none of the rules can answer three things at every moment: where am I, what do I do now, and where is it. A pointer shows the next target with its distance, also when it is behind you.
 
-| Moment                  | What to do now                                                                             | The pointer                  |
-| ----------------------- | ------------------------------------------------------------------------------------------ | ---------------------------- |
-| The giant goes down     | Watch. Its name, and "You go in through the wound. Find its heart, past the guards inside" |                              |
-| Parts 1 and 2           | Beat the guards to open the way to the heart: N left                                       | Nearest guard                |
-| The guards are gone     | The way is open. Hook the glowing bud                                                      | Bud                          |
-| Past the bud            | Go on toward the heart                                                                     | The next part                |
-| The guardian            | Tear off its shoulder plates: N left. Then strike it until it gives up                     | Plate, guardian              |
-| It gives up             | Go to the heart                                                                            | Heart                        |
-| At the heart            | Take it or spare it, with what each one means and brings                                   |                              |
-| On the shore            | What the portal still needs                                                                | Way in                       |
-| On the shore with goods | Bring what you have to the portal                                                          | Portal                       |
-| In the body             | Beat the guards, break loose what shines: N left. Then go up or leave                      | Guard, goods, then both ways |
-| The portal is open      | Walk through it                                                                            | Portal                       |
+| Moment              | What to do now                                                                             | The pointer                  |
+| ------------------- | ------------------------------------------------------------------------------------------ | ---------------------------- |
+| The giant goes down | Watch. Its name, and "You go in through the wound. Find its heart, past the guards inside" |                              |
+| Parts 1 and 2       | Beat the guards to open the way to the heart: N left                                       | Nearest guard                |
+| The guards are gone | The way is open. Hook the glowing bud                                                      | Bud                          |
+| Past the bud        | Go on toward the heart                                                                     | The next part                |
+| The guardian        | Tear off its shoulder plates: N left. Then strike it until it gives up                     | Plate, guardian              |
+| It gives up         | Go to the heart                                                                            | Heart                        |
+| At the heart        | Take it or spare it, with what each one means and brings                                   |                              |
+| On the shore        | Go into the body once. It holds the goods that open the portal                             | Way in                       |
+| Out again           | The company brings the rest to the portal. Go there                                        | Portal                       |
+| In the body         | Beat the guards, break loose what shines: N left. Then go up or leave                      | Guard, goods, then both ways |
+| The portal is open  | Walk through it                                                                            | Portal                       |
 
 Warnings never replace the goal. They stand in the line below it. A hook on a bud always carries you across, whether you tap or hold.
 

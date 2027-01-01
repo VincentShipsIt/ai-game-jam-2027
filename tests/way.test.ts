@@ -3,7 +3,7 @@ import { Vector3 } from "three";
 import { type Fighter, idle } from "../src/sim/fighter";
 import { Hollow } from "../src/sim/hollow";
 import { HEART, Inside, WAYS } from "../src/sim/inside";
-import { LANDS, newRound } from "../src/sim/round";
+import { LANDS } from "../src/sim/round";
 import { T } from "../src/sim/tuning";
 import { eye, World } from "../src/sim/world";
 import { hollowStep, insideStep, type Step, shoreStep } from "../src/way";
@@ -143,26 +143,33 @@ test("before the sea arrives the screen sends you out, also past guards", () => 
   expect(step.marks[0].label).toBe("Way out");
 });
 
-test("the shore says what the portal needs, then to bring it, then to walk through", () => {
-  for (const land of [0, 1, 2]) {
-    const world = new World(1, land);
-    const me = world.join()!;
-    world.rest(true);
-    const round = { ...newRound(land), phase: "gather" as const };
-    const none = { timber: 0, stone: 0, bronze: 0 };
-    const empty = shoreStep(world, me, true, round, none);
-    expect(empty.where).toBe(`On the shore. ${LANDS[land]} sleeps`);
-    expect(empty.goal).toMatch(/still needs \d+ timber, \d+ stone and \d+ bronze/);
-    expect(empty.marks[0].label).toBe("Way in");
-    expect(shoreStep(world, me, true, round, { ...none, stone: 20 }).goal).toContain("needs");
-    const some = shoreStep(world, me, true, round, { ...none, stone: 90 });
-    expect(some.goal).toStartWith("Bring what you have to the portal");
-    expect(some.marks[0].label).toBe("Portal");
-    world.portalOpen = true;
-    expect(shoreStep(world, me, true, { ...round, phase: "gather" }, none).goal).toContain(
-      "Walk through it",
-    );
-  }
+test("the shore sends you in once, then to the portal while the company fills it", () => {
+  for (const land of [0, 1, 2])
+    for (const seed of [1, 2]) {
+      const world = new World(seed, land);
+      const me = world.join()!;
+      world.rest(true);
+      const say = (phase: "gather" | "portal") => shoreStep(world, me, true, phase);
+      expect(say("gather").where).toBe(`On the shore. ${LANDS[land]} sleeps`);
+      expect(say("gather").goal).toStartWith("Go into the body once");
+      expect(say("gather").marks[0].label).toBe("Way in");
+      world.stepOut(me);
+      world.fillPortal();
+      expect(say("portal").goal).toStartWith("The company brings the rest");
+      // They are done before you get there, so nobody has to wait.
+      const portal = world.portal(new Vector3());
+      let first = 0;
+      let seconds = 0;
+      for (; world.filled < 1 && seconds < 60; seconds += T.step) {
+        if (!first && world.filled > 0) first = seconds;
+        world.step();
+      }
+      expect(first).toBeGreaterThan(0.3);
+      expect(seconds).toBeLessThan(me.pos.distanceTo(portal) / T.fighter.run);
+      world.portalOpen = true;
+      expect(say("portal").goal).toContain("Walk through it");
+      expect(say("portal").marks[0].label).toBe("Portal");
+    }
 });
 
 test("the way into the body can be reached by walking to the pointer and hooking what is ahead", () => {
