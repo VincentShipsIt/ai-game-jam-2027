@@ -146,12 +146,13 @@ export function mandible(skin: Material, upper: boolean) {
       [0.92, -2.85, "#ffcf77"],
       [0.89, -3, "#58331e"],
     ];
-    for (let i = 16; i >= 0; i--) {
+    // Both top faces are ramps. Keep the lower palate level and paint its flutes.
+    for (let i = 15; i >= 0; i--) {
       const t = i / 16;
       section.push([
         0.89 * t,
-        -1.52 - t + 0.22 * Math.cos(t * 7 * Math.PI),
-        i % 9 === 0 ? "#a35b22" : "#d38b37",
+        upper ? -1.52 - t + 0.22 * Math.cos(t * 7 * Math.PI) : -3,
+        i % 4 === 1 ? "#985624" : i % 4 === 3 ? "#ebae5b" : "#d38b37",
       ]);
     }
     s.grid(
@@ -164,11 +165,7 @@ export function mandible(skin: Material, upper: boolean) {
         const white = upper && outer && v < 0.56 * (1 - x ** 1.25) + 0.042;
         const shade = outer ? 1 : 0.12 + 0.79 * Math.min(1, 1.9 * v + x * 0.34);
         return [
-          [
-            side * x * w,
-            sign * y * (1 - Math.max(0, (v - 0.89) / 0.11) ** 2 * 0.89),
-            half * (2 * v - 1),
-          ],
+          [side * x * w, sign * y, half * (2 * v - 1)],
           white ? bone : c,
           shade * (0.78 + rand() * 0.4),
         ];
@@ -178,10 +175,7 @@ export function mandible(skin: Material, upper: boolean) {
     for (const v of [0, 1])
       s.grid(1, section.length - 1, (u, _v, _i, j) => {
         const [x, y, c] = section[j];
-        return [
-          [side * x * width(v, upper) * u, sign * y * (1 - v * 0.89) * u, half * (2 * v - 1)],
-          c,
-        ];
+        return [[side * x * width(v, upper) * u, sign * y * u, half * (2 * v - 1)], c];
       });
     // The fluted seam in the ivory comes to a long, uneven point.
     if (upper)
