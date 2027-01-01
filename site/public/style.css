@@ -596,6 +596,26 @@ footer a {
   }
 }
 
+@media (max-width: 700px) and (orientation: portrait) {
+  #replay {
+    width: min(33vw, 21svh);
+    aspect-ratio: 12 / 19;
+  }
+  #replay video {
+    height: 100%;
+    object-position: center 27%;
+  }
+  #step .frame::after {
+    background: linear-gradient(
+      180deg,
+      #07101985,
+      transparent 22%,
+      transparent 46%,
+      #07112191 69%,
+      #06111cf5 87%
+    );
+  }
+}
 .sr-only {
   position: absolute;
   width: 1px;

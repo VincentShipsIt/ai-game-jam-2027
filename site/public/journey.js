@@ -2,6 +2,11 @@ const motion = document.querySelector("#motion");
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 const saving = matchMedia("(prefers-reduced-data: reduce)");
 const phone = matchMedia("(max-width: 700px), (max-height: 500px)");
+const portrait = matchMedia("(max-width: 700px) and (orientation: portrait)");
+function filmSuffix() {
+  if (portrait.matches) return "-portrait";
+  return phone.matches ? "-side" : "";
+}
 const scenes = [...document.querySelectorAll("main section")].map((section) => ({
   section,
   frame: section.querySelector(".frame"),
@@ -59,20 +64,23 @@ step.video.addEventListener("timeupdate", () => {
   if (step.video.currentTime >= 4.38) finishStep();
 });
 step.video.addEventListener("ended", finishStep);
-function load(video) {
+function load(scene, suffix) {
+  const { video } = scene;
+  scene.suffix = suffix;
   video.muted = true;
-  const url = `/art/${video.dataset.clip}${phone.matches ? "-sm" : ""}.mp4`;
+  const url = `/art/${video.dataset.clip}${suffix}.mp4`;
   if (video === approach || video === step.video) {
     // A local blob supports precise seeking even on hosts without Range requests.
     fetch(url, { priority: video === step.video ? "high" : "auto" })
       .then((response) => response.blob())
       .then((file) => {
+        if (scene.suffix !== suffix) return;
         video.src = URL.createObjectURL(file);
         video.load();
         if (video === step.video && step.playing) play(video);
       })
       .catch(() => {
-        if (video === step.video) finishStep();
+        if (scene.suffix === suffix && video === step.video) finishStep();
       });
   } else {
     video.src = url;
@@ -80,15 +88,17 @@ function load(video) {
   }
 }
 function play(video) {
-  video.play().catch(() => {
-    if (video === step.video && replay.isConnected) finishStep();
+  video.play().catch((error) => {
+    if (error.name !== "AbortError" && video === step.video && replay.isConnected) finishStep();
   });
 }
 function showVideo(scene, visible) {
   const video = scene.video;
   if (!video) return;
   const run = visible && !paused && !document.hidden;
-  if (scene.playing === run) return;
+  const suffix = filmSuffix();
+  const changed = run && scene.suffix !== suffix;
+  if (scene.playing === run && !changed) return;
   scene.playing = run;
   if (!run) {
     video.pause();
@@ -105,7 +115,16 @@ function showVideo(scene, visible) {
       if (video === step.video) video.currentTime = 2.54;
       video.classList.add("ready");
     });
-    load(video);
+  }
+  if (changed) {
+    // When the phone turns, replace only the film currently in view.
+    if (video.src) {
+      video.classList.remove("ready");
+      if (video.src.startsWith("blob:")) URL.revokeObjectURL(video.src);
+      video.removeAttribute("src");
+      video.load();
+    }
+    load(scene, suffix);
   }
   if (video !== approach && video.src) {
     if (video === step.video && video.ended) video.currentTime = 2.54;
