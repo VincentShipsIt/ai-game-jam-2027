@@ -175,3 +175,16 @@ test("a browser without 3D gets an explanation", async ({ page }) => {
   await expect(page.locator("#play")).toBeHidden();
   errors = [];
 });
+
+test("M changes who plays the music, and the choice is remembered", async ({ page }) => {
+  await page.goto("/?seed=7");
+  await expect(page.locator("#music")).toHaveText("M, now voices");
+  await page.click("#play");
+  for (const now of ["strings", "horns", "off", "voices", "strings"]) {
+    await page.keyboard.press("m");
+    await page.waitForTimeout(400);
+    await expect(page.locator("#music")).toHaveText(`M, now ${now}`);
+  }
+  await page.reload();
+  await expect(page.locator("#music")).toHaveText("M, now strings");
+});
