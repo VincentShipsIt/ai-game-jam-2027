@@ -33,7 +33,7 @@ export class GiantLook {
   ) {
     const stone = paint();
     this.town = quarry(g);
-    this.head = bell(stone, glow());
+    this.head = bell(stone, glow(), g.head.half);
     this.armour = new PlateLook(scene, onLand);
     for (const part of g.parts) {
       const body = new Group();

@@ -1,6 +1,15 @@
-import { DoubleSide, Group, type Material, MeshBasicMaterial, type Texture } from "three";
+import {
+  AdditiveBlending,
+  DoubleSide,
+  Group,
+  type Material,
+  Mesh,
+  MeshBasicMaterial,
+  PlaneGeometry,
+  type Texture,
+  type Vector3,
+} from "three";
 import { random } from "../../sim/boxes";
-import { halo } from "./coast";
 import { Sculpt } from "./sculpt";
 
 const ivory = "#fff2db",
@@ -8,7 +17,7 @@ const ivory = "#fff2db",
   throat = "#201e25";
 
 /** The leading edge hangs forward of the lower jaw even in a steep view from the sea. */
-export function bell(material: Material, map: Texture) {
+export function bell(material: Material, map: Texture, half: Vector3) {
   const group = new Group(),
     shell = new Sculpt(),
     fire = new Sculpt(),
@@ -166,12 +175,30 @@ export function bell(material: Material, map: Texture) {
     ],
     16,
   );
-  const lamp = halo(map, 8, "#ffa329");
-  lamp.position.set(0, -0.64, 7.54);
-  lamp.scale.set(5.8, 12, 1);
+  // Follow the slit around the brow. A billboard shines out the back of
+  // the crown when the bell tips up to expose the chest.
+  const glow = new PlaneGeometry(4.5, 1, 1, 7);
+  const position = glow.getAttribute("position");
+  for (let i = 0; i < position.count; i++) {
+    const [y, , z, , gap] = crown[8 - Math.floor(i / 2)];
+    position.setY(i, y);
+    position.setZ(i, z + gap * 0.44);
+  }
+  const lamp = new Mesh(
+    glow,
+    new MeshBasicMaterial({
+      map,
+      color: "#ffa329",
+      blending: AdditiveBlending,
+      depthWrite: false,
+      transparent: true,
+    }),
+  );
   const flame = fire.mesh(
     new MeshBasicMaterial({ side: DoubleSide, vertexColors: true, fog: false }),
   );
   group.add(shell.mesh(material), flame, lamp);
+  // The carved profiles span seven units either side and twelve above and below.
+  group.scale.set(half.x / 7, half.y / 12, half.z / 7);
   return { group, lamp, flame };
 }
