@@ -69,7 +69,8 @@ test("a town goes from a fallen giant to the next map", () => {
   }
   expect(t.round.phase).toBe("portal");
   expect(walkOn(t, 0)).toBe("");
-  expect(t.round).toEqual(newRound(1));
+  // It was spared, so the town will meet it again.
+  expect(t.round).toEqual({ ...newRound(1), friends: [0] });
 });
 
 test("a town saved before there were maps starts on the first one", () => {

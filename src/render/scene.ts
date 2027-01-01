@@ -26,6 +26,7 @@ import { BreathShore } from "./breath";
 import { ChaseCamera } from "./camera";
 import { Echoes } from "./echoes";
 import { Debris, Spray } from "./effects";
+import { FriendsLook } from "./friends";
 import { GiantLook } from "./giant";
 import { HunterLook } from "./hunter";
 import { HushbillLook } from "./hushbill";
@@ -66,6 +67,7 @@ export class View {
   private readonly bounce = new PointLight("#a3cdf8", 2.45, 86, 0.16);
   private readonly fill = new HemisphereLight("#c0d3ec", "#606d83", 1.24);
   private readonly giant: GiantLook | KeelpickerLook | HushbillLook;
+  private readonly friends: FriendsLook;
   private readonly hunters: HunterLook;
   private readonly cables: InstancedMesh;
   private readonly rings: Mesh[] = [];
@@ -137,6 +139,8 @@ export class View {
     if (g instanceof Giant) this.giant = new GiantLook(s, g, land);
     else if (g instanceof Keelpicker) this.giant = new KeelpickerLook(s, g, land);
     else this.giant = new HushbillLook(s, g, land);
+    this.friends = new FriendsLook(s, land);
+    this.friends.sync(world.friends);
     this.hunters = new HunterLook(s, world, (at, speed) =>
       this.spray.burst(at, this.quality.hdr ? 117 : 27, speed, 0.14),
     );
@@ -258,6 +262,7 @@ export class View {
 
   draw(world: World, me: Fighter, look: Vector3, dt: number, time: number) {
     this.giant.draw(dt, time);
+    this.friends.draw(dt, time);
     this.ground?.draw(time);
     this.town.draw(time);
     this.mouth.group.visible = world.outcome === "calm";

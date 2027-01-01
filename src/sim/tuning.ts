@@ -181,12 +181,31 @@ export const T = {
     hush: 1.5,
     fall: 0.32,
     stuck: 1.6,
+    /** Seconds of one heave while something holds its bill down. */
+    heave: 2.6,
     /** The wind in front of its bill, and how far it reaches. Someone who runs makes 12. */
     wind: 19,
     far: 130,
     gullet: { radius: 8, damage: 40 },
     fallen: 15,
     rest: 9,
+  },
+  /** The giants you spared, in the last hunt. */
+  friend: {
+    /** Seconds from the horn until it is there. */
+    come: 5,
+    palm: {
+      /** Where its hand lands: beside the giant and in front of it. */
+      x: 58,
+      ahead: 66,
+      hand: 34,
+      reach: 58,
+      /** How much farther out it starts. */
+      from: 150,
+      lands: 1.9,
+      holds: 10,
+    },
+    wheel: { from: 130, away: 190, far: 260, hits: 30 },
   },
   plate: {
     leg: 150,

@@ -1,7 +1,9 @@
 import type { Colossus } from "./sim/colossus";
 import type { Fighter } from "./sim/fighter";
+import type { Friend } from "./sim/friend";
 import type { Hushbill } from "./sim/hushbill";
 import type { Keelpicker } from "./sim/keelpicker";
+import { T } from "./sim/tuning";
 
 /** What the screen says about a giant that hunts by sound. Empty when nothing is urgent. */
 export function hearing(g: Colossus, me: Fighter, knowsQuiet: boolean) {
@@ -76,4 +78,42 @@ export function breathGuide(g: Hushbill, me: Fighter) {
       : "It whistles. Hook a shutter on its side";
   else if (breath === "out") hint = "Stay beside it until it whistles";
   return { goal, hint };
+}
+
+/** The giant of each map. */
+export const NAMES = ["Breakpalm", "Keelpicker", "Hushbill"];
+
+/** What the screen says while a giant you spared is there. Null when it has nothing to add. */
+export function friendGuide(friends: readonly Friend[], g: Hushbill, me: Fighter) {
+  const friend = friends.find((f) => f.state === "coming" || f.state === "helping");
+  if (!friend || g.reed.broken || me.state === "down" || g.mood === "shake") return null;
+  const name = NAMES[friend.map];
+  if (g.isPinned)
+    return {
+      goal: `${name} holds its bill down!`,
+      hint:
+        me.state === "tether" ? "Keep holding while it heaves" : "Hook a shutter while it heaves",
+    };
+  if (g.mood === "rest" && friend.map === 1)
+    return {
+      goal: `${name} took its legs away!`,
+      hint:
+        me.state === "tether"
+          ? "Keep holding while it gasps"
+          : "It is down. Hook the reed or a shutter",
+    };
+  // The bill goes for the friend's hand, so only those right under it have to move.
+  const strikes = g.breath === "hush" || (g.mood === "stab" && g.clock < 0.5);
+  if (friend.map === 0 && friend.state === "helping" && strikes) {
+    if (Math.hypot(me.pos.x - g.aim.x, me.pos.z - g.aim.z) < T.hit.stab.ring) return null;
+    return {
+      goal: `It stabs at ${name}!`,
+      hint: me.state === "tether" ? "Keep holding. It is not after you" : "Hook a shutter now",
+    };
+  }
+  if (friend.state !== "coming" || g.low) return null;
+  return {
+    goal: `${name} heard you. You spared it, and it comes`,
+    hint: breathGuide(g, me).hint,
+  };
 }

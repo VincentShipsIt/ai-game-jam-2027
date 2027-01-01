@@ -36,6 +36,8 @@ export function createHushbillBot() {
       input.x = to.x * -fz + to.z * fx;
       return far;
     };
+    // A giant it spared comes when it blows the horn.
+    input.call = !!world.nextFriend && world.time > 12 && world.callWait <= 0 && !me.held.call;
     const { breath } = g;
     const danger = breath === "hush" || (breath === "stab" && g.clock < 0.5);
     const near = Math.hypot(me.pos.x - g.aim.x, me.pos.z - g.aim.z) < 24;
