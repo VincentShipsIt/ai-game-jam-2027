@@ -6,6 +6,7 @@ import { bestLook } from "./render/camera";
 import { InsideView } from "./render/inside";
 import { View } from "./render/scene";
 import { createBot } from "./sim/bot";
+import type { Colossus } from "./sim/colossus";
 import { type Fighter, type Input, idle } from "./sim/fighter";
 import { Giant } from "./sim/giant";
 import { type Haul, Hollow } from "./sim/hollow";
@@ -570,6 +571,12 @@ async function home(sent: ReturnType<typeof town.finish>) {
   drawWay();
 }
 
+/** The giant walks faster than people think, and then it stands behind them. */
+function lostSight(g: Colossus) {
+  const to = new Vector3().copy(g.body).sub(me.pos).setY(0);
+  const ahead = controls.look(new Vector3()).setY(0).normalize();
+  return to.length() > 25 && ahead.dot(to.normalize()) < 0.25;
+}
 function hud() {
   const g = world.giant;
   const plate = me.hook?.plate;
@@ -608,7 +615,7 @@ function hud() {
     return;
   }
   $("goal").textContent =
-    g.mood === "shake"
+    g.mood === "shake" && me.state === "climb"
       ? "It is shaking you off!"
       : g.chest.broken
         ? "The chest is open. Hook into the light"
@@ -622,10 +629,15 @@ function hud() {
   let hint = "";
   if (me.state === "down") hint = "Another fighter takes your place";
   else if (g.mood === "shake" && me.state === "climb") hint = "Hold Shift to hang on";
+  else if (me.state === "ground" && lostSight(g)) hint = "It is behind you. Turn around";
   else if (me.state === "climb" && g.low) hint = "Look at the chest plate, then hold right mouse";
   else if (learned === 0) {
     const d = Math.hypot(me.pos.x - g.body.x, me.pos.z - g.body.z);
-    hint = d > 62 ? "Run with the company. W to move" : "Aim at a green plate and hold right mouse";
+    hint = aim?.plate
+      ? "Hold right mouse to hook the plate"
+      : d > 62
+        ? "Run with the company. W to move"
+        : "Aim at a green plate";
     if (me.state === "tether") learned = 1;
   } else if (learned === 1)
     hint =

@@ -188,3 +188,18 @@ test("M changes who plays the music, and the choice is remembered", async ({ pag
   await page.reload();
   await expect(page.locator("#music")).toHaveText("M, now strings");
 });
+
+test("a hunter who looks away is told where the giant is", async ({ page }) => {
+  await page.goto("/?seed=7");
+  await page.click("#play");
+  const look = (yaw: number) =>
+    page.evaluate((y) => {
+      (window as unknown as { hunt: Hunt }).hunt.controls.yaw = y;
+    }, yaw);
+  const yaw = await page.evaluate(() => (window as unknown as { hunt: Hunt }).hunt.controls.yaw);
+  await expect(page.locator("#hint")).toHaveText("Run with the company. W to move");
+  await look(yaw + Math.PI);
+  await expect(page.locator("#hint")).toHaveText("It is behind you. Turn around");
+  await look(yaw);
+  await expect(page.locator("#hint")).toHaveText("Run with the company. W to move");
+});
