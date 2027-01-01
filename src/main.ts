@@ -363,6 +363,10 @@ function reactInside(hall: Inside, view: InsideView) {
       case "sway":
         view.rumble(0.6);
         break;
+      case "breath":
+        view.rumble(e.isIn ? 0.25 : 0.6);
+        sound.impact(e.isIn ? 0.2 : 0.7);
+        break;
       case "give":
         view.burst(e.at, 8);
         sound.impact(0.3);
@@ -548,9 +552,7 @@ function hudInside(hall: Inside, view: InsideView) {
             ? "Left mouse to strike. Hook a defender to pull it close"
             : hall.area === 0 && hall.time < 18
               ? "When a mask glows, dodge with Space"
-              : hall.street
-                ? streetHint(hall)
-                : saltHint(hall);
+              : streetHint(hall) || lungHint(hall) || saltHint(hall);
 }
 
 /** What the houses around you are about to do. */
@@ -560,6 +562,17 @@ function streetHint({ street, area }: Inside) {
   if (street.isWarning) return "The street turns! Run to the lit wall, or hook a lamp";
   if (street.isTurning) return "Hold Shift to plant your lance";
   return street.turns === 1 ? "Who slides into the gutter loses balance. Strike them there" : "";
+}
+
+/** What the breath of the giant is about to do. */
+function lungHint({ lung, area }: Inside) {
+  if (!lung || area !== 1) return "";
+  if (me.hook?.box.name === "fish") return "Let go to drop on them";
+  if (lung.isWarning) return "It breathes out! The glowing folds become walls";
+  if (!lung.isIn) return "The walls stop shots, and you. Wait for the next breath";
+  return lung.breaths % 2
+    ? "Hook a fish to fly with the wind"
+    : "Your third strike throws them. The wind takes them over the edge";
 }
 
 /** What the white floor under you is about to do. */
@@ -722,6 +735,11 @@ function watchInside(hall: Inside, out: Vector3) {
     .filter((s) => s.alive && s.area === hall.area)
     .sort((a, b) => a.pos.distanceTo(me.pos) - b.pos.distanceTo(me.pos))[0];
   const bud = hall.buds.find((b) => b.open && b.area === hall.area);
+  // Hanging, the target passes below. Turning after it would spin the picture.
+  if (me.state === "swing" && (hall.street || hall.lung) && near) {
+    out.set(0, -0.2, -1).normalize();
+    return;
+  }
   out.copy(hall.choosing ? HEART : (near?.box.pos ?? bud?.box.pos ?? HEART)).sub(me.pos);
   if (!near && !hall.choosing && me.state === "air") out.set(0, -0.1, -1);
   out.normalize();

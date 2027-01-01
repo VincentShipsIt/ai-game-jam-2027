@@ -109,6 +109,7 @@ export function country(scene: Scene, hall: Inside, living: boolean, tideAt?: ()
   );
   scene.add(deep);
   for (const f of hall.floors) {
+    if (f.moves) continue;
     // Overflow at the exposed lip of a high, dry terrace. Leave its centre clear for the zip.
     if (!f.wet && f.hx > 12) {
       for (const [x, width] of [
