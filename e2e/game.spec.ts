@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page, type TestInfo, test } from "@playwright/test";
 
 interface Hunt {
   world: {
@@ -14,6 +14,7 @@ interface Hunt {
   };
   skip(seconds: number): void;
   draw(ms: number): void;
+  hold(still: boolean): void;
 }
 const state = (page: Page) =>
   page.evaluate(() => {
@@ -24,6 +25,15 @@ const state = (page: Page) =>
 /** The browser says this when the computer has no sound device. The game plays on in silence. */
 const NO_SPEAKERS =
   "The AudioContext encountered an error from the audio device or the WebAudio renderer.";
+/** Without a graphics card a screenshot waits behind every queued frame, so hold the game still. */
+async function picture(page: Page, info: TestInfo, name: string) {
+  const hold = (still: boolean) =>
+    page.evaluate((s) => (window as unknown as { hunt: Hunt }).hunt.hold(s), still);
+  await hold(true);
+  await info.attach(name, { body: await page.screenshot(), contentType: "image/png" });
+  await hold(false);
+}
+
 let errors: string[] = [];
 test.beforeEach(({ page }) => {
   errors = [];
@@ -53,7 +63,7 @@ test("a hunt can be played to the end in the browser", async ({ page }, info) =>
   for (const shot of ["charge", "hook", "fight"]) {
     await page.evaluate(() => (window as unknown as { hunt: Hunt }).hunt.skip(14));
     await page.waitForTimeout(400);
-    await info.attach(shot, { body: await page.screenshot(), contentType: "image/png" });
+    await picture(page, info, shot);
   }
   await page.evaluate(() => (window as unknown as { hunt: Hunt }).hunt.skip(600));
   expect((await state(page)).outcome).toBe("won");

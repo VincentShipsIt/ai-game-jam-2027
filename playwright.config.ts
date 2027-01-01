@@ -4,6 +4,8 @@ export default defineConfig({
   testDir: "e2e",
   timeout: 150_000,
   fullyParallel: true,
+  // Two games drawn in software on one small check machine starve each other.
+  workers: process.env.CI ? 1 : undefined,
   reporter: [["list"]],
   use: {
     baseURL: "http://localhost:4173",
