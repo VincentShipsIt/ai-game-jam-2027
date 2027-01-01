@@ -63,7 +63,7 @@ test("the same seed and inputs replay the same fight", () => {
 });
 
 test("people take over computer fighters and hand them back", () => {
-  const world = new World(1, 3);
+  const world = new World(1, 0, 3);
   const people = [world.join()!, world.join()!, world.join()!];
   expect(new Set(people.map((p) => p.id)).size).toBe(3);
   expect(world.join()).toBeNull();
@@ -74,7 +74,7 @@ test("people take over computer fighters and hand them back", () => {
 
 test("a dodge passes through a ring, standing still does not", () => {
   for (const dodge of [true, false]) {
-    const world = new World(1, 1);
+    const world = new World(1, 0, 1);
     const me = world.join()!;
     me.pos.set(0, 0, 0);
     world.rings.push({ id: 99, at: new Vector3(0, 0, -20), radius: 12, max: 40, damage: 20 });
@@ -90,7 +90,7 @@ test("a dodge passes through a ring, standing still does not", () => {
 });
 
 test("holding too long on a fast plate snaps the cable", () => {
-  const world = new World(1, 1);
+  const world = new World(1, 0, 1);
   const me = world.join()!;
   me.strain = 0.999;
   const plate = world.giant.plates[1];
@@ -114,7 +114,7 @@ test("holding too long on a fast plate snaps the cable", () => {
 
 test("a haul tears more when the giant has just pulled the cable tight", () => {
   const tornBy = (caught: boolean) => {
-    const world = new World(1, 1);
+    const world = new World(1, 0, 1);
     const me = world.join()!;
     const plate = world.giant.plates[1];
     me.pos.set(-14, 0, world.giant.body.z - 25);
