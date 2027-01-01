@@ -10,17 +10,17 @@ No game design document, prompts, art, music, story, levels, code or prototype f
 
 - Submit by January 28, 11:59 PM Central (January 29, 06:59 CET).
 - New work only. Reuse general-purpose tools and libraries, and credit them.
-- Windows or browser, free, at least 30 minutes of gameplay, with a clear beginning and ending.
+- Windows or browser, free, at least 15 minutes of gameplay, with a clear beginning and ending. Our goal is about 40 minutes.
 - One standalone ZIP on a new itch.io page: at most 512 MiB packed, 2 GiB unpacked, 10,000 files, 512 MiB per file. No passwords, nested archives or links. No launcher that downloads the game.
 - Online play needs a build that organizers can review from the ZIP, plus an explanation of the server.
-- Trailer on YouTube or Vimeo: at least 60 seconds, with 30 seconds of unedited gameplay. No QR codes, download links or playtest requests.
+- Trailer on YouTube or Vimeo: at most 60 seconds, with at least 30 seconds of unedited gameplay in total (several clips can count). No QR codes, download links or playtest requests.
 - List every AI tool used, for code, art, writing and audio.
 - Keep dated history as proof. Never backdate.
 - Never post builds or store links in the jam Discord, or ask jam members to playtest.
 - A free game hosted on Spawn (spawn.co) is accepted instead of the itch.io ZIP. Our plan is the itch.io ZIP.
 - The ZIP must be the page's only upload, with stored or Deflate compression and at most 200x expansion per file and overall. Browser games include their playable export.
 - No real person's name, likeness, voice or persona without written permission, Asmongold included.
-- Every creator links Discord (account created before December 1, 2026) and Twitch. The submitter also links itch.io and puts the proof code in the game description.
+- Every creator links Discord (account created before December 1, 2026) (Twitch is optional, except to register a Twitch channel for the gifted-subscription award). The submitter also links itch.io and puts the proof code in the game description.
 - The first submission locks the team and the listing. The build can be updated until the deadline, then must stay unchanged.
 
 ## How it is judged
