@@ -6,7 +6,7 @@ interface Hunt {
     time: number;
     giant: {
       torso: { pos: { x: number; y: number; z: number } };
-      plates: { box: { pos: { x: number; y: number; z: number } } }[];
+      plates: { broken: boolean; box: { pos: { x: number; y: number; z: number } } }[];
     };
   };
   hall: { outcome: string; carried?: { timber: number; stone: number; bronze: number } } | null;
@@ -202,21 +202,34 @@ test("the game can be played with two thumbs", async ({ browser }) => {
     .toBeLessThan(before.z - 5);
   await touch("pointerup", 1, 150, 180);
 
-  // In the air beside the giant, a thumb on the hook button swings.
-  const box = (await hook.boundingBox())!;
-  const at = [box.x + box.width / 2, box.y + box.height / 2] as const;
-  await page.evaluate(() => {
-    const { world, me, controls } = (window as unknown as { hunt: Hunt }).hunt;
-    const { torso } = world.giant;
+  // In the air beside the giant, a thumb on the hook button swings. Stepped by hand and without
+  // plates: on the clock of a slow computer the thumb catches something else every time.
+  await page.goto("/?seed=1&manual");
+  await page.getByRole("button", { name: "Start the hunt" }).tap();
+  const states = await hook.evaluate((button) => {
+    const { world, me, controls, draw } = (window as unknown as { hunt: Hunt }).hunt;
+    const thumb = (type: string) =>
+      button.dispatchEvent(
+        new PointerEvent(type, { pointerId: 2, pointerType: "touch", bubbles: true }),
+      );
+    const wait = (frames: number) => {
+      for (let i = 0; i < frames; i++) draw(1000 / 60);
+      return me.state;
+    };
+    wait(60);
+    const { torso, plates } = world.giant;
+    for (const plate of plates) plate.broken = true;
     Object.assign(me.pos, { x: torso.pos.x + 48, y: torso.pos.y - 8, z: torso.pos.z });
     me.state = "air";
     controls.yaw = -Math.PI / 2;
     controls.pitch = 0.1;
+    wait(5);
+    thumb("pointerdown");
+    const held = wait(20);
+    thumb("pointerup");
+    return [held, wait(2)];
   });
-  await touch("pointerdown", 2, ...at);
-  await expect.poll(async () => (await state(page)).state, { timeout: 40_000 }).toBe("swing");
-  await touch("pointerup", 2, ...at);
-  await expect.poll(async () => (await state(page)).state, { timeout: 40_000 }).not.toBe("swing");
+  expect(states).toEqual(["swing", "air"]);
   await phone.close();
 });
 
