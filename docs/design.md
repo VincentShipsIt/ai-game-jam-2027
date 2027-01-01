@@ -18,7 +18,11 @@ You hunt mountain-sized giants in third person. You are far too small to break o
 4. Two plates gone from one leg: it falls to its knees and its hands become ramps.
 5. On its body, it will try to shake you off. Brace, or hang from the cable.
 6. Tear off the chest plate and go in.
-7. When you fall, you carry on as another fighter of the company. The company is your shared pool of lives.
+7. Inside, the giant keeps trying to get up and the whole hall leans. Plant the lance to stand firm; whoever is off balance slides, defenders too.
+8. Each stretch ends at a closed bud. It opens when its guards are gone, and the hook carries you on.
+9. The guardian follows the rule of the giants: hold its shoulder plates and let its own movement tear them off. Then it can be beaten, and it kneels.
+10. At the heart: three cuts take it, laying down the lance spares it.
+11. When you fall, you carry on as another fighter of the company. The company is your shared pool of lives.
 
 ## One company, filled by people or by the computer
 

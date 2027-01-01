@@ -2,6 +2,7 @@
 export class Sound {
   private ctx: AudioContext | null = null;
   private out!: GainNode;
+  private wind!: GainNode;
   private noise!: AudioBuffer;
   private cable!: { gain: GainNode; osc: OscillatorNode };
 
@@ -28,6 +29,7 @@ export class Sound {
     low.frequency.value = 420;
     const gain = ctx.createGain();
     gain.gain.value = 0.1;
+    this.wind = gain;
     const slow = ctx.createOscillator();
     slow.frequency.value = 0.11;
     const depth = ctx.createGain();
@@ -123,6 +125,30 @@ export class Sound {
   horn() {
     this.tone(196, 196, 1.5, 0.28, "sawtooth");
     this.tone(294, 294, 1.5, 0.16, "sawtooth");
+  }
+  /** A defender is about to attack. */
+  warn(big: boolean) {
+    this.tone(big ? 330 : 660, big ? 495 : 990, big ? 0.6 : 0.4, big ? 0.2 : 0.07, "triangle");
+  }
+  gone() {
+    this.burst(1900, 0.7, 0.35, "bandpass");
+    this.tone(540, 200, 1, 0.12, "triangle");
+  }
+  bloom() {
+    for (const [i, f] of [262, 330, 392, 523].entries())
+      this.tone(f, f * 1.003, 1.6 + i * 0.5, 0.13);
+  }
+  /** Inside the giant: no wind, only a slow heart. */
+  inside() {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    this.wind.gain.setTargetAtTime(0.025, ctx.currentTime, 0.6);
+    this.bloom();
+    setInterval(() => {
+      if (ctx.state !== "running" || document.hidden) return;
+      this.tone(52, 34, 0.35, 0.5);
+      setTimeout(() => this.tone(46, 30, 0.4, 0.35), 260);
+    }, 2618);
   }
   haul(caught: boolean) {
     this.burst(caught ? 1500 : 800, caught ? 0.5 : 0.2, caught ? 0.7 : 0.25);

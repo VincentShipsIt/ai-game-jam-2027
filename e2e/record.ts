@@ -9,7 +9,9 @@ const browser = await chromium.launch({
 });
 const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
 page.on("pageerror", (e) => console.log("error", e.message));
-await page.goto(`http://localhost:4173/?bot&manual&seed=${seed}`);
+await page.goto(
+  `http://localhost:4173/?bot&manual&seed=${seed}${process.env.INSIDE ? "&inside" : ""}`,
+);
 type Hunt = { hunt: { skip(s: number): void; draw(ms: number): void } };
 await page.evaluate((s) => {
   const { hunt } = window as unknown as Hunt;
