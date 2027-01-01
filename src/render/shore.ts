@@ -21,6 +21,7 @@ import { T } from "../sim/tuning";
 import type { World } from "../sim/world";
 import { mist } from "./look/banks";
 import { headlands } from "./look/headlands";
+import { quay } from "./look/quay";
 import { shelf, wetSlate } from "./look/reef";
 import { Sculpt } from "./look/sculpt";
 import { spindrift } from "./look/spindrift";
@@ -51,7 +52,7 @@ export function water(scene: Scene, detail = true, hunt = false) {
     lamp: { value: new Vector3() },
     hunter: { value: new Vector4(0, 0, 0, 0) },
   });
-  const steps = detail ? (hunt ? 208 : 148) : 64;
+  const steps = detail ? (hunt ? 132 : 148) : 64;
   const mesh = new Mesh(new PlaneGeometry(2, 2, steps, steps).rotateX(-Math.PI / 2), material);
   mesh.frustumCulled = false;
   pool(mesh);
@@ -99,9 +100,10 @@ export function shelter(sea: ShaderMaterial, world: World, dt: number) {
 }
 
 export function shore(scene: Scene, sea?: ShaderMaterial, detail = !!sea) {
-  const rand = random(11);
+  const reef = random(11);
   const slate = new MeshStandardMaterial({ color: "#3a464c", flatShading: true, roughness: 0.9 });
   const outlets = headlands(scene, detail ? sea?.uniforms.time : undefined);
+  if (sea) quay(scene, detail);
   if (sea) scene.add(spindrift(sea, detail, outlets), whitecaps(sea, detail));
   // Paint the same footprints into a top-down foam mask. No extra scene render.
   const brush = detail ? foamMask() : null;
@@ -109,20 +111,54 @@ export function shore(scene: Scene, sea?: ShaderMaterial, detail = !!sea) {
   const wet = wetSlate(sea);
   for (let row = 0; row < 10; row++) {
     const stones = new Sculpt();
+    const slabs: { x: number; z: number; cut?: () => number }[] = [];
+    const base = -730 + row * 90;
     // Low reefs in the central channel break up the long run between the cliffs.
     const extra = detail && row >= 2 && row <= 4 ? 52 : 0;
     for (let i = 0; i < 31 + extra; i++) {
-      const x = (rand() - 0.5) * (i < 31 ? 380 : 69),
-        z = -730 + row * 90 + rand() * 90;
+      const x = (reef() - 0.5) * (i < 31 ? 380 : 69),
+        z = base + reef() * 90;
       for (let j = 0; j < (detail ? 3 : 2); j++)
-        shelf(stones, brush, x + rand() * 5, z + rand() * 3, rand);
+        slabs.push({ x: x + reef() * 5, z: z + reef() * 3 });
     }
+    // Low tide exposes longer runs of cracked paving at the old wharf.
+    if (sea && row === 3) {
+      // Two broken courses cross the shallows where the company sets out.
+      // Keep their cuts independent of the naturally scattered rock.
+      const course = random(419);
+      for (let x = -66; x <= 66; x += 4.5) {
+        const z = T.field.playerStart + 3 - 0.1 * x;
+        if (course() > 0.22) slabs.push({ x, z: z + course(), cut: course });
+        if (detail && course() > 0.42) slabs.push({ x: x + course() * 2, z: z - 1.6, cut: course });
+      }
+      const layers = random(71);
+      for (let z = -444; z < -366; z += detail ? 1.24 : 2.4)
+        for (let x = T.field.halfWidth - 10; x < T.field.halfWidth + 11; x += 3.8)
+          slabs.push({ x: x + layers() * 2, z: z + layers() });
+    }
+    // Sorted strips let the camera select only the nearby slate without
+    // changing any vertex buffers or drawing each slab separately.
+    slabs.sort((a, b) => a.x - b.x);
+    for (const slab of slabs) shelf(stones, brush, slab.x, slab.z, slab.cut ?? reef);
     const rocks = stones.mesh(wet);
+    const stride = rocks.geometry.index!.count / slabs.length;
+    rocks.onBeforeRender = (_renderer, _scene, camera) => {
+      const { x, z } = camera.position;
+      let first = 0,
+        last = slabs.length;
+      if (z < base - 66 || z > base + 159) last = 0;
+      else {
+        while (first < last && slabs[first].x < x - 66) first++;
+        while (last > first && slabs[last - 1].x > x + 66) last--;
+      }
+      rocks.geometry.setDrawRange(first * stride, (last - first) * stride);
+    };
     rocks.receiveShadow = false;
     rocks.castShadow = false;
     scene.add(rocks);
   }
-  // The town everyone is trying to save.
+  // Freeze the town at its original seeds so reef density no longer moves houses.
+  const rand = random(detail ? 0x0b33fdad : 0x143e361b);
   const house = new MeshStandardMaterial({ color: "#48504f", flatShading: true });
   const window = new MeshBasicMaterial({ color: "#ffc861", fog: false });
   const houses = new InstancedMesh(new BoxGeometry(), house, 46);
