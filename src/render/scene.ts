@@ -37,6 +37,7 @@ import { Firelight } from "./look/firelight";
 import { mouth } from "./look/hollow";
 import { portal } from "./look/portal";
 import { Runoff } from "./look/runoff";
+import { fallingSlate } from "./look/shale";
 import { spillways } from "./look/spindrift";
 import { Squall } from "./look/squall";
 import { picture } from "./picture";
@@ -71,6 +72,7 @@ export class View {
   private readonly cables: InstancedMesh;
   private readonly rings: Mesh[] = [];
   private readonly spray = new Spray(this.quality.hdr ? 1850 : 320);
+  private readonly impacts = fallingSlate();
   private readonly stones = new Debris(160, STONE, 30);
   private readonly sea: ShaderMaterial;
   private readonly firelight: Firelight;
@@ -156,7 +158,7 @@ export class View {
       world.fighters.length + 1,
     );
     this.cables.frustumCulled = false;
-    s.add(this.cables, this.spray.mesh, this.stones.mesh);
+    s.add(this.cables, this.spray.mesh, this.stones.mesh, this.impacts.mesh);
     for (let i = 0; i < 8; i++) {
       const ring = new Mesh(
         new RingGeometry(0.93, 1, 72).rotateX(-Math.PI / 2),
@@ -194,7 +196,7 @@ export class View {
     const near = Math.max(0, 1 - at.distanceTo(this.camera.position) / 230);
     this.chase.bump(near * size * 0.022);
     this.breakers.burst(at, size, this.world.time, plate);
-    this.stones.burst(at, 5, 10 + size * 0.24, 0.31, 9);
+    this.impacts.burst(at, 5, 10 + size * 0.24, 0.31, 9);
     return near;
   }
   mend(plate: Plate) {
@@ -299,6 +301,7 @@ export class View {
     this.breakers.draw(world.time, this.quality.bloom, dt);
     this.runoff?.draw(dt, world.time, this.quality.bloom);
     this.stones.update(dt, this.camera.position);
+    this.impacts.update(dt, this.camera.position);
     this.chase.follow(world, me, look, dt);
     this.sea.uniforms.time.value = time;
     this.sea.uniforms.eyeAt.value.copy(this.camera.position);

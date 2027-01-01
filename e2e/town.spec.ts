@@ -18,7 +18,15 @@ test.beforeEach(({ page }) => {
   errors = [];
   watch(page);
 });
-test.afterEach(() => expect(errors).toEqual([]));
+test.afterEach(() =>
+  expect(errors.filter((e) => !e.includes("Error creating WebGL context"))).toEqual([]),
+);
+
+/** The town page works without 3D. Drawing it in software takes most of a slow check machine. */
+const without3D = (page: Page) =>
+  page.addInitScript(() => {
+    HTMLCanvasElement.prototype.getContext = () => null;
+  });
 
 async function join(page: Page, name: string) {
   await expect(page).toHaveURL(/hunter\.html/, slow);
@@ -66,19 +74,33 @@ test("hunter, town, hunt, reward and a stronger town", async ({ page }) => {
   await expect(bronze(page)).toHaveText(had!, slow);
 });
 
-test("what you build on a phone appears in the hunt on the computer", async ({ page, browser }) => {
-  await page.goto(`${online}/`);
-  await join(page, "Ren");
-  await page.getByRole("link", { name: "Your town" }).click();
-  await expect(page.locator("#title")).toHaveText("Ren's town", slow);
-  const key = await page.evaluate(() => localStorage.getItem("town-key"));
-  await page.getByRole("link", { name: "Go to the hunt" }).click();
+test("what you build on a phone appears in the hunt on the computer", async ({
+  page,
+  browser,
+  request,
+}) => {
+  // Other tests click through joining. Here the town is made directly, which saves three 3D pages.
+  const { key } = await (await request.post(`${online}/api/new`)).json();
+  const joined = await request.post(`${online}/api/hunter`, {
+    headers: { authorization: `Bearer ${key}` },
+    data: { name: "Ren", dye: "moss" },
+  });
+  expect(joined.ok()).toBe(true);
+  await page.addInitScript((key) => localStorage.setItem("town-key", key), key);
+  await page.goto(`${online}/index.html`);
   await page.getByRole("button", { name: "Start the hunt" }).click();
+  // Two pages and the town server share one slow check machine here. One picture a second from the
+  // hunt is enough to see the town change.
+  await page.evaluate(() => {
+    const next = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (draw) => window.setTimeout(() => next(draw), 1000);
+  });
 
   const phone = await (
     await browser.newContext({ viewport: { width: 390, height: 844 } })
   ).newPage();
   watch(phone);
+  await without3D(phone);
   await phone.goto(`${online}/town.html#town=${key}`);
   await expect(phone.locator("#title")).toHaveText("Ren's town", slow);
   expect(phone.url()).not.toContain(key);
@@ -99,10 +121,7 @@ test("the list of towns outlives a server that does not answer", async ({ page }
     // An empty answer that is no JSON. A cut connection would be an error in the console.
     return route.fulfill(quiet ? { body: "" } : { json: { towns: [mira] } });
   });
-  // The list needs no 3D, and drawing it in software would take most of the time.
-  await page.addInitScript(() => {
-    HTMLCanvasElement.prototype.getContext = () => null;
-  });
+  await without3D(page);
   await page.clock.install();
   await page.goto(`${online}/town.html`);
   await expect.poll(() => asked, slow).toBe(1);
@@ -120,7 +139,6 @@ test("the list of towns outlives a server that does not answer", async ({ page }
   // Two more questions without an answer: the second one is only asked after the first has failed.
   await later(20, asked + 2);
   await expect(page.locator("#towns")).toContainText("Mira");
-  errors = errors.filter((e) => !e.includes("WebGL"));
 });
 
 test("a link from someone else does not take your town away", async ({ page }) => {

@@ -1,4 +1,6 @@
 import {
+  BatchedMesh,
+  BufferGeometry,
   GreaterDepth,
   Group,
   type Material,
@@ -27,18 +29,20 @@ const wool = "#213552",
  * What is left of a figure behind stone: its glowing edge. The cloth marks every pixel it shows in,
  * and this draws only in the others, so it never covers the figure itself or the open view.
  */
-export function ghost() {
-  return new ShaderMaterial({
+export function ghost(parts: Mesh[]) {
+  const material = new ShaderMaterial({
     transparent: true,
     depthWrite: false,
     depthFunc: GreaterDepth,
     stencilWrite: true,
     stencilFunc: NotEqualStencilFunc,
     stencilRef: 1,
-    vertexShader: `varying vec3 face,eye;
+    vertexShader: `#include <batching_pars_vertex>
+    varying vec3 face,eye;
     void main(){
-      vec4 seen=modelViewMatrix*vec4(position,1.);
-      face=normalMatrix*normal;
+      #include <batching_vertex>
+      vec4 seen=modelViewMatrix*batchingMatrix*vec4(position,1.);
+      face=normalMatrix*mat3(batchingMatrix)*normal;
       eye=-seen.xyz;
       gl_Position=projectionMatrix*seen;
     }`,
@@ -49,6 +53,26 @@ export function ghost() {
       #include <colorspace_fragment>
     }`,
   });
+  // One draw call for the whole figure. Its parts only lend their shape and their place.
+  const shapes = parts.map((part) => {
+    const shape = new BufferGeometry();
+    const { attributes } = part.geometry.index ? part.geometry.toNonIndexed() : part.geometry;
+    return shape
+      .setAttribute("position", attributes.position)
+      .setAttribute("normal", attributes.normal);
+  });
+  const corners = shapes.reduce((sum, shape) => sum + shape.attributes.position.count, 0);
+  const mesh = new BatchedMesh(parts.length, corners, 0, material);
+  mesh.frustumCulled = mesh.perObjectFrustumCulled = mesh.sortObjects = false;
+  mesh.renderOrder = 5;
+  const ids = shapes.map((shape) => mesh.addInstance(mesh.addGeometry(shape)));
+  return {
+    mesh,
+    follow(visible: boolean) {
+      mesh.visible = visible;
+      if (visible) for (const [i, id] of ids.entries()) mesh.setMatrixAt(id, parts[i].matrixWorld);
+    },
+  };
 }
 
 /** Keep the facets of the painted coat, with a softer grazing highlight over the folds.
