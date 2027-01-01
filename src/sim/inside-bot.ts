@@ -107,6 +107,20 @@ export function createInsideBot(choice: "take" | "spare" = "take", skill = 0.7) 
     }
     if (d > 4) input.y = 1;
     else input.strike = !me.held.strike;
+    // Look where the next step lands: around a hole, and softly over cracked salt.
+    if (hall.salt && hall.area === 1 && input.y > 0) {
+      const ahead = (x: number) =>
+        hall.salt!.at(
+          me.pos.x + (input.look.x - input.look.z * x) * 3,
+          me.pos.z + (input.look.z + input.look.x * x) * 3,
+        );
+      const under = hall.salt.at(me.pos.x, me.pos.z);
+      if (ahead(0)?.gone) {
+        input.y = 0;
+        input.x = ahead(1)?.gone ? -1 : 1;
+      }
+      if (under && under.giving === 0 && under.crack > 0.7) input.brace = true;
+    }
     return input;
   };
 }

@@ -51,6 +51,16 @@ Built on January 1, 2027, on the body of the first giant.
 - An arm without its shoulder plate cannot carry the giant back up: the next time that hand comes down, the giant falls and its chest plate gives. This makes the horn a second way to bring it down, beside the legs.
 - Blows to its head leave it deaf for six seconds.
 
+### Breakpalm's salt terrace
+
+Built on January 1, 2027, in plain shapes. It is the second stretch inside Breakpalm. The other giants keep the plain terrace until they get their own.
+
+- The floor is white salt in tiles of about four metres. Each metre you run wears a tile down, so about two crossings break it. It shakes for 0.6 seconds and then drops. Walking softly with Shift does no harm, just as outside.
+- The third strike throws a defender. On salt that is already cracked it falls through; on whole salt it only cracks it. So you can run a floor thin and then throw them on it.
+- Defenders are light and never crack the salt by themselves, and they do not step into a hole. A hole between you and them is a shield.
+- When the giant leans, everyone without a planted lance slides, also into the holes.
+- The salt grows back after 14 seconds, so the way on can never be lost. A fall costs health and leads back to the landing. The landing and the raised stones are rock and never break.
+
 ### How Keelpicker fights
 
 Built on January 1, 2027, in plain shapes. Playing it changed the plan in a few places, marked below.

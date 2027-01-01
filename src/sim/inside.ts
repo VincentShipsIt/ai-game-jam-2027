@@ -2,6 +2,7 @@ import { Vector3 } from "three";
 import { Box, type Face, random, rayBox } from "./boxes";
 import { Fighter, type Input, idle } from "./fighter";
 import { Plate } from "./giant";
+import { LANDING, Salt } from "./salt";
 import { T } from "./tuning";
 import { type Aim, eye, type Ring } from "./world";
 
@@ -136,6 +137,8 @@ export type InsideEvent =
   | { type: "flood" }
   | { type: "out" }
   | { type: "end"; choice: "take" | "spare" }
+  /** Salt that broke away. */
+  | { type: "give"; at: Vector3 }
   | { type: "lost" };
 
 const UP = new Vector3(0, 1, 0);
@@ -150,6 +153,10 @@ const right = new Vector3();
 const STARTS = [new Vector3(0, 0, 2), new Vector3(0, 6, -100), new Vector3(0, 2, -172)];
 export const HEART = new Vector3(0, 17, -224);
 export const CHAMBER = { x: 0, z: -203, radius: 36, top: 2 };
+
+/** What is special about the second stretch, one for each giant. */
+export type Way = "salt" | null;
+export const WAYS: readonly Way[] = ["salt", null, null];
 
 /**
  * The country inside the giant: two guarded stretches, then the heart and its guardian. Like the
@@ -178,6 +185,7 @@ export class Inside {
     { box: new Box("bud", new Vector3(1.6, 1.6, 1.6)), area: 0, open: false },
     { box: new Box("bud", new Vector3(1.6, 1.6, 1.6)), area: 1, open: false },
   ];
+  readonly salt: Salt | null;
   readonly heart = new Box("heart", new Vector3(5.5, 7, 5.5));
   readonly spirits: Spirit[] = [];
   readonly fighters: Fighter[];
@@ -205,8 +213,12 @@ export class Inside {
     people: number,
     /** Everyone who still stands outside. Each of them can follow you in. */
     public company: number,
+    way: Way = null,
   ) {
     this.rand = random(seed);
+    this.salt = way === "salt" ? new Salt() : null;
+    // The salt takes the place of the rock. Only the landing and the stones stay.
+    if (this.salt) this.floors[4] = { ...LANDING };
     this.build();
     for (const s of [...this.buds.map((x) => x.box), this.heart]) s.remember();
     this.fighters = Array.from({ length: people }, (_, i) => {
@@ -294,6 +306,8 @@ export class Inside {
         : Math.abs(x - f.x) < f.hx && Math.abs(z - f.z) < f.hz;
       if (inside) top = f.top;
     }
+    const { salt } = this;
+    if (salt && salt.top > top && salt.top <= y + 0.75 && salt.holds(x, z)) top = salt.top;
     return top;
   }
 
@@ -364,11 +378,14 @@ export class Inside {
     if (this.outcome !== "fighting") return;
     this.time += dt;
     this.sway(dt);
+    this.salt?.step(dt);
     for (const f of this.fighters) this.person(f, this.inputs.get(f.id) ?? idle(), dt);
     for (const s of this.spirits) {
       if (s.area === this.area) this.think(s, dt);
       s.follow();
     }
+    for (const { x, z } of this.salt?.dropped ?? [])
+      this.events.push({ type: "give", at: new Vector3(x, this.salt!.top, z) });
     this.stepShots(dt);
     this.stepRings(dt);
     this.progress();
@@ -496,7 +513,9 @@ export class Inside {
         if (a.lengthSq() < 0.01) a.copy(fwd).negate();
         f.vel.copy(a.normalize()).multiplyScalar(F.dodgeSpeed);
       } else if (f.dodge <= 0) {
-        a.multiplyScalar(input.brace ? 0 : f.strike > 0 ? F.run * 0.4 : F.run);
+        // The lance is planted while the giant leans. Otherwise you walk softly, as outside.
+        const soft = this.swayIn < 0 ? 0 : F.quiet;
+        a.multiplyScalar(input.brace ? soft : f.strike > 0 ? F.run * 0.4 : F.run);
         b.copy(a).sub(f.vel).setY(0);
         const max = F.accel * dt;
         if (b.length() > max) b.setLength(max);
@@ -507,6 +526,9 @@ export class Inside {
       f.pos.addScaledVector(f.vel, dt);
       if (!input.brace) f.pos.x += this.slide * dt;
       const floor = this.floorAt(f.pos.x, f.pos.z, f.pos.y);
+      const speed = Math.hypot(f.vel.x, f.vel.z);
+      if (speed > F.quiet + 1 && floor === this.salt?.top)
+        this.salt.press(f.pos.x, f.pos.z, speed * T.inside.salt.run * dt);
       if (floor < f.pos.y - 0.9) {
         f.state = "air";
         f.airTime = 0;
@@ -520,6 +542,7 @@ export class Inside {
       if (f.vel.y <= 0 && f.pos.y <= floor) {
         f.pos.y = floor;
         f.state = "ground";
+        if (floor === this.salt?.top) this.salt.press(f.pos.x, f.pos.z, T.inside.salt.land);
       }
       if (f.pos.y < this.deep) this.fallen(f);
     }
@@ -950,6 +973,9 @@ export class Inside {
 
   private moveSpirit(s: Spirit, dt: number) {
     if (s.move === "leap" && s.mood === "attack") return;
+    // Nothing under its feet any more: it drops, whatever it was doing.
+    if (s.kind !== "guardian" && this.floorAt(s.pos.x, s.pos.z, s.pos.y) < s.pos.y - 1.6)
+      if (s.mood !== "stagger") s.set("stagger");
     const free = s.mood === "stagger";
     a.copy(s.pos).addScaledVector(s.vel, dt);
     const slides = s.kind !== "guardian";
@@ -975,7 +1001,12 @@ export class Inside {
     if (s.pos.y > ground + 0.01 || s.vel.y > 0) {
       s.vel.y -= T.fighter.gravity * dt;
       s.pos.y = Math.max(ground, s.pos.y + s.vel.y * dt);
-      if (s.pos.y <= ground) s.vel.y = 0;
+      if (s.pos.y <= ground) {
+        s.vel.y = 0;
+        // Defenders are light on their feet. Thrown, they land as hard as anyone.
+        if (ground === this.salt?.top)
+          this.salt.press(s.pos.x, s.pos.z, T.inside.salt.thrown, true);
+      }
     } else {
       s.pos.y = ground;
       s.vel.y = 0;

@@ -13,7 +13,7 @@ import { type Haul, Hollow } from "./sim/hollow";
 import { createHollowBot } from "./sim/hollow-bot";
 import { Hushbill } from "./sim/hushbill";
 import { createHushbillBot } from "./sim/hushbill-bot";
-import { HEART, Inside } from "./sim/inside";
+import { HEART, Inside, WAYS } from "./sim/inside";
 import { createInsideBot } from "./sim/inside-bot";
 import { Keelpicker } from "./sim/keelpicker";
 import { createKeelpickerBot } from "./sim/keelpicker-bot";
@@ -233,7 +233,7 @@ function react() {
 /** Through the wound: the battle outside stops and the country inside begins. */
 function enter() {
   const standing = world.fighters.filter((f) => f.alive).length;
-  goInto(new Inside(seed, 1, Math.max(1, standing + world.reserves)));
+  goInto(new Inside(seed, 1, Math.max(1, standing + world.reserves), WAYS[world.map]));
   sound.inside();
   $("town").hidden = true;
 }
@@ -349,6 +349,10 @@ function reactInside(hall: Inside, view: InsideView) {
         break;
       case "sway":
         view.rumble(0.6);
+        break;
+      case "give":
+        view.burst(e.at, 8);
+        sound.impact(0.3);
         break;
       case "land":
         view.land(e.at);
@@ -531,7 +535,18 @@ function hudInside(hall: Inside, view: InsideView) {
             ? "Left mouse to strike. Hook a defender to pull it close"
             : hall.area === 0 && hall.time < 18
               ? "When a mask glows, dodge with Space"
-              : "";
+              : saltHint(hall);
+}
+
+/** What the white floor under you is about to do. */
+function saltHint({ salt, area, spirits }: Inside) {
+  if (!salt || area !== 1) return "";
+  const under = salt.at(me.pos.x, me.pos.z);
+  if (under && under.giving > 0) return "The salt breaks. Get off it!";
+  if (under && under.crack > 0.5) return "Running cracks the salt. Hold Shift to walk softly";
+  return spirits.some((s) => s.area === 1 && s.mood === "asleep")
+    ? "Your third strike throws them. Cracked salt breaks under them"
+    : "";
 }
 
 function cable(torn: number, tearing: string, useless = "") {
