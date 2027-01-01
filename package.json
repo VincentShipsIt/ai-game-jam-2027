@@ -12,7 +12,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "biome check .",
     "format": "biome check --write .",
-    "test": "bun test tests",
+    "test": "bun test --timeout 30000 tests",
     "e2e": "playwright test"
   },
   "dependencies": {

@@ -1,5 +1,6 @@
 import type { Colossus } from "./sim/colossus";
 import type { Fighter } from "./sim/fighter";
+import type { Hushbill } from "./sim/hushbill";
 import type { Keelpicker } from "./sim/keelpicker";
 
 /** What the screen says about a giant that hunts by sound. Empty when nothing is urgent. */
@@ -44,5 +45,35 @@ export function keelGuide(g: Keelpicker, me: Fighter) {
         : "Keep holding while it heaves. The call brings cables to the other side";
   else if (g.mood === "walk" && !g.hubPlate.broken)
     hint = "Wait beside the wheel until it digs its claws in";
+  return { goal, hint };
+}
+
+/** What the screen says during the hunt for the giant that breathes. */
+export function breathGuide(g: Hushbill, me: Fighter) {
+  const { breath } = g;
+  const pulling = me.state === "tether";
+  const goal =
+    g.mood === "shake"
+      ? "It is shaking you off!"
+      : g.reed.broken
+        ? "The reed is gone. Hook into the light"
+        : g.low
+          ? "It is out of breath! Hook the reed on its chest"
+          : breath === "hush"
+            ? "Silence. It stabs!"
+            : "Tear two shutters off its sides";
+  let hint = "";
+  if (me.state === "down") hint = "Another fighter takes your place";
+  else if (g.mood === "shake" && me.onGiant) hint = "Hold Shift to hang on";
+  else if (g.low || g.reed.broken) hint = pulling ? "Keep holding while it gasps" : "";
+  else if (breath === "hush")
+    hint = pulling ? "Let go and get off the gold spot" : "Get off the gold spot";
+  else if (breath === "in")
+    hint = pulling ? "Keep holding. Haul with every gulp" : "Hold Shift to plant your lance";
+  else if (breath === "whistle")
+    hint = pulling
+      ? "Hold on. It is about to breathe in"
+      : "It whistles. Hook a shutter on its side";
+  else if (breath === "out") hint = "Stay beside it until it whistles";
   return { goal, hint };
 }
