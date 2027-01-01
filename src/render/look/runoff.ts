@@ -14,7 +14,7 @@ function runoff(foot: Box, seed: number) {
   for (let i = 0; i < 42; i++) {
     const a = ((i + rand()) / 42) * tau;
     const r = coastRadius(a, 3.4) * (0.78 + rand() * 0.16);
-    const span = 0.021 + rand() ** 2 * 0.145;
+    const span = 0.038 + rand() ** 2 * 0.19;
     s.grid(2, 7, (u, v) => {
       const angle = a + span * (u - 0.5) * (1 + v);
       return [
@@ -51,8 +51,8 @@ function runoff(foot: Box, seed: number) {
       vec2 p=vec2(seed*9.,sqrt(q.y)*6.-time*6.);
       float drops=texture2D(grain,p/256.).r*.67+texture2D(grain,p/85.).b*.33;
       float spray=texture2D(grain,vec2(seed*14.,q.y*25.-time*23.)/256.).b;
-      float a=fade*smoothstep(.36+q.y*.18,.78,drops+.42*(spray-.5))*(1.-abs(q.x*2.-1.));
-      a*=.84*(1.-smoothstep(.72,1.02,q.y+.12*(spray-.5)));
+      float a=fade*smoothstep(.26+q.y*.19,.68,drops+.42*(spray-.5))*(1.-abs(q.x*2.-1.));
+      a*=.98*(1.-smoothstep(.72,1.02,q.y+.12*(spray-.5)));
       gl_FragColor=vec4(mix(vec3(.23,.36,.53),vec3(1.31,1.4,1.5),drops),a);
       #include <colorspace_fragment>
     }`,

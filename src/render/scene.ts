@@ -31,14 +31,17 @@ import { HunterLook } from "./hunter";
 import { HushbillLook } from "./hushbill";
 import { KeelShore } from "./keel";
 import { KeelpickerLook } from "./keelpicker";
+import { Breakers } from "./look/breakers";
 import { mouth } from "./look/hollow";
 import { portal } from "./look/portal";
 import { Runoff } from "./look/runoff";
+import { spillways } from "./look/spindrift";
+import { Squall } from "./look/squall";
 import { picture } from "./picture";
 import { Quality } from "./quality";
 import { SKY, STONE, UP } from "./shapes";
-import { shore, sky, water } from "./shore";
-import { breakLight, rain } from "./storm";
+import { shelter, shore, sky, water } from "./shore";
+import { breakLight } from "./storm";
 import { TownLook } from "./town";
 
 const v = new Vector3();
@@ -55,7 +58,7 @@ export class View {
   private readonly rim = new DirectionalLight("#e3ebff", 2.45);
   private readonly sun = new DirectionalLight("#fff1df", 4.1);
   private readonly clouds = sky();
-  private readonly rain = rain();
+  private readonly rain = new Squall(this.quality.hdr);
   // A broad patch of reflected skylight below the fighter. Its reach stops
   // inside the fight, so distant silhouettes keep their storm lighting.
   private readonly bounce = new PointLight("#a3cdf8", 2.45, 86, 0.16);
@@ -67,6 +70,7 @@ export class View {
   private readonly spray = new Spray(this.quality.hdr ? 1850 : 320);
   private readonly stones = new Debris(160, STONE, 30);
   private readonly sea: ShaderMaterial;
+  private readonly breakers: Breakers;
   private readonly runoff?: Runoff;
   private readonly contacts: Box[];
   readonly town: TownLook;
@@ -76,7 +80,10 @@ export class View {
   private readonly portal = portal();
   private readonly echoes = new Echoes(this.scene);
 
-  constructor(canvas: HTMLCanvasElement, world: World) {
+  constructor(
+    canvas: HTMLCanvasElement,
+    private readonly world: World,
+  ) {
     this.renderer = new WebGLRenderer({
       canvas,
       antialias: this.quality.smooth,
@@ -97,26 +104,27 @@ export class View {
     this.sun.shadow.bias = -0.0006;
     this.sun.shadow.normalBias = 0.6;
 
-    s.add(this.clouds, this.rain);
-    this.rain.visible = false;
-    this.sea = water(s, this.quality.hdr);
+    s.add(this.clouds, this.rain.mesh);
+    this.sea = water(s, this.quality.hdr, true);
     shore(s, this.sea, this.quality.hdr);
     const g = world.giant;
+    if (!(g instanceof Giant || g instanceof Hushbill || g instanceof Keelpicker))
+      throw new Error("Missing giant model");
+    this.breakers = new Breakers(s, g.foot, this.sea.uniforms.wakes.value, this.quality.hdr);
     if (g instanceof Giant) this.runoff = new Runoff(s, g);
     this.contacts =
       g instanceof Giant
         ? [...g.foot, ...g.hand]
         : g instanceof Keelpicker
           ? [...g.foot, g.track]
-          : [];
+          : g.foot;
     this.town = new TownLook(s);
     const land = (at: Vector3, size: number) => this.kick(at, size);
     if (world.giant instanceof Keelpicker) this.ground = new KeelShore(s, world.giant);
     if (world.giant instanceof Hushbill) this.ground = new BreathShore(s, world.giant);
     if (g instanceof Giant) this.giant = new GiantLook(s, g, land);
     else if (g instanceof Keelpicker) this.giant = new KeelpickerLook(s, g, land);
-    else if (g instanceof Hushbill) this.giant = new HushbillLook(s, g, land);
-    else throw new Error("Missing giant model");
+    else this.giant = new HushbillLook(s, g, land);
     this.hunters = new HunterLook(s, world, (at, speed) =>
       this.spray.burst(at, this.quality.hdr ? 117 : 27, speed, 0.14),
     );
@@ -171,7 +179,7 @@ export class View {
   kick(at: Vector3, size: number) {
     const near = Math.max(0, 1 - at.distanceTo(this.camera.position) / 230);
     this.chase.bump(near * size * 0.022);
-    this.spray.burst(at, this.quality.hdr ? 750 : 150, 15 + size * 0.45, 9);
+    this.breakers.burst(at, size, this.world.time);
     this.stones.burst(at, 5, 10 + size * 0.24, 0.31, 9);
     return near;
   }
@@ -272,6 +280,7 @@ export class View {
     }
     this.echoes.draw(dt);
     this.spray.update(dt);
+    this.breakers.draw(world.time, this.quality.bloom, dt);
     this.runoff?.draw(dt, world.time, this.quality.bloom);
     this.stones.update(dt, this.camera.position);
     this.chase.follow(world, me, look, dt);
@@ -285,9 +294,12 @@ export class View {
     this.fill.intensity = calm ? 2 : this.quality.hdr ? 1.24 : 1.72;
     this.clouds.material.uniforms.time.value = time;
     this.clouds.material.uniforms.calm.value = calm ? 1 : 0;
-    this.rain.visible = !calm && this.quality.bloom;
-    this.rain.material.uniforms.time.value = time;
-    this.hunters.lampPosition(this.sea.uniforms.lamp.value);
+    const lamp = this.sea.uniforms.lamp.value;
+    this.hunters.lampPosition(lamp);
+    this.rain.draw(this.camera.position, lamp, time, dt, this.quality.bloom, calm);
+    const g = world.giant;
+    if (g instanceof Giant) spillways(g.flanks, this.sea.uniforms.falls.value);
+    shelter(this.sea, world, dt);
     this.sea.uniforms.hunter.value.set(me.pos.x, me.pos.z, me.pos.y, 1);
     for (const [i, part] of this.contacts.entries()) {
       this.sea.uniforms.feet.value[i].set(

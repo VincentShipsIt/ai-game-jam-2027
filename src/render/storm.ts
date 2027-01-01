@@ -1,12 +1,9 @@
 import {
   BackSide,
-  BufferGeometry,
   DataTexture,
-  Float32BufferAttribute,
   HalfFloatType,
   LinearFilter,
   LinearMipmapLinearFilter,
-  LineSegments,
   Mesh,
   RepeatWrapping,
   ShaderMaterial,
@@ -98,44 +95,4 @@ export function sky() {
   };
   reflect(mesh);
   return mesh;
-}
-
-/** A repeating volume in world space. Keep the streaks attached to the wind when the lens turns. */
-export function rain() {
-  const rand = random(113),
-    lines = [];
-  for (let i = 0; i < 3400; i++) {
-    const x = rand(),
-      y = rand(),
-      z = rand();
-    lines.push(x, y, z, 0, x, y, z, 1);
-  }
-  const geo = new BufferGeometry();
-  geo.setAttribute("drop", new Float32BufferAttribute(lines, 4));
-  geo.setDrawRange(0, lines.length / 4);
-  const streaks = new LineSegments(
-    geo,
-    new ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
-      uniforms: { time: { value: 0 } },
-      vertexShader: `attribute vec4 drop; uniform float time; varying float alpha;
-      void main(){
-        vec3 wind=vec3(-7.,-19.,2.);
-        vec3 size=vec3(35.,23.,35.);
-        vec3 rel=(fract(drop.xyz+(time*wind-cameraPosition)/size)-.5)*size;
-        vec3 world=rel+cameraPosition+wind*(drop.w*.019);
-        float dist=length(rel);
-        alpha=.19*drop.w*smoothstep(1.7,5.,dist)*(1.-smoothstep(12.,17.,dist))*smoothstep(0.,.5,world.y);
-        gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
-      }`,
-      fragmentShader: `varying float alpha;
-      void main(){
-        gl_FragColor=vec4(.55,.64,.78,alpha);
-        #include <colorspace_fragment>
-      }`,
-    }),
-  );
-  streaks.frustumCulled = false;
-  return streaks;
 }
