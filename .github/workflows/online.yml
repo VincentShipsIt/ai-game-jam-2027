@@ -29,6 +29,7 @@ jobs:
         with: { bun-version: 1.4.5 }
       - run: bun install --frozen-lockfile
       - run: bun run build
+        env: { VITE_WEBSITE: "https://goliathfalls.com/" }
       - run: |
           mkdir pack
           bun build server/town.ts --target bun --outfile pack/town.js

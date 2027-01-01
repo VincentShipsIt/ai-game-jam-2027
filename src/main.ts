@@ -27,6 +27,18 @@ import { openTown } from "./town/store";
 import { choices, hollowStep, insideStep, type Mark, type Step, shoreStep } from "./way";
 
 const $ = <E extends HTMLElement>(id: string) => document.getElementById(id) as E;
+/** Only the online version is built with the address of its website. The ZIP has no outside links. */
+const website: string | undefined = import.meta.env.VITE_WEBSITE;
+if (website) {
+  const about = document.createElement("a");
+  about.className = "button quiet";
+  about.textContent = "About the game";
+  about.href = website;
+  // A new tab, so that a hunt on pause stays open.
+  about.target = "_blank";
+  about.rel = "noopener";
+  document.querySelector(".actions")!.append(about);
+}
 const query = new URLSearchParams(location.search);
 /** `?bot` lets the computer play. Used for checks on other machines and for recordings. */
 const watching = query.has("bot");
