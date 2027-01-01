@@ -2,7 +2,6 @@ import {
   BackSide,
   BoxGeometry,
   ConeGeometry,
-  DodecahedronGeometry,
   InstancedMesh,
   Mesh,
   MeshBasicMaterial,
@@ -12,18 +11,19 @@ import {
   type Scene,
   ShaderMaterial,
   SphereGeometry,
-  Vector3,
 } from "three";
 import { random } from "../sim/boxes";
 import { T } from "../sim/tuning";
-import { rock, SKY } from "./shapes";
+import { mist, slab } from "./look/banks";
+import { paint, Sculpt, tau } from "./look/sculpt";
+import { reflect, tide } from "./look/tide";
+import { SKY } from "./shapes";
 
 const rand = random(11);
-const o = new Object3D();
 
 export function sky() {
   const mesh = new Mesh(
-    new SphereGeometry(2200, 24, 16),
+    new SphereGeometry(1420, 44, 24),
     new ShaderMaterial({
       side: BackSide,
       depthWrite: false,
@@ -34,7 +34,8 @@ export function sky() {
         float n(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+1.),f.x),f.y); }
         void main(){
           vec2 p=d.xz/(max(d.y,.0)+.28)*2.2;
-          float c=n(p)*.55+n(p*2.3+4.)*.3+n(p*5.1)*.15;
+          p+=.13*n(p*4.)+.06*n(p*12.);
+          float c=n(p)*.42+n(p*2.3+4.)*.26+n(p*5.1)*.17+n(p*16.)*.1+n(p*32.)*.05;
           vec3 base=mix(vec3(.27,.34,.42),vec3(.62,.68,.72),smoothstep(.35,.72,c));
           float sun=pow(max(0.,dot(d,normalize(vec3(-.55,.42,-.72)))),7.);
           base+=vec3(.95,.76,.44)*sun*.55*smoothstep(.3,.7,c);
@@ -45,86 +46,103 @@ export function sky() {
     }),
   );
   mesh.frustumCulled = false;
+  reflect(mesh);
   return mesh;
 }
 
 /** Shallow water over dark rock, with ripples that catch the sky. */
 export function water(scene: Scene) {
-  const m = new ShaderMaterial({
-    uniforms: { time: { value: 0 }, eyeAt: { value: new Vector3() }, sky: { value: SKY } },
-    vertexShader:
-      "varying vec3 p; void main(){ vec4 q=modelMatrix*vec4(position,1.); p=q.xyz; gl_Position=projectionMatrix*viewMatrix*q; }",
-    fragmentShader: `uniform float time; uniform vec3 eyeAt, sky; varying vec3 p;
-      float h(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5); }
-      float n(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+1.),f.x),f.y); }
-      void main(){
-        float rock=smoothstep(.52,.6,n(p.xz*.045)*.65+n(p.xz*.17)*.35);
-        float far=length(eyeAt-p);
-        float r=n(p.xz*.55+time*vec2(.5,.8))-n(p.xz*.8-time*vec2(.6,.3));
-        vec3 look=normalize(eyeAt-p);
-        float shine=pow(1.-max(look.y,0.),3.);
-        vec3 wet=mix(vec3(.055,.095,.12),sky*1.05,clamp(shine*.9+r*.16,0.,1.));
-        vec3 dry=vec3(.07,.085,.095)*(.7+.6*n(p.xz*.9));
-        vec3 c=mix(wet,dry,rock*.85);
-        c=mix(c,sky,1.-exp(-pow(far*.0023,2.)));
-        gl_FragColor=vec4(c,1.);
-        #include <colorspace_fragment>
-      }`,
-  });
-  const mesh = new Mesh(new PlaneGeometry(3600, 3600).rotateX(-Math.PI / 2), m);
-  scene.add(mesh);
-  // Shadows need their own surface because the water has a custom material.
-  const dark = new Mesh(
-    new PlaneGeometry(900, 1300).rotateX(-Math.PI / 2),
-    new MeshStandardMaterial({
-      color: "#1c2a33",
-      transparent: true,
-      opacity: 0.34,
-      roughness: 1,
-    }),
-  );
-  dark.position.set(0, 0.03, -250);
-  dark.receiveShadow = true;
-  scene.add(dark);
-  return m;
+  const { material, pool } = tide(SKY);
+  const mesh = new Mesh(new PlaneGeometry(3600, 3600).rotateX(-Math.PI / 2), material);
+  pool(mesh);
+  scene.add(mesh, mist(rand, false, material.uniforms.time));
+  return material;
 }
 
 export function shore(scene: Scene) {
   const slate = new MeshStandardMaterial({ color: "#3a464c", flatShading: true, roughness: 0.9 });
-  const cliff = new MeshStandardMaterial({ color: "#77807e", flatShading: true, roughness: 1 });
-  const rocks = new InstancedMesh(new DodecahedronGeometry(1, 0), slate, 190);
-  for (let i = 0; i < 190; i++) {
-    o.position.set((rand() - 0.5) * 460, -0.2, -720 + rand() * 850);
-    o.rotation.set(rand() * 0.3, rand() * 6, rand() * 0.3);
-    o.scale.set(1 + rand() * 4.5, 0.25 + rand() * 0.7, 1 + rand() * 3.5);
-    o.updateMatrix();
-    rocks.setMatrixAt(i, o.matrix);
+  const coast = new Sculpt();
+  for (let i = 0; i < 40; i++) {
+    const side = i % 2 ? 1 : -1,
+      z = -840 + (i >> 1) * 54,
+      x = side * (289 + rand() * 49);
+    const top = 30 + rand() * 81;
+    const offsets = Array.from({ length: 34 }, () => rand());
+    coast.grid(
+      34,
+      7,
+      (u, v, i, j) => {
+        const a = u * tau,
+          column = offsets[i % 34],
+          k = (1.03 + column * 0.17 - v * 0.17) * (j === 7 ? 0 : 1);
+        return [
+          [
+            x + Math.sin(a) * k * 65,
+            -8 +
+              top *
+                ([0, 0.31, 0.52, 0.86, 0.96, 1, 1.02, 1.06][j] +
+                  0.1 * Math.sin(a * 3) +
+                  column * 0.056),
+            z + Math.cos(a) * k * 48,
+          ],
+          j >= 5 ? "#839361" : j < 2 ? "#46566a" : column < 0.35 ? "#728597" : "#a6aeb2",
+          0.7 + rand() * 0.43,
+        ];
+      },
+      5,
+    );
   }
-  rocks.castShadow = rocks.receiveShadow = true;
-  rocks.frustumCulled = false;
-  scene.add(rocks);
-  for (let i = 0; i < 34; i++) {
-    const side = i % 2 ? 1 : -1;
-    const high = 24 + rand() * 72;
-    const m = new Mesh(rock(new Vector3(32 + rand() * 34, high, 38 + rand() * 20), 11), cliff);
-    m.position.set(side * (265 + rand() * 110), high * 0.45, -850 + (i >> 1) * 62);
-    m.rotation.y = rand() - 0.5;
-    scene.add(m);
+  const banks = coast.mesh(paint());
+  const pos = banks.geometry.attributes.position,
+    uv = banks.geometry.attributes.uv;
+  for (let i = 0; i < pos.count; i++)
+    uv.setXY(i, (pos.getX(i) + pos.getY(i) * 0.45) / 28, (pos.getZ(i) + pos.getY(i) * 0.76) / 28);
+  banks.castShadow = false;
+  reflect(banks);
+  scene.add(banks);
+  for (let row = 0; row < 10; row++) {
+    const stones = new Sculpt();
+    for (let i = 0; i < 31; i++) {
+      const x = (rand() - 0.5) * 380,
+        z = -730 + row * 90 + rand() * 90;
+      for (let j = 0; j < 3; j++)
+        slab(
+          stones,
+          x + rand() * 6,
+          rand() * 0.22,
+          z + rand() * 6,
+          0.6 + rand() * 2.2,
+          0.6 + rand() * 1.7,
+          0.52,
+          rand,
+        );
+    }
+    const rocks = stones.mesh(paint());
+    rocks.castShadow = false;
+    scene.add(rocks);
   }
   // The town everyone is trying to save.
   const house = new MeshStandardMaterial({ color: "#48504f", flatShading: true });
   const window = new MeshBasicMaterial({ color: "#ffc861", fog: false });
+  const houses = new InstancedMesh(new BoxGeometry(), house, 46);
+  const roofs = new InstancedMesh(new ConeGeometry(9, 7, 4).rotateY(Math.PI / 4), slate, 46);
+  const windows = new InstancedMesh(new BoxGeometry(1.5, 2.2, 0.3), window, 46);
+  const o = new Object3D();
   for (let i = 0; i < 46; i++) {
     const h = 7 + rand() * 15;
     const x = (rand() - 0.5) * 300;
     const z = T.field.town + 48 + rand() * 90;
-    const m = new Mesh(new BoxGeometry(9 + rand() * 6, h, 9), house);
-    m.position.set(x, h / 2, z);
-    const roof = new Mesh(new ConeGeometry(9, 7, 4), slate);
-    roof.position.set(x, h + 3.5, z);
-    roof.rotation.y = Math.PI / 4;
-    const lit = new Mesh(new BoxGeometry(1.5, 2.2, 0.3), window);
-    lit.position.set(x + (rand() - 0.5) * 5, h * 0.55, z - 4.7);
-    scene.add(m, roof, lit);
+    o.position.set(x, h / 2, z);
+    o.scale.set(9 + rand() * 6, h, 9);
+    o.updateMatrix();
+    houses.setMatrixAt(i, o.matrix);
+    o.scale.setScalar(1);
+    o.position.set(x, h + 3.5, z);
+    o.updateMatrix();
+    roofs.setMatrixAt(i, o.matrix);
+    o.position.set(x + (rand() - 0.5) * 5, h * 0.55, z - 4.7);
+    o.updateMatrix();
+    windows.setMatrixAt(i, o.matrix);
   }
+  scene.add(houses, roofs, windows);
 }
