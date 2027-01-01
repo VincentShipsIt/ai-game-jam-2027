@@ -15,7 +15,7 @@ const seed = Number(query.get("seed")) || (Math.random() * 1e9) | 0;
 
 const world = new World(seed);
 const me = world.join()!;
-const view = new View($<HTMLCanvasElement>("view"), world);
+const view = openView();
 const controls = new Controls($("view"));
 const sound = new Sound();
 const bot = createBot();
@@ -31,6 +31,19 @@ let ended = false;
 const look = new Vector3(0, 0, -1);
 const from = new Vector3();
 const shown = new Vector3(0, 0, -1);
+
+/** Some computers have 3D switched off. Say so instead of showing a dead page. */
+function openView() {
+  try {
+    return new View($<HTMLCanvasElement>("view"), world);
+  } catch (error) {
+    $("title").textContent = "No 3D here";
+    $("lead").textContent =
+      "This browser could not start 3D graphics. Turn on hardware acceleration in its settings, or try another browser.";
+    $("play").hidden = true;
+    throw error;
+  }
+}
 
 const scale = (id: string, k: number) => {
   $(id).style.transform = `scaleX(${Math.min(1, Math.max(0, k))})`;
