@@ -24,6 +24,7 @@ function watch(map: number, bait: boolean, aim: boolean, seed: number, isSwingin
   let frames = 0;
   let seen = 0;
   let inStone = 0;
+  const tall: number[] = [];
   while (world.outcome === "fighting" && frames < 60 * (isSwinging ? 45 : 90)) {
     const input = bot(world, me);
     if (aim) look.lerp(input.look, 0.125).normalize();
@@ -43,11 +44,15 @@ function watch(map: number, bait: boolean, aim: boolean, seed: number, isSwingin
     const hidden =
       !!near(world, chest, 0) ||
       [...world.giant.parts, ...plates].some((b) => rayBox(lens, dir, b, far - 0.7) >= 0);
+    if (me.state === "swing" && me.vel.length() > 40)
+      tall.push(1.8 / (2 * far * Math.tan((chase.lens.fov * Math.PI) / 360)));
     const at = chest.project(chase.lens);
     const framed = Math.abs(at.x) < 0.95 && at.y > -0.92 && at.y < 0.95 && at.z < 1;
     if (framed && !hidden && far > 1.5) seen++;
   }
-  return { seen: seen / frames, inStone: inStone / frames };
+  tall.sort((a, b) => a - b);
+  // `tall` is the hunter's usual share of the picture's height in a fast swing.
+  return { seen: seen / frames, inStone: inStone / frames, tall: tall[tall.length >> 1] ?? 0 };
 }
 
 const hunts = [
@@ -73,4 +78,5 @@ for (const [map, name] of ["Breakpalm", "Keelpicker", "Hushbill"].entries())
     const view = watch(map, false, false, 1, true);
     expect(view.seen).toBeGreaterThan(0.8);
     expect(view.inStone).toBeLessThan(0.02);
+    expect(view.tall).toBeGreaterThan(0.1);
   }, 20_000);
