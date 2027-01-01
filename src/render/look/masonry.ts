@@ -11,7 +11,7 @@ const ash = "#b3b8c2",
 type Cut = (x: number, y: number, z: number) => Point;
 
 // Six separate faces keep the edges of dressed stone crisp even on the sloping cornices.
-function block(
+export function block(
   s: Sculpt,
   color: string,
   x: number,
