@@ -251,6 +251,8 @@ export function serveTowns({ data, dist, port = 0, proxy = false, now = Date.now
     maxRequestBodySize: 16_000,
     async fetch(request, self) {
       const { pathname } = new URL(request.url);
+      if (pathname.startsWith("/api/"))
+        console.log("DIAG server got", pathname, new Date().toISOString().slice(14, 23), request.headers.get("user-agent")?.slice(0, 8));
       if (!pathname.startsWith("/api/")) {
         let path: string;
         try {
@@ -294,4 +296,10 @@ if (import.meta.main) {
   const port = Number(process.env.PORT ?? 4180);
   const { url } = serveTowns({ data, dist: "dist", port, proxy: process.env.TOWN_PROXY === "1" });
   console.log(`Towns are kept at ${url}`);
+  let last = Date.now();
+  setInterval(() => {
+    const t = Date.now();
+    if (t - last > 900) console.log("DIAG server STUCK", t - last, "ms", new Date(t).toISOString().slice(14, 23));
+    last = t;
+  }, 250);
 }

@@ -29,6 +29,7 @@ export default defineConfig({
     },
     {
       command: "bun server/town.ts",
+      stdout: "pipe",
       env: { PORT: TOWNS, TOWN_DATA: ":memory:" },
       url: `http://localhost:${TOWNS}/api/health`,
       reuseExistingServer: false,
