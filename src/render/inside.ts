@@ -130,7 +130,10 @@ export class InsideView {
     s.add(this.pollen);
 
     this.spirits = hall.spirits.map((x) => new SpiritLook(x));
-    for (const x of this.spirits) s.add(x.root);
+    for (const x of this.spirits) {
+      s.add(x.root);
+      if (x.warning) s.add(x.warning);
+    }
     this.hunters = new HunterLook(s, hall);
     this.shots = new InstancedMesh(
       new SphereGeometry(0.42, 8, 6),

@@ -140,17 +140,17 @@ function head(singer: boolean, big: boolean) {
       ],
       5,
     );
-    s.sweep(
-      gold,
-      [
-        [0, -0.39, 0.395, 0],
-        [0, -0.09, 0.361, 0.011],
-        [0, 0.16, 0.265, 0.008],
-        [0, 0.31, 0.16, 0],
-      ],
-      4,
-    );
   }
+  s.sweep(
+    gold,
+    [
+      [0, -0.39, 0.395, 0],
+      [0, -0.09, 0.361, 0.011],
+      [0, 0.16, 0.265, 0.008],
+      [0, 0.31, 0.16, 0],
+    ],
+    4,
+  );
   if (singer)
     for (const d of [-1, 1])
       s.sweep(gold, [
@@ -326,7 +326,7 @@ export class SpiritLook {
   readonly root = new Group();
   private readonly torso = body().mesh(paint());
   private readonly shells;
-  private readonly warning;
+  readonly warning;
   private readonly mask;
   private readonly sword;
   private readonly limbs = [-1, 1].map((side) => ({
@@ -359,7 +359,7 @@ export class SpiritLook {
         new RingGeometry(0.973, 1, 80).rotateX(-Math.PI / 2),
         new MeshBasicMaterial({ color: "#fff0c4", transparent: true, depthWrite: false }),
       );
-      this.root.add(this.warning);
+      this.warning.visible = false;
       reflect(this.sword);
       this.root.add(this.sword);
       for (const side of [-1, 1]) {
@@ -374,6 +374,20 @@ export class SpiritLook {
   draw(dt: number, time: number, eye: Vector3, hunter: Vector3) {
     const s = this.spirit,
       big = !!this.sword;
+    const wind = s.mood === "windup" ? Math.min(1, s.clock / (T.inside[s.kind].windup * 0.66)) : 0;
+    // The warning stays on the pool even when the guardian passes behind the camera.
+    if (this.warning) {
+      const landing = s.move === "leap" && s.mood === "attack";
+      const ring = this.warning;
+      ring.visible = landing || (s.move === "sweep" && wind > 0);
+      if (ring.visible) {
+        ring.position.copy(landing ? s.aim : s.pos).setY(CHAMBER.top + 0.15);
+        ring.scale.setScalar(landing ? 4 : T.inside.guardian.reach);
+        ring.material.opacity = landing
+          ? 0.28 + (0.67 * s.clock) / T.inside.guardian.leap
+          : 0.2 + 0.66 * wind;
+      }
+    }
     this.root.visible = false;
     if (s.mood === "gone") {
       if (this.gone >= 1 || !this.emerged) return;
@@ -403,7 +417,6 @@ export class SpiritLook {
     const t = time * (big ? 1.7 : 2.4) + s.id * 1.7;
     const speed = Math.min(1, Math.hypot(s.vel.x, s.vel.z) / 6);
     const k = 1 - Math.exp(-(s.mood === "attack" ? 28 : 12) * dt);
-    const wind = s.mood === "windup" ? Math.min(1, s.clock / (T.inside[s.kind].windup * 0.66)) : 0;
     const strike = s.mood === "attack";
     const rise = s.mood === "rise" ? 1 - Math.min(1, s.clock / 1.1) : 0;
     const kneel = s.mood === "kneel",
@@ -412,26 +425,7 @@ export class SpiritLook {
     const leap = s.move === "leap",
       sweep = s.move === "sweep",
       shot = s.move === "shot";
-    if (this.warning && this.sword) {
-      // A sweep reaches the whole circle. A leap only commits to a landing once airborne.
-      const landing = leap && strike;
-      this.warning.visible = !!(wind && sweep) || landing;
-      if (this.warning.visible) {
-        const ring = this.warning;
-        if (landing)
-          ring.position
-            .subVectors(s.aim, s.pos)
-            .applyAxisAngle(UP, -s.facing)
-            .divideScalar(this.root.scale.x);
-        else ring.position.set(0, 0, 0);
-        ring.position.y = 0.076 + (landing ? (CHAMBER.top - s.pos.y) / this.root.scale.x : 0);
-        ring.scale.setScalar((landing ? 4 : T.inside.guardian.reach) / this.root.scale.x);
-        ring.material.opacity = landing
-          ? 0.28 + (0.67 * s.clock) / T.inside.guardian.leap
-          : 0.2 + 0.66 * wind;
-      }
-      this.sword.material.emissiveIntensity = wind ** 2 * 1.03 + (strike ? 0.38 : 0);
-    }
+    if (this.sword) this.sword.material.emissiveIntensity = wind ** 2 * 1.03 + (strike ? 0.38 : 0);
     const sink = kneel
       ? 0.78
       : stagger
