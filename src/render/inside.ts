@@ -56,6 +56,7 @@ export class InsideView {
 
   private readonly water: ShaderMaterial;
   private readonly deep: Mesh;
+  private readonly breathe: ReturnType<typeof country>["breathe"];
 
   private readonly pollen: Points;
   private readonly shots: InstancedMesh;
@@ -63,7 +64,7 @@ export class InsideView {
   private readonly wood = new Debris(140, "#8c6453", 15, 1, true);
   private readonly splash = new Debris(160, "#c9c3c9", 22, 0.6);
   private readonly cable: Mesh;
-  private readonly sun = new DirectionalLight("#ffebd4", 2.08);
+  private readonly sun = new DirectionalLight("#ffe0ac", 3.2);
 
   constructor(
     private readonly renderer: WebGLRenderer,
@@ -75,11 +76,11 @@ export class InsideView {
     const hollow = hall instanceof Hollow ? hall : null;
     const dead = !!hollow && !hollow.living;
     s.background = dead ? drowned : dusk;
-    s.fog = new FogExp2(dead ? drowned : dusk, dead ? 0.0125 : 0.0105);
+    s.fog = new FogExp2(dead ? drowned : dusk, dead ? 0.0125 : 0.0075);
     s.add(
       dead
         ? new HemisphereLight("#cfe4e8", "#42565c", 1.5)
-        : new HemisphereLight("#f6e8ed", "#768593", 1.8),
+        : new HemisphereLight("#ffdad2", "#71869c", 1.44),
       new AmbientLight("#8b8fa6", 0.4),
       this.sun,
       this.sun.target,
@@ -97,6 +98,7 @@ export class InsideView {
     const land = country(s, hall, !dead, hollow ? () => hollow.tide : undefined);
     this.water = land.water;
     this.deep = land.deep;
+    this.breathe = land.breathe;
     this.buds = hall.buds.map((b) => flower(s, b));
     this.pulse = hollow ? null : heart(s);
     for (const d of hollow?.deposits ?? []) this.deposits.push(deposit(s, d));
@@ -210,6 +212,7 @@ export class InsideView {
       }
     }
     this.water.uniforms.time.value = time;
+    this.breathe(hall.lean, this.quality.shadows);
     this.pollen.position.set(
       Math.sin(time * 0.13) * 3 + hall.lean * 20,
       Math.sin(time * 0.2) * 1.5,
@@ -272,7 +275,7 @@ export class InsideView {
     for (const s of this.spirits) s.draw(dt, time, eye, me.pos);
     this.water.uniforms.eyeAt.value.copy(this.camera.position);
     this.sun.target.position.copy(me.pos);
-    this.sun.position.copy(me.pos).add(w.set(-22, 62, -30));
+    this.sun.position.copy(me.pos).add(w.set(-41, 54, -24));
     this.sun.castShadow = this.quality.shadows;
     this.renderer.render(this.scene, this.camera);
   }

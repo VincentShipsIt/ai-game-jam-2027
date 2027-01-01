@@ -1,0 +1,182 @@
+import {
+  AdditiveBlending,
+  BackSide,
+  type Color,
+  CylinderGeometry,
+  DoubleSide,
+  Mesh,
+  type Scene,
+  ShaderMaterial,
+  SphereGeometry,
+} from "three";
+import { type Point, Sculpt, tau } from "./sculpt";
+import { rock } from "./terraces";
+import { noise, reflect } from "./tide";
+
+const surface = `
+  varying vec2 q;
+  varying vec3 p;
+  void main(){
+    q=uv;
+    vec4 w=modelMatrix*vec4(position,1.);
+    p=w.xyz;
+    gl_Position=projectionMatrix*viewMatrix*w;
+  }`;
+
+export function vault(
+  scene: Scene,
+  air: Color,
+  living: boolean,
+  time: { value: number },
+  rand: () => number,
+  falls: Sculpt,
+) {
+  const skin = new ShaderMaterial({
+    side: BackSide,
+    uniforms: { time, fog: { value: air }, alive: { value: Number(living) } },
+    vertexShader: surface,
+    fragmentShader: `
+    varying vec3 p; uniform vec3 fog; uniform float time,alive;
+    ${noise}
+    void main(){
+      vec2 u=vec2(p.x*.081+p.y*.053,(p.z+p.y*.35)*.093);
+      u+=vec2(n(u*.81),n(u*.74+9.))*1.29;
+      float grain=n(u*5.)*.18+n(u*13.)*.09;
+      float blood=abs(n(u*1.1)-.5);
+      float fine=abs(n(2.6*u)-.48);
+      float pulse=pow(.5+.5*sin(time*2.4+p.z*.035+u.x*.2),6.);
+      float shine=smoothstep(.03,.46,blood)*.64+n(u*.68)*.59+grain+pulse*.15;
+      vec3 c=mix(vec3(.18,.044,.094),vec3(1.,.51,.32),shine);
+      c*=.64+.36*smoothstep(.002,.047,fine);
+      c+=vec3(.54,.18,.18)*smoothstep(.72,1.22,shine);
+      c=mix(vec3(.054,.044,.082),c,smoothstep(3.,43.,p.y));
+      c=mix(vec3(dot(c,vec3(.32)))*vec3(.52,.92,1.),c,alive);
+      gl_FragColor=vec4(mix(c,fog,1.-exp(-pow(length(p-cameraPosition)*.0057,2.))),1.);
+      #include <colorspace_fragment>
+    }`,
+  });
+  const roof = new Mesh(new CylinderGeometry(63, 63, 372, 48, 1, true).rotateX(Math.PI / 2), skin);
+  roof.position.set(0, 0, -103);
+  roof.scale.y = 0.74;
+  const cap = new Mesh(new SphereGeometry(65, 32, 14, Math.PI, Math.PI), skin);
+  cap.position.set(0, 0, -249);
+  cap.scale.y = 0.76;
+  const entrance = cap.clone();
+  entrance.position.z = 32;
+  entrance.rotation.y = Math.PI;
+  for (const m of [roof, cap, entrance]) {
+    scene.add(m);
+    reflect(m);
+  }
+  const ribs = new Sculpt(),
+    cords = new Sculpt(),
+    shafts = new Sculpt();
+  for (let i = 0; i < 17; i++)
+    for (const side of [-1, 1]) {
+      const z = 24 - 18 * i + rand() * 5;
+      const rise = 29 + rand() * 8;
+      const span = 1.41 + rand() * 0.16;
+      const radius = 46 + rand() * 4;
+      const curve = (v: number, b: number): Point => {
+        const a = span * v;
+        const w =
+          (6.3 - 3.63 * v) *
+          (0.96 + 0.097 * Math.sin(4 * b + v * 5)) *
+          Math.min(1, Math.sqrt(1 - v) * 2.64);
+        return [
+          side * (radius + w * Math.cos(b)) * Math.cos(a),
+          -3 + (rise + w * Math.cos(b)) * Math.sin(a) + v ** 4 * 1.6,
+          z + w * Math.sin(b) + v * v * 8 + Math.sin(5 * v) * 3,
+        ];
+      };
+      ribs.grid(14, 26, (u, v) => {
+        const b = tau * u;
+        return [
+          curve(v, b),
+          Math.cos(b) < -0.39 ? "#a98e90" : "#ffebc5",
+          0.65 + 0.37 * rand() - 0.19 * Math.sin(b * 3 + v * 8),
+        ];
+      });
+      if (rand() < 0.74) {
+        const k = 0.48 + rand() * 0.27;
+        const [x, y, at] = curve(k, 1.15);
+        for (let j = 0; j < 21; j++) {
+          const [px, py, pz] = curve(k + 0.13 * (rand() - 0.5), 1.08 + rand() * 0.48);
+          ribs.sweep(
+            j % 3 ? "#536134" : "#949136",
+            [
+              [px, py + 0.5, pz - 0.88, 0.65],
+              [px, py, pz + 0.45, 0.39],
+              [px, py - rand() * 5 - 0.7, pz + 0.48, 0],
+            ],
+            4,
+          );
+        }
+        if (i % 3 === 0)
+          falls.grid(5, 7, (u, v) => [
+            [x + u * 1.7, y + 0.25 - v * (y + 10), at + 0.26 + Math.sqrt(v) * 3],
+            "#fff",
+          ]);
+      }
+      // Main arteries fork along the roof, with smaller offshoots running back into the skin.
+      for (let arm = 0; arm < 3; arm++) {
+        const branch: [...Point, number][] = [];
+        const angle = (arm - 1) * 0.52 + rand() * 0.38;
+        for (let j = 0; j <= 16; j++) {
+          const t = j / 16,
+            x = (t * 54 + 2.6 * Math.sin(t * 12 + i)) * side;
+          const y = 43 * Math.sqrt(1 - (x / 63) ** 2) + Math.cos(t * 13 + i + arm) * 1.3;
+          const depth = z + angle * t * 32 + Math.sin(t * 11 + arm * 2) * 3;
+          branch.push([x, y, depth, (arm === 1 ? 2.36 : 1.04) * (1 - t ** 1.5)]);
+          if (j > 2 && j % 3 === 0)
+            cords.sweep(
+              "#984952",
+              [
+                [x, y, depth, 0.52],
+                [x + side * 2, y + 2, depth + 5, 0.42],
+                [x + side * 10, y, depth + 8, 0],
+              ],
+              5,
+            );
+        }
+        cords.sweep(arm === 1 ? "#713d4d" : "#a15b5a", branch, 7);
+      }
+      if (i % 2 === (side > 0 ? 1 : 0)) {
+        const x = side * (18 + rand() * 15);
+        shafts.grid(1, 1, (u, v) => [
+          [x + (u - 0.5) * (16 + 9 * v) + v * 28, 41 - v * 47, z - 5 + v * 12],
+          "#fff",
+        ]);
+      }
+    }
+  for (const s of [ribs, cords]) {
+    const m = rock(s);
+    scene.add(m);
+    reflect(m);
+  }
+  const light = shafts.mesh(
+    new ShaderMaterial({
+      side: DoubleSide,
+      transparent: true,
+      depthWrite: false,
+      forceSinglePass: true,
+      blending: AdditiveBlending,
+      uniforms: { time, alive: { value: Number(living) } },
+      vertexShader: surface,
+      fragmentShader: `
+    varying vec2 q; varying vec3 p; uniform float time,alive;
+    ${noise}
+    void main(){
+      float t=q.x+sin(time*.35)*.014;
+      float dust=n(vec2(t*13.,p.z*.04))*.65+n(vec2(t*57.,time*.14))*.35;
+      float edge=sin(q.x*3.14159)*smoothstep(.0,.25,q.y)*(1.-smoothstep(.45,1.,q.y));
+      float d=distance(cameraPosition,p);
+      gl_FragColor=vec4(mix(vec3(.5,.8,1.),vec3(1.,.75,.54),alive),dust*edge*edge*.29*smoothstep(6.,24.,d)*(1.-smoothstep(70.,160.,d)));
+      #include <colorspace_fragment>
+    }`,
+    }),
+  );
+  light.castShadow = false;
+  scene.add(light);
+  return light;
+}
