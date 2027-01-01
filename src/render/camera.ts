@@ -188,8 +188,7 @@ export class ChaseCamera {
     // 0 up to a fast run, 1 in the fastest flight.
     const rush =
       flies || me.state === "climb" ? Math.min(1, Math.max(0, me.vel.length() - 14) / 50) : 0;
-    const far =
-      (hanging ? 19 : flies ? 9 : me.onGiant ? 11 : me.hook ? 8.5 : 7.5) + (hanging ? 0 : rush * 3);
+    const far = hanging ? 19 : flies ? 7.5 : me.onGiant ? 11 : me.hook ? 8.5 : 7.5;
     this.want += (far - this.want) * (1 - Math.exp(-4 * dt));
     const onTop = me.state === "climb" && me.on?.face.axis === 1 && me.on.face.sign > 0;
     this.lift += ((onTop ? 3.6 : 0) - this.lift) * (1 - Math.exp(-4 * dt));
@@ -198,7 +197,8 @@ export class ChaseCamera {
     this.covered = under ? this.covered + dt : 0;
     if (me.on) v.addScaledVector(faceNormal(me.on.face, me.on.box, w), 0.9);
     if (this.eyeAt.distanceTo(v) > 30) this.eyeAt.copy(v);
-    this.eyeAt.lerp(v, 1 - Math.exp(-20 * dt));
+    // At speed it has to keep up, or the hunter shrinks to a dot far ahead.
+    this.eyeAt.lerp(v, 1 - Math.exp(-(20 + rush * 30) * dt));
     // Up on a hand in one step: following smoothly would lead through the stone.
     if (near(world, this.eyeAt, 0.3) && !near(world, v, 0.3)) this.eyeAt.copy(v);
     chest.copy(this.eyeAt);
@@ -247,7 +247,7 @@ export class ChaseCamera {
     const beside = Math.abs(v.dot(right)) / ahead / lens.aspect;
     const below = Math.abs(v.dot(w.copy(right).cross(look))) / ahead;
     const fits = (2 * Math.atan(Math.max(beside, below) / 0.8)) / deg;
-    const usual = me.dodge > 0 ? 68 : 62 + (this.isCalm ? 0 : rush * 20);
+    const usual = me.dodge > 0 ? 68 : 62 + (this.isCalm ? 0 : rush * 14);
     const fov = Math.min(WIDEST, Math.max(usual, fits));
     lens.fov += (fov - lens.fov) * (1 - Math.exp(-7 * dt));
     lens.updateProjectionMatrix();
