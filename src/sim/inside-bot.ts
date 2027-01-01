@@ -66,6 +66,23 @@ export function createInsideBot(choice: "take" | "spare" = "take", skill = 0.7) 
       }
       return input;
     }
+    // Ride a fish to the next fight, and wait while a wall stands in between.
+    const { lung } = hall;
+    if (lung && hall.area === 1) {
+      const isRiding = me.hook?.box.name === "fish";
+      const fish = lung.fish.find((x) => x.flies && x.box.pos.distanceTo(me.pos) < 24);
+      const far = s.pos.distanceTo(me.pos);
+      if (isRiding || (fish && far > 12 && me.state === "ground" && !me.hook && wait <= 0)) {
+        face(isRiding ? s.box.pos : fish!.box.pos);
+        input.hook = me.state !== "swing" || me.pos.z - s.pos.z > 3;
+        wait = 0.5;
+        return input;
+      }
+      if (lung.hides(from, s.box.pos) && !hall.shots.length) {
+        input.brace = true;
+        return input;
+      }
+    }
     face(s.box.pos);
     // Answer the nearest threat, sometimes too late.
     const threat = near.find(
@@ -123,6 +140,9 @@ export function createInsideBot(choice: "take" | "spare" = "take", skill = 0.7) 
     }
     if (d > 4) input.y = 1;
     else input.strike = !me.held.strike;
+    // Nobody runs over the edge with open eyes.
+    const way = to.copy(input.look).setY(0).normalize().multiplyScalar(2.5).add(me.pos);
+    if (me.state === "ground" && hall.floorAt(way.x, way.z, me.pos.y) === -Infinity) input.y = 0;
     // Look where the next step lands: around a hole, and softly over cracked salt.
     if (hall.salt && hall.area === 1 && input.y > 0) {
       const ahead = (x: number) =>

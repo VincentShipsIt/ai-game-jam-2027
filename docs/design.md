@@ -60,6 +60,15 @@ The second stretch inside Keelpicker is a square tube of house fronts that rolls
 - A planted lance holds you until the ground is about 50 degrees steep, which shortens the slide.
 - The giant does not lean in this stretch. One thing moves at a time.
 
+### Hushbill's lung
+
+The second stretch inside Hushbill breathes: eight seconds in, six seconds out.
+
+- **In:** the floor is flat and the wind blows toward the far edge. It carries walkers along a little, and a planted lance stops that. It never pushes anybody over the edge who stands on their feet. Whoever is in the air goes faster. A defender thrown by the third strike is taken along, and over the edge if it is close.
+- Fish fly with the wind. Hook one and it carries you above the fight. Let go to drop on somebody; before the edge the cable comes off by itself.
+- **Out:** the folds in the floor glow for a second and a half, then rise into four walls of five and a half metres. They stop shots, hooks and people, so you fight whoever is in the same room. Stand on a fold, and it lifts you.
+- The giant does not lean in this stretch.
+
 ### Breakpalm's salt terrace
 
 Built on January 1, 2027, in plain shapes. It is the second stretch inside Breakpalm. The other giants keep the plain terrace until they get their own.

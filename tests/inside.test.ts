@@ -144,7 +144,7 @@ test("a defender thrown on cracked salt goes through, and on whole salt it does 
 
 test("an average player crosses the salt, and the other giants have none", () => {
   for (const seed of [1, 2, 3]) expect(play(seed, "take", 900, "salt").hall.outcome).toBe("take");
-  expect(WAYS).toEqual(["salt", "street", null]);
+  expect(WAYS).toEqual(["salt", "street", "lung"]);
   expect(new Inside(1, 1, 10).salt).toBeNull();
 });
 
@@ -286,4 +286,110 @@ test("nobody runs, leaps or flies out of the street beside the landing", () => {
         expect(me.pos.y).toBeGreaterThan(5.5);
       }
     }
+});
+
+/** One hunter in the lung, at a moment of its breath. */
+function inLung(clock: number, z = -114) {
+  const hall = new Inside(3, 1, 10, "lung");
+  alone(hall);
+  hall.area = 1;
+  const lung = hall.lung!;
+  lung.clock = clock;
+  const me = hall.fighters[0];
+  me.pos.set(0, 6, z);
+  return { hall, me, lung };
+}
+const L = T.inside.lung;
+
+test("the lung breathes in and carries walkers away, unless the lance is planted", () => {
+  const walk = (brace: boolean) => {
+    const { hall, me } = inLung(1);
+    for (let i = 0; i < 180; i++) {
+      hall.send(0, { ...idle(), brace });
+      hall.step();
+    }
+    return me.pos.z;
+  };
+  expect(walk(false)).toBeLessThan(-120);
+  expect(walk(true)).toBeCloseTo(-114);
+  // Standing still is never a fall, however long it blows.
+  const { hall, me } = inLung(0, -136);
+  for (let i = 0; i < 60 * 40; i++) hall.step();
+  expect(me.pos.z).toBeLessThan(-136);
+  expect(me.health).toBe(100);
+});
+
+test("the lung breathes out and folds its floor into walls nobody gets through", () => {
+  for (const look of [1, -1]) {
+    // Once they are up. While they still rise you can leap on top, and be lifted.
+    const { hall, me, lung } = inLung(L.in + L.rise);
+    lung.fold = 1;
+    for (let i = 0; i < 60 * (L.out - 2 * L.rise); i++) {
+      hall.send(0, { ...idle(), y: 1, dodge: i % 40 === 0, look: new Vector3(0, 0, look) });
+      hall.step();
+      expect(lung.inside(me.pos)).toBeNull();
+    }
+    expect(Math.abs(me.pos.z + 114)).toBeLessThan(3);
+    for (let i = 0; i < 70; i++) hall.step();
+    expect(lung.fold).toBe(0);
+  }
+});
+
+test("a fold lifts who stands on it", () => {
+  const { hall, me } = inLung(L.in - 0.01, -118);
+  for (let i = 0; i < 90; i++) hall.step();
+  expect(me.pos.y).toBeCloseTo(6 + L.tall);
+  expect(me.state).toBe("ground");
+});
+
+test("a folded floor stops shots and hides defenders from the hook", () => {
+  for (const clock of [1, L.in + 1]) {
+    const { hall, me, lung } = inLung(clock);
+    for (let i = 0; i < 60; i++) hall.step();
+    me.pos.set(0, 6, -114);
+    const s = hall.spirits.find((x) => x.area === 1)!;
+    s.set("drift");
+    s.pos.set(0, 6, -122);
+    s.follow();
+    const eye = new Vector3(0, 7.5, -114);
+    const aim = hall.aimAt(eye, s.box.pos.clone().sub(eye).normalize());
+    expect(aim?.box === s.box).toBe(lung.fold === 0);
+  }
+});
+
+test("the wind takes a thrown defender over the edge", () => {
+  const thrown = (clock: number) => {
+    const { hall, me } = inLung(clock, -108);
+    me.pos.x = -14;
+    const s = hall.spirits.find((x) => x.area === 1 && x.kind === "dancer")!;
+    s.set("stagger");
+    s.pos.set(8, 6, -128);
+    s.vel.set(0, 5, -T.inside.strike.throw);
+    for (let i = 0; i < 150; i++) hall.step();
+    return s.mood;
+  };
+  expect(thrown(2)).toBe("gone");
+  expect(thrown(L.in + L.out - L.rise)).not.toBe("gone");
+});
+
+test("a fish carries a hunter over the floor and lets go before the edge", () => {
+  const { hall, me, lung } = inLung(0, -102);
+  let farthest = 0;
+  let isCarried = false;
+  for (let i = 0; i < 60 * 6; i++) {
+    const fish = lung.fish.find((f) => f.flies && f.box.pos.distanceTo(me.pos) < 30);
+    const from = me.pos.clone().setY(me.pos.y + 1.6);
+    const look = fish ? fish.box.pos.clone().sub(from).normalize() : new Vector3(0, 0, -1);
+    hall.send(0, { ...idle(), hook: !!fish && !isCarried, brace: true, look });
+    hall.step();
+    if (me.state === "swing") farthest = Math.min(farthest, me.pos.z);
+    else if (farthest < -120) isCarried = true;
+  }
+  expect(farthest).toBeLessThan(-122);
+  expect(me.health).toBe(100);
+  expect(me.pos.y).toBeCloseTo(6);
+});
+
+test("an average player gets through the lung", () => {
+  for (const seed of [1, 2, 3]) expect(play(seed, "take", 900, "lung").hall.outcome).toBe("take");
 });
