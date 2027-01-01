@@ -94,7 +94,13 @@ export function friendGuide(friends: readonly Friend[], g: Hushbill, me: Fighter
         me.state === "tether" ? "Keep holding while it heaves" : "Hook a shutter while it heaves",
     };
   if (g.mood === "rest" && friend.map === 1)
-    return { goal: `${name} took its legs away!`, hint: "It is down. Hook the reed or a shutter" };
+    return {
+      goal: `${name} took its legs away!`,
+      hint:
+        me.state === "tether"
+          ? "Keep holding while it gasps"
+          : "It is down. Hook the reed or a shutter",
+    };
   if (friend.state !== "coming" || g.low) return null;
   return {
     goal: `${name} heard you. You spared it, and it comes`,
