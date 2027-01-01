@@ -2,14 +2,13 @@ import { Vector3 } from "three";
 import { breathGuide, hearing, keelGuide } from "./guide";
 import { Controls } from "./input";
 import { Sound } from "./render/audio";
-import { bestLook } from "./render/camera";
+import { bestLook, watchLook } from "./render/camera";
 import { InsideView } from "./render/inside";
 import { View } from "./render/scene";
 import { createBot } from "./sim/bot";
 import type { Colossus } from "./sim/colossus";
 import { type Fighter, type Input, idle } from "./sim/fighter";
 import { rig } from "./sim/gear";
-import { Giant } from "./sim/giant";
 import { type Haul, Hollow } from "./sim/hollow";
 import { createHollowBot } from "./sim/hollow-bot";
 import { Hushbill } from "./sim/hushbill";
@@ -729,23 +728,10 @@ function frame(now: number) {
     // The camera eases toward what the bot looks at.
     const goal = from;
     if (hall) watchInside(hall, goal);
-    else if (bestLook(me, goal)) goal.normalize();
     else if (world.outcome === "calm")
       goal.copy(world.mouth(new Vector3())).sub(me.pos).normalize();
-    else if (world.giant instanceof Giant && me.on && world.giant.ramp(me.on.box))
-      goal
-        .copy(world.giant.plates[4 + world.giant.attackSide].box.pos)
-        .sub(me.pos)
-        .normalize();
-    else if (me.onGiant) goal.set(0.95, 0.12, -0.8);
-    else {
-      const g = world.giant;
-      goal
-        .copy(g instanceof Keelpicker ? g.hub : g.torso.pos)
-        .sub(me.pos)
-        .normalize();
-    }
-    goal.y = Math.min(goal.y, 0.34);
+    else watchLook(world, me, goal.copy(shown));
+    goal.y = Math.min(goal.y, 0.35);
     shown.lerp(goal.normalize(), 1 - Math.exp(-2.5 * dt)).normalize();
     look.copy(shown);
   } else {
