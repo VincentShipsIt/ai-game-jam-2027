@@ -212,6 +212,11 @@ export const T = {
     /** The giant tries to get up, and its whole inside leans over. */
     sway: { every: 15, warn: 1.6, time: 3.4, push: 17, lean: 0.24 },
     heart: { reach: 11, cuts: 3, spare: 2.6 },
+    /**
+     * Breakpalm's salt. How much of a tile breaks for each metre you run, when you land, and when a
+     * defender is thrown on it. `give` is the warning, `back` the time it takes to grow again.
+     */
+    salt: { run: 0.12, land: 0.35, thrown: 0.55, give: 0.6, back: 14, heal: 0.015 },
   },
   /** The giant lying on the shore. */
   body: { out: 92, mouth: -6, reach: 4.5 },
