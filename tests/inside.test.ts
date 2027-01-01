@@ -147,3 +147,36 @@ test("an average player crosses the salt, and the other giants have none", () =>
   expect(WAYS).toEqual(["salt", null, null]);
   expect(new Inside(1, 1, 10).salt).toBeNull();
 });
+
+test("a hunter and a defender step up onto every raised stone instead of walking into it", () => {
+  const stones = new Inside(1, 1, 10).floors.filter((f) => !f.wet && f.hx < 10);
+  expect(stones.length).toBe(5);
+  for (const stone of stones) {
+    const hall = new Inside(1, 1, 10);
+    const me = hall.fighters[0];
+    hall.area = stone.z < -90 ? 1 : 0;
+    const guard = hall.spirits.find((s) => s.area === hall.area && s.alive)!;
+    for (const s of hall.spirits) if (s !== guard) s.set("gone");
+    hall.swayIn = 999;
+    const below = hall.floors.find((f) => f.hx > 15 && Math.abs(f.z - stone.z) < f.hz)!;
+    const edge = stone.z + stone.hz;
+    me.pos.set(stone.x, below.top, edge + 4);
+    let sunk = 0;
+    for (let i = 0; i < 50; i++) {
+      hall.send(0, { ...idle(), y: 1, look: new Vector3(0, 0, -1) });
+      hall.step();
+      if (me.pos.z < edge - 0.5) sunk = Math.max(sunk, stone.top - me.pos.y);
+    }
+    expect(me.pos.z).toBeLessThan(edge - 1);
+    expect(me.pos.y).toBeCloseTo(stone.top);
+    expect(sunk).toBeLessThan(0.3);
+
+    guard.pos.set(stone.x, below.top, stone.z);
+    me.pos.set(stone.x, below.top, edge + 4);
+    for (let i = 0; i < 30; i++) {
+      hall.send(0, idle());
+      hall.step();
+    }
+    expect(guard.pos.y).toBeGreaterThan(stone.top - 0.1);
+  }
+});
