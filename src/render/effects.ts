@@ -60,7 +60,7 @@ export class Spray {
           vec2 vel=(mat3(viewMatrix)*(launch.xyz-vec3(0.,24.*t,0.))).xy;
           vec2 axis=normalize(vel+vec2(.0001));
           float width=launch.w*(1.+t*.88);
-          float extent=width+min(width*3.1,length(vel)*.052);
+          float extent=width+min(width*2.35,length(vel)*.031);
           q=position.xy;
           view.xy+=axis*q.y*extent+vec2(axis.y,-axis.x)*q.x*width;
           float life=min(1.,t*12./launch.y);
@@ -75,7 +75,7 @@ export class Spray {
           vec2 p=q*vec2(4.,2.)+seed;
           float fleck=texture2D(grain,p/256.).x*.65+texture2D(grain,p*3.2/256.).y*.35;
           float feather=1.-smoothstep(.03,1.,dot(q,q));
-          float a=opacity*feather*smoothstep(.21,.76,fleck);
+          float a=opacity*feather*smoothstep(.18,.73,fleck);
           gl_FragColor=vec4(mix(vec3(.29,.44,.64),vec3(1.48,1.5,1.51),fleck)*light,a);
           #include <colorspace_fragment>
         }`,
@@ -88,15 +88,15 @@ export class Spray {
     const rand = Math.random;
     const stride = spread < 1;
     const fans = stride ? 9 : 37;
-    const scale = stride ? 0.062 : speed * 0.058;
+    const scale = stride ? 0.097 : speed * 0.052;
     const n = Math.ceil(count / fans);
     for (let i = 0; i < fans; i++) {
       const angle = ((i + rand()) * tau) / fans;
       const x = Math.cos(angle),
         z = Math.sin(angle);
-      const lift = 0.48 + rand() * 0.65;
+      const lift = (stride ? 0.72 : 0.48) + rand() * 0.65;
       for (let j = 0; j < n; j++) {
-        const s = speed * (0.21 + rand() * 0.78);
+        const s = speed * (stride ? 0.54 + rand() * 0.45 : 0.21 + rand() * 0.78);
         const r = spread * (0.91 + 0.25 * rand());
         const width = scale * (0.15 + 1.23 * rand() ** 3) * (1.43 - s / speed);
         const k = this.cursor++ % this.capacity;

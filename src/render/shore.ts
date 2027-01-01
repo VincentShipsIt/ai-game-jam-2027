@@ -96,15 +96,17 @@ export function shore(scene: Scene, sea?: ShaderMaterial) {
   wet.roughness = 0.29;
   for (let row = 0; row < 10; row++) {
     const stones = new Sculpt();
-    for (let i = 0; i < 31; i++) {
-      const x = (rand() - 0.5) * 380,
+    // Low reefs in the central channel break up the long run between the cliffs.
+    const extra = sea && row >= 2 && row <= 4 ? 47 : 0;
+    for (let i = 0; i < 31 + extra; i++) {
+      const x = (rand() - 0.5) * (i < 31 ? 380 : 100),
         z = -730 + row * 90 + rand() * 90;
       for (let j = 0; j < 3; j++) {
         const sx = x + rand() * 6,
           sz = z + rand() * 4,
           w = 0.9 + rand() * 3.8,
           d = 0.45 + rand() * 1.25;
-        slab(stones, sx, rand() * 0.16, sz, w, d, 0.38, rand);
+        slab(stones, sx, rand() * 0.13, sz, w, d, 0.38, rand);
         brush.beginPath();
         brush.ellipse(sx, sz, w, d, 0, 0, tau);
         brush.fill();

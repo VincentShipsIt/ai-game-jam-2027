@@ -1,7 +1,7 @@
 import { Group, type Material, Mesh, MeshBasicMaterial, PointLight, type Texture } from "three";
 import { random } from "../../sim/boxes";
 import { halo } from "./coast";
-import { Sculpt, tau } from "./sculpt";
+import { paint, Sculpt, tau } from "./sculpt";
 
 const wool = "#213552",
   wax = "#304865",
@@ -11,6 +11,34 @@ const wool = "#213552",
   iron = "#252327",
   brass = "#dfac5e",
   hair = "#211f24";
+
+/** Keep the facets of the painted coat, with a softer grazing highlight over the folds.
+ * Clone the material so wet cloth never changes the paint on the cliffs or the giant. */
+export function oilskin() {
+  const m = paint().clone();
+  m.roughness = 0.63;
+  m.onBeforeCompile = (shader) => {
+    const varying = "varying vec3 clothNormal;\n";
+    shader.vertexShader =
+      varying +
+      shader.vertexShader.replace(
+        "#include <normal_vertex>",
+        "#include <normal_vertex>\nclothNormal=normalize(transformedNormal);",
+      );
+    shader.fragmentShader =
+      varying +
+      shader.fragmentShader.replace(
+        "#include <opaque_fragment>",
+        `vec3 fold=normalize(clothNormal);
+      float rim=1.-min(1.,abs(dot(fold,normalize(vViewPosition))));
+      float sky=smoothstep(-.4,.75,fold.y);
+      outgoingLight+=vec3(.39,.5,.68)*pow(rim,4.)*(.23+.77*sky);
+      outgoingLight+=diffuseColor.rgb*.14;
+      #include <opaque_fragment>`,
+      );
+  };
+  return m;
+}
 
 export function coat(material: Material) {
   const s = new Sculpt();
@@ -135,11 +163,11 @@ export function tail(side: number, material: Material) {
   const s = new Sculpt();
   s.grid(16, 7, (u, v) => {
     const a = 0.1 + u * (Math.PI - 0.12) + (0.67 - 0.75 * u) * v;
-    const fold = 1 + Math.sin(7 * a + 0.45 * v) * 0.083 * v;
+    const fold = 1 + Math.sin(7 * a + 0.45 * v) * 0.14 * v;
     const x = side * Math.sin(a) * (0.215 + 0.23 * v) * fold;
-    const y = 0.066 - v * (0.636 - 0.1 * Math.cos(a) + 0.045 * Math.sin(a * 5));
-    const z = Math.cos(a) * (0.152 + 0.194 * v) * fold - 0.201 * v * v;
-    return [[x, y, z], v === 1 ? hem : wool, 0.86 + Math.cos(a * 7) * 0.18];
+    const y = 0.066 - v * (0.691 - 0.13 * Math.cos(a) + 0.045 * Math.sin(a * 5));
+    const z = Math.cos(a) * (0.152 + 0.194 * v) * fold - 0.29 * v * v;
+    return [[x, y, z], v === 1 ? hem : wool, 0.88 + Math.cos(a * 7) * 0.29];
   });
   return s.mesh(material);
 }
@@ -338,7 +366,8 @@ export function lantern(material: Material, map: Texture) {
   const fire = new Sculpt();
   fire.oval("#fff2ac", [0, -0.208, 0], 0.082, 0.109, 0.082);
   const flame = new Mesh(fire.geometry(), new MeshBasicMaterial({ color: "#ffdf81", fog: false }));
-  const shine = halo(map, 0.59, "#ff921c");
+  flame.material.color.multiplyScalar(3.2);
+  const shine = halo(map, 0.41, "#ff921c");
   shine.position.set(0, -0.207, -0.096);
   const light = new PointLight("#ffab41", 0.086, 1.7, 1.65);
   light.position.set(0.03, -0.21, -0.105);

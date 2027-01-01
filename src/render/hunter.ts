@@ -16,8 +16,8 @@ import { faceNormal, joint } from "../sim/boxes";
 import type { Fighter } from "../sim/fighter";
 import type { World } from "../sim/world";
 import { dyeCloth } from "./look/dye";
-import { coat, extremity, head, hookLance, lantern, limb, tail } from "./look/outfit";
-import { paint, Sculpt } from "./look/sculpt";
+import { coat, extremity, head, hookLance, lantern, limb, oilskin, tail } from "./look/outfit";
+import { Sculpt } from "./look/sculpt";
 import { reflect } from "./look/tide";
 import { glow, UP } from "./shapes";
 
@@ -115,7 +115,7 @@ export class HunterLook {
   private readonly lanterns: Points;
   private readonly hero = new Group();
   private readonly torso = new Group();
-  private readonly material = paint();
+  private readonly material = oilskin();
   private readonly weapon = hookLance(this.material);
   private readonly hair = head(this.material);
   private readonly lamp = lantern(this.material, glow());
@@ -151,13 +151,14 @@ export class HunterLook {
       new PointsMaterial({
         map: glow(),
         color: "#ffb54d",
-        size: 1.25,
+        size: 0.68,
         transparent: true,
         depthWrite: false,
         blending: AdditiveBlending,
         fog: false,
       }),
     );
+    (this.lanterns.material as PointsMaterial).color.multiplyScalar(2.75);
     this.lanterns.frustumCulled = false;
     this.hair.position.y = 0.6;
     this.torso.add(coat(this.material), this.hair, this.lamp);
@@ -224,7 +225,11 @@ export class HunterLook {
     this.swing = Math.max(0, this.swing - dt * (hook ? 2.45 : 3));
     const wave = Math.sin(this.stride),
       run = this.pace;
-    const pull = Math.sin(Math.PI * this.swing);
+    // The impact already happened in the sim. Snap into the load, then let the
+    // shoulders and weapon follow through more slowly than the hips.
+    const pull = Math.min(1, (1 - this.swing) * 5) * this.swing ** 0.56;
+    const planted = hook && !hanging && !zip && !air && !wall;
+    const load = planted ? Math.min(1, me.strain * 1.6 + me.taut * 2) : 0;
     const haul = hook ? pull : 0,
       hit = hook ? 0 : pull;
     if (hook) hook.box.toWorld(hook.local, at).sub(me.pos);
@@ -236,8 +241,8 @@ export class HunterLook {
 
     // Root at the pelvis, so a change of lean doesn't lift both boots off the beach.
     h.position.copy(me.pos);
-    let height = 0.93 + run * (0.07 * wave * wave - 0.09);
-    let lean = 0.048 + 0.31 * run + 0.25 * hit;
+    let height = 0.93 + run * (0.07 * wave * wave - 0.09) - hit * 0.16;
+    let lean = 0.048 + 0.36 * run + 0.49 * hit;
     if (down) {
       height = 0.22;
       lean = 1.54;
@@ -256,13 +261,16 @@ export class HunterLook {
       height = 0.63;
       lean = -0.53 - haul * 0.34;
     } else if (hook) {
-      height = 0.814 - haul * 0.075;
-      lean = -0.21 - haul * 0.4;
+      height = 0.795 - haul * 0.071 - load * 0.066;
+      lean = -0.22 - haul * 0.36 - load * 0.24;
     }
     h.position.y += height;
     const body = this.torso;
     body.rotation.x += (lean - body.rotation.x) * k;
-    body.rotation.y += ((hook ? 0.12 : run * wave * 0.24 - hit * 0.77) - body.rotation.y) * k;
+    body.rotation.y +=
+      ((hook ? 0.2 + 0.21 * load + 0.22 * haul : run * wave * 0.29 - hit * 1.08) -
+        body.rotation.y) *
+      k;
     body.rotation.z += ((dodge ? 0.52 : run * wave * 0.08) - body.rotation.z) * k;
     this.hair.rotation.x = -body.rotation.x * 0.68 - 0.145;
     this.hair.rotation.y = -body.rotation.y * 0.7;
@@ -279,18 +287,18 @@ export class HunterLook {
       this.lance.position.set(
         -0.218 - haul * 0.044,
         0.437 + 0.13 * Math.cos(angle) - haul * 0.154,
-        0.396 + body.rotation.x * 0.37 - haul * 0.097,
+        0.397 + body.rotation.x * 0.37 - haul * 0.16 + load * 0.07,
       );
       this.lance.rotation.set(angle, 0, -0.205, "XYZ");
     } else {
       this.lance.position.set(
-        -0.492 - hit * 0.167,
-        down ? 0.03 : wall ? 0.49 : air ? 0.39 : 0.119 + wave * run * 0.106 + hit * 0.3,
+        -0.492 + hit * 0.29,
+        down ? 0.03 : wall ? 0.49 : air ? 0.39 : 0.119 + wave * run * 0.106 + hit * 0.39,
         down ? 0.47 : wall ? 0.283 : 0.246 + 0.076 * wave * run + 0.36 * hit,
       );
       this.lance.rotation.set(
-        down ? 1.51 : wall ? 0.18 : 1.79 + 0.076 * run * wave - 0.52 * hit,
-        -0.75 + hit * 1.37,
+        down ? 1.51 : wall ? 0.18 : 1.79 + 0.076 * run * wave + 0.31 * hit,
+        -0.75 + hit * 1.67,
         0.045,
         "YXZ",
       );
@@ -315,7 +323,14 @@ export class HunterLook {
       else if (zip || air) {
         end.set(side * 0.24, -0.56 + side * 0.183, -0.455 + side * 0.174);
         pitch = 0.82;
-      } else if (hook) end.set(side * 0.26, 0.125 - height, side * 0.36);
+      } else if (planted || hit) {
+        end.set(
+          side * (0.245 + 0.065 * load),
+          0.125 - height,
+          side * (planted ? 0.37 + load * 0.1 : 0.45 * hit),
+        );
+        pitch = 0;
+      }
       leg(start, end, bend.set(side * 0.29, 0, 1), pitch);
       if (
         this.splash &&
@@ -336,6 +351,8 @@ export class HunterLook {
           .applyQuaternion(this.lance.quaternion)
           .add(this.lance.position);
       else if (side < 0) end.copy(this.lance.position);
+      else if (hit > 0.12)
+        end.set(0, 0.35, 0).applyQuaternion(this.lance.quaternion).add(this.lance.position);
       else if (wall) end.set(0.28, 0.808 + step * 0.18, 0.41);
       else if (down) end.set(0.46, -0.11, 0.78);
       else if (air) end.set(0.82, 0.354, 0.24);
@@ -351,11 +368,12 @@ export class HunterLook {
         : wall
           ? 0.15
           : 0.12 +
-            run * (0.385 - step * 0.16) +
+            run * (0.58 - step * 0.2) +
+            load * 0.21 +
             (zip || air ? 0.69 : 0) +
             (hanging ? 0.08 : 0) +
             0.07 * Math.sin(time * 6 + side);
-      skirt.rotation.z = side * (0.04 + run * 0.055 + 0.091 * hit);
+      skirt.rotation.z = side * (0.04 + run * 0.084 + 0.17 * hit);
     }
     this.airborne = air || zip;
   }
