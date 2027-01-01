@@ -31,6 +31,7 @@ import { HunterLook } from "./hunter";
 import { KeelShore } from "./keel";
 import { mouth } from "./look/hollow";
 import { portal } from "./look/portal";
+import { Runoff } from "./look/runoff";
 import { picture } from "./picture";
 import { PlainLook } from "./plain";
 import { Quality } from "./quality";
@@ -66,6 +67,7 @@ export class View {
   private readonly spray = new Spray(this.quality.hdr ? 1850 : 320);
   private readonly stones = new Debris(160, STONE, 30);
   private readonly sea: ShaderMaterial;
+  private readonly runoff?: Runoff;
   private readonly contacts: Box[];
   readonly town: TownLook;
   private readonly menuCamera = new PerspectiveCamera(46, 1, 0.5, 2600);
@@ -100,6 +102,7 @@ export class View {
     this.sea = water(s, this.quality.hdr);
     shore(s, this.sea, this.quality.hdr);
     const g = world.giant;
+    if (g instanceof Giant) this.runoff = new Runoff(s, g);
     this.contacts =
       g instanceof Giant
         ? [...g.foot, ...g.hand]
@@ -181,6 +184,7 @@ export class View {
   }
   rip(plate: Plate) {
     this.giant.rip(plate);
+    this.runoff?.rip(plate, this.stones);
     this.stones.burst(plate.box.pos, 46, 17, 1.6, 6);
     this.chase.bump(0.9, 1.7);
   }
@@ -234,6 +238,7 @@ export class View {
   draw(world: World, me: Fighter, look: Vector3, dt: number, time: number) {
     this.giant.draw(dt, time);
     this.keel?.draw(time);
+    this.runoff?.draw(dt, world.time, this.quality.bloom);
     this.town.draw(time);
     this.mouth.group.visible = world.outcome === "calm";
     if (this.mouth.group.visible) {
