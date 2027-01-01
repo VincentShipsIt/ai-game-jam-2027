@@ -61,6 +61,8 @@ export class Keelpicker extends Colossus {
   private readonly goals = BOTH.map(() => new Vector3());
   private readonly from = new Vector3();
   readonly aim = new Vector3();
+  /** How far one roll goes at most. */
+  reach: number = K.far;
   private readonly way = new Vector3();
   private heading = 0;
   private far = 0;
@@ -450,7 +452,7 @@ export class Keelpicker extends Colossus {
   private room() {
     const dx = Math.sin(this.heading);
     const dz = Math.cos(this.heading);
-    let far: number = K.far;
+    let far = this.reach;
     if (dx) far = Math.min(far, (Math.sign(dx) * K.edge - this.hub.x) / dx);
     if (dz > 0) far = Math.min(far, (T.field.town - 90 - this.hub.z) / dz);
     else if (dz < 0) far = Math.min(far, (T.field.giantStart - K.behind - 40 - this.hub.z) / dz);

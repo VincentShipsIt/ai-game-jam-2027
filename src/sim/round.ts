@@ -15,6 +15,8 @@ export interface Round {
   given: Goods;
   /** The giant on this shore was spared, so it lies there alive. */
   spared: boolean;
+  /** The maps whose giants were spared on the way here. They come to help in the last hunt. */
+  friends: number[];
 }
 
 const RULES = {
@@ -33,6 +35,7 @@ export const newRound = (map = 0): Round => ({
   people: 1,
   given: { timber: 0, stone: 0, bronze: 0 },
   spared: false,
+  friends: [],
 });
 
 export function goal(r: Round): Goods {
@@ -88,9 +91,13 @@ export const isRound = (r: Round | undefined): r is Round =>
   Number.isInteger(r.people) &&
   r.people >= 1 &&
   typeof r.spared === "boolean" &&
+  Array.isArray(r.friends) &&
+  r.friends.every((m) => Number.isInteger(m) && m >= 0) &&
   GOODS.every((g) => Number.isFinite(r.given?.[g]) && r.given[g] >= 0);
 
 /** Someone found the portal and walked through it. */
 export function stepThrough(r: Round): Round | null {
-  return r.phase === "portal" ? newRound(r.map + 1) : null;
+  if (r.phase !== "portal") return null;
+  const friends = r.spared ? [...r.friends, r.map] : r.friends;
+  return { ...newRound(r.map + 1), friends };
 }

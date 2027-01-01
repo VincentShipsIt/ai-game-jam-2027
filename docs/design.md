@@ -166,6 +166,16 @@ Direction given on January 1, 2027. Built for one person and for people online, 
 
 The goal on the first map is 400 timber, 400 stone and 500 bronze, and grows by a quarter on each map. The best hunt pays 360 bronze, so the rest has to come out of the body: about two runs after taking the heart, or five after sparing it. The rules are in `src/sim/round.ts`.
 
+### The giants you spared
+
+Built on January 1, 2027. The hunt for Hushbill is the last battle, and each giant you spared on the way answers your horn there once. They come one at a time, in the order you met them, and lie down again afterwards.
+
+- **Breakpalm** wades in beside Hushbill and lifts its hand, which draws the next stab. The hand comes down on the bill and holds it for ten seconds. Hushbill heaves to get free, and every heave tears the shutter you hold. Nothing stabs or sucks at you in that time, and its hand and arm can be hooked.
+- **Keelpicker** drags itself in from the sea, rolls across the shore and takes Hushbill off its legs. While it is down, the reed gives.
+- They help, and you still have to win. The computer player wins 7 to 20 percent sooner with both, and takes about half the damage.
+- A heart you took pays 150 bronze at once. A heart you left in place pays back here.
+- `?map=2&friends=0,1` brings them for a look. The rules are in `src/sim/friend.ts`.
+
 Nothing comes back to life. The same steps work alone and online, and the entry must work offline, so the version for one person comes first: one full round with the first giant, then maps two and three.
 
 ## The town

@@ -1,5 +1,6 @@
 import type { Colossus } from "./sim/colossus";
 import type { Fighter } from "./sim/fighter";
+import type { Friend } from "./sim/friend";
 import type { Hushbill } from "./sim/hushbill";
 import type { Keelpicker } from "./sim/keelpicker";
 
@@ -76,4 +77,27 @@ export function breathGuide(g: Hushbill, me: Fighter) {
       : "It whistles. Hook a shutter on its side";
   else if (breath === "out") hint = "Stay beside it until it whistles";
   return { goal, hint };
+}
+
+/** The giant of each map. */
+export const NAMES = ["Breakpalm", "Keelpicker", "Hushbill"];
+
+/** What the screen says while a giant you spared is there. Null when it has nothing to add. */
+export function friendGuide(friends: readonly Friend[], g: Hushbill, me: Fighter) {
+  const friend = friends.find((f) => f.state === "coming" || f.state === "helping");
+  if (!friend || g.reed.broken || me.state === "down" || g.mood === "shake") return null;
+  const name = NAMES[friend.map];
+  if (g.isPinned)
+    return {
+      goal: `${name} holds its bill down!`,
+      hint:
+        me.state === "tether" ? "Keep holding while it heaves" : "Hook a shutter while it heaves",
+    };
+  if (g.mood === "rest" && friend.map === 1)
+    return { goal: `${name} took its legs away!`, hint: "It is down. Hook the reed or a shutter" };
+  if (friend.state !== "coming" || g.low) return null;
+  return {
+    goal: `${name} heard you. You spared it, and it comes`,
+    hint: breathGuide(g, me).hint,
+  };
 }

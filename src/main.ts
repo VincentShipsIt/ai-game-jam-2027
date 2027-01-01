@@ -1,5 +1,5 @@
 import { Vector3 } from "three";
-import { breathGuide, hearing, keelGuide } from "./guide";
+import { breathGuide, friendGuide, hearing, keelGuide, NAMES } from "./guide";
 import { Controls } from "./input";
 import { Sound } from "./render/audio";
 import { bestLook, watchLook } from "./render/camera";
@@ -35,6 +35,14 @@ const town = openTown();
 const LAST_MAP = 2;
 const mapOf = () => Math.min(town.read().round.map, LAST_MAP);
 const world = new World(seed, query.has("map") ? Number(query.get("map")) || 0 : mapOf());
+/** The giants you spared come to help in the last hunt. `?friends=0,1` brings them for a look. */
+world.invite(
+  query.has("friends")
+    ? (query.get("friends") ?? "").split(",").filter(Boolean).map(Number)
+    : watching
+      ? []
+      : town.read().round.friends,
+);
 const outside = world.join()!;
 /** The hunter you control now. Going inside gives you a fresh one. */
 let me: Fighter = outside;
@@ -211,6 +219,11 @@ function react() {
         break;
       case "call":
         sound.horn();
+        break;
+      case "friend":
+        if (e.part === "rests") break;
+        sound.roar();
+        if (e.part === "helps") sound.impact(view.kick(e.at, 60));
         break;
       case "heard":
         view.heard(e.at, e.loud);
@@ -673,11 +686,16 @@ function hud() {
       ? "They are pulling with you"
       : world.callWait > 0
         ? `Ready in ${Math.ceil(world.callWait)} s`
-        : "Call the company";
+        : world.nextFriend
+          ? `Call ${NAMES[world.nextFriend.map]}`
+          : "Call the company";
 
   const swing = swingHint();
   if (g instanceof Keelpicker || g instanceof Hushbill) {
-    const words = g instanceof Keelpicker ? keelGuide(g, me) : breathGuide(g, me);
+    const words =
+      g instanceof Keelpicker
+        ? keelGuide(g, me)
+        : (friendGuide(world.friends, g, me) ?? breathGuide(g, me));
     $("goal").textContent = words.goal;
     $("hint").textContent = swing || words.hint;
     return;

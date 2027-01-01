@@ -3,6 +3,7 @@ import { type Box, type Face, faceNormal, nearestFace, random, rayBox } from "./
 import { haste, link, ride, tame } from "./cable";
 import type { Colossus } from "./colossus";
 import { Fighter, type Input, idle } from "./fighter";
+import { type Friend, type FriendEvent, friendOf } from "./friend";
 import { PLAIN_RIG } from "./gear";
 import { Giant, type Plate } from "./giant";
 import { Hushbill } from "./hushbill";
@@ -35,6 +36,8 @@ export type WorldEvent =
   | { type: "roar" }
   | { type: "knees" }
   | { type: "call" }
+  /** A giant you spared on an earlier map. */
+  | ({ type: "friend" } & FriendEvent)
   /** A giant that hunts by sound turns toward this noise. */
   | { type: "heard"; at: Vector3; loud: number; fresh: boolean }
   | { type: "takeover"; who: number }
@@ -71,6 +74,8 @@ const right = new Vector3();
 export class World {
   readonly giant: Colossus;
   readonly fighters: Fighter[] = [];
+  /** The giants you spared. Each answers the horn once, and only in the last hunt. */
+  readonly friends: Friend[] = [];
   rings: Ring[] = [];
   events: WorldEvent[] = [];
   time = 0;
@@ -112,6 +117,32 @@ export class World {
   supply(perks: Perks) {
     this.reserves += perks.reserves - this.perks.reserves;
     this.perks = perks;
+  }
+
+  /** Brings the giants spared on these maps into the last hunt. */
+  invite(maps: number[]) {
+    if (!(this.giant instanceof Hushbill)) return;
+    for (const map of maps) {
+      const friend = friendOf(map);
+      if (friend && !this.friends.some((f) => f.map === map)) this.friends.push(friend);
+    }
+  }
+  /** The one that would come if you called now. They never come both at once. */
+  get nextFriend() {
+    if (this.friends.some((f) => f.state === "coming" || f.state === "helping")) return null;
+    return this.friends.find((f) => f.state === "away") ?? null;
+  }
+  private stepFriends(dt: number) {
+    if (!(this.giant instanceof Hushbill)) return;
+    for (const f of this.friends) {
+      f.step(this.giant, dt);
+      for (const e of f.events.splice(0)) this.events.push({ type: "friend", ...e });
+    }
+  }
+  /** Everything a hook bites into and nobody walks through. */
+  private *stones() {
+    yield* this.giant.parts;
+    for (const f of this.friends) yield* f.parts;
   }
 
   /** A person takes over a computer fighter. Returns null when every slot has a person. */
@@ -174,7 +205,7 @@ export class World {
           distance: t,
         };
     };
-    for (const p of this.giant.parts) test(p, null);
+    for (const p of this.stones()) test(p, null);
     for (const p of this.giant.plates) if (!p.broken) test(p.box, p);
     const hit = best as Aim | null;
     if (hit?.plate || assist <= 0) return hit;
@@ -229,7 +260,8 @@ export class World {
   }
 
   private firstPart(from: Vector3, dir: Vector3, range: number) {
-    return this.giant.parts.find((p) => rayBox(from, dir, p, range) >= 0);
+    for (const p of this.stones()) if (rayBox(from, dir, p, range) >= 0) return p;
+    return undefined;
   }
 
   /** The hunt is over. The body, dead or spared, stays on the map, and the hunt becomes a place to explore. */
@@ -290,6 +322,7 @@ export class World {
     this.callLeft = Math.max(0, this.callLeft - dt);
     this.callWait = Math.max(0, this.callWait - dt);
     this.giant.step(dt);
+    this.stepFriends(dt);
     this.hearGiant();
     this.stepRings(dt);
     for (const f of this.fighters) {
@@ -556,6 +589,9 @@ export class World {
       this.callLeft = T.call.time;
       this.callWait = T.call.cooldown - this.perks.cooldown;
       this.events.push({ type: "call" });
+      if (this.giant instanceof Hushbill && !this.giant.low)
+        // It comes from the other side, where you can see it.
+        this.nextFriend?.answer(f.pos.x > this.giant.body.x ? -1 : 1, this.giant);
       this.noise(f.pos, T.noise.call, f.id, true);
     }
     if (press.hook && f.state !== "tether") this.throwHook(f, input);
@@ -902,7 +938,7 @@ export class World {
   }
 
   touching(p: Vector3, pad: number, skip?: Box): Box | null {
-    for (const box of this.giant.parts) {
+    for (const box of this.stones()) {
       if (box === skip) continue;
       box.toLocal(p, c);
       if (

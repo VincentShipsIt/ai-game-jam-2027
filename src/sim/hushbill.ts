@@ -74,6 +74,10 @@ export class Hushbill extends Colossus {
   readonly aim = new Vector3();
   private readonly prey = new Vector3();
   private hasPrey = false;
+  /** Something that draws its next stab, whoever else is near. */
+  bait: Vector3 | null = null;
+  /** Seconds its bill is held down after the stab. */
+  private pinned = 0;
   private swallowing = false;
   readonly gullet = { at: new Vector3(), ...H.gullet };
 
@@ -205,6 +209,7 @@ export class Hushbill extends Colossus {
     this.mood = mood;
     this.clock = 0;
     this.landed = false;
+    this.pinned = 0;
     if (mood === "breathe") {
       this.breaths++;
       this.events.push({ type: "breath", part: "whistle" });
@@ -219,11 +224,27 @@ export class Hushbill extends Colossus {
   /** It remembers one of the people near it, and stabs at whoever that is when it falls silent. */
   override feel(fighters: Fighter[]) {
     if (this.mood !== "breathe") return;
+    if (this.bait) {
+      this.hasPrey = true;
+      this.prey.copy(this.bait);
+      return;
+    }
     const near = fighters.filter((f) => f.alive && f.pos.y < 6 && this.stabs(f.pos));
     const people = near.filter((f) => f.driver === "person");
     const pool = people.length && this.breaths % 4 ? people : near;
     this.hasPrey = pool.length > 0;
     if (this.hasPrey) this.prey.copy(pool[this.breaths % pool.length].pos);
+  }
+  /** Its bill is stuck under a hand. It heaves to get free, and that tears what you hold. */
+  pin(seconds: number) {
+    this.pinned = seconds;
+  }
+  get isPinned() {
+    return this.mood === "stab" && this.pinned > 0;
+  }
+  /** Something took its legs away. */
+  trip() {
+    if (!this.low && !this.lying) this.setMood("rest");
   }
   private stabs(p: Vector3) {
     return p.z > this.body.z - 16 && flat(p, this.body) < 112;
@@ -302,7 +323,12 @@ export class Hushbill extends Colossus {
         break;
       }
       case "stab": {
-        const back = smooth((t - H.fall - H.stuck) / 0.8);
+        const stuck = H.stuck + this.pinned;
+        const back = smooth((t - H.fall - stuck) / 0.8);
+        if (this.pinned > 0 && back <= 0) {
+          const heave = ((t - H.fall) % H.heave) / H.heave;
+          height += 2 * H.lift * smooth(heave / 0.45) * (1 - smooth((heave - 0.6) / 0.4));
+        }
         height += H.lift * H.gulps * (1 - smooth(t / 2.4));
         air = 1 - smooth(t / 2.4);
         quick = 8;
@@ -311,7 +337,7 @@ export class Hushbill extends Colossus {
           neck = 22;
         }
         if (t > H.fall && !this.landed) this.impact("stab", this.aim);
-        if (t > H.fall + H.stuck + 0.8) this.setMood("walk");
+        if (t > H.fall + stuck + 0.8) this.setMood("walk");
         break;
       }
       case "shake": {

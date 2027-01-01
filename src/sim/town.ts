@@ -313,6 +313,7 @@ export function readTown(text: string | null): Town | null {
   try {
     const t = JSON.parse(text ?? "null") as Town | null;
     if (t && t.round === undefined) t.round = newRound();
+    if (t?.round && t.round.friends === undefined) t.round.friends = [];
     if (t && t.gear === undefined) t.gear = newGear();
     const whole =
       t?.version === 1 &&
