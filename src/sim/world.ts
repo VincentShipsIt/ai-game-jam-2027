@@ -4,6 +4,7 @@ import type { Colossus } from "./colossus";
 import { Fighter, type Input, idle } from "./fighter";
 import { Giant, type Plate } from "./giant";
 import { Serpent } from "./serpent";
+import { NO_PERKS, type Perks } from "./town";
 import { T } from "./tuning";
 
 export interface Ring {
@@ -65,6 +66,7 @@ export class World {
   outcome: "fighting" | "won" | "lost" | "calm" = "fighting";
   callLeft = 0;
   callWait = 0;
+  private perks: Perks = NO_PERKS;
   private ringId = 0;
   private onBody = 0;
   private attacks = 0;
@@ -85,6 +87,12 @@ export class World {
       f.brain.nerve = this.rand();
       this.fighters.push(f);
     }
+  }
+
+  /** What the town gives. It may grow during the hunt, when a building is finished. */
+  supply(perks: Perks) {
+    this.reserves += perks.reserves - this.perks.reserves;
+    this.perks = perks;
   }
 
   /** A person takes over a computer fighter. Returns null when every slot has a person. */
@@ -431,7 +439,7 @@ export class World {
 
     if (press.call && this.callWait <= 0) {
       this.callLeft = T.call.time;
-      this.callWait = T.call.cooldown;
+      this.callWait = T.call.cooldown - this.perks.cooldown;
       this.events.push({ type: "call" });
     }
     if (press.hook && f.state !== "tether") this.throwHook(f, input);
@@ -534,8 +542,9 @@ export class World {
     }
   }
 
-  private tear(p: Plate, amount: number) {
+  private tear(p: Plate, pull: number) {
     if (p.broken) return;
+    const amount = pull * this.perks.tear;
     p.tear += p === this.giant.chest && !this.giant.gives ? amount * T.hook.chestStanding : amount;
     if (p.tear < p.toughness) return;
     p.tear = p.toughness;

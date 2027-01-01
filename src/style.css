@@ -186,6 +186,13 @@ h1 {
   font-size: 18px;
   line-height: 1.5;
 }
+#spoils {
+  margin: 0;
+  max-width: 44ch;
+  color: var(--gold);
+  font-size: 18px;
+  font-weight: 600;
+}
 dl {
   margin: 0;
   display: grid;
@@ -204,21 +211,40 @@ dd {
   margin: 0;
   color: #cdd5d6;
 }
-button {
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
   margin-top: 8px;
+}
+.button {
+  text-decoration: none;
+}
+button,
+.button {
   padding: 14px 26px;
   border: 0;
   border-radius: 4px;
   background: var(--gold);
   color: #17202a;
-  font: 700 18px / 1 inherit;
   font-family: inherit;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1;
   cursor: pointer;
 }
 button:hover {
   background: #ffd07a;
 }
-button:focus-visible {
+.button.quiet {
+  background: #0e1820aa;
+  color: var(--paper);
+}
+.button.quiet:hover {
+  background: #2b3d4c;
+}
+button:focus-visible,
+a:focus-visible {
   outline: 3px solid #fff;
   outline-offset: 3px;
 }

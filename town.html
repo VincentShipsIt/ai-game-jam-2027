@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Your town · Goliath Falls</title>
+    <link rel="stylesheet" href="./src/style.css" />
+    <link rel="stylesheet" href="./src/town/town.css" />
+  </head>
+  <body class="page">
+    <header id="bar">
+      <h1 id="title">Your town</h1>
+      <dl id="goods"></dl>
+      <a class="button" href="./index.html">Go to the hunt</a>
+    </header>
+    <main>
+      <section id="scene" aria-label="The town as it stands in the hunt">
+        <canvas id="view"></canvas>
+        <ol id="queue" aria-label="Being built"></ol>
+      </section>
+      <p id="status" role="status"></p>
+      <section id="buildings" aria-label="Buildings"></section>
+      <section id="shore" hidden>
+        <h2>Towns along the shore</h2>
+        <ol id="towns"></ol>
+      </section>
+      <section id="device" hidden>
+        <h2>Open your town on your phone</h2>
+        <p>Whoever has this link can build in your town, so keep it to yourself.</p>
+        <button id="copy" class="quiet" type="button">Copy the link</button>
+      </section>
+    </main>
+    <script type="module" src="./src/town/page.ts"></script>
+  </body>
+</html>
