@@ -85,7 +85,7 @@ test("the inside can be played to the end, and the heart can be spared", async (
   await page.evaluate(() => (window as unknown as { hunt: Hunt }).hunt.skip(900));
   await expect(page.locator("#title")).toHaveText("You let it live", { timeout: 40_000 });
   await page.getByRole("button", { name: "Walk out to the giant" }).click();
-  await expect(page.locator("#goal")).toHaveText("It lets you in. Find the way", {
+  await expect(page.locator("#where")).toHaveText("On the shore. Breakpalm sleeps", {
     timeout: 40_000,
   });
   expect((await state(page)).outcome).toBe("calm");
@@ -98,7 +98,9 @@ test("the dead body can be climbed, emptied and left with its goods", async ({ p
   await skip(900);
   const walkOut = page.getByRole("button", { name: "Walk out to the body" });
   await walkOut.click({ timeout: 40_000 });
-  await expect(page.locator("#goal")).toHaveText("Find the way into the body", { timeout: 40_000 });
+  await expect(page.locator("#where")).toHaveText("On the shore. Breakpalm is dead", {
+    timeout: 40_000,
+  });
   expect((await state(page)).outcome).toBe("calm");
   await picture(page, info, "body");
   const inBody = () =>
@@ -137,9 +139,10 @@ for (const [map, name, goal] of [
     expect((await state(page)).outcome).toBe("won");
     await expect(page.locator("#title")).toHaveText("The heart is yours", { timeout: 40_000 });
     await page.getByRole("button", { name: "Walk out to the body" }).click();
-    await expect(page.locator("#goal")).toHaveText("Find the way into the body", {
+    await expect(page.locator("#where")).toHaveText(/^On the shore\. .* is dead$/, {
       timeout: 40_000,
     });
+    await expect(page.locator(".mark:visible")).toContainText("Way in");
     await picture(page, info, `${name} body`);
   });
 

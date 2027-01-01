@@ -56,6 +56,8 @@ const RULES = {
   spare: 250,
 };
 export const MAX_LEVEL = RULES.maxLevel;
+/** What each choice at the heart brings home, besides the bronze of the plates. */
+export const HEART_PAYS = { take: RULES.take, spare: RULES.spare };
 export const QUEUE = RULES.queue;
 
 export const BUILDINGS: Record<BuildingId, Building> = {

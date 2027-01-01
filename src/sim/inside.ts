@@ -698,7 +698,8 @@ export class Inside {
     const at = h.box.toWorld(h.local, new Vector3());
     this.events.push({ type: "hook", who: f.id, at, plate: !!h.plate });
     if (["bud", "lamp", "fish"].includes(h.box.name)) {
-      f.state = input.hook ? "swing" : "zip";
+      // A bud always carries you across. Lamps and fish are there to hang from.
+      f.state = input.hook && h.box.name !== "bud" ? "swing" : "zip";
       h.length = f.pos.distanceTo(at);
       f.airTime = 0;
       return;

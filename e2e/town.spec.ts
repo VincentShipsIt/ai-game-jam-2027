@@ -183,7 +183,7 @@ test("a full goal opens the portal, and it leads to the next map", async ({ page
   await page.getByRole("button", { name: "Give what you have" }).click();
   await expect(page.locator("#way")).toHaveText("The portal is open.", slow);
   await page.getByRole("button", { name: "Go to the shore" }).click(slow);
-  await expect(page.locator("#goal")).toContainText("Find it behind the falls", slow);
+  await expect(page.locator("#goal")).toContainText("The portal to the next land is open", slow);
   await page.evaluate(() => (window as unknown as { hunt: Hunt }).hunt.skip(60));
   await page.getByRole("button", { name: "Step out" }).click(slow);
   await expect(page.getByRole("button", { name: "Start the hunt" })).toBeVisible(slow);
@@ -202,7 +202,7 @@ test("the last portal ends the game, and the town can begin again", async ({ pag
   });
   await page.reload();
   await page.getByRole("button", { name: "Go to the shore" }).click(slow);
-  await expect(page.locator("#goal")).toContainText("Find it beside the body", slow);
+  await expect(page.locator("#goal")).toContainText("The portal is open. Walk through it", slow);
   await page.evaluate(() => (window as unknown as { hunt: Hunt }).hunt.skip(90));
   await expect(page.locator("#title")).toHaveText("The three lands are free", slow);
   await expect(page.locator("#lead")).toContainText("You spared Breakpalm and Hushbill");

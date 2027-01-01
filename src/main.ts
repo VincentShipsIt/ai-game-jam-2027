@@ -1,4 +1,4 @@
-import { Vector3 } from "three";
+import { type Camera, Vector3 } from "three";
 import { breathGuide, farewell, friendGuide, hearing, keelGuide } from "./guide";
 import { Controls } from "./input";
 import { Sound } from "./render/audio";
@@ -24,6 +24,7 @@ import { T } from "./sim/tuning";
 import { eye, World } from "./sim/world";
 import { canGive, DONE, goodsText, needText, WAY } from "./town/goods";
 import { openTown } from "./town/store";
+import { choices, hollowStep, insideStep, type Mark, type Step, shoreStep } from "./way";
 
 const $ = <E extends HTMLElement>(id: string) => document.getElementById(id) as E;
 const query = new URLSearchParams(location.search);
@@ -87,8 +88,15 @@ let crept = 0;
 let swung = 0;
 let wasSwinging = false;
 let ended = false;
+/** Seconds left to watch the giant go down before you are inside it. */
+let falling = 0;
 /** The town is looked at once a second, so a building finished during the hunt appears in it. */
 let nextVisit = 0;
+let home = town.read();
+/** What the portal just said about your goods, and how long it stays on the screen. */
+let said = "";
+let saidFor = 0;
+let isGiving = false;
 let dyed = "";
 /** What the button in the menu does after something ended. */
 let onward = () => location.reload();
@@ -114,12 +122,14 @@ function visitTown(now: number) {
   if (now < nextVisit) return;
   nextVisit = now + 1000;
   const state = town.read();
+  home = state;
   view.town.sync(state);
   // A hunt played by the computer is the same for everyone.
   if (!watching) {
     world.supply(perks(state));
     outside.rig = me.rig = rig(state.gear);
     world.portalOpen = state.round.phase === "portal";
+    view.isWaiting = state.round.phase === "gather";
     if (!begun && state.round.phase !== "hunt") {
       $("lead").textContent = WAY[state.round.phase];
       $("play").textContent = "Go to the shore";
@@ -244,7 +254,10 @@ function react() {
         return;
       case "won":
         sound.rip();
-        enter();
+        sound.roar();
+        falling = T.fall;
+        announce(true);
+        world.giant.setMood("dead");
         break;
       case "lost":
         pay("lost");
@@ -265,10 +278,22 @@ function react() {
 
 /** Through the wound: the battle outside stops and the country inside begins. */
 function enter() {
+  announce(false);
   const standing = world.fighters.filter((f) => f.alive).length;
   goInto(new Inside(seed, 1, Math.max(1, standing + world.reserves), WAYS[world.map]));
   sound.inside();
+  const { take, spare } = choices(world.map);
+  $("take-text").textContent = take;
+  $("spare-text").textContent = spare;
   $("town").hidden = true;
+}
+/** While the giant goes down, its name is all there is on the screen. */
+function announce(isFalling: boolean) {
+  document.body.classList.toggle("falling", isFalling);
+  $("banner").hidden = !isFalling;
+  $("banner").querySelector("strong")!.textContent = `${LANDS[world.map]} is down`;
+  $("banner").querySelector("p")!.textContent =
+    "You go in through the wound. Find its heart, past the guards inside.";
 }
 /** Through the split on its back: a small dungeon in the body. */
 function descend() {
@@ -309,10 +334,10 @@ async function walkOn() {
   else
     end(
       "Another shore",
-      "The water closes behind you.",
+      `The water closes behind you. ${LANDS[round.map + 1]} walks toward your town.`,
       "Step out",
       next,
-      "Something walks here too, and it is bigger.",
+      "It is bigger than the last one.",
     );
   const error = await town.onward();
   if (!error) return;
@@ -423,7 +448,7 @@ function reactInside(hall: Inside, view: InsideView) {
           pay("take");
           end(
             "The heart is yours",
-            "The mountain lies down where it stood. Nobody lives inside it now.",
+            "The mountain lies down where it stood. Nobody lives inside it now. Next: the portal to the next land, beside its body.",
             "Walk out to the body",
             goOut,
           );
@@ -433,7 +458,7 @@ function reactInside(hall: Inside, view: InsideView) {
           pay("spare");
           end(
             "You let it live",
-            "You leave its country as you found it. The mountain lies down on the shore and sleeps.",
+            "You leave its country as you found it. The mountain lies down and sleeps. Next: the portal to the next land, beside it.",
             "Walk out to the giant",
             goOut,
           );
@@ -461,7 +486,7 @@ const list = (goods: Haul) =>
 function bring(title: string, lead: string) {
   const { carried } = hall as Hollow;
   for (const g of ["timber", "stone", "bronze"] as const) spoils[g] += carried[g];
-  if (!watching) void home(town.haul({ ...carried }));
+  if (!watching) void bringHome(town.haul({ ...carried }));
   end(
     title,
     `${lead} ${list(carried)}.`,
@@ -485,31 +510,11 @@ function hudHollow(hall: Hollow, view: InsideView) {
   const way = hall.under(me);
   $("leave").hidden = !way;
   scale("leave-bar", hall.mercy);
-  const guarded = hall.spirits.some((s) => s.alive && s.area === hall.area);
-  const left = hall.deposits.filter((d) => d.health > 0 && d.area === hall.area);
-  const last = hall.area === hall.starts.length - 1;
-  $("goal").textContent =
-    dry <= 0
-      ? "Get out or go up!"
-      : guarded || left.length > 0
-        ? `Level ${hall.area + 1} of ${hall.starts.length}: break loose what shines`
-        : last
-          ? "Nothing left up here. Leave through the light"
-          : "Go deeper, or leave with what you have";
-  $("hint").textContent =
-    me.state === "down"
-      ? "They are pulling you out"
-      : way
-        ? ""
-        : !guarded && left.length === 0
-          ? last
-            ? ""
-            : "Hook the bud to go up. The light is the way out"
-          : hall.area === 0 && hall.time < 9
-            ? "Strike the glowing goods, or hook the ones high up"
-            : hall.area === 0 && hall.time < 18
-              ? "If you fall in here, half of it is lost"
-              : "";
+  const step = hollowStep(hall, me, world.map);
+  if (me.state === "down") step.hint = "They are pulling you out";
+  else if (!step.hint && hall.area === 0 && hall.time < 14)
+    step.hint = "If you fall in here, half of it is lost";
+  show(step, view.camera);
 }
 
 /** On the shore, after the hunt. */
@@ -524,22 +529,22 @@ function hudCalm() {
   $("cable").hidden = true;
   scale("health", me.health / 100);
   $("company").textContent = `Carried out: ${list(spoils)}`;
-  $("goal").textContent = world.portalOpen
-    ? world.map === 0
-      ? "The portal is open. Find it behind the falls"
-      : "The portal is open. Find it beside the body"
-    : spared
-      ? "It lets you in. Find the way"
-      : "Find the way into the body";
-  $("hint").textContent = world.portalOpen
-    ? world.map === 0
-      ? "Water runs off both arms. Look for the light"
-      : "Walk around the body. Look for the light"
-    : visits > 0 && !watching && canGive(town.read().round, town.read().goods)
-      ? "Press Esc to give the portal what you brought"
-      : me.onGiant
-        ? "Climb to the light"
-        : "Hook the rock with right mouse to get up";
+  const step = shoreStep(world, me, spared, home.round, home.goods);
+  if (saidFor > 0) step.hint = said;
+  show(step, view.camera);
+}
+
+/** Close to the portal with goods it still needs: they go in. */
+async function fillPortal() {
+  const near = me.pos.distanceTo(world.portal(new Vector3())) < T.portal.reach + 3;
+  if (!near || isGiving || watching || !canGive(home.round, home.goods)) return;
+  isGiving = true;
+  const error = await town.give();
+  nextVisit = 0;
+  said = error || "The portal takes what you brought";
+  saidFor = 5;
+  sound.bloom();
+  isGiving = false;
 }
 
 function hudInside(hall: Inside, view: InsideView) {
@@ -554,37 +559,59 @@ function hudInside(hall: Inside, view: InsideView) {
   $("company").textContent = `Company: ${hall.company}`;
   const g = hall.guardian;
   const inReach = Math.hypot(me.pos.x - HEART.x, me.pos.z - HEART.z) < T.inside.heart.reach;
-  const bud = hall.buds.some((b) => b.open && b.area === hall.area);
   const met = hall.area === 2 && g.alive && g.mood !== "wait";
   $("foe").hidden = !met;
   if (met) scale("foe-health", g.health / g.full);
   $("mercy").hidden = !(hall.choosing && inReach);
   scale("mercy-bar", hall.mercy);
-  $("goal").textContent = hall.choosing
-    ? inReach
-      ? "Take the heart, or spare it"
-      : "It kneels. Go to the heart"
-    : hall.swayIn < T.inside.sway.warn
-      ? "It is trying to get up!"
-      : hall.area === 2
-        ? g.bare
-          ? "Its armour is gone. Strike!"
-          : "Tear off both shoulder plates of the guardian"
-        : bud
-          ? "The bud is open. Hook it"
-          : "Cross the country inside the giant";
-  $("hint").textContent =
+  const step = insideStep(hall, me, world.map);
+  const urgent =
     me.state === "down"
       ? "Another hunter follows you in"
       : hall.swayIn < T.inside.sway.warn && !hall.choosing
-        ? "Hold Shift to plant your lance"
-        : hall.area === 2 && !hall.choosing && !g.bare && me.state !== "tether"
-          ? "Aim at a shoulder plate and hold right mouse"
-          : hall.area === 0 && hall.time < 9
-            ? "Left mouse to strike. Hook a defender to pull it close"
-            : hall.area === 0 && hall.time < 18
-              ? "When a mask glows, dodge with Space"
-              : streetHint(hall) || lungHint(hall) || saltHint(hall);
+        ? "It is trying to get up! Hold Shift to stand firm"
+        : "";
+  const lesson =
+    hall.area === 0 && hall.time < 9
+      ? "Left mouse to strike. Hook a guard to pull it close"
+      : hall.area === 0 && hall.time < 18
+        ? "When a mask glows, dodge with Space"
+        : streetHint(hall) || lungHint(hall) || saltHint(hall);
+  step.hint = urgent || step.hint || lesson;
+  show(step, view.camera);
+}
+
+/** Puts a step on the screen: where you are, what to do, and a pointer to it. */
+function show(step: Step, camera: Camera) {
+  $("where").textContent = step.where;
+  $("goal").textContent = step.goal;
+  $("hint").textContent = step.hint;
+  point(step.marks, camera);
+}
+const marks = [...document.querySelectorAll<HTMLElement>(".mark")];
+function point(at: Mark[], camera: Camera) {
+  for (const [i, el] of marks.entries()) {
+    const mark = at[i];
+    el.hidden = !mark;
+    if (!mark) continue;
+    const far = Math.round(mark.at.distanceTo(me.pos));
+    const p = from.copy(mark.at).applyMatrix4(camera.matrixWorldInverse);
+    const isBehind = p.z > 0;
+    p.applyMatrix4(camera.projectionMatrix);
+    // Behind you everything is mirrored, and straight behind is neither left nor right.
+    let x = isBehind ? -p.x : p.x;
+    let y = isBehind ? Math.min(-p.y, -0.3) : p.y;
+    const over = Math.max(Math.abs(x) / 0.9, y / 0.6, -y / 0.45);
+    const isAway = isBehind || over > 1;
+    if (isAway) {
+      x /= over || 1;
+      y /= over || 1;
+    }
+    el.classList.toggle("away", isAway);
+    el.style.setProperty("--turn", `${Math.atan2(-y * innerHeight, x * innerWidth)}rad`);
+    el.style.transform = `translate(${((x + 1) / 2) * innerWidth}px, ${((1 - y) / 2) * innerHeight}px)`;
+    el.querySelector("b")!.textContent = `${mark.label} ${far} m`;
+  }
 }
 
 /** What the houses around you are about to do. */
@@ -654,9 +681,10 @@ function end(
 
 /** Sends what was earned to the town. What the computer plays earns nothing. */
 function pay(ending: Ending) {
-  if (!watching) void home(town.finish(world.giant.plates.filter((p) => p.broken).length, ending));
+  if (!watching)
+    void bringHome(town.finish(world.giant.plates.filter((p) => p.broken).length, ending));
 }
-async function home(sent: ReturnType<typeof town.finish>) {
+async function bringHome(sent: ReturnType<typeof town.finish>) {
   const { won, error } = await sent;
   const text = won && goodsText(won);
   $("spoils").textContent = error || `You bring home ${text || "nothing"}.`;
@@ -672,6 +700,8 @@ function lostSight(g: Colossus) {
 }
 function hud() {
   const g = world.giant;
+  $("where").textContent = "";
+  point(g.chest.broken ? [{ at: g.chest.box.pos, label: "The way in" }] : [], view.camera);
   const plate = me.hook?.plate;
   const pulling = me.state === "tether" && plate;
   $("cable").hidden = !pulling;
@@ -820,6 +850,12 @@ function calmBot(out: Input) {
 
 /** One step of whichever part of the hunt is being played. */
 function advance(computer: boolean) {
+  if (falling > 0) {
+    falling -= T.step;
+    world.step();
+    if (falling <= 0) enter();
+    return;
+  }
   if (hall && hallView) {
     const own = () => (hall instanceof Hollow ? hollowBot(hall, me) : insideBot(hall!, me));
     hall.send(me.id, computer ? own() : aimed(controls.read(T.step)));
@@ -831,6 +867,9 @@ function advance(computer: boolean) {
   world.send(me.id, computer ? own() : aimed(controls.read(T.step)));
   world.step();
   react();
+  if (world.outcome !== "calm" || hall) return;
+  saidFor -= T.step;
+  void fillPortal();
 }
 
 function frame(now: number) {
@@ -874,7 +913,7 @@ function frame(now: number) {
   } else if (!begun && world.outcome === "fighting") view.overview(time);
   else {
     view.draw(world, me, look, dt, time);
-    if (!$("hud").hidden) {
+    if (!$("hud").hidden && falling <= 0) {
       if (world.outcome === "calm") hudCalm();
       else hud();
     }
