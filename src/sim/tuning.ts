@@ -132,10 +132,10 @@ export const T = {
   hit: {
     step: { radius: 11, damage: 55, ring: 24, ringDamage: 12 },
     /** A hand that comes down while it walks. */
-    knuckle: { radius: 9, damage: 20, ring: 15, ringDamage: 5 },
+    knuckle: { radius: 12, damage: 20, ring: 19, ringDamage: 5 },
     stomp: { radius: 15, damage: 80, ring: 46, ringDamage: 28 },
-    slam: { radius: 14, damage: 70, ring: 42, ringDamage: 26 },
-    sweep: { radius: 11, damage: 45 },
+    slam: { radius: 16, damage: 70, ring: 42, ringDamage: 26 },
+    sweep: { radius: 13, damage: 45 },
     ringSpeed: 30,
   },
   call: { time: 8, cooldown: 24 },

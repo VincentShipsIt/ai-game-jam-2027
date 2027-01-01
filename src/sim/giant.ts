@@ -64,6 +64,12 @@ export type GiantEvent =
   | { type: "mend"; plate: Plate };
 
 const FRONT = new Vector3(0, 0, 1);
+/** A hand lies flat on the water when its middle is this high. */
+const PALM = 5;
+/** The middle of the hand lies this far in front of the wrist. */
+const FINGERS = 9;
+/** How far it leans onto its hands. */
+const LEAN = 0.24;
 const ELBOW_BEND = new Vector3(0, 0.2, -1).normalize();
 const v = new Vector3();
 const hip = new Vector3();
@@ -89,13 +95,13 @@ export class Giant extends Colossus {
     new Box(`rib${i}`, new Vector3(24, 3, 4)),
     new Box(`spur${i}`, new Vector3(38, 5, 6)),
   ]);
-  readonly head = new Box("head", new Vector3(7, 12, 7));
+  readonly head = new Box("head", new Vector3(10, 14, 10));
   readonly thigh = [0, 1].map((i) => new Box(`thigh${i}`, new Vector3(7.5, 15, 7.5)));
   readonly shin = [0, 1].map((i) => new Box(`shin${i}`, new Vector3(7, 14, 7)));
   readonly foot = [0, 1].map((i) => new Box(`foot${i}`, new Vector3(9, 4, 13)));
   readonly upper = [0, 1].map((i) => new Box(`upper${i}`, new Vector3(5.5, 21, 5.5)));
-  readonly fore = [0, 1].map((i) => new Box(`fore${i}`, new Vector3(5, 21, 5)));
-  readonly hand = [0, 1].map((i) => new Box(`hand${i}`, new Vector3(8, 3.5, 11)));
+  readonly fore = [0, 1].map((i) => new Box(`fore${i}`, new Vector3(7.5, 21, 7.5)));
+  readonly hand = [0, 1].map((i) => new Box(`hand${i}`, new Vector3(12, 5, 16.5)));
   readonly parts: Box[];
   readonly plates: Plate[];
 
@@ -109,9 +115,11 @@ export class Giant extends Colossus {
   private readonly reachFrom = new Vector3();
   private reachLanded = false;
   drop = 0;
-  pitch = 0.1;
+  pitch = LEAN;
   roll = 0;
   twist = 0;
+  /** It lifts its head when it is down, which bares the chest plate. */
+  lift = 0.1;
   /** Its head turns toward what it hears. */
   turn = 0;
 
@@ -185,7 +193,7 @@ export class Giant extends Colossus {
       ...this.haunches,
     ];
     for (const i of [0, 1] as const) {
-      this.toField(this.planted[i].set(i ? 37 : -37, 3.5, i ? 2 : 14));
+      this.toField(this.planted[i].set(i ? 37 : -37, PALM, i ? 2 : 14));
       this.hands[i].copy(this.planted[i]);
     }
     this.beginStep();
@@ -292,7 +300,7 @@ export class Giant extends Colossus {
     this.reachFrom.copy(this.hands[hand]);
     this.planted[hand].set(
       this.body.x + (hand ? 37 : -37),
-      3.5,
+      PALM,
       this.stepTo.z - stride / 2 + T.giant.handAhead,
     );
   }
@@ -304,7 +312,7 @@ export class Giant extends Colossus {
     const t = this.clock;
     const G = T.giant;
     let drop = 2;
-    let pitch = 0.1;
+    let pitch = LEAN;
     let roll = 0;
     let twist = 0;
     let quick = 3.2;
@@ -325,7 +333,11 @@ export class Giant extends Colossus {
         handSpeed = 22;
         if (over >= 1 && !this.reachLanded) {
           this.reachLanded = true;
-          this.events.push({ type: "impact", kind: "knuckle", at: g.clone().setY(0) });
+          this.events.push({
+            type: "impact",
+            kind: "knuckle",
+            at: this.hand[hand].pos.clone().setY(0),
+          });
         }
         f.y = Math.sin(Math.PI * Math.min(1, t / G.swing)) * G.lift;
         roll = (this.stepFoot ? 1 : -1) * 0.05 * Math.sin(Math.PI * Math.min(1, t / G.swing));
@@ -360,14 +372,14 @@ export class Giant extends Colossus {
         const back = smooth((t2 - 3.4) / 1.3);
         const held = down * (1 - back);
         drop = 2 + 19 * held;
-        pitch = 0.1 - 0.16 * up * (1 - down) + 0.36 * held;
+        pitch = LEAN - 0.16 * up * (1 - down) + (0.46 - LEAN) * held;
         twist = -s * 0.2 * held;
         quick = t2 > 0 ? 9 : 3.2;
         handSpeed = t2 > 0 && back <= 0 ? 15 : 4;
         const g = this.handGoal[this.attackSide];
         if (t2 < 0) g.lerp(this.toField(v.set(s * 40, 106, 34)), up);
-        else if (back < 1) g.lerp(v.copy(this.aim).setY(3.5), 1 - back);
-        if (t2 > 0.34 && !this.landed) this.impact("slam", this.hands[this.attackSide]);
+        else if (back < 1) g.lerp(v.set(this.aim.x, PALM, this.aim.z - FINGERS), 1 - back);
+        if (t2 > 0.34 && !this.landed) this.impact("slam", this.hand[this.attackSide].pos);
         // An arm without its shoulder plate cannot carry it back up.
         if (t2 > 1 && this.plates[4 + this.attackSide].broken) this.setMood("rest");
         else if (back >= 1) this.setMood("walk");
@@ -378,11 +390,14 @@ export class Giant extends Colossus {
         const swing = smooth((t - 1.5 * slow) / 1.25);
         const back = smooth((t - 1.5 * slow - 1.5) / 1.1);
         drop = 2 + 19 * ready * (1 - back);
-        pitch = 0.1 + 0.33 * ready * (1 - back);
+        pitch = LEAN + (0.43 - LEAN) * ready * (1 - back);
         twist = s * (0.5 - swing) * ready * (1 - back);
         const a = s * (1.25 - 2.5 * swing);
         const g = this.handGoal[this.attackSide];
-        g.lerp(this.toField(v.set(Math.sin(a) * 52, 4, 12 + Math.cos(a) * 50)), ready * (1 - back));
+        g.lerp(
+          this.toField(v.set(Math.sin(a) * 52, PALM + 0.5, 12 + Math.cos(a) * 50)),
+          ready * (1 - back),
+        );
         handSpeed = 10;
         quick = 5;
         if (back >= 1) this.setMood("walk");
@@ -391,7 +406,7 @@ export class Giant extends Colossus {
       case "shake": {
         const warn = t < G.shakeWarn;
         const power = warn ? 0 : Math.sin((Math.PI * (t - G.shakeWarn)) / G.shake);
-        pitch = warn ? -0.12 : 0.1 + Math.sin(t * 5.2) * 0.16 * power;
+        pitch = warn ? -0.12 : LEAN + Math.sin(t * 5.2) * 0.16 * power;
         roll = Math.sin(t * 3.7) * 0.16 * power;
         twist = Math.sin(t * 4.3) * 0.3 * power;
         quick = 9;
@@ -406,10 +421,10 @@ export class Giant extends Colossus {
         // It claws at the ground while it is down. That motion is what tears the chest plate.
         const heave = this.mood === "open" ? 0 : Math.sin(t * 1.9) * down;
         drop = 2 + 30 * down + heave * 2.5;
-        pitch = 0.1 + 0.2 * down + heave * 0.09;
+        pitch = LEAN + (0.3 - LEAN) * down + heave * 0.09;
         roll = heave * 0.05;
         for (const i of [0, 1] as const)
-          this.handGoal[i].lerp(this.toField(v.set(i ? 33 : -33, 3.5, 48)), down);
+          this.handGoal[i].lerp(this.toField(v.set(i ? 33 : -33, PALM, 48)), down);
         quick = 5;
         handSpeed = 7;
         if (t > 0.9 && !this.landed) this.impact("slam", this.hands[0]);
@@ -434,7 +449,7 @@ export class Giant extends Colossus {
         pitch = 0.03;
         handSpeed = 6;
         for (const i of [0, 1] as const) {
-          this.handGoal[i].copy(this.toField(v.set(i ? 46 : -46, 3.5, 62)));
+          this.handGoal[i].copy(this.toField(v.set(i ? 46 : -46, PALM, 62)));
           this.feet[i].lerp(this.toField(v.set(i ? 34 : -34, -3, -52)), 1 - Math.exp(-3 * dt));
         }
         break;
@@ -446,6 +461,7 @@ export class Giant extends Colossus {
     this.pitch += (pitch - this.pitch) * k;
     this.roll += (roll - this.roll) * k;
     this.twist += (twist - this.twist) * k;
+    this.lift += ((this.low || this.mood === "shake" ? 1.3 : 0.1) - this.lift) * k;
     const { at, loud } = this.heard;
     const side =
       loud > 0.02 && !this.lying ? Math.atan2(at.x - this.body.x, at.z - this.body.z) : 0;
@@ -470,8 +486,12 @@ export class Giant extends Colossus {
     place(this.torso, 0, 14, 6);
     place(this.ridge, 0, 31, -1, 0.06);
     place(this.back, 0, 7, -50, -0.61);
-    place(this.head, 0, 21, 31, 0.1);
-    this.head.quat.multiply(tiltQ.setFromAxisAngle(UP, this.turn));
+    // The head hangs from the end of the neck and swings up there.
+    place(this.head, 0, 28, 34);
+    this.head.quat
+      .multiply(tiltQ.setFromAxisAngle(UP, this.turn))
+      .multiply(tiltQ.setFromAxisAngle(X, -this.lift));
+    this.head.pos.add(v.set(0, -12, 5).applyQuaternion(this.head.quat));
     for (const i of [0, 1] as const) {
       const sx = i ? 1 : -1;
       // Each ledge shares the torso's motion, with a fixed local gradient.
@@ -515,7 +535,7 @@ export class Giant extends Colossus {
       this.upper[i].setBone(shoulder, knee, FRONT);
       this.fore[i].setBone(knee, wrist, FRONT);
       this.hand[i].pos.copy(wrist);
-      this.hand[i].pos.z += 5;
+      this.hand[i].pos.z += FINGERS;
       this.hand[i].quat.identity();
     }
     for (const p of this.plates) p.follow();
