@@ -19,8 +19,8 @@ export function arm(s: Sculpt, h: Vector3, fore: boolean, side: number) {
     [-8, fore ? 0.84 : 0.94],
     [-3, 0.92],
     [3, 0.99],
-    [9, 1],
-    [15, 0.95],
+    [9, 1.035],
+    [15, 1.05],
     [19, 0.99],
     [21, 0.94],
     [23, 0.77],
@@ -37,11 +37,11 @@ export function arm(s: Sculpt, h: Vector3, fore: boolean, side: number) {
         cosine = Math.cos(a);
       const flute = Math.sin(6 * a + v * 3) + 0.6 * Math.cos(9 * a - v * 4);
       const chip = i % 24 === 0 ? 0 : rand() - 0.5;
-      const r = width * (1 + 0.029 * flute + 0.048 * chip);
+      const r = width * (1 + 0.037 * flute + 0.079 * chip);
       const curve = Math.sin(Math.PI * v);
       return [
         [h.x * sine * r + side * 0.51 * curve, y + chip * width, h.z * cosine * r - 0.58 * curve],
-        cosine < -0.65 ? ash : ivory,
+        cosine < -0.65 || flute < -0.91 ? ash : ivory,
         0.88 + 0.1 * flute + 0.19 * chip - 0.24 * Math.abs(2 * v - 1) ** 6,
       ];
     },
@@ -78,9 +78,9 @@ export function palm(h: Vector3, material: Material, side: number) {
   // Length, spread and radius. Only the heel bevel and finger ends turn down.
   const sections = [
     [-h.z, 0.84, 0],
-    [-10.6, 0.93, 0.8],
-    [-9.7, 0.98, 1],
-    [-6, 0.99, 1],
+    [-10.6, 0.87, 0.8],
+    [-9.7, 0.91, 1],
+    [-6, 0.96, 1],
     [-3, 1, 1],
     [0, 1, 1],
     [2, 1, 1],
@@ -123,11 +123,13 @@ export function palm(h: Vector3, material: Material, side: number) {
       const round = Math.min(1, Math.max(0, (z - 1) / 7));
       const length = Math.abs(finger) * 0.46 + finger * side * 0.17;
       const angle = ((i - 3) * tau) / (profile.length - 1);
-      const px = y === 1 && z <= 6 ? x : x + (Math.sin(angle) - x) * round;
       const flat = y === 1 && z <= 6;
+      const outside = Math.abs(x + 2 * finger) > 2.8;
+      const bevel = outside ? Math.max(0, y) * 0.16 : 0;
+      const px = flat ? x : x + (Math.sin(angle) - x) * round;
       const py = flat ? 1 : y + (Math.cos(angle) - y) * round;
       return [
-        ((finger * 2 + px * d * (1 - 0.09 * tip)) * w * h.x) / 3,
+        ((finger * 2 + px * (1 - bevel) * d * (flat ? 1 : 1 - 0.09 * tip)) * w * h.x) / 3,
         h.y * (py * d - (1 - d) * 0.31),
         z - tip ** 3 * (length + 1.23 * Math.max(0, py) * d),
       ];
@@ -158,7 +160,7 @@ export function palm(h: Vector3, material: Material, side: number) {
       o.rotation.set(0.49, (3 - t) * 0.37, rand() * tau);
       o.updateMatrix();
       shells.setMatrixAt(count++, o.matrix);
-      const length = 0.32 + rand() * 1.39;
+      const length = 0.47 + rand() * 1.64;
       s.grid(1, 3, (u, v) => [
         [
           x + u * 0.17 * (1 - v) + v * (3 - t) * 0.12,
