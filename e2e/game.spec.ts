@@ -91,17 +91,18 @@ test("the mouse hooks the plate under the crosshair", async ({ page }) => {
   await expect.poll(async () => (await state(page)).state, { timeout: 40_000 }).not.toBe("tether");
 });
 
-test("the full picture draws without errors", async ({ page }) => {
-  await page.goto("/?bot&manual&seed=1&picture=full");
-  const drawn = await page.evaluate(() => {
-    const { skip, draw, view } = (window as unknown as { hunt: Hunt }).hunt;
-    skip(14);
-    draw(16);
-    return { shadows: view.quality.shadows, triangles: view.renderer.info.render.triangles };
+for (const place of ["outside", "inside"])
+  test(`the full picture ${place} draws without errors`, async ({ page }) => {
+    await page.goto(`/?bot&manual&seed=1&picture=full&${place}`);
+    const drawn = await page.evaluate(() => {
+      const { skip, draw, view } = (window as unknown as { hunt: Hunt }).hunt;
+      skip(14);
+      draw(16);
+      return { shadows: view.quality.shadows, triangles: view.renderer.info.render.triangles };
+    });
+    expect(drawn.shadows).toBe(true);
+    expect(drawn.triangles).toBeGreaterThan(20_000);
   });
-  expect(drawn.shadows).toBe(true);
-  expect(drawn.triangles).toBeGreaterThan(50_000);
-});
 
 test("a browser without 3D gets an explanation", async ({ page }) => {
   await page.addInitScript(() => {

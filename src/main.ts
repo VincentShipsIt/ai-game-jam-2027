@@ -137,7 +137,7 @@ function react() {
 function enter() {
   const standing = world.fighters.filter((f) => f.alive).length;
   hall = new Inside(seed, 1, Math.max(1, standing + world.reserves));
-  hallView = new InsideView(view.renderer, hall);
+  hallView = new InsideView(view.renderer, view.quality, hall);
   me = hall.fighters[0];
   controls.yaw = Math.PI;
   controls.pitch = -0.1;
