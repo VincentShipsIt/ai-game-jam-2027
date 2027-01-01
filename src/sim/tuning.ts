@@ -42,12 +42,34 @@ export const T = {
     steer: 30,
     /** How hard the reel pulls until it runs at full speed. */
     winch: 110,
-    /** Speed of the reel: with Space, with your hands off the keys, and while you steer. */
+    /** Full speed of the reel: in with Space, out with Shift. It starts slow, so a tap is a step. */
     reel: 40,
+    pay: 22,
+    step: 7,
+    hold: 0.9,
+    wind: 70,
+    /** The first moment of steering at low speed is a small move. Held on, it becomes a swing. */
+    nudge: 14,
+    stroll: 5,
+    press: 0.65,
+    build: 0.6,
+    /** Hands off the keys: after this long, or up to `glide` longer in full flight, you come to rest. */
+    wait: 0.08,
+    glide: 0.5,
+    rest: 14,
+    drag: 2,
+    /** Nearly at rest, you follow the hook this much tighter. */
+    snug: 8,
+    /** Further out than the second angle you sink to the first. Inside it you stay where you stopped. */
+    lean: [0.4, 0.75],
+    sink: 20,
+    /** You hang this far out from the stone, so you see what you pull and it does not hide you. */
+    clear: 7,
+    /** Extra brake when you steer against your own movement. */
+    counter: 30,
+    /** Inside, under a bud: the reel with your hands off the keys, and while you steer. */
     idle: 20,
     take: 4,
-    /** Into place in front of a plate. */
-    settle: 52,
     start: 28,
     /** A hook thrown from the ground lifts you off. */
     launch: 15,
@@ -82,10 +104,8 @@ export const T = {
     speed: 190,
     zip: 62,
     assist: 0.11,
-    hang: 9,
-    braceOut: 6,
-    braceDown: 5,
-    braceForce: 16,
+    /** As close as the reel takes you to a plate. */
+    near: 4,
     tearPerMetre: 2.5,
     tearHanging: 2.2,
     /** The chest plate only gives way when the giant kneels or tries to shake you off. */

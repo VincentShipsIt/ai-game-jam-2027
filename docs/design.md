@@ -111,11 +111,17 @@ Asked for on January 1, 2027: hooking onto a giant should feel fast and agile. I
 
 One button does everything, and what the hook bites decides what it is for.
 
-| You hook           | Hold                                                                                                                  | Tap            |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------- | -------------- |
-| Stone, earth, wood | You swing. Steer with the keys, Space reels in hard. Hands off the keys, and the cable pulls you up to it             | Straight to it |
-| A green plate      | You tear it. Hands off the keys, and you brace in front of it. Steer sideways, and you swing around it while it tears | Straight to it |
+| You hook           | Hold                                                                                                     | Tap            |
+| ------------------ | -------------------------------------------------------------------------------------------------------- | -------------- |
+| Stone, earth, wood | You hang and swing. Steer with the keys, Space takes you up, Shift lets you down                         | Straight to it |
+| A green plate      | You tear it, with the same cable. Sideways and up and down are yours, W eases the cable and S strains it | Straight to it |
 
+- **Hands off means still.** After the first play test on January 1, 2027: "the manageability when I hang is not that great". Let go of the keys and you come to rest in one to two seconds, also out of a full swing, and then your height stays. You hang a few metres out from the stone, and sink only when you are far out to the side. _Not chosen: keeping the old pull toward the hook with the hands off. It was the reason nobody could stay anywhere._
+- **A short press is a step, a long one a swing.** The first half second moves you about as fast as a walk. Held on, it becomes the free, fast swing, and steering against your movement brakes. Already fast, every key works at once.
+- **Only you change your height.** Steering never changes the length of the cable. The one exception is the open wound: it draws you in.
+- **You climb onto the stone only when you steer or reel into it.** With your hands off you hang against it.
+- On a touch screen, Leap and Hold on become Up and Down while you hang, above and below the Hook. The thumb on Hook slides onto them without letting go.
+- `tests/hang.test.ts` plays this with human hands: 0.25 to 0.3 seconds late, keys fully on or off, the aim a little off. The computer players never noticed, because they never have to stop anywhere.
 - **Holding always does what the crosshair shows.** Gold is a plate and tears, white is stone and swings. So tearing stays as it was, and a swing never starts by accident on a plate. _Not chosen: a second button for swinging. Two hooks to think about in full flight are one too many._
 - **The swing is real.** Gravity speeds you up, the cable never gets longer, and a shorter cable turns faster. Low over the water you skim instead of crashing.
 - **Let go and you keep your speed.** Hook again within 0.8 seconds and you get faster, the sooner the more. In fast flight the keys turn your path.

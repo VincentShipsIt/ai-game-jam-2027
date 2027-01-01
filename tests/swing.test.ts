@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { Vector3 } from "three";
 import { Box } from "../src/sim/boxes";
-import { link, ride } from "../src/sim/cable";
+import { hang, link, ride } from "../src/sim/cable";
 import { Fighter, type Input, idle } from "../src/sim/fighter";
 import { createSwingBot } from "../src/sim/swing-bot";
 import { T } from "../src/sim/tuning";
@@ -87,14 +87,36 @@ test("hooking again at once makes you faster than hooking late", () => {
 
 test("holding on stone swings, and letting go keeps the speed", () => {
   const { me, play } = inAir();
-  play(0.6, { hook: true, x: 1 });
+  play(0.4, { hook: true, x: 1 });
   expect(me.state).toBe("swing");
+  me.vel.set(0, 0, 25);
+  play(0.1, { hook: true, x: 1 });
   const speed = me.vel.length();
-  expect(speed).toBeGreaterThan(12);
+  expect(speed).toBeGreaterThan(17);
   play(DT, { hook: false });
   expect(me.state).toBe("air");
   expect(me.hook).toBeNull();
   expect(me.vel.length()).toBeGreaterThan(speed - 1);
+});
+
+test("whoever keeps the key down gets a fast swing, whoever lets go comes to rest", () => {
+  const f = onCable(new Vector3(0, -35, 0));
+  const aside = new Vector3(1, 0, 0);
+  const swing = (steer: Vector3, seconds: number) => {
+    let most = 0;
+    for (let i = 0; i < seconds * 60; i++) {
+      hang(f, still, still, still, steer, false, false, 0, DT);
+      most = Math.max(most, f.vel.length());
+    }
+    return most;
+  };
+  expect(swing(aside, 0.15)).toBeLessThan(6);
+  expect(swing(still, 1)).toBeLessThan(6);
+  expect(f.vel.length()).toBeLessThan(0.5);
+  expect(Math.abs(f.pos.x)).toBeLessThan(3);
+  expect(swing(aside, 1.8)).toBeGreaterThan(20);
+  swing(still, 3);
+  expect(f.vel.length()).toBeLessThan(0.5);
 });
 
 test("a tap pulls you straight there, and arriving fast turns into a run", () => {
@@ -142,7 +164,7 @@ test("hands off the keys, you brace in front of a plate; steered, you swing arou
   };
   const braced = hold({});
   expect(braced.me.hook?.plate).toBe(braced.plate);
-  expect(braced.me.pos.distanceTo(braced.plate.box.pos)).toBeLessThan(T.hook.hang + 14);
+  expect(braced.me.pos.distanceTo(braced.plate.box.pos)).toBeLessThan(28);
   expect(braced.plate.tear).toBeGreaterThan(0);
   const swung = hold({ x: 1 });
   expect(swung.plate.tear).toBeGreaterThan(0);

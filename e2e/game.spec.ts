@@ -11,7 +11,7 @@ interface Hunt {
   };
   hall: { outcome: string; carried?: { timber: number; stone: number; bronze: number } } | null;
   spoils: { timber: number; stone: number; bronze: number };
-  me: { pos: { x: number; z: number }; state: string };
+  me: { pos: { x: number; z: number }; state: string; reel: number };
   controls: { yaw: number; pitch: number };
   view: {
     quality: { shadows: boolean };
@@ -226,10 +226,26 @@ test("the game can be played with two thumbs", async ({ browser }) => {
     wait(5);
     thumb("pointerdown");
     const held = wait(20);
+    // The same thumb slides onto Up, and the reel turns.
+    wait(60);
+    const up = [...document.querySelectorAll("#touch button")].find((b) => b.textContent === "Up")!;
+    const at = up.getBoundingClientRect();
+    const pitch = controls.pitch;
+    window.dispatchEvent(
+      new PointerEvent("pointermove", {
+        pointerId: 2,
+        pointerType: "touch",
+        clientX: at.x + at.width / 2,
+        clientY: at.y + at.height / 2,
+      }),
+    );
+    wait(20);
+    const risen = me.state === "swing" && me.reel > 0;
+    const steady = Math.abs(controls.pitch - pitch) < 0.01;
     thumb("pointerup");
-    return [held, wait(2)];
+    return [held, risen, steady, wait(2)];
   });
-  expect(states).toEqual(["swing", "air"]);
+  expect(states).toEqual(["swing", true, true, "air"]);
   await phone.close();
 });
 

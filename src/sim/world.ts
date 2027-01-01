@@ -1,6 +1,6 @@
 import { Vector3 } from "three";
 import { type Box, type Face, faceNormal, nearestFace, random, rayBox } from "./boxes";
-import { haste, link, ride, tame } from "./cable";
+import { hang, haste, link, tame } from "./cable";
 import type { Colossus } from "./colossus";
 import { Fighter, type Input, idle } from "./fighter";
 import { type Friend, type FriendEvent, friendOf } from "./friend";
@@ -741,9 +741,12 @@ export class World {
     }
     const at = h.box.toWorld(h.local, a);
     h.box.velocityAt(h.local, dt, c);
-    const isSteering = Math.hypot(input.x, input.y) > 0.2;
     b.set(0, 0, 0).addScaledVector(fwd, input.y).addScaledVector(right, input.x);
-    ride(f, at, c, b, input.dodge ? S.reel : isSteering ? S.take : S.idle, dt);
+    // The open wound draws you in by itself. Anywhere else only your keys move you.
+    const isWay = this.outcome === "fighting" && this.giant.chest.broken && this.isWound(at);
+    faceNormal(nearestFace(h.local, h.box.half), h.box, n);
+    if (isWay) f.wound = S.hold;
+    hang(f, at, c, n, b, input.dodge || isWay, input.brace && !isWay, 0, dt);
     if (Math.hypot(f.vel.x, f.vel.z) > 2) f.facing = Math.atan2(f.vel.x, f.vel.z);
     // Skim over the water instead of crashing into it.
     if (f.pos.y < 0.4) {
@@ -755,7 +758,27 @@ export class World {
       return;
     }
     const box = f.airTime > T.fighter.clear ? this.touching(f.pos, 0.9) : null;
-    if (box) this.attach(f, box, box.toLocal(f.pos, c), nearestFace(c, box.half));
+    if (!box) return;
+    const face = nearestFace(box.toLocal(f.pos, c), box.half);
+    faceNormal(face, box, n);
+    b.set(0, 0, 0).addScaledVector(fwd, input.y).addScaledVector(right, input.x);
+    // Onto the stone when you steer or reel into it. Hands off, or just past it, you hang against it.
+    const means =
+      b.dot(n) < -0.5 ||
+      (b.lengthSq() > 0.04 && -f.vel.dot(n) > S.flow) ||
+      (input.dodge && b2.copy(at).sub(f.pos).normalize().dot(n) < -0.7);
+    if (means) this.attach(f, box, c, face);
+    else this.lean(f, box, 0.9);
+  }
+
+  /** Stone in the way of someone on the cable: stay outside it and lose the speed into it. */
+  private lean(f: Fighter, box: Box, pad: number) {
+    const face = nearestFace(box.toLocal(f.pos, b), box.half);
+    b.setComponent(face.axis, face.sign * (box.half.getComponent(face.axis) + pad));
+    box.toWorld(b, f.pos);
+    faceNormal(face, box, b);
+    const into = f.vel.dot(b);
+    if (into < 0) f.vel.addScaledVector(b, -into * 1.3);
   }
 
   /** At the hook itself: into the wound, or onto the stone it sits in. */
@@ -1165,45 +1188,11 @@ export class World {
     let pulled: number;
     if (h.hanging) {
       pulled = c.length() * H.tearHanging;
-      const S = T.swing;
       f.airTime += dt;
-      // Steer sideways and you swing around the plate. Hands off, and you brace in front of it.
-      const isFree =
-        Math.abs(input.x) > 0.3 ||
-        input.dodge ||
-        (f.airTime < 1.2 && b.copy(f.vel).sub(c).length() > S.flow);
-      if (isFree || h.length > H.hang + 0.5) {
-        const reel = input.dodge ? S.reel : Math.min(S.settle, 4 + (h.length - H.hang) * 6);
-        b.copy(right).multiplyScalar(input.x);
-        ride(f, at, c, b, isFree && !input.dodge ? 0 : reel, dt, !isFree);
-      } else {
-        h.length = Math.min(h.length, H.hang);
-        f.vel.y -= T.fighter.gravity * dt;
-        f.vel.addScaledVector(right, input.x * 14 * dt);
-        // Feet against the armour: stay in front of the plate instead of swinging under the body.
-        h.plate.outward(f.pos, b);
-        b2.copy(at).addScaledVector(b, H.braceOut).addScaledVector(UP, -H.braceDown).sub(f.pos);
-        f.vel.addScaledVector(b2, H.braceForce * dt);
-        f.pos.addScaledVector(f.vel, dt);
-        b.copy(f.pos).sub(at);
-        const len = b.length();
-        if (len > h.length) {
-          b.divideScalar(len);
-          f.pos.copy(at).addScaledVector(b, h.length);
-          const out = f.vel.dot(b);
-          if (out > 0) f.vel.addScaledVector(b, -out);
-        }
-        f.vel.multiplyScalar(1 - 1.8 * dt);
-      }
+      b.copy(right).multiplyScalar(input.x);
+      hang(f, at, c, h.plate.outward(f.pos, b2), b, input.dodge, input.brace, H.near, dt);
       const box = this.touching(f.pos, 0.6);
-      if (box) {
-        const face = nearestFace(box.toLocal(f.pos, b), box.half);
-        b.setComponent(face.axis, face.sign * (box.half.getComponent(face.axis) + 0.6));
-        box.toWorld(b, f.pos);
-        faceNormal(face, box, b);
-        const into = f.vel.dot(b);
-        if (into < 0) f.vel.addScaledVector(b, -into * 1.3);
-      }
+      if (box) this.lean(f, box, 0.6);
       if (f.pos.y < 0) {
         f.pos.y = 0;
         h.hanging = false;

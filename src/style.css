@@ -371,6 +371,14 @@ a:focus-visible {
   right: 136px;
   bottom: 242px;
 }
+.cabled #touch .dodge {
+  right: 35px;
+  bottom: 212px;
+}
+.cabled #touch .brace {
+  right: 35px;
+  bottom: 16px;
+}
 .touched #call {
   display: none;
 }
