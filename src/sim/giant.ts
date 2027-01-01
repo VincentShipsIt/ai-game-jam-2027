@@ -1,8 +1,10 @@
 import { Euler, Quaternion, Vector3 } from "three";
 import { Box, joint } from "./boxes";
+import { Colossus } from "./colossus";
+import type { Fighter } from "./fighter";
 import { T } from "./tuning";
 
-export type PlateKind = "leg" | "shoulder" | "chest" | "guardian";
+export type PlateKind = "leg" | "shoulder" | "chest" | "guardian" | "coil" | "collar";
 
 /** A piece of armour. `tear` runs from 0 to `toughness`, then it comes off. */
 export class Plate {
@@ -23,7 +25,8 @@ export class Plate {
   }
   /** Level direction from the plate into open air, where a fighter can hang and a camera can be. */
   outward(from: Vector3, out: Vector3) {
-    if (this.kind === "leg") out.copy(from).sub(this.box.pos);
+    if (this.kind === "leg" || this.kind === "coil" || this.kind === "collar")
+      out.copy(from).sub(this.box.pos);
     else if (this.kind === "chest") out.set(0, 0, 1).applyQuaternion(this.part.quat);
     else out.set(this.side ? 1 : -1, 0, 0).applyQuaternion(this.part.quat);
     return out.setY(0).normalize();
@@ -39,6 +42,8 @@ export type Mood =
   | "stomp"
   | "slam"
   | "sweep"
+  | "bite"
+  | "crash"
   | "shake"
   | "kneel"
   | "rest"
@@ -49,7 +54,7 @@ export type Mood =
   | "asleep";
 
 export type GiantEvent =
-  | { type: "impact"; kind: "step" | "stomp" | "slam"; at: Vector3 }
+  | { type: "impact"; kind: "step" | "stomp" | "slam" | "coil"; at: Vector3 }
   | { type: "roar" }
   | { type: "fall" };
 
@@ -61,13 +66,13 @@ const knee = new Vector3();
 const e = new Euler();
 const q = new Quaternion();
 
-const smooth = (t: number) => {
+export const smooth = (t: number) => {
   const c = Math.min(1, Math.max(0, t));
   return c * c * (3 - 2 * c);
 };
 
 /** A walking piece of coastline. It always heads for the town, toward +Z. */
-export class Giant {
+export class Giant extends Colossus {
   readonly torso = new Box("torso", new Vector3(12, 14, 17));
   readonly ridge = new Box("ridge", new Vector3(16, 8, 21));
   readonly flankAngle = 0.61;
@@ -94,26 +99,22 @@ export class Giant {
   );
   readonly hands = [new Vector3(), new Vector3()];
   private readonly handGoal = [new Vector3(), new Vector3()];
-  readonly body = new Vector3(0, T.giant.hip, T.field.giantStart);
   drop = 0;
   pitch = 0.1;
   roll = 0;
   twist = 0;
 
-  mood: Mood = "walk";
-  clock = 0;
   private stepFoot: 0 | 1 = 0;
   private readonly stepFrom = new Vector3();
   private readonly stepTo = new Vector3();
   private stepsLeft: number = T.giant.stepsBetweenAttacks;
-  private landed = false;
   attackSide: 0 | 1 = 0;
   readonly aim = new Vector3();
-  kneels = 0;
-  lightHits = 0;
-  events: GiantEvent[] = [];
+  readonly front = T.body.out;
 
   constructor() {
+    super();
+    this.body.y = T.giant.hip;
     // Leg plates wrap the whole leg, so they can be hooked from any side.
     const leg = (i: 0 | 1) => [
       new Plate(
@@ -175,24 +176,65 @@ export class Giant {
     this.beginStep();
     this.restHands(1);
     this.solve();
-    for (const p of this.parts) p.remember();
-    for (const p of this.plates) p.box.remember();
+    this.remember();
   }
 
   get chest() {
     return this.plates[6];
   }
+  get holds() {
+    return this.plates.slice(0, 4);
+  }
+  get solids() {
+    return [...this.foot, ...this.hand, ...this.shin];
+  }
+  get crippled() {
+    return this.legsBroken;
+  }
+  get gives() {
+    return this.low || this.mood === "shake";
+  }
+  /** Once both legs are wounded it has to rest now and then, so the chest stays reachable. */
+  tired(attacks: number) {
+    return this.legsBroken === 2 && attacks % 3 === 0;
+  }
+  reaches(p: Vector3) {
+    return flat(p, this.body) < 72;
+  }
+  answer(target: Vector3, rand: () => number) {
+    const near = Math.min(flat(target, this.feet[0]), flat(target, this.feet[1]));
+    if (near < 30) this.attack("stomp", target);
+    else if (target.z > this.body.z + 12 && flat(target, this.body) < 72) {
+      const mood = rand() < 0.55 ? "slam" : "sweep";
+      const x = Math.min(this.body.x + 50, Math.max(this.body.x - 50, target.x));
+      this.attack(mood, v.copy(target).setX(x));
+    }
+  }
+  jolts(part: Box, at: Vector3) {
+    return /shin|foot|thigh/.test(part.name) && flat(part.pos, at) <= 20;
+  }
+  get sweeper() {
+    return this.mood === "sweep" ? this.hand[this.attackSide] : null;
+  }
+  ramp(part: Box) {
+    return this.hand.includes(part);
+  }
+
+  /** Under an arm, where the falls meet the sea. */
+  gate(side: number, out: Vector3) {
+    return out.set(this.body.x + side * T.portal.side, 0, this.body.z + T.portal.front);
+  }
+
+  post(f: Fighter, angle: number, calm: boolean, out: Vector3) {
+    const r = (calm ? 75 : 27) + f.brain.nerve * 26;
+    // Afterwards they gather in front of the body, on the side of the town.
+    const z = calm ? 72 + Math.abs(Math.cos(angle)) * 40 : 16 + Math.cos(angle) * r * 0.8;
+    out.set(this.body.x + Math.sin(angle) * r, 0, this.body.z + z);
+  }
   get legsBroken() {
     return [0, 1].filter((i) =>
       this.plates.every((p) => p.kind !== "leg" || p.side !== i || p.broken),
     ).length;
-  }
-  get low() {
-    return this.mood === "kneel" || this.mood === "rest" || this.mood === "open";
-  }
-  /** Progress from its start to the town, 0 to 1. */
-  get progress() {
-    return (this.body.z - T.field.giantStart) / (T.field.town - T.field.giantStart);
   }
   get canAct() {
     return this.mood === "walk" && this.stepsLeft <= 0;
@@ -217,17 +259,6 @@ export class Giant {
     this.setMood(mood);
   }
 
-  /** It lies down where it stood. Without its heart it never moves again; spared, it breathes. */
-  lieDown(mood: "dead" | "asleep") {
-    this.setMood(mood);
-    for (let i = 0; i < 8 / T.step; i++) this.step(T.step);
-    this.events = [];
-  }
-
-  get lying() {
-    return this.mood === "dead" || this.mood === "asleep";
-  }
-
   private beginStep() {
     this.stepFoot = this.stepFoot ? 0 : 1;
     this.stepFrom.copy(this.feet[this.stepFoot]);
@@ -236,11 +267,6 @@ export class Giant {
     this.stepTo.set(this.stepFoot ? T.giant.stance : -T.giant.stance, 0, other.z + stride);
     this.clock = 0;
     this.landed = false;
-  }
-
-  private impact(kind: "step" | "stomp" | "slam", at: Vector3) {
-    this.landed = true;
-    this.events.push({ type: "impact", kind, at: at.clone().setY(0) });
   }
 
   private restHands(blend: number) {
@@ -252,15 +278,8 @@ export class Giant {
     }
   }
 
-  private toField(p: Vector3) {
-    p.x += this.body.x;
-    p.z += this.body.z;
-    return p;
-  }
-
   step(dt: number) {
-    for (const p of this.parts) p.remember();
-    for (const p of this.plates) p.box.remember();
+    this.remember();
     this.events = [];
     this.clock += dt;
     const t = this.clock;
@@ -469,6 +488,7 @@ export class Giant {
     for (const p of this.plates) p.follow();
   }
 }
+const flat = (p: Vector3, q: Vector3) => Math.hypot(p.x - q.x, p.z - q.z);
 const X = new Vector3(1, 0, 0);
 const Z = new Vector3(0, 0, 1);
 const tiltQ = new Quaternion();

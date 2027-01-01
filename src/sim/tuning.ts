@@ -72,11 +72,32 @@ export const T = {
     patienceOnBody: 4.5,
     blind: 6,
   },
-  plate: { leg: 150, shoulder: 130, chest: 260, guardian: 90 },
+  /** The second giant. It crawls by lifting one coil of its body after the other. */
+  serpent: {
+    /** Length of ground it gains with each coil, and how high the coil rises for it. */
+    stride: 8,
+    lift: 24,
+    rise: 2.1,
+    hold: 0.5,
+    fall: 0.35,
+    settle: 0.9,
+    /** A broken coil only drags along. */
+    drag: 1.7,
+    liftsBetweenAttacks: 2,
+    /** How far its head reaches from the front of its body. */
+    reach: 66,
+    /** Seconds its head stays stuck after a bite, and how much longer for each broken coil. */
+    stuck: 1,
+    stuckMore: 1.3,
+    pullFree: 2.6,
+    fallen: 8,
+  },
+  plate: { leg: 150, shoulder: 130, chest: 260, guardian: 90, coil: 150, collar: 260 },
   hit: {
     step: { radius: 11, damage: 55, ring: 24, ringDamage: 12 },
     stomp: { radius: 15, damage: 80, ring: 46, ringDamage: 28 },
     slam: { radius: 14, damage: 70, ring: 42, ringDamage: 26 },
+    coil: { radius: 15, damage: 60, ring: 36, ringDamage: 16 },
     sweep: { radius: 11, damage: 45 },
     ringSpeed: 30,
   },

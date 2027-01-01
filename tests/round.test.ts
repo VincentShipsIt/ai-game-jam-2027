@@ -98,24 +98,25 @@ test("even the best hunt does not open a portal without a few runs through the b
   expect([0, 1, 2].map((map) => runs(map, "spare", 68))).toEqual([5, 7, 9]);
 });
 
-for (const spared of [false, true])
-  for (const seed of [1, 2])
-    test(`the portal can be walked to, ${spared ? "spared" : "dead"} giant, side ${seed}`, () => {
-      const world = new World(seed);
-      const me = world.join()!;
-      world.rest(spared);
-      const walk = () => {
-        for (let i = 0; i < 40 / T.step; i++) {
-          const input = idle();
-          input.look.copy(world.portal(new Vector3())).sub(me.pos).setY(0).normalize();
-          input.y = 1;
-          world.send(me.id, input);
-          world.step();
-          if (world.events.some((e) => e.type === "onward" && e.who === me.id)) return true;
-        }
-        return false;
-      };
-      expect(walk()).toBe(false);
-      world.portalOpen = true;
-      expect(walk()).toBe(true);
-    });
+for (const map of [0, 1])
+  for (const spared of [false, true])
+    for (const seed of [1, 2])
+      test(`the portal can be walked to, ${spared ? "spared" : "dead"} giant, side ${seed}, map ${map + 1}`, () => {
+        const world = new World(seed, map);
+        const me = world.join()!;
+        world.rest(spared);
+        const walk = () => {
+          for (let i = 0; i < 40 / T.step; i++) {
+            const input = idle();
+            input.look.copy(world.portal(new Vector3())).sub(me.pos).setY(0).normalize();
+            input.y = 1;
+            world.send(me.id, input);
+            world.step();
+            if (world.events.some((e) => e.type === "onward" && e.who === me.id)) return true;
+          }
+          return false;
+        };
+        expect(walk()).toBe(false);
+        world.portalOpen = true;
+        expect(walk()).toBe(true);
+      });
