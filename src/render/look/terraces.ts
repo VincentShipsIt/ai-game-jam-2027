@@ -1,10 +1,38 @@
-import type { Floor } from "../../sim/inside";
+import type { Floor, Inside } from "../../sim/inside";
 import { paint, Sculpt, tau } from "./sculpt";
+import { noise } from "./tide";
 import type { Garden } from "./undergrowth";
 
 /** Project the same broken brush strokes across the rock and down its flutes. */
 export function rock(s: Sculpt) {
-  const m = s.mesh(paint());
+  const finish = paint().clone();
+  // Broad wet stains cut across faces. The light pools on the upper edge of the moss.
+  finish.onBeforeCompile = (shader) => {
+    shader.vertexShader =
+      "varying vec3 stoneAt;\n" +
+      shader.vertexShader.replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\n stoneAt=position;",
+      );
+    shader.fragmentShader =
+      "varying vec3 stoneAt;\n" +
+      noise +
+      "\n" +
+      shader.fragmentShader.replace(
+        "#include <map_fragment>",
+        `
+      #include <map_fragment>
+      vec2 grain=stoneAt.xz+stoneAt.y*vec2(.26,.41);
+      float stain=n(grain*.48)+.62*n(grain*1.7)+.39*n(grain*5.);
+      float canopy=n(grain*.14);
+      diffuseColor.rgb*=.41+.38*stain+.46*canopy;
+      float moss=smoothstep(.86,1.14,stain)*smoothstep(.0,.017,diffuseColor.g-diffuseColor.b);
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.13,.185,.054)*stain,moss*.58);
+      diffuseColor.rgb+=vec3(.24,.16,.056)*smoothstep(1.19,1.62,stain)*moss;
+    `,
+      );
+  };
+  const m = s.mesh(finish);
   const { position: p, uv } = m.geometry.attributes;
   for (let i = 0; i < p.count; i++)
     uv.setXY(i, (p.getX(i) + p.getY(i) * 0.45) / 6, (p.getZ(i) + p.getY(i) * 0.79) / 6);
@@ -31,9 +59,13 @@ function stone(
     const dx = Math.sin(a) * r * scale,
       dz = Math.cos(a) * d * scale;
     return [
-      [x + dx + dz * tilt, y + h * [-1, -0.28, -0.057, 0, 0.048][j] + 0.016 * cuts[i % 9], z + dz],
+      [
+        x + dx + dz * tilt,
+        y + h * [-1, -0.28, -0.057, 0, 0.048][j] + (j === 4 ? 0 : 0.016 * cuts[i % 9]),
+        z + dz,
+      ],
       (moss
-        ? ["#241335", "#425035", "#657533", "#879344", "#344d31"]
+        ? ["#253335", "#425035", "#657533", "#879344", "#344d31"]
         : ["#29313a", "#48434b", "#a29181", "#ceba9b", "#958375"])[j],
       0.66 + 0.48 * rand(),
     ];
@@ -41,7 +73,7 @@ function stone(
 }
 
 /** Erode the wall below the lip. The walkable top still goes all the way to each corner. */
-export function island(f: Floor, rand: () => number, garden: Garden) {
+export function island(f: Floor, rand: () => number, garden: Garden, hall: Inside) {
   const s = new Sculpt();
   const n = f.round ? 168 : 8 * Math.ceil((f.hx + f.hz) / 2.3);
   const edge = Array.from({ length: n }, (_, i) => {
@@ -54,10 +86,20 @@ export function island(f: Floor, rand: () => number, garden: Garden) {
     const bulge = 0.47 + 0.24 * Math.cos(i * 0.52) + rand() * 0.45;
     return { x, z, rx, rz, bulge, moss: Math.sin(i * 0.47) + 0.56 * Math.cos(i * 0.84) > -0.43 };
   });
-  const base = f.hx < 12 ? f.top - 2.6 : -14;
+  const step = f.hx < 12;
+  const base = step ? f.top - 2.6 : -14;
   s.grid(n, 7, (_u, _v, i, j) => {
     const { x, z, rx, rz, bulge: b, moss } = edge[i % n];
-    const setback = [1.6 - b, 1 - b, b * 0.28, -0.21 * b, 0, b * 0.43, b * 1.52, 0][j];
+    const setback = [
+      step ? -b * 0.94 : 2.6 - b,
+      step ? -0.42 * b : 2.1 - b * 2,
+      step ? -0.19 * b : b * 0.28,
+      -0.21 * b,
+      0,
+      b * 0.43,
+      b * 1.52,
+      0,
+    ][j];
     const y = [
       base,
       f.top + (base - f.top) * 0.55,
@@ -80,10 +122,31 @@ export function island(f: Floor, rand: () => number, garden: Garden) {
         "#514d51",
         "#393842",
       ][j],
-      0.63 + rand() * 0.47,
+      0.49 + rand() * 0.61,
     ];
   });
   for (const [i, { x, z, rx, rz, bulge: b, moss }] of edge.entries()) {
+    // At a low step the apron of scree rests on the lower playable floor.
+    if (step) {
+      const bx = f.x + x + rx * 0.45,
+        bz = f.z + z + rz * 0.45;
+      const floor = hall.floorAt(bx, bz, Infinity);
+      if (Number.isFinite(floor) && floor < f.top) {
+        stone(
+          s,
+          rand,
+          bx,
+          floor + (f.top - floor) * (0.06 + 0.18 * b),
+          bz,
+          0.69 + b * 0.55,
+          0.71 + b * 0.53,
+          1.62,
+          moss,
+        );
+        if (moss && i % 2)
+          garden.fern(bx + rx * 0.74, floor + 0.052, bz + rz * 0.74, 0.82, rand() * tau);
+      }
+    }
     if (!moss && i % 3) continue;
     const px = f.x + x - rx * 0.48,
       pz = f.z + z - rz * 0.48;
@@ -91,9 +154,9 @@ export function island(f: Floor, rand: () => number, garden: Garden) {
       s,
       rand,
       px,
-      f.top + 0.026 + b * 0.21,
+      f.top + 0.013 + b ** 2 * 0.19,
       pz,
-      0.52 + b * 0.47,
+      0.49 + b * 0.55,
       0.45 + b * 0.61,
       0.5 + b * 0.39,
       moss,
@@ -156,7 +219,7 @@ export function island(f: Floor, rand: () => number, garden: Garden) {
     if (moss && i % 4 === 0)
       garden.fern(x + f.x, f.top + 0.06, z + f.z, 0.36 + rand() * 0.4, rand() * tau);
   }
-  if (f.z === -27) {
+  if (f.wet && !f.round) {
     for (const side of [-1, 1])
       for (let i = 0; i < 17; i++) {
         const x = side * ((side < 0 ? 2.45 : 4.7) + rand() * 5),
@@ -170,7 +233,8 @@ export function island(f: Floor, rand: () => number, garden: Garden) {
 
 /** Vary the shelf profile continuously along the gorge. Plant trees and waterfalls at its crests. */
 export function terraces(rand: () => number, garden: Garden, falls: Sculpt, hollow: boolean) {
-  const s = new Sculpt();
+  const s = new Sculpt(),
+    detail = new Sculpt();
   for (const side of [-1, 1])
     for (let layer = 0; layer < 3; layer++) {
       const phase = layer * 8 + side * 2;
@@ -224,10 +288,11 @@ export function terraces(rand: () => number, garden: Garden, falls: Sculpt, holl
         ];
       });
       for (const { x, y, z, cut } of wall) {
+        if (cut > 0.79) stone(detail, rand, x + side * 1.2, y + 0.46, z, 2.1, 2.3, 3.8, true);
         if (cut > 0.66) {
           for (let j = 0; j < 3; j++) {
             const dz = z + rand() - 0.5;
-            s.sweep(
+            detail.sweep(
               j ? "#55642f" : "#8c9138",
               [
                 [x, y + 0.32, dz, 0.37],
@@ -288,16 +353,17 @@ export function terraces(rand: () => number, garden: Garden, falls: Sculpt, holl
           [
             x,
             [-14, y - 7, y - 1 - rand() * 3, y - 0.29, y, y + 0.55, y + 0.89][j],
-            z + end * [3, 1, 0.4, 0, 0, 1.3, 13][j],
+            z + end * [3, 1 + rand() * 1.7, rand() * 1.5, 0, 0, 1.3, 13][j],
           ],
           ["#242633", "#2f3440", "#424554", "#384536", "#859344", "#566a32", "#284335"][j],
           0.48 + rand() * 0.51,
         ];
       });
       for (const { x, y, z } of ridge) {
+        if (rand() < 0.31) stone(detail, rand, x, y + 0.31, z + end * 1.8, 2.3, 2.43, 4.6, true);
         if (rand() < 0.062) garden.pine(x, y + 0.27, z + end * 2, 3 + rand() * 5, rand() * tau);
         if (rand() < 0.48)
-          s.sweep(
+          detail.sweep(
             "#455329",
             [
               [x, y + 0.16, z, 0.36],
@@ -308,5 +374,5 @@ export function terraces(rand: () => number, garden: Garden, falls: Sculpt, holl
           );
       }
     }
-  return rock(s);
+  return { banks: rock(s), fringe: rock(detail) };
 }

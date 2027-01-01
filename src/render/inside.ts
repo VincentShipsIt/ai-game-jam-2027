@@ -9,6 +9,7 @@ import {
   FogExp2,
   HemisphereLight,
   InstancedMesh,
+  type Material,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
@@ -20,6 +21,8 @@ import {
   Scene,
   type ShaderMaterial,
   SphereGeometry,
+  Sprite,
+  Texture,
   Vector3,
   type WebGLRenderer,
 } from "three";
@@ -34,6 +37,7 @@ import { HunterLook } from "./hunter";
 import { country, drowned, dusk } from "./look/country";
 import { flower, heart } from "./look/heart";
 import { deposit, shaft } from "./look/hollow";
+import { paint } from "./look/sculpt";
 import { SpiritLook } from "./look/spirits";
 import type { Quality } from "./quality";
 import { GOLD, glow, UP } from "./shapes";
@@ -158,14 +162,25 @@ export class InsideView {
     window.addEventListener("resize", this.resize);
   }
 
-  /** A hunt goes in and out more than once, so give the memory back. Materials are shared. */
+  /** The paint and its brush tile are also used on shore. Everything else belongs to this visit. */
   leave() {
     window.removeEventListener("resize", this.resize);
+    const owned = new Set<Material>();
     this.scene.traverse((m) => {
+      if (m instanceof Mesh || m instanceof Points || m instanceof Sprite) {
+        for (const mat of Array.isArray(m.material) ? m.material : [m.material])
+          if (mat !== paint()) owned.add(mat);
+      }
       if (m instanceof Mesh || m instanceof Points) m.geometry.dispose();
       if (m instanceof InstancedMesh) m.dispose();
     });
-    this.sun.shadow.map?.dispose();
+    for (const mat of owned) {
+      if ("map" in mat && mat.map instanceof Texture && mat.map !== paint().map) mat.map.dispose();
+      mat.dispose();
+    }
+    const mirror = this.water.uniforms.image.value as Texture;
+    mirror.renderTarget?.dispose();
+    this.sun.shadow.dispose();
   }
 
   private readonly resize = () => {

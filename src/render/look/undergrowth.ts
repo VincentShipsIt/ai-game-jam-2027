@@ -6,6 +6,7 @@ import {
   MeshStandardMaterial,
   Object3D,
   type Scene,
+  SRGBColorSpace,
   type Vector3,
 } from "three";
 import { random } from "../../sim/boxes";
@@ -65,7 +66,9 @@ function needles() {
       g.fill();
     }
   }
-  return new CanvasTexture(canvas);
+  const texture = new CanvasTexture(canvas);
+  texture.colorSpace = SRGBColorSpace;
+  return texture;
 }
 function pine(crown: Sculpt) {
   const s = new Sculpt(),
@@ -161,6 +164,14 @@ export function undergrowth(scene: Scene, time: { value: number }) {
         transformed.x+=wind*max(0.,position.y);
         transformed.y+=.012*sin(time*2.4+instanceMatrix[3].x)*position.y;`,
         );
+      // Keep the eye clear if the chase camera swings through an overhanging bough.
+      shader.fragmentShader = shader.fragmentShader.replace(
+        "#include <alphatest_fragment>",
+        `
+        #include <alphatest_fragment>
+        if(length(vViewPosition)<1.9)discard;
+      `,
+      );
     };
     const mesh = new InstancedMesh(s.geometry(), material, list.length);
     mesh.frustumCulled = false;

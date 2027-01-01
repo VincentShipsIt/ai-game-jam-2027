@@ -1,14 +1,17 @@
 import {
   AdditiveBlending,
   BackSide,
+  CanvasTexture,
   type Color,
   CylinderGeometry,
   DoubleSide,
   Mesh,
+  RepeatWrapping,
   type Scene,
   ShaderMaterial,
   SphereGeometry,
 } from "three";
+import { random } from "../../sim/boxes";
 import { type Point, Sculpt, tau } from "./sculpt";
 import { rock } from "./terraces";
 import { noise, reflect } from "./tide";
@@ -23,6 +26,57 @@ const surface = `
     gl_Position=projectionMatrix*viewMatrix*w;
   }`;
 
+/** A tile of capillaries. Main vessels are modelled separately and cast their own silhouettes. */
+function capillaries() {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 1024;
+  const g = canvas.getContext("2d")!;
+  g.fillStyle = "#fff";
+  g.fillRect(0, 0, 1024, 1024);
+  const rand = random(813);
+  function fork(x: number, y: number, angle: number, length: number, width: number) {
+    const dx = Math.cos(angle) * length,
+      dy = Math.sin(angle) * length;
+    const bend = (rand() - 0.5) * 0.49;
+    for (const sx of [-1024, 0, 1024])
+      for (const sy of [-1024, 0, 1024]) {
+        const ax = x + sx,
+          ay = y + sy;
+        g.beginPath();
+        g.moveTo(ax, ay);
+        g.bezierCurveTo(
+          ax + 0.34 * dx + dy * bend,
+          ay + 0.34 * dy - dx * bend,
+          ax + 0.76 * dx - dy * bend,
+          ay + 0.76 * dy + dx * bend,
+          ax + dx,
+          ay + dy,
+        );
+        g.lineCap = "round";
+        g.strokeStyle = "#50152830";
+        g.lineWidth = width * 3;
+        g.stroke();
+        g.strokeStyle = "#6a214899";
+        g.lineWidth = width;
+        g.stroke();
+      }
+    if (width < 1.6) return;
+    for (const side of [-1, 1])
+      fork(
+        x + dx,
+        y + dy,
+        angle + side * (0.14 + 0.68 * rand()),
+        length * (0.47 + rand() * 0.41),
+        width * 0.56,
+      );
+  }
+  for (let i = 0; i < 18; i++)
+    fork(1024 * rand(), 1024 * rand(), rand() * tau, 156 + rand() * 133, 8 + rand() * 13);
+  const map = new CanvasTexture(canvas);
+  map.wrapS = map.wrapT = RepeatWrapping;
+  return map;
+}
+
 export function vault(
   scene: Scene,
   air: Color,
@@ -33,10 +87,15 @@ export function vault(
 ) {
   const skin = new ShaderMaterial({
     side: BackSide,
-    uniforms: { time, fog: { value: air }, alive: { value: Number(living) } },
+    uniforms: {
+      time,
+      veins: { value: capillaries() },
+      fog: { value: air },
+      alive: { value: Number(living) },
+    },
     vertexShader: surface,
     fragmentShader: `
-    varying vec3 p; uniform vec3 fog; uniform float time,alive;
+    varying vec3 p;uniform sampler2D veins; uniform vec3 fog; uniform float time,alive;
     ${noise}
     void main(){
       vec2 u=vec2(p.x*.081+p.y*.053,(p.z+p.y*.35)*.093);
@@ -47,14 +106,19 @@ export function vault(
       float pulse=pow(.5+.5*sin(time*2.4+p.z*.035+u.x*.2),6.);
       float shine=smoothstep(.03,.46,blood)*.64+n(u*.68)*.59+grain+pulse*.15;
       vec3 c=mix(vec3(.14,.032,.064),vec3(1.,.38,.29),shine);
-      c*=.64+.36*smoothstep(.002,.047,fine);
+      c*=.58+.42*smoothstep(.006,.078,fine);
+      c*=.61+.39*smoothstep(.008,.125,blood);
+      vec2 uv=vec2(p.x+p.y*.46,p.z+p.y*.71)*.016+u*.026;
+      c*=texture2D(veins,uv).rgb;
       c+=vec3(.54,.18,.18)*smoothstep(.72,1.22,shine);
       c=mix(vec3(.054,.044,.082),c,smoothstep(3.,43.,p.y));
+      c=mix(c,c*vec3(.25,.37,.45),smoothstep(225.,273.,-p.z));
       c=mix(vec3(dot(c,vec3(.32)))*vec3(.52,.92,1.),c,alive);
       gl_FragColor=vec4(mix(c,fog,1.-exp(-pow(length(p-cameraPosition)*.0057,2.))),1.);
       #include <colorspace_fragment>
     }`,
   });
+  skin.addEventListener("dispose", () => skin.uniforms.veins.value.dispose());
   const roof = new Mesh(new CylinderGeometry(63, 63, 372, 48, 1, true).rotateX(Math.PI / 2), skin);
   roof.position.set(0, 0, -103);
   roof.scale.y = 0.74;
@@ -124,17 +188,17 @@ export function vault(
         const angle = (arm - 1) * 0.52 + rand() * 0.38;
         for (let j = 0; j <= 16; j++) {
           const t = j / 16,
-            x = (t * 54 + 2.6 * Math.sin(t * 12 + i)) * side;
-          const y = 40 * Math.sqrt(1 - (x / 63) ** 2) + Math.cos(t * 13 + i + arm) * 1.3;
-          const depth = z + angle * t * 32 + Math.sin(t * 11 + arm * 2) * 3;
-          branch.push([x, y, depth, (arm === 1 ? 2.96 : 1.35) * (1 - t ** 1.5)]);
+            x = (t * 54 + 3.8 * Math.sin(t * 12 + i) * t) * side;
+          const y = 42 * Math.sqrt(1 - (x / 63) ** 2) + Math.cos(t * 13 + i + arm) * 2.2;
+          const depth = z + angle * t * 32 + Math.sin(t * 11 + arm * 2) * 5 * t;
+          branch.push([x, y, depth, (arm === 1 ? 3.41 : 1.48) * (1 - t ** 1.5)]);
           if (j > 2 && j % 3 === 0)
             cords.sweep(
               "#984952",
               [
                 [x, y, depth, 0.52],
-                [x + side * 2, y + 2, depth + 5, 0.42],
-                [x + side * 10, y, depth + 8, 0],
+                [x + side * 2, y + 2, depth + 3, 0.42],
+                [x + side * 4, y + 5, depth + 5, 0],
               ],
               5,
             );

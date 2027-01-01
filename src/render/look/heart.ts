@@ -167,21 +167,39 @@ export function heart(scene: Scene) {
       5,
     );
   }
+  // Raised lobes twist away from the core and up into the roots.
+  const lobes = new Sculpt();
+  for (let i = 0; i < 8; i++) {
+    const a = (tau * i) / 8;
+    lobes.grid(8, 25, (u, v) => {
+      const w = u * 2 - 1;
+      const t = 0.32 + v * 0.68;
+      const angle = a + 0.42 * w * Math.sin(v * Math.PI) + 0.58 * Math.sin(v * 4 + i);
+      const pad = (1 - w * w) * Math.sin(v * Math.PI) * 1.23 - 0.13;
+      return [
+        surface(angle, t, pad),
+        Math.abs(w) > 0.92 ? "#723d46" : w < 0 ? "#ae6558" : "#cc8165",
+        0.54 + rand() * 0.45,
+      ];
+    });
+  }
   const flesh = new ShaderMaterial({
-    uniforms: { beat: { value: 0 }, cuts: { value: 0 } },
+    uniforms: { beat: { value: 0 }, cuts: { value: 0 }, heartAt: { value: HEART } },
     side: DoubleSide,
     vertexShader: `varying vec3 p,m;void main(){p=position;m=normalMatrix*normal;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-    fragmentShader: `varying vec3 p,m; uniform float beat,cuts;${noise}
+    fragmentShader: `varying vec3 p,m; uniform float beat,cuts;uniform vec3 heartAt;${noise}
      void main(){
        vec2 q=vec2(atan(p.x,p.z)*4.,p.y*.48);
        q.x-=q.y*.77+.5*sin(q.y*1.4);
        float grain=n(q*.7)*.54+n(q*2.)*.32+n(q*6.)*.14;
-       float core=exp(-p.x*p.x*.12-p.y*p.y*.042);
+       float farGlow=smoothstep(42.,170.,distance(cameraPosition,heartAt));
+       float core=exp(-p.x*p.x*.14-p.y*p.y*.061);
+       core+=farGlow*.54;
        float rim=pow(1.-clamp(abs(m.z),0.,1.),2.);
        float fold=abs(sin(q.x*1.55+grain*3.1));
-       vec3 c=mix(vec3(.045,.016,.034),vec3(.54,.188,.113),grain+.19*m.y+.25*rim);
+       vec3 c=mix(vec3(.045,.016,.034),vec3(.41,.148,.098),grain+.19*m.y+.25*rim);
        c*=.53+.47*fold;
-       c+=vec3(1.,.46,.092)*(core*(1.12+beat*.64)*(.46+grain+fold*.41)+.31*rim);
+       c+=vec3(1.,.385,.062)*(core*(1.14+beat*.39)*(.46+grain+fold*.41)+.31*rim);
        c+=vec3(1.,.36,.06)*smoothstep(.72,.99,grain);
        for(int i=0;i<3;i++){
          float g=float(i);
@@ -208,9 +226,9 @@ export function heart(scene: Scene) {
     [1, 0, 0],
   ]);
   const tear = drop.mesh(new MeshBasicMaterial({ vertexColors: true, fog: false }));
-  const glint = halo(glow(), 2.8, "#ffaf3d");
+  const glint = halo(glow(), 1.36, "#ffaf3d");
   tear.add(glint);
-  root.add(s.mesh(flesh), fibre, bloom, tear);
+  root.add(s.mesh(flesh), lobes.mesh(paint()), fibre, bloom, tear);
   reflect(root);
   fibre.layers.disable(1);
   scene.add(root);
@@ -223,7 +241,7 @@ export function heart(scene: Scene) {
     flesh.uniforms.cuts.value = cuts;
     root.scale.set(1 + 0.049 * beat, 1 + 0.027 * beat, 1 + 0.049 * beat);
     root.rotation.z = Math.sin(time * 0.7) * 0.03 - lean * 0.7;
-    bloom.material.opacity = (spared ? 0.72 : 0.29 + beat * 0.16) * (1 - cuts / 3);
+    bloom.material.opacity = (spared ? 0.72 : 0.123 + beat * 0.084) * (1 - cuts / 3);
     tear.visible = cuts < 3;
     fibre.material.color.setScalar((0.89 + beat * 0.71) * (1 - 0.18 * cuts));
     tear.position.set(-0.68, -7.7 - 7.5 * ((time * 0.51) % 1) ** 2, 0);

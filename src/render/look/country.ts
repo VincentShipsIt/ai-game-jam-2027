@@ -55,8 +55,8 @@ export function country(scene: Scene, hall: Inside, living: boolean, tideAt?: ()
     vec3 bed=vec3(.023,.037,.052)*(.56+n(q*.34));
     vec3 c=mix(bed,reflection,clamp(.19+.57*shine+slope*.27,.12,.87));
     vec2 light=normalize(heart.xz-eyeAt.xz+.001);
-    float path=exp(-abs(dir.x*light.y-dir.y*light.x+slope*.18)*19.)*max(0.,dot(dir,light));
-    float glow=path*(.055+smoothstep(.055,.36,slope)*1.27)*(.23+.77*shine);
+    float path=exp(-abs(dir.x*light.y-dir.y*light.x+slope*.15)*19.)*max(0.,dot(dir,light));
+    float glow=path*(.055+smoothstep(.055,.36,slope)*1.27)*(.34+.66*shine);
     float ring=distance(p.xz,heart.xz+vec2(-.68,0.));
     float wave=ring-9.*fract(time*.51+.018);
     glow+=exp(-ring*.46)*(.69+.26*cos(wave*6.)*exp(-abs(wave)));
@@ -80,7 +80,24 @@ export function country(scene: Scene, hall: Inside, living: boolean, tideAt?: ()
   );
   scene.add(deep);
   for (const f of hall.floors) {
-    scene.add(island(f, rand, garden));
+    // Overflow at the exposed lip of a high, dry terrace. Leave its centre clear for the zip.
+    if (!f.wet && f.hx > 12) {
+      for (const [x, width] of [
+        [-0.73, 0.19],
+        [-0.57, 0.053],
+        [0.46, 0.14],
+      ]) {
+        falls.grid(6, 9, (u, v) => [
+          [
+            (x + width * u) * f.hx,
+            f.top + 0.095 - (f.top + 11) * v,
+            f.z + f.hz - 0.34 + Math.sqrt(v) * 2.6,
+          ],
+          "#fff",
+        ]);
+      }
+    }
+    scene.add(island(f, rand, garden, hall));
     if (!f.wet) continue;
     const wet = new Mesh(
       (f.round ? new CircleGeometry(f.hx, 96) : new PlaneGeometry(f.hx * 2, f.hz * 2)).rotateX(
@@ -91,9 +108,10 @@ export function country(scene: Scene, hall: Inside, living: boolean, tideAt?: ()
     wet.position.set(f.x, f.top + 0.014, f.z);
     scene.add(wet);
   }
-  const banks = terraces(rand, garden, falls, !!tideAt);
-  scene.add(banks);
+  const { banks, fringe } = terraces(rand, garden, falls, !!tideAt);
+  scene.add(banks, fringe);
   reflect(banks);
+  if (!tideAt) garden.pine(-9.78, -0.31, 6.63, 9.15, -0.06);
   const sway = garden.finish();
   const stream = falls.mesh(
     new ShaderMaterial({
@@ -119,7 +137,7 @@ export function country(scene: Scene, hall: Inside, living: boolean, tideAt?: ()
     deep,
     breathe(lean: number, detail: boolean, eye: Vector3) {
       sway(lean, detail, eye);
-      rays.visible = detail;
+      rays.visible = fringe.visible = detail;
     },
   };
 }
