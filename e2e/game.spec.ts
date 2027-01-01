@@ -26,7 +26,7 @@ test.beforeEach(({ page }) => {
 test.afterEach(() => expect(errors).toEqual([]));
 
 test("the game opens, starts and obeys the keyboard", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/?seed=1");
   await page.getByRole("button", { name: "Start the hunt" }).click();
   await expect(page.locator("#goal")).toHaveText("Break both plates on one leg");
   const before = await state(page);
@@ -84,7 +84,7 @@ test("a browser without 3D gets an explanation", async ({ page }) => {
   await page.addInitScript(() => {
     HTMLCanvasElement.prototype.getContext = () => null;
   });
-  await page.goto("/");
+  await page.goto("/?seed=1");
   await expect(page.locator("#title")).toHaveText("No 3D here");
   await expect(page.locator("#play")).toBeHidden();
   errors = [];

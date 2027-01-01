@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Your hunter</title>
+    <link rel="stylesheet" href="./src/style.css" />
+    <link rel="stylesheet" href="./src/hunter/hunter.css" />
+  </head>
+  <body>
+    <canvas id="view" aria-label="Your hunter. Drag to turn."></canvas>
+    <form id="menu">
+      <h1>Who walks out to meet it?</h1>
+      <p id="lead">You carry the last hook-lance of your town. The others follow your lantern.</p>
+      <label for="name">Name</label>
+      <input id="name" maxlength="16" autocomplete="off" spellcheck="false" required />
+      <fieldset>
+        <legend>Coat</legend>
+        <div id="dyes"></div>
+      </fieldset>
+      <p id="status" role="alert"></p>
+      <button id="go" type="submit">Join the company</button>
+    </form>
+    <script type="module" src="./src/hunter/page.ts"></script>
+  </body>
+</html>

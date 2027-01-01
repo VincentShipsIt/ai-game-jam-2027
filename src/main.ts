@@ -8,8 +8,11 @@ import { createBot } from "./sim/bot";
 import type { Fighter, Input } from "./sim/fighter";
 import { HEART, Inside } from "./sim/inside";
 import { createInsideBot } from "./sim/inside-bot";
+import { DYES, type Ending, perks } from "./sim/town";
 import { T } from "./sim/tuning";
 import { eye, World } from "./sim/world";
+import { goodsText } from "./town/goods";
+import { openTown } from "./town/store";
 
 const $ = <E extends HTMLElement>(id: string) => document.getElementById(id) as E;
 const query = new URLSearchParams(location.search);
@@ -17,6 +20,7 @@ const query = new URLSearchParams(location.search);
 const watching = query.has("bot");
 const seed = Number(query.get("seed")) || (Math.random() * 1e9) | 0;
 
+const town = openTown();
 const world = new World(seed);
 const outside = world.join()!;
 /** The hunter you control now. Going inside gives you a fresh one. */
@@ -30,6 +34,8 @@ const bot = createBot();
 const insideBot = createInsideBot(query.get("bot") === "spare" ? "spare" : "take");
 
 let started = watching;
+/** False only until the first hunt starts. The menu then shows the town instead of the battle. */
+let begun = watching;
 let time = 0;
 let last = performance.now();
 let behind = 0;
@@ -39,6 +45,9 @@ let flash = 0;
 let light = 0;
 let learned = 0;
 let ended = false;
+/** The town is looked at once a second, so a building finished during the hunt appears in it. */
+let nextVisit = 0;
+let dyed = "";
 const look = new Vector3(0, 0, -1);
 const from = new Vector3();
 const shown = new Vector3(0, 0, -1);
@@ -54,6 +63,20 @@ function openView() {
     $("play").hidden = true;
     throw error;
   }
+}
+
+/** Brings the town into the hunt: its buildings, what they give, and the coat of your hunter. */
+function visitTown(now: number) {
+  if (now < nextVisit) return;
+  nextVisit = now + 1000;
+  const state = town.read();
+  view.town.sync(state);
+  // A hunt played by the computer is the same for everyone.
+  if (!watching) world.supply(perks(state));
+  const dye = state.hunter && DYES[state.hunter.dye];
+  if (!dye || dye === dyed) return;
+  dyed = dye;
+  view.dye(dye);
 }
 
 const scale = (id: string, k: number) => {
@@ -127,6 +150,7 @@ function react() {
           e.why === "town"
             ? "Break the plates on one leg first. It cannot walk on its knees."
             : "Nobody is left to take your place. Dodge through the rings on the ground.",
+          "lost",
         );
         break;
     }
@@ -218,17 +242,19 @@ function reactInside(hall: Inside, view: InsideView) {
           end(
             "The heart is yours",
             "The mountain lies down where it stood. Nobody lives inside it now.",
+            "take",
           );
         } else {
           sound.bloom();
           end(
             "You let it live",
             "You leave its country as you found it. Behind you, the mountain turns back to the sea.",
+            "spare",
           );
         }
         break;
       case "lost":
-        end("The company is gone", "Nobody is left to follow you in.");
+        end("The company is gone", "Nobody is left to follow you in.", "lost");
         break;
     }
   }
@@ -290,20 +316,27 @@ function cable(torn: number, tearing: string, useless = "") {
   scale("strain", me.strain);
 }
 
-function end(title: string, lead: string) {
+function end(title: string, lead: string, ending: Ending) {
   ended = true;
+  const plates = world.giant.plates.filter((p) => p.broken).length;
+  if (!watching) void bringHome(plates, ending);
   setTimeout(() => {
     started = false;
     document.exitPointerLock?.();
     $("title").textContent = title;
     const total = world.time + (hall?.time ?? 0);
-    const torn = world.giant.plates.filter((p) => p.broken).length;
     $("lead").textContent =
-      `${lead} ${torn} of 7 plates torn off. The hunt took ${Math.floor(total / 60)} min ${Math.floor(total % 60)} s.`;
+      `${lead} ${plates} of 7 plates torn off. The hunt took ${Math.floor(total / 60)} min ${Math.floor(total % 60)} s.`;
     $("play").textContent = "Hunt again";
     $("menu").hidden = false;
     $("hud").hidden = true;
   }, 2600);
+}
+
+async function bringHome(plates: number, ending: Ending) {
+  const { won, error } = await town.finish(plates, ending);
+  $("spoils").textContent = won ? `You bring home ${goodsText(won) || "nothing"}.` : error;
+  $("spoils").hidden = false;
 }
 
 function hud() {
@@ -393,6 +426,7 @@ function frame(now: number) {
   if (!manual) requestAnimationFrame(frame);
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
+  visitTown(now);
   const live = started && (watching || controls.active || ended);
   if (live) {
     if (freeze > 0) freeze -= dt;
@@ -421,7 +455,8 @@ function frame(now: number) {
   if (hall && hallView) {
     hallView.draw(hall, me, look, dt, time);
     if (!$("hud").hidden) hudInside(hall, hallView);
-  } else {
+  } else if (!begun) view.overview(time);
+  else {
     view.draw(world, me, look, dt, time);
     if (!$("hud").hidden) hud();
   }
@@ -438,7 +473,8 @@ $("play").onclick = () => {
     return;
   }
   sound.start();
-  started = true;
+  if (!begun) void town.hunt();
+  started = begun = true;
   controls.lock();
   $("menu").hidden = true;
   $("hud").hidden = false;
@@ -450,6 +486,11 @@ document.addEventListener("pointerlockchange", () => {
   $("play").textContent = "Continue";
   $("menu").hidden = false;
 });
+// A first visit begins with your hunter. Links with a seed or a computer player skip that.
+if (!location.search)
+  void town.ready.then(() => {
+    if (!town.read().hunter && !started) location.replace("./hunter.html");
+  });
 if (watching) {
   $("menu").hidden = true;
   $("hud").hidden = false;

@@ -1,0 +1,271 @@
+/**
+ * The town behind the hunt. Time passes in it while nobody looks, so every function takes the
+ * current time in milliseconds. The browser and the server run this same file.
+ */
+export type Good = "timber" | "stone" | "bronze";
+export type Goods = Record<Good, number>;
+export const GOODS: Good[] = ["timber", "stone", "bronze"];
+
+export const DYES = {
+  storm: "#213552",
+  moss: "#39453a",
+  rust: "#5c3a30",
+  ash: "#4b4d50",
+} as const;
+export type Dye = keyof typeof DYES;
+
+export interface Hunter {
+  name: string;
+  dye: Dye;
+}
+
+export type BuildingId = "sawmill" | "quarry" | "store" | "longhouse" | "forge" | "bell";
+interface Building {
+  name: string;
+  about: string;
+  /** What one level gives, in the words the player reads. */
+  gives: (level: number) => string;
+  cost: Goods;
+  seconds: number;
+}
+
+/** What the town gives to the company in a hunt. */
+export interface Perks {
+  reserves: number;
+  tear: number;
+  cooldown: number;
+}
+export const NO_PERKS: Perks = { reserves: 0, tear: 1, cooldown: 0 };
+
+const RULES = {
+  maxLevel: 5,
+  queue: 3,
+  /** Each level costs and takes this much more than the one before. */
+  costGrowth: 1.7,
+  timeGrowth: 2,
+  /** What people bring home by hand, every second, before anything is built. */
+  byHand: 0.5,
+  perLevel: 0.6,
+  store: 400,
+  storePerLevel: 400,
+  reserves: 15,
+  tear: 0.08,
+  cooldown: 2,
+  plate: 30,
+  take: 150,
+  spare: 250,
+};
+export const MAX_LEVEL = RULES.maxLevel;
+export const QUEUE = RULES.queue;
+
+export const BUILDINGS: Record<BuildingId, Building> = {
+  sawmill: {
+    name: "Sawmill",
+    about: "Cuts the pines that fell when the giants stood up.",
+    gives: (l) => `${rate("timber", l).toFixed(1)} timber a second`,
+    cost: { timber: 40, stone: 30, bronze: 0 },
+    seconds: 15,
+  },
+  quarry: {
+    name: "Quarry",
+    about: "Breaks slate out of the shore at low tide.",
+    gives: (l) => `${rate("stone", l).toFixed(1)} stone a second`,
+    cost: { timber: 50, stone: 20, bronze: 0 },
+    seconds: 15,
+  },
+  store: {
+    name: "Storehouse",
+    about: "Keeps more, for the hours you are away.",
+    gives: (l) => `Holds ${room(l)} of each`,
+    cost: { timber: 90, stone: 90, bronze: 0 },
+    seconds: 25,
+  },
+  longhouse: {
+    name: "Longhouse",
+    about: "Beds for hunters who lost their own town.",
+    gives: (l) => `${l * RULES.reserves} more hunters in reserve`,
+    cost: { timber: 110, stone: 60, bronze: 30 },
+    seconds: 30,
+  },
+  forge: {
+    name: "Forge",
+    about: "Turns torn plates into better hooks.",
+    gives: (l) => `Plates tear ${Math.round(l * RULES.tear * 100)}% faster`,
+    cost: { timber: 60, stone: 120, bronze: 60 },
+    seconds: 30,
+  },
+  bell: {
+    name: "Bell tower",
+    about: "The company hears your call sooner.",
+    gives: (l) => `Call the company ${l * RULES.cooldown} s sooner`,
+    cost: { timber: 90, stone: 90, bronze: 45 },
+    seconds: 30,
+  },
+};
+export const BUILDING_IDS = Object.keys(BUILDINGS) as BuildingId[];
+
+export interface Job {
+  id: BuildingId;
+  starts: number;
+  ends: number;
+}
+export type Ending = "take" | "spare" | "lost";
+export interface Town {
+  version: 1;
+  hunter: Hunter | null;
+  goods: Goods;
+  levels: Record<BuildingId, number>;
+  queue: Job[];
+  /** Everything up to this moment is already counted. */
+  at: number;
+  hunts: number;
+  taken: number;
+  spared: number;
+}
+
+export function newTown(now: number): Town {
+  return {
+    version: 1,
+    hunter: null,
+    goods: { timber: 120, stone: 90, bronze: 0 },
+    levels: { sawmill: 0, quarry: 0, store: 0, longhouse: 0, forge: 0, bell: 0 },
+    queue: [],
+    at: now,
+    hunts: 0,
+    taken: 0,
+    spared: 0,
+  };
+}
+
+function rate(good: Good, level: number) {
+  return good === "bronze" ? 0 : RULES.byHand + level * RULES.perLevel;
+}
+const room = (level: number) => RULES.store + level * RULES.storePerLevel;
+
+/** Goods the town makes by itself, every second. */
+export const income = (t: Town): Goods => ({
+  timber: rate("timber", t.levels.sawmill),
+  stone: rate("stone", t.levels.quarry),
+  bronze: 0,
+});
+export const capacity = (t: Town) => room(t.levels.store);
+
+function gather(t: Town, until: number) {
+  const seconds = Math.max(0, until - t.at) / 1000;
+  const more = income(t);
+  const cap = capacity(t);
+  // A reward may go over the limit. The town then just stops adding.
+  for (const g of GOODS) {
+    if (t.goods[g] < cap) t.goods[g] = Math.min(cap, t.goods[g] + more[g] * seconds);
+  }
+  t.at = Math.max(t.at, until);
+}
+
+/** Lets time pass: goods come in and finished buildings stand from the second they are done. */
+export function settle(t: Town, now: number) {
+  while (t.queue.length && t.queue[0].ends <= now) {
+    const job = t.queue.shift()!;
+    gather(t, job.ends);
+    t.levels[job.id]++;
+  }
+  gather(t, now);
+  return t;
+}
+
+/** The level this building reaches once everything in the queue is done. */
+export const planned = (t: Town, id: BuildingId) =>
+  t.levels[id] + t.queue.filter((j) => j.id === id).length;
+
+export function price(id: BuildingId, level: number): Goods {
+  const k = RULES.costGrowth ** level;
+  const c = BUILDINGS[id].cost;
+  const round = (n: number) => Math.round((n * k) / 5) * 5;
+  return { timber: round(c.timber), stone: round(c.stone), bronze: round(c.bronze) };
+}
+export const buildSeconds = (id: BuildingId, level: number) =>
+  BUILDINGS[id].seconds * RULES.timeGrowth ** level;
+
+/** Why a building cannot be ordered now, or an empty string when it can. */
+export function refusal(t: Town, id: BuildingId): string {
+  const level = planned(t, id);
+  if (level >= RULES.maxLevel) return "Fully built";
+  if (t.queue.length >= RULES.queue) return "The builders are busy";
+  const cost = price(id, level);
+  const short = GOODS.filter((g) => t.goods[g] < cost[g]);
+  const last = short.pop();
+  return last ? `Needs more ${short.length ? `${short.join(", ")} and ${last}` : last}` : "";
+}
+
+export function build(t: Town, id: BuildingId, now: number): string {
+  settle(t, now);
+  const why = refusal(t, id);
+  if (why) return why;
+  const level = planned(t, id);
+  const cost = price(id, level);
+  for (const g of GOODS) t.goods[g] -= cost[g];
+  const starts = t.queue.at(-1)?.ends ?? now;
+  t.queue.push({ id, starts, ends: starts + buildSeconds(id, level) * 1000 });
+  return "";
+}
+
+/** Letters of any language, spaces, hyphens and apostrophes. Empty when nothing is left. */
+export const cleanName = (name: string) =>
+  name
+    .normalize("NFC")
+    .replace(/[^\p{L}\p{M} '-]/gu, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 16)
+    .trim();
+
+export function setHunter(t: Town, name: string, dye: string): string {
+  const clean = cleanName(name);
+  if (clean.length < 2) return "A name needs at least two letters";
+  if (!Object.hasOwn(DYES, dye)) return "Unknown coat";
+  t.hunter = { name: clean, dye: dye as Dye };
+  return "";
+}
+
+/** What a finished hunt brings home. Plates count even when the hunt is lost. */
+export function reward(plates: number, ending: Ending): Goods {
+  const bronze = Math.max(0, Math.min(7, Math.floor(plates))) * RULES.plate;
+  if (ending === "take") return { timber: 0, stone: 0, bronze: bronze + RULES.take };
+  if (ending === "spare") return { timber: RULES.spare, stone: RULES.spare, bronze };
+  return { timber: 0, stone: 0, bronze };
+}
+
+export function finishHunt(t: Town, plates: number, ending: Ending, now: number): Goods {
+  settle(t, now);
+  const won = reward(plates, ending);
+  for (const g of GOODS) t.goods[g] += won[g];
+  t.hunts++;
+  if (ending === "take") t.taken++;
+  if (ending === "spare") t.spared++;
+  return won;
+}
+
+export const perks = (t: Town): Perks => ({
+  reserves: t.levels.longhouse * RULES.reserves,
+  tear: 1 + t.levels.forge * RULES.tear,
+  cooldown: t.levels.bell * RULES.cooldown,
+});
+
+const count = (n: unknown) => typeof n === "number" && Number.isFinite(n) && n >= 0;
+
+/** Reads a saved town. Returns null for anything that is not one. */
+export function readTown(text: string | null): Town | null {
+  try {
+    const t = JSON.parse(text ?? "null") as Town | null;
+    const whole =
+      t?.version === 1 &&
+      [t.at, t.hunts, t.taken, t.spared].every(count) &&
+      GOODS.every((g) => count(t.goods[g])) &&
+      BUILDING_IDS.every((id) => Number.isInteger(t.levels[id]) && count(t.levels[id])) &&
+      Array.isArray(t.queue) &&
+      t.queue.every((j) => Object.hasOwn(BUILDINGS, j.id) && count(j.starts) && count(j.ends)) &&
+      (t.hunter === null || setHunter({ ...t }, t.hunter.name, t.hunter.dye) === "");
+    return whole ? t : null;
+  } catch {
+    return null;
+  }
+}

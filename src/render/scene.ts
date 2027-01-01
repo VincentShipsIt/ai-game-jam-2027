@@ -10,6 +10,7 @@ import {
   MeshBasicMaterial,
   MeshStandardMaterial,
   Object3D,
+  PerspectiveCamera,
   RingGeometry,
   Scene,
   type ShaderMaterial,
@@ -26,6 +27,7 @@ import { GiantLook } from "./giant";
 import { HunterLook } from "./hunter";
 import { glow, SKY, STONE, UP } from "./shapes";
 import { shore, sky, water } from "./shore";
+import { TownLook } from "./town";
 
 const v = new Vector3();
 const w = new Vector3();
@@ -46,6 +48,8 @@ export class View {
   private readonly spray = new Spray(glow());
   private readonly stones = new Debris(160, STONE, 30);
   private readonly sea: ShaderMaterial;
+  readonly town: TownLook;
+  private readonly menuCamera = new PerspectiveCamera(46, 1, 0.5, 2600);
 
   constructor(canvas: HTMLCanvasElement, world: World) {
     this.renderer = new WebGLRenderer({
@@ -75,6 +79,7 @@ export class View {
     s.add(sky());
     this.sea = water(s);
     shore(s);
+    this.town = new TownLook(s);
     this.giant = new GiantLook(s, world.giant, (at, size) => this.kick(at, size));
     this.hunters = new HunterLook(s, world);
     const rope = new MeshStandardMaterial({ color: "#10151a", roughness: 0.8 });
@@ -135,6 +140,9 @@ export class View {
   strike() {
     this.hunters.strike();
   }
+  dye(color: string) {
+    this.hunters.dye(color);
+  }
 
   /** Cable from a fighter's hands to a point. */
   private rope(i: number, from: Vector3, to: Vector3) {
@@ -147,8 +155,24 @@ export class View {
     this.cables.setMatrixAt(i, o.matrix);
   }
 
+  /** Before the hunt: your town, with the giant far behind it. */
+  overview(time: number) {
+    const lens = this.menuCamera;
+    lens.aspect = innerWidth / innerHeight;
+    lens.updateProjectionMatrix();
+    this.town.frame(lens, time, 0.3);
+    this.giant.draw(0, time);
+    this.town.draw(time);
+    this.sea.uniforms.time.value = time;
+    this.sea.uniforms.eyeAt.value.copy(lens.position);
+    this.sun.target.position.copy(TownLook.centre);
+    this.sun.position.copy(TownLook.centre).add(w.set(-150, 190, -90));
+    this.renderer.render(this.scene, lens);
+  }
+
   draw(world: World, me: Fighter, look: Vector3, dt: number, time: number) {
     this.giant.draw(dt, time);
+    this.town.draw(time);
     this.hunters.draw(world, me, look, this.camera.position, dt, time);
     let ropes = 0;
     for (const f of world.fighters)

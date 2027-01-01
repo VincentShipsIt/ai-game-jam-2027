@@ -15,6 +15,7 @@ import {
 import { faceNormal, joint } from "../sim/boxes";
 import type { Fighter } from "../sim/fighter";
 import type { World } from "../sim/world";
+import { dyeCloth } from "./look/dye";
 import { coat, extremity, head, hookLance, lantern, limb, tail } from "./look/outfit";
 import { paint, Sculpt } from "./look/sculpt";
 import { glow, UP } from "./shapes";
@@ -158,6 +159,11 @@ export class HunterLook {
     for (const { skirt } of this.sides) this.hero.add(skirt);
     this.hero.add(this.lance, this.torso);
     scene.add(this.coats, this.lanterns, this.hero);
+  }
+
+  /** Colours the cloth of the player's own coat. */
+  dye(color: string) {
+    dyeCloth(this.hero, color);
   }
 
   strike() {

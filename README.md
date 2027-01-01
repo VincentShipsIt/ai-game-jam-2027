@@ -17,5 +17,11 @@ bun run dev
 
 Move with W A S D and the mouse. Hold right mouse to hook, Space to dodge, Shift to hang on, left mouse to strike, Q to call the company. Controllers work too.
 
+Between hunts you build your town. To keep it on a server and open it on your phone as well:
+
+```sh
+bun run online
+```
+
 - [Design](docs/design.md)
 - [Credits and AI tools](CREDITS.md)

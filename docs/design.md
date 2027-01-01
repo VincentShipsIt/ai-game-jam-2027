@@ -36,6 +36,24 @@ Every fighter is the same kind of object with a slot for whoever controls it: a 
 - The game rules run without graphics (`src/sim`), so the same code can run on a server.
 - The entry always works alone and offline.
 
+## The town
+
+Asked for on January 1, 2027: an online part where you gather and build in a web page, and the buildings then stand in the game.
+
+- The loop: create your hunter, hunt, bring home what you tore off, build, and go into the next hunt stronger.
+- Timber and stone come in by themselves, also while you are away. Bronze only comes from hunts: 30 for each plate, and 150 more for a heart you take. Sparing it brings 250 timber and 250 stone instead.
+- Six buildings with five levels each. Sawmill, quarry and storehouse feed the town. The longhouse adds hunters to the reserve, the forge tears plates faster, and the bell tower lets you call the company sooner.
+- Buildings stand on the shore that the giant walks toward. One finished during a hunt appears in it and helps at once.
+- There is one hunter for now, with a name and four coat colours.
+- `src/sim/town.ts` holds the rules. The browser, the tests and the server run the same file.
+
+### Offline and online
+
+- The entry keeps the town in the browser and needs no server.
+- `bun run online` starts the same game with a small server (`server/town.ts`, one SQLite file). The town then opens on any device with its secret link, and other towns on the shore are listed.
+- The browser only sends wishes. Goods, building times and rewards are worked out on the server, and a hunt that ended faster than it can be played pays nothing. It does not prove that a person played it.
+- Not decided yet: where the server runs and what it costs.
+
 ## Order of work
 
 1. Outside fight with one giant, in plain shapes. Is it fun?
