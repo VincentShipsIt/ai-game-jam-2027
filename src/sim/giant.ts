@@ -4,7 +4,8 @@ import { Colossus } from "./colossus";
 import type { Fighter } from "./fighter";
 import { T } from "./tuning";
 
-export type PlateKind = "leg" | "shoulder" | "chest" | "guardian" | "coil" | "collar";
+export type PlateKind =
+  "leg" | "shoulder" | "chest" | "guardian" | "coil" | "collar" | "ring" | "hub";
 
 /** A piece of armour. `tear` runs from 0 to `toughness`, then it comes off. */
 export class Plate {
@@ -44,6 +45,8 @@ export type Mood =
   | "sweep"
   | "bite"
   | "crash"
+  | "brace"
+  | "roll"
   | "shake"
   | "kneel"
   | "rest"

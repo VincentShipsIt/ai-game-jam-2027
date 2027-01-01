@@ -3,6 +3,7 @@ import { type Box, type Face, faceNormal, nearestFace, random, rayBox } from "./
 import type { Colossus } from "./colossus";
 import { Fighter, type Input, idle } from "./fighter";
 import { Giant, type Plate } from "./giant";
+import { Keelpicker } from "./keelpicker";
 import { Serpent } from "./serpent";
 import { NO_PERKS, type Perks } from "./town";
 import { T } from "./tuning";
@@ -82,14 +83,14 @@ export class World {
   portalOpen = false;
   private readonly side: number;
 
-  /** `map` picks the giant: 0 walks on two legs, 1 crawls on three coils. */
+  /** `map` picks the giant: 0 walks on two legs, 1 crawls on three coils, 2 wears a wheel. */
   constructor(
     seed = 1,
     readonly map = 0,
     size: number = T.company.size,
   ) {
     this.side = seed % 2 ? 1 : -1;
-    this.giant = map === 1 ? new Serpent() : new Giant();
+    this.giant = map === 2 ? new Keelpicker() : map === 1 ? new Serpent() : new Giant();
     this.rand = random(seed);
     for (let i = 0; i < size; i++) {
       const f = new Fighter(i);
@@ -335,8 +336,8 @@ export class World {
     if (b.length() < 22 || hand.pos.y > 12) return;
     for (const f of this.fighters)
       if (f.alive && f.pos.y < 9 && !f.safe && !f.onGiant && f.sinceHurt > 0.8)
-        if (flat(f.pos, hand.pos) < T.hit.sweep.radius)
-          this.hurt(f, T.hit.sweep.damage, hand.pos, 26);
+        if (flat(f.pos, hand.pos) < this.giant.sweep.radius)
+          this.hurt(f, this.giant.sweep.damage, hand.pos, 26);
   }
 
   private decide(dt: number) {

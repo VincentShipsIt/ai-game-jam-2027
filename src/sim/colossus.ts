@@ -50,6 +50,10 @@ export abstract class Colossus {
   abstract jolts(part: Box, at: Vector3): boolean;
   /** A limb that sweeps over the ground right now. */
   abstract get sweeper(): Box | null;
+  /** How wide that limb hits, and how hard. */
+  get sweep(): { radius: number; damage: number } {
+    return T.hit.sweep;
+  }
   /** Can a person run up this part? */
   abstract ramp(part: Box): boolean;
   /** Where a fighter of the company waits for a chance. */
