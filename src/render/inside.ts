@@ -32,8 +32,8 @@ import { Debris } from "./effects";
 import { HunterLook } from "./hunter";
 import { country, dusk as DUSK } from "./look/country";
 import { flower, heart } from "./look/heart";
-
 import { SpiritLook } from "./look/spirits";
+import type { Quality } from "./quality";
 import { GOLD, glow, UP } from "./shapes";
 
 const v = new Vector3();
@@ -62,6 +62,7 @@ export class InsideView {
 
   constructor(
     private readonly renderer: WebGLRenderer,
+    private readonly quality: Quality,
     hall: Inside,
   ) {
     const s = this.scene;
@@ -235,6 +236,7 @@ export class InsideView {
     this.water.uniforms.eyeAt.value.copy(this.camera.position);
     this.sun.target.position.copy(me.pos);
     this.sun.position.copy(me.pos).add(w.set(-22, 62, -30));
+    this.sun.castShadow = this.quality.shadows;
     this.renderer.render(this.scene, this.camera);
   }
 }

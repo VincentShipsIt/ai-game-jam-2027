@@ -9,7 +9,12 @@ interface Hunt {
   hall: { outcome: string } | null;
   me: { pos: { x: number; z: number }; state: string };
   controls: { yaw: number; pitch: number };
+  view: {
+    quality: { shadows: boolean };
+    renderer: { info: { render: { triangles: number } } };
+  };
   skip(seconds: number): void;
+  draw(ms: number): void;
 }
 const state = (page: Page) =>
   page.evaluate(() => {
@@ -17,11 +22,17 @@ const state = (page: Page) =>
     return { outcome: world.outcome, time: world.time, x: me.pos.x, z: me.pos.z, state: me.state };
   });
 
+/** The browser says this when the computer has no sound device. The game plays on in silence. */
+const NO_SPEAKERS =
+  "The AudioContext encountered an error from the audio device or the WebAudio renderer.";
 let errors: string[] = [];
 test.beforeEach(({ page }) => {
   errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+  page.on(
+    "console",
+    (m) => m.type() === "error" && m.text() !== NO_SPEAKERS && errors.push(m.text()),
+  );
 });
 test.afterEach(() => expect(errors).toEqual([]));
 
@@ -79,6 +90,19 @@ test("the mouse hooks the plate under the crosshair", async ({ page }) => {
   await page.mouse.up({ button: "right" });
   await expect.poll(async () => (await state(page)).state, { timeout: 40_000 }).not.toBe("tether");
 });
+
+for (const place of ["outside", "inside"])
+  test(`the full picture ${place} draws without errors`, async ({ page }) => {
+    await page.goto(`/?bot&manual&seed=1&picture=full&${place}`);
+    const drawn = await page.evaluate(() => {
+      const { skip, draw, view } = (window as unknown as { hunt: Hunt }).hunt;
+      skip(14);
+      draw(16);
+      return { shadows: view.quality.shadows, triangles: view.renderer.info.render.triangles };
+    });
+    expect(drawn.shadows).toBe(true);
+    expect(drawn.triangles).toBeGreaterThan(20_000);
+  });
 
 test("a browser without 3D gets an explanation", async ({ page }) => {
   await page.addInitScript(() => {
