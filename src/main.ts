@@ -5,7 +5,9 @@ import { bestLook } from "./render/camera";
 import { InsideView } from "./render/inside";
 import { View } from "./render/scene";
 import { createBot } from "./sim/bot";
-import type { Fighter, Input } from "./sim/fighter";
+import { type Fighter, type Input, idle } from "./sim/fighter";
+import { type Haul, Hollow } from "./sim/hollow";
+import { createHollowBot } from "./sim/hollow-bot";
 import { HEART, Inside } from "./sim/inside";
 import { createInsideBot } from "./sim/inside-bot";
 import { T } from "./sim/tuning";
@@ -23,11 +25,15 @@ const outside = world.join()!;
 let me: Fighter = outside;
 let hall: Inside | null = null;
 let hallView: InsideView | null = null;
+/** What you carried out of the dead body so far. The shared goal of a map takes it from here. */
+const spoils: Haul = { timber: 0, stone: 0, bronze: 0 };
+let visits = 0;
 const view = openView();
 const controls = new Controls($("view"));
 const sound = new Sound();
 const bot = createBot();
 const insideBot = createInsideBot(query.get("bot") === "spare" ? "spare" : "take");
+const hollowBot = createHollowBot();
 
 let started = watching;
 let time = 0;
@@ -39,6 +45,8 @@ let flash = 0;
 let light = 0;
 let learned = 0;
 let ended = false;
+/** What the button in the menu does after something ended. */
+let onward = () => location.reload();
 const look = new Vector3(0, 0, -1);
 const from = new Vector3();
 const shown = new Vector3(0, 0, -1);
@@ -117,6 +125,9 @@ function react() {
       case "call":
         sound.horn();
         break;
+      case "enter":
+        if (e.who === me.id) descend();
+        return;
       case "won":
         sound.rip();
         enter();
@@ -136,16 +147,41 @@ function react() {
 /** Through the wound: the battle outside stops and the country inside begins. */
 function enter() {
   const standing = world.fighters.filter((f) => f.alive).length;
-  hall = new Inside(seed, 1, Math.max(1, standing + world.reserves));
-  hallView = new InsideView(view.renderer, view.quality, hall);
-  me = hall.fighters[0];
-  controls.yaw = Math.PI;
-  controls.pitch = -0.1;
-  shown.set(0, 0, -1);
-  light = 1;
+  goInto(new Inside(seed, 1, Math.max(1, standing + world.reserves)));
   sound.inside();
   $("town").hidden = true;
+}
+/** Through the split on its back: a small dungeon in the dead body. */
+function descend() {
+  goInto(new Hollow(seed + 977 * ++visits, 1, 1));
+  sound.inside(false);
+  $("town").hidden = false;
+}
+function goInto(place: Inside) {
+  hallView?.leave();
+  hall = place;
+  hallView = new InsideView(view.renderer, view.quality, place);
+  me = place.fighters[0];
+  face(-0.1);
   $("call").hidden = true;
+}
+/** Look toward the heart, which outside is toward the giant. */
+function face(pitch: number) {
+  controls.yaw = Math.PI;
+  controls.pitch = pitch;
+  shown.set(0, 0, -1);
+  light = 1;
+}
+/** Back on the shore, where the giant now lies dead. */
+function goOut() {
+  hallView?.leave();
+  hall = hallView = null;
+  me = outside;
+  if (world.outcome === "calm") world.stepOut(outside);
+  else world.rest();
+  face(0.16);
+  sound.outside();
+  for (const id of ["foe", "mercy", "leave", "town", "call"]) $(id).hidden = true;
 }
 
 function reactInside(hall: Inside, view: InsideView) {
@@ -170,6 +206,19 @@ function reactInside(hall: Inside, view: InsideView) {
         break;
       case "warn":
         sound.warn(e.spirit.kind === "guardian");
+        break;
+      case "loose":
+        view.burst(e.at, 30);
+        sound.bloom();
+        freeze = 0.05;
+        break;
+      case "flood":
+        sound.roar();
+        view.rumble(0.5);
+        break;
+      case "out":
+        light = 0.8;
+        bring("Back in the daylight", "You carried out");
         break;
       case "gone":
         view.burst(e.at, 26);
@@ -218,6 +267,8 @@ function reactInside(hall: Inside, view: InsideView) {
           end(
             "The heart is yours",
             "The mountain lies down where it stood. Nobody lives inside it now.",
+            "Walk out to the body",
+            goOut,
           );
         } else {
           sound.bloom();
@@ -228,10 +279,86 @@ function reactInside(hall: Inside, view: InsideView) {
         }
         break;
       case "lost":
+        if (hall instanceof Hollow) {
+          bring("The sea took half", "They pulled you out by the cable with");
+          break;
+        }
         end("The company is gone", "Nobody is left to follow you in.");
         break;
     }
   }
+}
+
+const list = (goods: Haul) =>
+  (["timber", "stone", "bronze"] as const)
+    .filter((g) => goods[g] > 0)
+    .map((g) => `${goods[g]} ${g}`)
+    .join(", ") || "nothing";
+
+/** The end of a small dungeon: its goods, and the way back to the body. */
+function bring(title: string, lead: string) {
+  const { carried } = hall as Hollow;
+  for (const g of ["timber", "stone", "bronze"] as const) spoils[g] += carried[g];
+  end(title, `${lead} ${list(carried)}.`, "Back to the body", goOut, `So far: ${list(spoils)}.`);
+}
+
+function hudHollow(hall: Hollow, view: InsideView) {
+  const aim = hall.aimAt(view.camera.position, controls.look(from), T.hook.range);
+  const gold = aim && /bud|deposit/.test(aim.box.name);
+  $("cross").className = aim ? (gold ? "plate" : "stone") : "";
+  $("cable").hidden = true;
+  scale("health", me.health / 100);
+  $("company").textContent = `Carrying: ${list(hall.carried)}`;
+  const dry = hall.dry;
+  $("town-text").textContent =
+    dry > 0 ? `The sea is here in ${Math.ceil(dry)} s` : "The sea is here!";
+  scale("distance", dry / 90);
+  const way = hall.under(me);
+  $("leave").hidden = !way;
+  scale("leave-bar", hall.mercy);
+  const guarded = hall.spirits.some((s) => s.alive && s.area === hall.area);
+  const left = hall.deposits.filter((d) => d.health > 0 && d.area === hall.area);
+  const last = hall.area === hall.starts.length - 1;
+  $("goal").textContent =
+    dry <= 0
+      ? "Get out or go up!"
+      : guarded || left.length > 0
+        ? `Level ${hall.area + 1} of ${hall.starts.length}: break loose what shines`
+        : last
+          ? "Nothing left up here. Leave through the light"
+          : "Go deeper, or leave with what you have";
+  $("hint").textContent =
+    me.state === "down"
+      ? "They are pulling you out"
+      : way
+        ? ""
+        : !guarded && left.length === 0
+          ? last
+            ? ""
+            : "Hook the bud to go up. The light is the way out"
+          : hall.area === 0 && hall.time < 9
+            ? "Strike the glowing goods, or hook the ones high up"
+            : hall.area === 0 && hall.time < 18
+              ? "If you fall in here, half of it is lost"
+              : "";
+}
+
+/** On the shore, after the hunt. */
+function hudCalm() {
+  const aim = world.aimAt(view.camera.position, controls.look(from), T.hook.range);
+  const way = world.mouth(new Vector3());
+  $("cross").className = aim
+    ? aim.point.distanceTo(way) < T.body.reach + 3
+      ? "plate"
+      : "stone"
+    : "";
+  $("cable").hidden = true;
+  scale("health", me.health / 100);
+  $("company").textContent = `Carried out: ${list(spoils)}`;
+  $("goal").textContent = "Find the way into the body";
+  $("hint").textContent = me.onGiant
+    ? "Climb to the light on its back"
+    : "Hook the rock with right mouse to get up";
 }
 
 function hudInside(hall: Inside, view: InsideView) {
@@ -290,8 +417,15 @@ function cable(torn: number, tearing: string, useless = "") {
   scale("strain", me.strain);
 }
 
-function end(title: string, lead: string) {
+function end(
+  title: string,
+  lead: string,
+  button = "Hunt again",
+  next = () => location.reload(),
+  note = "",
+) {
   ended = true;
+  onward = next;
   setTimeout(() => {
     started = false;
     document.exitPointerLock?.();
@@ -299,8 +433,8 @@ function end(title: string, lead: string) {
     const total = world.time + (hall?.time ?? 0);
     const torn = world.giant.plates.filter((p) => p.broken).length;
     $("lead").textContent =
-      `${lead} ${torn} of 7 plates torn off. The hunt took ${Math.floor(total / 60)} min ${Math.floor(total % 60)} s.`;
-    $("play").textContent = "Hunt again";
+      `${lead} ${note || `${torn} of 7 plates torn off. The hunt took ${Math.floor(total / 60)} min ${Math.floor(total % 60)} s.`}`;
+    $("play").textContent = button;
     $("menu").hidden = false;
     $("hud").hidden = true;
   }, 2600);
@@ -377,15 +511,27 @@ function watchInside(hall: Inside, out: Vector3) {
   if (near) out.setY(-0.14).normalize();
 }
 
+/** The computer walks around the body to a place where it can hook its way up. */
+function calmBot(out: Input) {
+  const way = world.mouth(from);
+  const at = eye(me, new Vector3());
+  out.look.copy(way).sub(at).normalize();
+  out.y = 1;
+  out.hook = me.state !== "zip" && Math.floor(world.time * 60) % 40 === 0;
+  return out;
+}
+
 /** One step of whichever part of the hunt is being played. */
 function advance(computer: boolean) {
   if (hall && hallView) {
-    hall.send(me.id, computer ? insideBot(hall, me) : aimed(controls.read(T.step)));
+    const own = () => (hall instanceof Hollow ? hollowBot(hall, me) : insideBot(hall!, me));
+    hall.send(me.id, computer ? own() : aimed(controls.read(T.step)));
     hall.step();
     reactInside(hall, hallView);
     return;
   }
-  world.send(me.id, computer ? bot(world, me) : aimed(controls.read(T.step)));
+  const own = () => (world.outcome === "calm" ? calmBot(idle()) : bot(world, me));
+  world.send(me.id, computer ? own() : aimed(controls.read(T.step)));
   world.step();
   react();
 }
@@ -410,6 +556,8 @@ function frame(now: number) {
     const goal = from;
     if (hall) watchInside(hall, goal);
     else if (bestLook(me, goal)) goal.normalize();
+    else if (world.outcome === "calm")
+      goal.copy(world.mouth(new Vector3())).sub(me.pos).normalize();
     else if (me.onGiant) goal.set(0.95, 0.12, -0.8);
     else goal.copy(world.giant.torso.pos).sub(me.pos).normalize();
     goal.y = Math.min(goal.y, 0.34);
@@ -422,10 +570,16 @@ function frame(now: number) {
   }
   if (hall && hallView) {
     hallView.draw(hall, me, look, dt, time);
-    if (!$("hud").hidden) hudInside(hall, hallView);
+    if (!$("hud").hidden) {
+      if (hall instanceof Hollow) hudHollow(hall, hallView);
+      else hudInside(hall, hallView);
+    }
   } else {
     view.draw(world, me, look, dt, time);
-    if (!$("hud").hidden) hud();
+    if (!$("hud").hidden) {
+      if (world.outcome === "calm") hudCalm();
+      else hud();
+    }
   }
   light = Math.max(0, light - dt * 0.55);
   $("light").style.opacity = String(light);
@@ -436,8 +590,8 @@ function frame(now: number) {
 
 $("play").onclick = () => {
   if (ended) {
-    location.reload();
-    return;
+    ended = false;
+    onward();
   }
   sound.start();
   started = true;
@@ -468,12 +622,17 @@ const skip = (seconds: number) => {
   for (let i = 0; i < seconds * 60 && !ended; i++) advance(true);
 };
 if (query.has("inside")) enter();
+// Straight to the shore after the hunt, or into the dead body.
+if (query.has("body") || query.has("hollow")) goOut();
+if (query.has("hollow")) descend();
 Object.assign(window, {
   hunt: {
     world,
     view,
     controls,
     hold,
+    onward: () => $("play").click(),
+    spoils,
     skip,
     draw: (ms: number) => frame(last + ms),
     get me() {

@@ -443,10 +443,9 @@ export function bell(material: Material, map: Texture) {
   lamp.position.set(0, -2, 7.7);
   lamp.scale.x = 5;
   lamp.scale.y = 14;
-  group.add(
-    shell.mesh(material),
-    fire.mesh(new MeshBasicMaterial({ side: DoubleSide, vertexColors: true, fog: false })),
-    lamp,
+  const flame = fire.mesh(
+    new MeshBasicMaterial({ side: DoubleSide, vertexColors: true, fog: false }),
   );
-  return { group, lamp };
+  group.add(shell.mesh(material), flame, lamp);
+  return { group, lamp, flame };
 }

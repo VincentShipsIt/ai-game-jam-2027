@@ -27,6 +27,8 @@ export type WorldEvent =
   | { type: "knees" }
   | { type: "call" }
   | { type: "takeover"; who: number }
+  /** Someone found a way into the dead body. */
+  | { type: "enter"; who: number }
   | { type: "won" }
   | { type: "lost"; why: "town" | "company" };
 
@@ -57,7 +59,8 @@ export class World {
   events: WorldEvent[] = [];
   time = 0;
   reserves: number = T.company.reserves;
-  outcome: "fighting" | "won" | "lost" = "fighting";
+  /** "calm": the giant lies dead, and people walk and climb it as they like. */
+  outcome: "fighting" | "won" | "lost" | "calm" = "fighting";
   callLeft = 0;
   callWait = 0;
   private ringId = 0;
@@ -175,9 +178,48 @@ export class World {
     return this.giant.parts.find((p) => rayBox(from, dir, p, range) >= 0);
   }
 
+  /** The heart is taken. The body stays on the map, and the hunt becomes a place to explore. */
+  rest() {
+    this.outcome = "calm";
+    this.rings = [];
+    this.callLeft = 0;
+    this.giant.die();
+    for (const f of this.fighters) {
+      this.place(f);
+      f.brain.plate = null;
+      f.brain.think = 0;
+      if (f.driver === "computer") f.pos.x = (this.rand() - 0.5) * 2 * T.field.halfWidth;
+      else this.stepOut(f);
+    }
+  }
+  /** Stand in front of the open chest, looking up at what you brought down. */
+  stepOut(f: Fighter) {
+    f.pos.set(this.giant.body.x, 0, this.giant.body.z + T.body.out);
+    f.vel.set(0, 0, 0);
+    f.state = "ground";
+    f.on = null;
+    f.release();
+  }
+  /** The way into the body: a split on its back that can only be reached by climbing. */
+  mouth(out: Vector3) {
+    const ridge = this.giant.ridge;
+    return ridge.toWorld(out.set(0, ridge.half.y, T.body.mouth), out);
+  }
+
   step() {
     const dt = T.step;
     this.events = [];
+    if (this.outcome === "calm") {
+      this.time += dt;
+      for (const f of this.fighters) {
+        if (f.driver === "person") {
+          this.stepPerson(f, this.inputs.get(f.id) ?? idle(), dt);
+          if (f.state === "climb" && f.pos.distanceTo(this.mouth(a)) < T.body.reach)
+            this.events.push({ type: "enter", who: f.id });
+        } else this.stepComputer(f, dt);
+      }
+      return;
+    }
     if (this.outcome !== "fighting") {
       this.giant.step(dt);
       return;
@@ -539,6 +581,10 @@ export class World {
 
   /** Feet and resting hands are solid. Running up a resting hand starts a climb. */
   private keepOut(f: Fighter) {
+    if (this.outcome === "calm") {
+      this.keepOff(f);
+      return;
+    }
     for (const box of [...this.giant.foot, ...this.giant.hand, ...this.giant.shin]) {
       box.toLocal(b.copy(f.pos).setY(1), c);
       if (
@@ -560,6 +606,21 @@ export class World {
       f.pos.x = b.x;
       f.pos.z = b.z;
     }
+  }
+
+  /** The dead body is one big obstacle. Slide along it, or hook it to get up. */
+  private keepOff(f: Fighter) {
+    const solid = (x: number, z: number) => !!this.touching(b.set(x, 1.2, z), 0.5);
+    const { x, z } = f.pos;
+    if (!solid(x, z)) return;
+    const wasX = x - f.vel.x * T.step;
+    const wasZ = z - f.vel.z * T.step;
+    if (!solid(x, wasZ)) f.pos.z = wasZ;
+    else if (!solid(wasX, z)) f.pos.x = wasX;
+    else if (!solid(wasX, wasZ)) {
+      f.pos.x = wasX;
+      f.pos.z = wasZ;
+    } else f.pos.z += T.fighter.run * T.step;
   }
 
   private fly(f: Fighter, input: Input, dt: number) {
@@ -634,7 +695,7 @@ export class World {
     }
     const speed = T.hook.zip;
     if (d < speed * dt + 1.5) {
-      if (this.giant.chest.broken && this.isWound(at)) {
+      if (this.outcome === "fighting" && this.giant.chest.broken && this.isWound(at)) {
         f.pos.copy(at);
         this.finish("won");
         return;
@@ -731,7 +792,8 @@ export class World {
       f.pos.y = 0;
       f.on = null;
       f.state = "ground";
-    } else if (g.chest.broken && this.isWound(f.pos)) this.finish("won");
+    } else if (this.outcome === "fighting" && g.chest.broken && this.isWound(f.pos))
+      this.finish("won");
   }
 
   /** Holding a plate. The giant does the work; you decide how long to hold on. */
@@ -857,7 +919,8 @@ export class World {
     if (mind.think <= 0) {
       mind.think = 0.5 + this.rand() * 0.7;
       if (f.state === "ground") {
-        const open = g.plates.filter((p) => p.kind === "leg" && !p.broken);
+        const calm = this.outcome === "calm";
+        const open = calm ? [] : g.plates.filter((p) => p.kind === "leg" && !p.broken);
         let best: Plate | null = null;
         let far: number = this.callLeft > 0 ? 60 : 36;
         for (const p of open) {
@@ -883,11 +946,14 @@ export class World {
           mind.think = 2.5 + this.rand() * 3;
         } else {
           const angle = (f.id * 2.4 + this.time * 0.04) % (Math.PI * 2);
-          const r = 27 + mind.nerve * 26;
+          const r = (calm ? 75 : 27) + mind.nerve * 26;
           mind.goal.set(
             g.body.x + Math.sin(angle) * r,
             0,
-            g.body.z + 16 + Math.cos(angle) * r * 0.8,
+            // Afterwards they gather in front of the body, on the side of the town.
+            calm
+              ? g.body.z + 72 + Math.abs(Math.cos(angle)) * 40
+              : g.body.z + 16 + Math.cos(angle) * r * 0.8,
           );
         }
       } else {

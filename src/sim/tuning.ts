@@ -108,4 +108,21 @@ export const T = {
     sway: { every: 15, warn: 1.6, time: 3.4, push: 17, lean: 0.24 },
     heart: { reach: 11, cuts: 3, spare: 2.6 },
   },
+  /** The dead giant on the shore. */
+  body: { out: 92, mouth: -6, reach: 4.5 },
+  /** The small dungeon in the dead body. The sea rises in it, so it cannot take long. */
+  hollow: {
+    tide: { start: -7, speed: 0.088, hurt: 16, deep: 0.5 },
+    /** Seconds of holding still at a shaft of light before you are out. */
+    leave: 1.5,
+    /** What one deposit holds on the first level, and how much more on each next one. */
+    goods: 4,
+    deeper: 3,
+    /** A deposit high on a wall is harder to reach and holds more. */
+    high: 2,
+    deposit: 40,
+    hookDamage: 20,
+    /** Share you keep when you fall. */
+    saved: 0.5,
+  },
 } as const;
