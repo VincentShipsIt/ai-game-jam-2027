@@ -16,7 +16,7 @@ import { createSerpentBot } from "./sim/serpent-bot";
 import { DYES, type Ending, perks } from "./sim/town";
 import { T } from "./sim/tuning";
 import { eye, World } from "./sim/world";
-import { goodsText, WAY } from "./town/goods";
+import { canGive, goodsText, needText, WAY } from "./town/goods";
 import { openTown } from "./town/store";
 
 const $ = <E extends HTMLElement>(id: string) => document.getElementById(id) as E;
@@ -95,12 +95,30 @@ function visitTown(now: number) {
       $("lead").textContent = WAY[state.round.phase];
       $("play").textContent = "Go to the shore";
     }
+    drawWay();
   }
   const dye = state.hunter && DYES[state.hunter.dye];
   if (!dye || dye === dyed) return;
   dyed = dye;
   view.dye(dye);
 }
+
+/** In the menu: what the portal still needs, and the way to give it without leaving the shore. */
+function drawWay() {
+  const { round, goods } = town.read();
+  $("way").hidden = round.phase === "hunt";
+  $("way").textContent = round.phase === "portal" ? "The portal is open." : needText(round);
+  $("give").hidden = round.phase !== "gather";
+  $<HTMLButtonElement>("give").disabled = !canGive(round, goods);
+}
+$("give").onclick = async () => {
+  const error = await town.give();
+  nextVisit = 0;
+  drawWay();
+  if (!error) return;
+  $("spoils").textContent = error;
+  $("spoils").hidden = false;
+};
 
 const scale = (id: string, k: number) => {
   $(id).style.transform = `scaleX(${Math.min(1, Math.max(0, k))})`;
@@ -440,9 +458,11 @@ function hudCalm() {
     ? world.map === 0
       ? "Water runs off both arms. Look for the light"
       : "Walk around the chest. Look for the light"
-    : me.onGiant
-      ? "Climb to the light on its back"
-      : "Hook the rock with right mouse to get up";
+    : visits > 0 && !watching && canGive(town.read().round, town.read().goods)
+      ? "Press Esc to give the portal what you brought"
+      : me.onGiant
+        ? "Climb to the light on its back"
+        : "Hook the rock with right mouse to get up";
 }
 
 function hudInside(hall: Inside, view: InsideView) {
@@ -530,8 +550,10 @@ function pay(ending: Ending) {
 }
 async function home(sent: ReturnType<typeof town.finish>) {
   const { won, error } = await sent;
-  $("spoils").textContent = won ? `You bring home ${goodsText(won) || "nothing"}.` : error;
+  const text = won && goodsText(won);
+  $("spoils").textContent = error || `You bring home ${text || "nothing"}.`;
   $("spoils").hidden = false;
+  drawWay();
 }
 
 function hud() {

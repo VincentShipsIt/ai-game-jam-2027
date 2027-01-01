@@ -186,6 +186,12 @@ h1 {
   font-size: 18px;
   line-height: 1.5;
 }
+#way {
+  margin: 0;
+  max-width: 44ch;
+  font-size: 18px;
+  line-height: 1.5;
+}
 #spoils {
   margin: 0;
   max-width: 44ch;
@@ -236,12 +242,18 @@ button,
 button:hover {
   background: #ffd07a;
 }
+button.quiet,
 .button.quiet {
   background: #0e1820aa;
   color: var(--paper);
 }
+button.quiet:hover,
 .button.quiet:hover {
   background: #2b3d4c;
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 button:focus-visible,
 a:focus-visible {

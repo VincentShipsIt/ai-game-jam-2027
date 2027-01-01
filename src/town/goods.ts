@@ -1,5 +1,5 @@
 import { GOODS, type Goods } from "../sim/goods";
-import type { Phase } from "../sim/round";
+import { goal, type Phase, type Round } from "../sim/round";
 
 /** What to do next on this map. */
 export const WAY: Record<Phase, string> = {
@@ -7,6 +7,17 @@ export const WAY: Record<Phase, string> = {
   gather: "The giant lies on the shore. Gather in its body, and give the goods to open the portal.",
   portal: "The portal is open. Go to the shore and find it.",
 };
+
+/** What the portal has and needs, in one sentence. */
+export const needText = (round: Round) => {
+  const whole = goal(round);
+  const parts = GOODS.map((g) => `${Math.min(round.given[g], whole[g])} of ${whole[g]} ${g}`);
+  return `The portal to the next map has ${parts.join(", ")}.`;
+};
+/** True when something in stock is still needed. */
+export const canGive = ({ phase, ...round }: Round, stock: Goods) =>
+  phase === "gather" &&
+  GOODS.some((g) => stock[g] >= 1 && round.given[g] < goal({ phase, ...round })[g]);
 
 /** "150 bronze and 250 stone", without what is zero. */
 export const goodsText = (goods: Goods) =>

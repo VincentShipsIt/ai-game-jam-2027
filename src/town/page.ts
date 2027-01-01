@@ -14,7 +14,7 @@ import {
   refusal,
   type Town,
 } from "../sim/town";
-import { clock, together, WAY } from "./goods";
+import { canGive, clock, together, WAY } from "./goods";
 import { openTown } from "./store";
 
 const $ = <E extends HTMLElement>(id: string) => document.getElementById(id) as E;
@@ -90,9 +90,7 @@ function drawWay(town: Town) {
     write(text, `${there} of ${whole[g]}`);
     fill.style.transform = `scaleX(${there / whole[g]})`;
   }
-  ($("give") as HTMLButtonElement).disabled = GOODS.every(
-    (g) => given[g] >= whole[g] || town.goods[g] < 1,
-  );
+  ($("give") as HTMLButtonElement).disabled = !canGive(town.round, town.goods);
 }
 
 const waiting = new Set<BuildingId>();
