@@ -159,6 +159,20 @@ export class Sound {
     this.tone(196, 196, 1.5, 0.28, "sawtooth");
     this.tone(294, 294, 1.5, 0.16, "sawtooth");
   }
+  /** The reed in its throat whistles, it gulps in air, and then there is nothing to hear. */
+  breath(part: "whistle" | "gulp" | "hush") {
+    if (part === "whistle") {
+      this.tone(620, 1240, 2.3, 0.16, "triangle");
+      this.tone(623, 1252, 2.3, 0.1, "sine");
+      this.burst(2600, 2.3, 0.16, "bandpass");
+    } else if (part === "gulp") {
+      this.burst(1500, 1, 0.75, "bandpass");
+      this.tone(1240, 1480, 0.7, 0.1, "triangle");
+      this.tone(60, 96, 0.8, 0.5);
+    }
+    if (this.ctx)
+      this.wind.gain.setTargetAtTime(part === "hush" ? 0 : 0.1, this.ctx.currentTime, 0.08);
+  }
   /** The bell it has for a head picks up a noise. */
   heard() {
     this.tone(523, 494, 0.7, 0.035, "triangle");

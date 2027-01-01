@@ -71,6 +71,13 @@ export abstract class Colossus {
     return false;
   }
 
+  /** The wind it makes at this spot. False when the air is still. */
+  wind(_at: Vector3, _out: Vector3) {
+    return false;
+  }
+  /** Where the wind ends, and what happens to whoever ends up there. */
+  readonly gullet: { at: Vector3; radius: number; damage: number } | null = null;
+
   /** It feels who pulls at it. `called` while the company answers a call. */
   feel(_fighters: Fighter[], _called: boolean) {}
 
@@ -97,7 +104,7 @@ export abstract class Colossus {
     this.events = [];
   }
 
-  protected impact(kind: "step" | "stomp" | "slam", at: Vector3) {
+  protected impact(kind: "step" | "stomp" | "slam" | "stab", at: Vector3) {
     this.landed = true;
     this.events.push({ type: "impact", kind, at: at.clone().setY(0) });
   }

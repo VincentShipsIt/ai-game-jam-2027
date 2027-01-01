@@ -3,6 +3,7 @@ import { type Box, type Face, faceNormal, nearestFace, random, rayBox } from "./
 import type { Colossus } from "./colossus";
 import { Fighter, type Input, idle } from "./fighter";
 import { Giant, type Plate } from "./giant";
+import { Hushbill } from "./hushbill";
 import { Keelpicker } from "./keelpicker";
 import { NO_PERKS, type Perks } from "./town";
 import { T } from "./tuning";
@@ -21,6 +22,7 @@ export type WorldEvent =
   | { type: "miss" }
   | { type: "rip"; plate: Plate; at: Vector3 }
   | { type: "mend"; plate: Plate }
+  | { type: "breath"; part: "whistle" | "gulp" | "hush" }
   | { type: "snap"; who: number }
   | { type: "hurt"; who: number; damage: number }
   | { type: "fell"; who: number; at: Vector3 }
@@ -83,14 +85,14 @@ export class World {
   portalOpen = false;
   private readonly side: number;
 
-  /** `map` picks the giant: 0 is Breakpalm, 1 is Keelpicker. */
+  /** `map` picks the giant: 0 is Breakpalm, 1 is Keelpicker, 2 is Hushbill. */
   constructor(
     seed = 1,
     readonly map = 0,
     size: number = T.company.size,
   ) {
     this.side = seed % 2 ? 1 : -1;
-    this.giant = map === 1 ? new Keelpicker() : new Giant();
+    this.giant = map === 2 ? new Hushbill() : map === 1 ? new Keelpicker() : new Giant();
     this.rand = random(seed);
     for (let i = 0; i < size; i++) {
       const f = new Fighter(i);
@@ -272,6 +274,7 @@ export class World {
     }
     if (this.giant.spills)
       for (const f of this.fighters) if (f.driver === "person" && f.onGiant) this.throwOff(f, 15);
+    this.blow(dt);
     this.sweepHits();
     this.listen(dt);
     this.remind();
@@ -290,7 +293,7 @@ export class World {
     for (const e of this.giant.events) {
       if (e.type === "roar") this.events.push({ type: "roar" });
       else if (e.type === "fall") this.events.push({ type: "knees" });
-      else if (e.type === "mend") this.events.push(e);
+      else if (e.type === "mend" || e.type === "breath") this.events.push(e);
       else {
         const h = T.hit[e.kind];
         this.events.push({ type: "impact", at: e.at, size: h.ring });
@@ -304,7 +307,7 @@ export class World {
         for (const f of this.fighters)
           if (f.alive && f.pos.y < 3 && !f.safe && flat(f.pos, e.at) < h.radius)
             this.hurt(f, h.damage, e.at, 24);
-        if (e.kind !== "slam" && e.kind !== "knuckle") this.jolt(e.at);
+        if (e.kind !== "slam" && e.kind !== "stab" && e.kind !== "knuckle") this.jolt(e.at);
       }
     }
   }
@@ -331,6 +334,21 @@ export class World {
       }
     }
     this.rings = this.rings.filter((r) => r.radius < r.max);
+  }
+
+  /** Its breath drags along whoever has not planted the lance or hooked something. */
+  private blow(dt: number) {
+    const { gullet } = this.giant;
+    if (!gullet) return;
+    for (const f of this.fighters) {
+      if (f.state !== "ground" && f.state !== "air") continue;
+      const planted =
+        f.driver === "person" ? !!this.inputs.get(f.id)?.brace : f.brain.nerve < T.company.brave;
+      if ((planted && f.state === "ground") || f.safe || !this.giant.wind(f.pos, a)) continue;
+      f.pos.addScaledVector(a, dt);
+      if (f.sinceHurt > 0.8 && f.pos.y < 12 && flat(f.pos, gullet.at) < gullet.radius)
+        this.hurt(f, gullet.damage, gullet.at, 30);
+    }
   }
 
   private sweepHits() {

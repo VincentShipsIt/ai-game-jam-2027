@@ -1,5 +1,5 @@
 import { Vector3 } from "three";
-import { hearing, keelGuide } from "./guide";
+import { breathGuide, hearing, keelGuide } from "./guide";
 import { Controls } from "./input";
 import { Sound } from "./render/audio";
 import { bestLook } from "./render/camera";
@@ -11,6 +11,8 @@ import { type Fighter, type Input, idle } from "./sim/fighter";
 import { Giant } from "./sim/giant";
 import { type Haul, Hollow } from "./sim/hollow";
 import { createHollowBot } from "./sim/hollow-bot";
+import { Hushbill } from "./sim/hushbill";
+import { createHushbillBot } from "./sim/hushbill-bot";
 import { HEART, Inside } from "./sim/inside";
 import { createInsideBot } from "./sim/inside-bot";
 import { Keelpicker } from "./sim/keelpicker";
@@ -29,7 +31,7 @@ const seed = Number(query.get("seed")) || (Math.random() * 1e9) | 0;
 
 const town = openTown();
 /** Every map has its own giant. `?map=1` opens the second hunt. */
-const LAST_MAP = 1;
+const LAST_MAP = 2;
 const mapOf = () => Math.min(town.read().round.map, LAST_MAP);
 const world = new World(seed, query.has("map") ? Number(query.get("map")) || 0 : mapOf());
 const outside = world.join()!;
@@ -46,9 +48,11 @@ const view = openView();
 const controls = new Controls($("view"));
 const sound = new Sound();
 const bot =
-  world.map === 1
-    ? createKeelpickerBot(query.get("bot") === "jam")
-    : createBot(query.get("bot") === "bait");
+  world.map === 2
+    ? createHushbillBot()
+    : world.map === 1
+      ? createKeelpickerBot(query.get("bot") === "jam")
+      : createBot(query.get("bot") === "bait");
 const insideBot = createInsideBot(query.get("bot") === "spare" ? "spare" : "take");
 const hollowBot = createHollowBot();
 
@@ -189,6 +193,9 @@ function react() {
       case "knees":
         sound.roar();
         break;
+      case "breath":
+        sound.breath(e.part);
+        break;
       case "call":
         sound.horn();
         break;
@@ -211,9 +218,11 @@ function react() {
         end(
           e.why === "town" ? "It reached the town" : "The company is gone",
           e.why === "town"
-            ? world.map === 1
-              ? "Hook the wheel each time it digs its claws in. Lead its rolls out to sea."
-              : "Break the plates on one leg first. It cannot walk on its knees."
+            ? world.map === 2
+              ? "Be beside it when it whistles. A shutter only tears while it breathes in."
+              : world.map === 1
+                ? "Hook the wheel each time it digs its claws in. Lead its rolls out to sea."
+                : "Break the plates on one leg first. It cannot walk on its knees."
             : "Nobody is left to take your place. Dodge through the rings on the ground.",
         );
         break;
@@ -585,11 +594,13 @@ function hud() {
   if (pulling)
     cable(
       plate.tear / plate.toughness,
-      "Its step is tearing it",
+      g instanceof Hushbill ? "Its breath is tearing it" : "Its step is tearing it",
       plate === g.chest && !g.gives
         ? g instanceof Keelpicker
           ? "It only gives when the wheel is down"
-          : "It only gives when the giant kneels or shakes"
+          : g instanceof Hushbill
+            ? "It only gives when it is out of breath"
+            : "It only gives when the giant kneels or shakes"
         : "",
     );
   const aim = world.aimAt(view.camera.position, controls.look(from), T.hook.range);
@@ -608,8 +619,8 @@ function hud() {
         ? `Ready in ${Math.ceil(world.callWait)} s`
         : "Call the company";
 
-  if (g instanceof Keelpicker) {
-    const words = keelGuide(g, me);
+  if (g instanceof Keelpicker || g instanceof Hushbill) {
+    const words = g instanceof Keelpicker ? keelGuide(g, me) : breathGuide(g, me);
     $("goal").textContent = words.goal;
     $("hint").textContent = words.hint;
     return;

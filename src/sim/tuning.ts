@@ -10,6 +10,8 @@ export const T = {
     /** The company loosens a plate up to this share. A person has to finish it. */
     aiLimit: 0.55,
     maxAiHooksPerPlate: 5,
+    /** Fighters braver than this do not plant the lance in the wind. */
+    brave: 0.93,
   },
   fighter: {
     run: 12,
@@ -119,6 +121,31 @@ export const T = {
     fallen: 15,
     rest: 9,
   },
+  /** The giant on stilts. Everything it does follows one breath. */
+  hushbill: {
+    /** It walks while it breathes out. */
+    stride: 9,
+    swing: 1,
+    settle: 0.35,
+    steps: 3,
+    /** How high it stands when empty, and how far each gulp of air lifts it. */
+    tall: 50,
+    lift: 6.5,
+    /** The reed whistles, then it gulps three times, then it is silent, then it stabs. */
+    whistle: 2.2,
+    gulps: 3,
+    gulp: 0.65,
+    between: 0.85,
+    hush: 1.5,
+    fall: 0.32,
+    stuck: 1.6,
+    /** The wind in front of its bill, and how far it reaches. Someone who runs makes 12. */
+    wind: 19,
+    far: 130,
+    gullet: { radius: 8, damage: 40 },
+    fallen: 15,
+    rest: 9,
+  },
   plate: {
     leg: 150,
     shoulder: 90,
@@ -128,6 +155,8 @@ export const T = {
     collar: 260,
     ring: 150,
     hub: 240,
+    shutter: 210,
+    reed: 300,
   },
   hit: {
     step: { radius: 11, damage: 55, ring: 24, ringDamage: 12 },
@@ -135,6 +164,8 @@ export const T = {
     knuckle: { radius: 12, damage: 20, ring: 19, ringDamage: 5 },
     stomp: { radius: 15, damage: 80, ring: 46, ringDamage: 28 },
     slam: { radius: 16, damage: 70, ring: 42, ringDamage: 26 },
+    /** The bill of the giant that breathes. */
+    stab: { radius: 15, damage: 70, ring: 40, ringDamage: 24 },
     sweep: { radius: 13, damage: 45 },
     ringSpeed: 30,
   },

@@ -27,10 +27,12 @@ test("the dead giant lies on the shore and never moves again", () => {
   expect(world.mouth(new Vector3()).y).toBeGreaterThan(30);
 });
 
-test("the second giant lies still when dead, and only breathes when spared", () => {
+test("every other giant lies still when dead, and only breathes when spared", () => {
   for (const [spared, map] of [
     [false, 1],
     [true, 1],
+    [false, 2],
+    [true, 2],
   ] as const) {
     const { world } = dead(spared, map);
     const at = world.giant.parts.map((p) => p.pos.clone());
@@ -77,8 +79,10 @@ for (const [spared, map] of [
   [true, 0],
   [false, 1],
   [true, 1],
+  [false, 2],
+  [true, 2],
 ] as const) {
-  const giant = `${["first", "second"][map]} ${spared ? "spared" : "dead"}`;
+  const giant = `${["first", "second", "third"][map]} ${spared ? "spared" : "dead"}`;
   test(`nobody starts inside the ${giant} giant, and walking cannot take you through it`, () => {
     for (const side of [-40, -16, 0, 16, 40])
       for (const turn of [-0.5, 0, 0.5]) {
