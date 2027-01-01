@@ -124,9 +124,12 @@ test("a full goal opens the portal, and it leads to the next map", async ({ page
     localStorage.setItem("town", JSON.stringify(town));
   });
   await page.getByRole("link", { name: "Your town" }).click();
-  await page.getByRole("button", { name: "Give what you have" }).click();
-  await expect(page.locator("#way-text")).toContainText("The portal is open", slow);
+  await expect(page.getByRole("button", { name: "Give what you have" })).toBeEnabled(slow);
   await page.getByRole("link", { name: "Go to the hunt" }).click();
+  // The goods can also be given from the hunt, without a visit to the town.
+  await expect(page.locator("#way")).toContainText("0 of 500 bronze", slow);
+  await page.getByRole("button", { name: "Give what you have" }).click();
+  await expect(page.locator("#way")).toHaveText("The portal is open.", slow);
   await page.getByRole("button", { name: "Go to the shore" }).click(slow);
   await expect(page.locator("#goal")).toContainText("Find it behind the falls", slow);
   await page.evaluate(() => (window as unknown as { hunt: Hunt }).hunt.skip(60));
