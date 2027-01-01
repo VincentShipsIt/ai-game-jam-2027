@@ -44,6 +44,9 @@ export function saltBloom(falling: Vector4) {
         if(front+tip<.0)discard;
         float edge=1.-smoothstep(.0,.11,front);
         float frost=(.26+.43*needle+.2*fork)*edge;
+        // Keep sparse white spines attached to the lips after the growing fronts meet.
+        float spines=smoothstep(.57,.93,needle+.19*fork)*(1.-smoothstep(.08,.27+.32*fan,d));
+        frost=max(frost,spines*smoothstep(.55,.8,age)*.86);
         float rim=(1.-smoothstep(.0,.16,d))*smoothstep(.29,.76,r+.31*needle);
         float veil=.1+.048*n(p.xz*4.);
         vec3 c=mix(vec3(.71,.21,.23),vec3(2.1,1.43,1.19),frost+rim*.24);

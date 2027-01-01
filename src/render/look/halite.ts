@@ -115,6 +115,9 @@ export function halite(detail: boolean, floors: Floor[], water: ShaderMaterial) 
         float slope=field.r-texture2D(bed,uvBed(p+vec2(.11,-.16))).r;
         float drift=field.g*(.6+haze*.62);
         float flood=n(p*vec2(.109,.21)+.17*haze)+.14*haze+.095*ridge+.32*drift+.129*fine;
+        // A dry, irregular strip of salt traces the outside drop, even in shadow.
+        float bank=min(17.-abs(p.x),21.-abs(p.y+116.));
+        flood=max(flood,.88-.27*bank+.14*(haze-.6)+.06*fine);
         float wet=(1.-smoothstep(.507,.539,flood))*top;
         float shore=1.-smoothstep(.01,.075,abs(flood-.553));
         float light=smoothstep(.32,.89,n(p*.136+haze*.063));
@@ -127,6 +130,8 @@ export function halite(detail: boolean, floors: Floor[], water: ShaderMaterial) 
         salt*=.73+.24*haze+.68*fine+.67*slope;
         float crystals=smoothstep(.033,.26,fine)*clamp(ridge+drift+shore,0.,1.);
         salt+=crystals*vec3(.43,.39,.32);
+        // Keep the salt relief visible under a thin wash, even facing away from the heart.
+        salt=mix(salt,salt*.52+vec3(.19,.235,.28)*(.85+.34*ridge+.3*fine),wet);
         vec3 sight=normalize(place-cameraPosition);
         vec2 dir=normalize(sight.xz+.0001);
         vec2 glow=normalize(heart.xz-p);
@@ -159,11 +164,12 @@ export function halite(detail: boolean, floors: Floor[], water: ShaderMaterial) 
         float layer=cos(cut.z*37.+haze*4.+fine);
         vec3 wall=mix(vec3(.046,.036,.076),vec3(.41,.19,.16),smoothstep(-.86,-.05,cut.z));
         wall*=.64+.35*layer+.36*smoothstep(.78,.97,layer);
-        diffuseColor.rgb=mix(wall,mix(salt,vec3(.025,.034,.059),wet)*(1.-.71*wear)*(1.-hair*.65),top);
+        diffuseColor.rgb=mix(wall,salt*(1.-.71*wear)*(1.-hair*.65),top);
         float flare=edge*edge*(wear*wear*.65+damage.y*4.3);
         flare+=.08*wear*(1.-top)*smoothstep(-.8,-.4,cut.z);
         totalEmissiveRadiance+=vec3(1.,.255,.095)*flare;
-        totalEmissiveRadiance+=(1.-wear)*(wet*(brine*.50+gold*shine*pulse)+gold*pulse*(max(0.,slope)*path*.93+glints*1.52)*top);
+        vec3 wash=vec3(.095,.105,.13)+brine*.24+gold*shine*pulse*.52;
+        totalEmissiveRadiance+=(1.-wear)*(wet*wash+top*(vec3(.23,.2,.17)*shore+gold*pulse*(max(0.,slope)*path*.93+glints*1.52)));
     `,
         )
         .replace(
