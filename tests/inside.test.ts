@@ -41,18 +41,19 @@ test("a bud opens only when its guards are gone", () => {
   expect(hall.buds[0].open).toBe(true);
 });
 
-test("planting the lance keeps you in place when the giant leans", () => {
-  const drift = (brace: boolean) => {
-    const hall = new Inside(2, 1, 10);
-    hall.swayIn = 0.01;
-    for (let i = 0; i < 90; i++) {
-      hall.send(0, { ...idle(), brace });
+test("the fallen giant lies still: nobody slides in any of the three halls", () => {
+  for (const way of ["salt", "street", "lung"] as const) {
+    const hall = new Inside(2, 1, 10, way);
+    const at = hall.fighters[0].pos;
+    const x = at.x;
+    for (const s of hall.spirits) if (s.area === 0) s.pos.z = -60;
+    for (let i = 0; i < 20 * 60; i++) {
+      hall.fighters[0].health = 100;
+      hall.send(0, idle());
       hall.step();
     }
-    return Math.abs(hall.fighters[0].pos.x);
-  };
-  expect(drift(true)).toBe(0);
-  expect(drift(false)).toBeGreaterThan(3);
+    expect(Math.abs(at.x - x)).toBeLessThan(0.01);
+  }
 });
 
 test("a hook pulls a light defender into reach and off balance", () => {
@@ -87,7 +88,6 @@ function onSalt() {
   const hall = new Inside(3, 1, 10, "salt");
   for (const s of hall.spirits) s.set("gone");
   hall.area = 1;
-  hall.swayIn = 999;
   const me = hall.fighters[0];
   me.pos.set(-15, 6, -106);
   return { hall, me, salt: hall.salt! };
@@ -157,7 +157,6 @@ test("a hunter and a defender step up onto every raised stone instead of walking
     hall.area = stone.z < -90 ? 1 : 0;
     const guard = hall.spirits.find((s) => s.area === hall.area && s.alive)!;
     for (const s of hall.spirits) if (s !== guard) s.set("gone");
-    hall.swayIn = 999;
     const below = hall.floors.find((f) => f.hx > 15 && Math.abs(f.z - stone.z) < f.hz)!;
     const edge = stone.z + stone.hz;
     me.pos.set(stone.x, below.top, edge + 4);

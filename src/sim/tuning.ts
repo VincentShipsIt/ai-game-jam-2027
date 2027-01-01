@@ -292,8 +292,6 @@ export const T = {
     },
     /** How much higher than a normal step a stone may be to get onto it, and how fast. Metres. */
     step: { height: 1.7, rise: 18 },
-    /** The giant tries to get up, and its whole inside leans over. */
-    sway: { every: 15, warn: 1.6, time: 3.4, push: 17, lean: 0.24 },
     heart: { reach: 11, cuts: 3, spare: 2.6 },
     /**
      * Breakpalm's salt. How much of a tile breaks for each metre you run, when you land, and when a

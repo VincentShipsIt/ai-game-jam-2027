@@ -210,10 +210,10 @@ export function country(scene: Scene, hall: Inside, living: boolean, tideAt?: ()
         return;
       impacts[nextImpact++ % impacts.length].set(at.x, at.z, time.value, strength);
     },
-    breathe(lean: number, detail: boolean, eye: Vector3, fall?: Vector3) {
+    breathe(detail: boolean, eye: Vector3, fall?: Vector3) {
       if (fall) falling.set(fall.x, fall.y + 1, fall.z, 1);
       else falling.w = 0;
-      sway(lean, detail, eye);
+      sway(detail, eye);
       rays.visible = fringe.visible = detail;
     },
   };

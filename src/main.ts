@@ -438,8 +438,9 @@ function reactInside(hall: Inside, view: InsideView) {
         sound.roar();
         view.rumble(0.45);
         break;
-      case "sway":
+      case "turn":
         view.rumble(0.6);
+        sound.impact(0.8);
         break;
       case "breath":
         view.rumble(e.isIn ? 0.25 : 0.6);
@@ -581,9 +582,13 @@ function hudInside(hall: Inside, view: InsideView) {
   const urgent =
     me.state === "down"
       ? "Another hunter follows you in"
-      : hall.swayIn < T.inside.sway.warn && !hall.choosing
-        ? "It is trying to get up! Hold Shift to stand firm"
-        : "";
+      : hall.area === 1 && hall.street?.isWarning
+        ? "The great wheel slips a notch, and the street with it! Run to the lit wall, or hook a lamp"
+        : hall.area === 1 && hall.lung?.isWarning
+          ? "It breathes out! The glowing folds become walls"
+          : hall.area === 1 && hall.lung?.isIn && hall.lung.clock < 1.6
+            ? "It breathes in! The wind blows toward the edge"
+            : "";
   const lesson =
     hall.area === 0 && hall.time < 9
       ? "Left mouse to strike. Hook a guard to pull it close"
@@ -631,8 +636,8 @@ function point(at: Mark[], camera: Camera) {
 function streetHint({ street, area }: Inside) {
   if (!street || area !== 1) return "";
   if (me.state === "swing") return "Hang on until the street lies still";
-  if (street.isWarning) return "The street turns! Run to the lit wall, or hook a lamp";
   if (street.isTurning) return "Hold Shift to plant your lance";
+  if (street.turns === 0) return "This street is built inside its great wheel. It still turns";
   return street.turns === 1 ? "Who slides into the gutter loses balance. Strike them there" : "";
 }
 
@@ -640,7 +645,6 @@ function streetHint({ street, area }: Inside) {
 function lungHint({ lung, area }: Inside) {
   if (!lung || area !== 1) return "";
   if (me.hook?.box.name === "fish") return "Let go to drop on them";
-  if (lung.isWarning) return "It breathes out! The glowing folds become walls";
   if (!lung.isIn) return "The walls stop shots, and you. Wait for the next breath";
   return lung.breaths % 2
     ? "Hook a fish to fly with the wind"
