@@ -167,7 +167,7 @@ function draw() {
     write(
       rate,
       g === "bronze"
-        ? "from hunts"
+        ? "from giants"
         : town.goods[g] >= cap
           ? "store is full"
           : `+${more[g].toFixed(1)}/s`,
