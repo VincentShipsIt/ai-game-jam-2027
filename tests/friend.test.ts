@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { Vector3 } from "three";
+import { breathGuide, friendGuide } from "../src/guide";
 import type { FriendEvent } from "../src/sim/friend";
 import type { Hushbill } from "../src/sim/hushbill";
 import { createHushbillBot } from "../src/sim/hushbill-bot";
@@ -57,6 +58,25 @@ test("Breakpalm holds the bill down long enough to tear a shutter", () => {
   const { pinned } = hunt(1, [0], 60);
   expect(pinned.time).toBeGreaterThan(8);
   expect(pinned.torn).toBeGreaterThan(0);
+});
+
+test("you are told to hold on while the bill goes for Breakpalm, unless you stand under it", () => {
+  const world = new World(1, 2);
+  const giant = world.giant as Hushbill;
+  const me = world.join()!;
+  world.invite([0]);
+  const bot = createHushbillBot();
+  while (!(world.friends[0].state === "helping" && giant.breath === "hush")) {
+    expect(world.time).toBeLessThan(60);
+    world.send(me.id, bot(world, me));
+    world.step();
+  }
+  me.pos.copy(giant.aim).add(new Vector3(60, 0, 0));
+  me.state = "tether";
+  expect(breathGuide(giant, me).hint).toContain("Let go");
+  expect(friendGuide(world.friends, giant, me)?.hint).toContain("Keep holding");
+  me.pos.copy(giant.aim);
+  expect(friendGuide(world.friends, giant, me)).toBeNull();
 });
 
 test("its hand can be hooked while it helps, and is gone afterwards", () => {
