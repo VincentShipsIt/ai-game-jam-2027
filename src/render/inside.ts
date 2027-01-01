@@ -230,7 +230,7 @@ export class InsideView {
       Math.max(0, Math.sin(time * 2.4)) ** 6 + 0.5 * Math.max(0, Math.sin(time * 2.4 - 0.9)) ** 8;
     this.heartLight.intensity = this.pulse ? (365 + beat * 395) * (1 - hall.cuts / 3) : 0;
     for (const d of this.deposits) d(dt, time);
-    this.street?.draw(time, dt);
+    this.street?.draw(time, dt, me.pos, this.quality.shadows);
     this.lung?.draw(time, dt);
     if (hall instanceof Hollow) {
       this.deep.position.y = hall.tide;
