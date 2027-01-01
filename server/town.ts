@@ -25,6 +25,8 @@ interface Options {
   /** The built game. Without it the server only answers the API. */
   dist?: string;
   port?: number;
+  /** True behind a gateway that sets X-Forwarded-For. Without one, anybody could write that header. */
+  proxy?: boolean;
   now?: () => number;
 }
 interface Row {
@@ -75,7 +77,7 @@ const no = (error: string, status = 400) => json({ error }, status);
  * Keeps towns online. The browser sends wishes ("build this"), never results: goods, times and
  * rewards are always worked out here. The key is the only way into a town, so only its hash is kept.
  */
-export function serveTowns({ data, dist, port = 0, now = Date.now }: Options) {
+export function serveTowns({ data, dist, port = 0, proxy = false, now = Date.now }: Options) {
   const db = new Database(data, { create: true, strict: true });
   db.run("PRAGMA journal_mode = WAL");
   db.run(`CREATE TABLE IF NOT EXISTS towns (
@@ -238,8 +240,15 @@ export function serveTowns({ data, dist, port = 0, now = Date.now }: Options) {
     });
   }
 
+  /** The gateway adds the address it saw at the end. Everything before it came from the visitor. */
+  const visitor = (request: Request, direct?: string) =>
+    (proxy && request.headers.get("x-forwarded-for")?.split(",").at(-1)?.trim()) ||
+    direct ||
+    "unknown";
+
   const server = Bun.serve({
     port,
+    maxRequestBodySize: 16_000,
     async fetch(request, self) {
       const { pathname } = new URL(request.url);
       if (!pathname.startsWith("/api/")) {
@@ -256,7 +265,7 @@ export function serveTowns({ data, dist, port = 0, now = Date.now }: Options) {
       if (request.method === "GET" && action === "health") return json({ ok: true });
       if (request.method === "GET" && action === "shore") return shore();
       if (request.method !== "POST") return no("Not found", 404);
-      if (action === "new") return create(self.requestIP(request)?.address ?? "unknown");
+      if (action === "new") return create(visitor(request, self.requestIP(request)?.address));
       const key = request.headers.get("authorization")?.replace(/^Bearer /, "") ?? "";
       if (!key) return no("Unknown town", 401);
       const text = await request.text();
@@ -282,6 +291,7 @@ export function serveTowns({ data, dist, port = 0, now = Date.now }: Options) {
 
 if (import.meta.main) {
   const data = process.env.TOWN_DATA ?? "towns.local";
-  const { url } = serveTowns({ data, dist: "dist", port: Number(process.env.PORT ?? 4180) });
+  const port = Number(process.env.PORT ?? 4180);
+  const { url } = serveTowns({ data, dist: "dist", port, proxy: process.env.TOWN_PROXY === "1" });
   console.log(`Towns are kept at ${url}`);
 }
