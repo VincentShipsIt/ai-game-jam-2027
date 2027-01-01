@@ -116,3 +116,38 @@ test("someone who baits the hand can ride it up and tear off a shoulder plate, a
   }
   expect(torn).toBeGreaterThan(2);
 });
+
+test("it walks on its knuckles: a hand comes down, carries weight and stays where it is", () => {
+  const { world, giant, play } = alone(150);
+  play(10, () => ({}));
+  let landings = 0;
+  let highest = 0;
+  for (let i = 0; i < 60 * 30; i++) {
+    const was = giant.hands.map((hand) => hand.clone());
+    play(T.step, () => ({}));
+    expect(giant.mood).toBe("walk");
+    for (const e of giant.events) if (e.type === "impact" && e.kind === "knuckle") landings++;
+    // One of them always stands still on the water.
+    const firm = giant.hands.filter((hand, n) => hand.y < 3.7 && hand.distanceTo(was[n]) < 0.01);
+    expect(firm.length).toBeGreaterThan(0);
+    highest = Math.max(highest, ...giant.hands.map((hand) => hand.y));
+  }
+  // One every three and a half seconds.
+  expect(landings).toBeGreaterThan(6);
+  expect(highest).toBeGreaterThan(10);
+  expect(world.giant.progress).toBeGreaterThan(0.1);
+});
+
+test("a walking hand is a weak step, and you cannot run up it", () => {
+  const { world, me, giant, play } = alone();
+  me.pos.set(giant.hands[1].x, 0, giant.hands[1].z + 22);
+  let hurt = 0;
+  for (let i = 0; i < 60 * 9; i++) {
+    const walking = me.state === "ground";
+    play(T.step, () => ({ y: 1, brace: true }));
+    // Being thrown onto it is another matter.
+    if (walking && giant.mood === "walk") expect(me.state).not.toBe("climb");
+    for (const e of world.events) if (e.type === "hurt") hurt = Math.max(hurt, e.damage);
+  }
+  expect(hurt).toBeLessThanOrEqual(T.hit.step.damage);
+});

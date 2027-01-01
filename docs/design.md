@@ -43,6 +43,7 @@ Each giant uses the same controls and adds one rule of its own. The rules below 
 
 Built on January 1, 2027, on the body of the first giant.
 
+- It walks on its knuckles. Each hand reaches out with the opposite foot, comes down as a weak step and stays there while the body passes over it. Only a hand that struck can be run up.
 - Every sound has a loudness and fades with distance and time. Running, dodging, hauling and striking are heard. Standing, climbing, and walking with Shift held are not. The company always splashes a little, so it is struck when nobody else makes a sound.
 - It remembers the loudest noise and strikes at that spot, not at you. Gold rings close in on the spot while it remembers, and its head turns there. White rings still mean danger and grow.
 - Running mostly draws a sweep. The horn always draws the whole hand, down on the place where it was blown.
