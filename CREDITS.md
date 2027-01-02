@@ -29,3 +29,7 @@ GPT-6.3 Astra in Codex built the website and recorded the game footage. The webs
 - [Marcellus](https://fontsource.org/fonts/marcellus), regular · [licence](site/public/fonts/marcellus-OFL.txt)
 - [EB Garamond](https://fontsource.org/fonts/eb-garamond), italic · [licence](site/public/fonts/eb-garamond-OFL.txt)
 - [Barlow](https://fontsource.org/fonts/barlow), semibold · [licence](site/public/fonts/barlow-OFL.txt)
+
+## Standalone hunter motion trial
+
+GPT-6.3 Astra in Codex built the comparison, original Blender hunter mesh, equipment, procedural poses and recording tools. The trial uses the humanoid rig and eight animation clips from Quaternius' Universal Animation Library and Universal Animation Library 2, Standard editions, under [CC0 1.0](trial/licences/README.md). Blender, Playwright and FFmpeg were used for export, verification and capture. The trial is excluded from the game build.

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hunter motion · Goliath Falls</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0d1722;color:#fff4d9;font:15px system-ui;display:grid;place-items:center;min-height:100dvh}
+main{width:min(100vw,158vh)}
+canvas{display:block;width:100%;height:auto}
+section,nav{display:flex;align-items:center;gap:12px;padding:12px}
+section>span{width:50%;text-align:center;letter-spacing:.08em}
+button,select{font:inherit;color:inherit;background:#203044;border:1px solid #53677c;padding:8px 12px;border-radius:4px;cursor:pointer}
+input{flex:1;min-width:50px;accent-color:#e4b976}
+@media(max-width:600px){nav{flex-wrap:wrap}input{order:5;flex-basis:100%}}
+</style>
+</head>
+<body><main>
+<section><span>Current</span><span>Rigged</span></section>
+<canvas id="view" aria-label="Two hunters viewed from behind"></canvas>
+<nav><button id="play" type="button">Pause</button>
+<select aria-label="Motion" id="clip">
+<option value="0">Idle</option><option value="1.8">Run</option><option value="5.18">Jump & fall</option>
+<option value="7.02">Hang</option><option value="9.3">Swing</option><option value="12.58">Land</option>
+<option value="14">Three cuts</option><option value="17.43">Heavy blow</option><option value="19.84">Dodge</option><option value="20.95">Run out</option>
+</select>
+<input type="range" min="0" max="23.99" step="0.01" value="0" id="time" aria-label="Time">
+<button id="size" type="button">Game size</button>
+</nav></main>
+<script type="module" src="./hunter.ts"></script></body></html>
