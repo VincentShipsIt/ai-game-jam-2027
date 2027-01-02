@@ -21,6 +21,7 @@ running() { docker inspect -f '{{.Config.Image}} {{.State.Running}}' goliath-fal
 
 put one "$pack"
 must "the town answers through the gateway" "$(ask $site /api/health)" '"ok":true'
+must "it says which version runs" "$(ask $site /api/health)" '"version":"rehearsal","commit":"'
 must "the page knows its server" "$(ask $site /town.html)" town-server
 must "the other site is still there" "$(ask other.test /)" other
 key="$(ask $site /api/new -X POST | jq -r .key)"

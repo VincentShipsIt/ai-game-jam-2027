@@ -71,6 +71,11 @@ const NEW_TOWNS_PER_HOUR = 30;
 const BODY_LIMIT = 2_000;
 
 const secret = (key: string) => createHash("sha256").update(key).digest("hex");
+/** What runs here. deploy/pack.sh writes both in. */
+const running = {
+  version: process.env.TOWN_VERSION ?? "unreleased",
+  commit: process.env.TOWN_COMMIT ?? "",
+};
 const headers = {
   "access-control-allow-origin": "*",
   "access-control-allow-headers": "authorization, content-type",
@@ -295,7 +300,7 @@ export function serveTowns({
       }
       if (request.method === "OPTIONS") return new Response(null, { status: 204, headers });
       const action = pathname.slice(5);
-      if (request.method === "GET" && action === "health") return json({ ok: true });
+      if (request.method === "GET" && action === "health") return json({ ok: true, ...running });
       if (request.method === "GET" && action === "shore") return shore();
       if (request.method !== "POST") return no("Not found", 404);
       if (action === "numbers")

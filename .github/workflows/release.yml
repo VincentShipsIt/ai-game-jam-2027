@@ -1,0 +1,174 @@
+# The only way a version of the game goes online. Start it by hand on main:
+#   gh workflow run release.yml -f version=v0.1.0
+#   gh workflow run release.yml -f version=v0.1.0 -f what="go back"
+# Where the server is stays in the secrets of the environment "Production", which only main may use.
+name: Release
+run-name: ${{ inputs.what }} ${{ inputs.version }}
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version, such as v0.1.0
+        required: true
+      what:
+        description: Release a new version, or go back to one that was released
+        type: choice
+        options: [release, go back]
+        default: release
+      commit:
+        description: The full commit of main to release. Empty means the newest
+        required: false
+permissions:
+  contents: read
+# One at a time. One that runs is never stopped, because it may be changing the server.
+concurrency: { group: release, cancel-in-progress: false }
+env:
+  SITE: play.goliathfalls.com
+  VERSION: ${{ inputs.version }}
+jobs:
+  plan:
+    name: Pin one commit
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      commit: ${{ steps.pin.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0, persist-credentials: false }
+      - id: pin
+        env:
+          WANTED: ${{ inputs.commit }}
+          WHAT: ${{ inputs.what }}
+          IS_OPEN: ${{ vars.TOWN_ONLINE }}
+        run: bash deploy/plan.sh
+
+  suite:
+    name: Big checks
+    if: inputs.what == 'release'
+    needs: plan
+    uses: ./.github/workflows/suite.yml
+    permissions:
+      contents: read
+      id-token: write
+    with: { commit: "${{ needs.plan.outputs.commit }}" }
+    secrets:
+      SOUNDS_ROLE: ${{ secrets.SOUNDS_ROLE }}
+
+  pack:
+    name: Pack the town
+    needs: [plan, suite]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write # the short-lived login that reads the sounds
+    steps:
+      - uses: actions/checkout@v7
+        with: { ref: "${{ needs.plan.outputs.commit }}", persist-credentials: false }
+      - uses: oven-sh/setup-bun@v2
+        with: { bun-version: 1.4.5 }
+      - run: bun install --frozen-lockfile
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.SOUNDS_ROLE }}
+          aws-region: us-east-1
+          mask-aws-account-id: true
+      - run: bun run assets --release
+      - run: bash deploy/pack.sh "$VERSION" "$COMMIT"
+        env: { COMMIT: "${{ needs.plan.outputs.commit }}" }
+      - uses: actions/upload-artifact@v7
+        with: { name: town, path: town.tar.gz }
+
+  online:
+    name: Put it online
+    needs: [plan, pack]
+    # Going back skips the checks and the packing. Anything red stops here.
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      (needs.pack.result == 'success' || (inputs.what == 'go back' && needs.pack.result == 'skipped'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: { name: Production, url: "https://play.goliathfalls.com" }
+    permissions:
+      contents: write # the release that holds the packed town
+      id-token: write # the short-lived login at AWS
+    env:
+      COMMIT: ${{ needs.plan.outputs.commit }}
+      GH_TOKEN: ${{ github.token }}
+      SERVER: ${{ secrets.TOWN_SERVER }}
+      ADDRESS: ${{ secrets.TOWN_ADDRESS }}
+      ZONE: ${{ secrets.TOWN_ZONE }}
+      GATEWAY: ${{ secrets.TOWN_GATEWAY }}
+      NUMBERS: ${{ secrets.NUMBERS_KEY_HASH }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.what == 'release' && needs.plan.outputs.commit || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        if: inputs.what == 'release'
+        with: { name: town }
+      - if: inputs.what == 'go back'
+        run: gh release download "$VERSION" --pattern town.tar.gz
+      - name: Hand it to the server
+        run: |
+          gh release view online >/dev/null 2>&1 || gh release create online --prerelease --target "$GITHUB_SHA" \
+            --title "The version online" --notes "What the server fetches. The versions are in the other releases."
+          gh release upload online town.tar.gz --clobber
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.TOWN_ROLE }}
+          aws-region: ${{ secrets.TOWN_REGION }}
+          mask-aws-account-id: true
+      - name: Point the name at the server
+        run: |
+          aws route53 change-resource-record-sets --hosted-zone-id "$ZONE" --output text --query ChangeInfo.Status \
+            --change-batch "$(jq -cn --arg n "$SITE" --arg a "$ADDRESS" '{Changes: [{Action: "UPSERT",
+              ResourceRecordSet: {Name: $n, Type: "A", TTL: 300, ResourceRecords: [{Value: $a}]}}]}')"
+          # The gateway asks for a certificate at once, and failed tries count against all its sites.
+          for _ in $(seq 1 30); do
+            [[ "$(dig +short A "$SITE" @1.1.1.1)" == "$ADDRESS" && "$(dig +short A "$SITE" @8.8.8.8)" == "$ADDRESS" ]] && exit 0
+            sleep 10
+          done
+          echo "::error::$SITE does not lead to the server yet, so nothing was changed there"
+          exit 1
+      - name: Start it on the server
+        run: |
+          link="https://github.com/$GITHUB_REPOSITORY/releases/download/online/town.tar.gz"
+          sum="$(sha256sum town.tar.gz | cut -d ' ' -f 1)"
+          run="echo $(base64 -w0 deploy/host.sh) | base64 -d | bash -s -- $COMMIT $link $sum $GATEWAY $SITE $NUMBERS"
+          id="$(aws ssm send-command --instance-ids "$SERVER" --document-name AWS-RunShellScript \
+            --parameters "$(jq -cn --arg run "$run" '{commands: ["set -o pipefail", $run]}')" \
+            --query Command.CommandId --output text)"
+          status=Pending
+          for _ in $(seq 1 100); do
+            sleep 3
+            status="$(aws ssm get-command-invocation --command-id "$id" --instance-id "$SERVER" --query Status --output text 2>/dev/null || echo Pending)"
+            case "$status" in Pending | InProgress | Delayed) ;; *) break ;; esac
+          done
+          aws ssm get-command-invocation --command-id "$id" --instance-id "$SERVER" \
+            --query '[StandardOutputContent, StandardErrorContent]' --output text
+          [[ "$status" == Success ]]
+      - name: Ask from outside which version answers
+        run: |
+          tar -xzf town.tar.gz ./dist/index.html
+          for _ in $(seq 1 30); do
+            said="$(curl -fsS "https://$SITE/api/health" || true)"
+            if [[ "$(jq -r '.version + " " + .commit' <<<"$said" 2>/dev/null)" == "$VERSION $COMMIT" ]] &&
+              curl -fsS "https://$SITE/" | cmp - dist/index.html; then
+              echo "$SITE runs $VERSION, commit $COMMIT"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::$SITE does not run $VERSION. It says: $said"
+          exit 1
+      - name: Publish the release
+        if: inputs.what == 'release'
+        run: |
+          before="$(git describe --tags --abbrev=0 --match 'v*' "$COMMIT^" 2>/dev/null || true)"
+          if [[ "$before" ]]; then range="$before..$COMMIT"; else range="$COMMIT"; fi
+          { echo "Play it at https://$SITE"; echo; git log --first-parent -n 30 --format='- %s' "$range"; } >notes.md
+          gh release view "$VERSION" >/dev/null 2>&1 ||
+            gh release create "$VERSION" town.tar.gz --target "$COMMIT" --title "Goliath Falls $VERSION" --notes-file notes.md --latest
