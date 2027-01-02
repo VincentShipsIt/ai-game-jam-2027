@@ -11,10 +11,13 @@ import {
   STAGE_NAMES,
 } from "./guide";
 import { Controls } from "./input";
+import { openNumbers } from "./numbers/open";
+import { hasTools } from "./numbers/origin";
 import { Sound } from "./render/audio";
 import { bestLook, watchLook } from "./render/camera";
 import { InsideView } from "./render/inside";
 import { View } from "./render/scene";
+import { openTape } from "./replay";
 import { createBot } from "./sim/bot";
 import { calmBot } from "./sim/calm-bot";
 import type { Colossus } from "./sim/colossus";
@@ -54,18 +57,24 @@ if (website) {
   about.rel = "noopener";
   document.querySelector(".actions")!.append(about);
 }
+const town = openTown();
+const numbers = openNumbers(town);
 const query = new URLSearchParams(location.search);
 /** `?bot` lets the computer play. Used for checks on other machines and for recordings. */
-const watching = query.has("bot");
-const seed = Number(query.get("seed")) || (Math.random() * 1e9) | 0;
+const tape = openTape(query);
+const watching = query.has("bot") || tape.isReplay;
+const seed = tape.replay?.seed ?? (Number(query.get("seed")) || (Math.random() * 1e9) | 0);
 
-const town = openTown();
 /** Every map has its own giant. `?map=1` opens the second hunt. */
 const mapOf = () => {
   const { round } = town.read();
   return isDone(round) ? 0 : round.map;
 };
-const world = new World(seed, query.has("map") ? Number(query.get("map")) || 0 : mapOf());
+const world = new World(
+  seed,
+  tape.replay?.map ?? (query.has("map") ? Number(query.get("map")) || 0 : mapOf()),
+  tape.replay?.size ?? (Number(query.get("company")) || T.company.size),
+);
 /** The giants you spared come to help in the last hunt. `?friends=0,1` brings them for a look. */
 world.invite(
   query.has("friends")
@@ -75,6 +84,7 @@ world.invite(
       : town.read().round.friends,
 );
 const outside = world.join()!;
+tape.begin(world, seed);
 /** The hunter you control now. Going inside gives you a fresh one. */
 let me: Fighter = outside;
 let hall: Inside | null = null;
@@ -86,6 +96,7 @@ const spoils: Haul = { timber: 0, stone: 0, bronze: 0 };
 let visits = 0;
 const view = openView();
 const controls = new Controls($("view"));
+numbers.watch(world, view, controls, () => hall);
 const sound = new Sound();
 const bot =
   query.get("bot") === "swing"
@@ -167,6 +178,7 @@ function visitTown(now: number) {
     const { phase } = state.round;
     world.portalOpen = phase === "portal" && !isFilling;
     view.isWaiting = phase === "gather" || isFilling;
+    tape.equip(state.gear);
     if (!begun && state.round.phase !== "hunt") {
       $("lead").textContent = WAY[state.round.phase];
       $("play").textContent = "Go to the shore";
@@ -220,6 +232,23 @@ $("intro").querySelector("p")!.textContent = INTROS[world.map];
 const scale = (id: string, k: number) => {
   $(id).style.transform = `scaleX(${Math.min(1, Math.max(0, k))})`;
 };
+
+/** The crosshair stays on what is aimed at while the lens turns toward the hook. */
+let shifted = "";
+/** As far down and to the sides, in pixels, as the goal and the plate's bar reach. */
+const GOAL = { down: 90, wide: 320 };
+function placeCross() {
+  const s = hall ? null : view.shift;
+  const x = s ? (s.x * innerWidth) / 2 : 0;
+  const y = s ? (-s.y * innerHeight) / 2 : 0;
+  const at = x || y ? `${x.toFixed(1)}px ${y.toFixed(1)}px` : "";
+  if (at === shifted) return;
+  shifted = at;
+  $("cross").style.translate = at;
+  // The circle has to stay on what it aims at, so the words step back instead.
+  const isOver = innerHeight / 2 + y < GOAL.down && Math.abs(x) < GOAL.wide;
+  $("goal").classList.toggle("behind", isOver);
+}
 
 /** Where the crosshair points. */
 const sight = (out: Vector3) => (!hall && view.swung ? out.copy(view.swung) : controls.look(out));
@@ -364,7 +393,7 @@ function react() {
       case "won":
         sound.rip();
         sound.roar();
-        falling = T.fall;
+        falling = T.fall.time;
         announce(true);
         world.giant.setMood("dead");
         break;
@@ -396,10 +425,10 @@ function enter() {
   $("spare-text").textContent = spare;
   $("town").hidden = true;
 }
-/** While the giant goes down, its name is all there is on the screen. */
+/** While the giant goes down the screen is empty. Its name comes once the body lies still. */
 function announce(isFalling: boolean) {
   document.body.classList.toggle("falling", isFalling);
-  $("banner").hidden = !isFalling;
+  $("banner").hidden = true;
   $("banner").querySelector("strong")!.textContent = `${LANDS[world.map]} is down`;
   $("banner").querySelector("p")!.textContent =
     "You go in through the wound. Find its heart, past the guards inside.";
@@ -416,6 +445,7 @@ function goInto(place: Inside) {
   hallView = new InsideView(view.renderer, view.quality, place);
   me = place.fighters[0];
   me.rig = outside.rig;
+  tape.into(place);
   face(-0.1);
   $("call").hidden = true;
 }
@@ -457,6 +487,7 @@ async function walkOn() {
 }
 /** Back on the shore, where the giant now lies. */
 function goOut() {
+  tape.out(spared, isFirstTrip);
   hallView?.leave();
   hall = hallView = null;
   me = outside;
@@ -782,6 +813,7 @@ function end(
   onward = next;
   $("line").hidden = true;
   setTimeout(() => {
+    if (tape.isReplay) return;
     started = false;
     document.exitPointerLock?.();
     $("title").textContent = title;
@@ -1001,21 +1033,24 @@ function advance(computer: boolean) {
   if (falling > 0) {
     falling -= T.step;
     world.step();
+    $("banner").hidden = falling > T.fall.time - T.fall.name;
     if (falling <= 0) enter();
     return;
   }
   if (hall && hallView) {
     const own = () => (hall instanceof Hollow ? hollowBot(hall, me) : insideBot(hall!, me));
     controls.keepsTaps = false;
-    hall.send(me.id, computer ? own() : aimed(controls.read(T.step)));
+    hall.send(me.id, numbers.hold(computer ? own() : aimed(controls.read(T.step))));
     hall.step();
+    numbers.step(hall, me);
     reactInside(hall, hallView);
     return;
   }
   const own = () => (world.outcome === "calm" ? calmBot(world, me) : bot(world, me));
   controls.keepsTaps = world.giant.isDirect;
-  world.send(me.id, computer ? own() : aimed(controls.read(T.step)));
+  world.send(me.id, numbers.hold(computer ? own() : aimed(controls.read(T.step))));
   world.step();
+  numbers.step(world, me);
   react();
   if (world.outcome !== "calm" || hall) return;
   if (!isFilling || world.filled < 1) return;
@@ -1025,6 +1060,7 @@ function advance(computer: boolean) {
 }
 
 function frame(now: number) {
+  numbers.begin(now);
   if (!manual) next = requestAnimationFrame(frame);
   if (!manual) view.pace((now - last) / 1000);
   // The first picture can carry a time from before the page was ready.
@@ -1037,12 +1073,12 @@ function frame(now: number) {
     else behind += dt;
     while (behind >= T.step) {
       behind -= T.step;
-      advance(watching);
+      tape.advance(advance, watching);
     }
     time += dt;
   } else time += dt * 0.25;
   controls.cable(!hall && isHanging());
-  if (watching) {
+  if (watching && !tape.isReplay) {
     // The camera eases toward what the bot looks at.
     const goal = from;
     if (hall) watchInside(hall, goal);
@@ -1058,15 +1094,19 @@ function frame(now: number) {
     if (better) controls.guide(better, dt);
     controls.look(look);
   }
+  tape.frame(behind / T.step);
   if (hall && hallView) {
     hallView.draw(hall, me, look, dt, time);
+    placeCross();
     if (!$("hud").hidden) {
       if (hall instanceof Hollow) hudHollow(hall, hallView);
       else hudInside(hall, hallView);
     }
   } else if (!begun && world.outcome === "fighting") view.overview(time);
   else {
+    view.idle = watching ? Number.POSITIVE_INFINITY : controls.idle;
     view.draw(world, me, look, dt, time);
+    placeCross();
     if (!$("hud").hidden && falling <= 0) {
       if (world.outcome === "calm") hudCalm();
       else hud();
@@ -1090,6 +1130,7 @@ function frame(now: number) {
           ? "hunt"
           : "calm",
   );
+  numbers.end(live);
 }
 
 $("play").onclick = () => {
@@ -1130,12 +1171,13 @@ document.addEventListener("pointerlockchange", () => {
   $("menu").hidden = false;
 });
 // A first visit begins with your hunter. Links with a seed or a computer player skip that.
-if (!location.search)
+if (!hasTools(query))
   void town.ready.then(() => {
     if (started) return;
     if (!town.read().hunter) location.replace("./hunter.html");
     // Another device walked through the portal since this page last saw the town.
     else if (mapOf() !== world.map) location.reload();
+    else numbers.stay();
   });
 if (watching) {
   $("menu").hidden = true;
@@ -1150,7 +1192,7 @@ const hold = (still: boolean) => {
 };
 // Lets the automatic check read the state of the fight.
 const skip = (seconds: number) => {
-  for (let i = 0; i < seconds * 60 && !ended; i++) advance(true);
+  for (let i = 0; i < seconds * 60 && (!ended || tape.isReplay); i++) tape.advance(advance, true);
 };
 if (query.has("inside")) enter();
 // Straight to the shore after the hunt, or into the dead body.
@@ -1173,5 +1215,8 @@ Object.assign(window, {
       return hall;
     },
   },
+});
+tape.start(controls, look, advance, enter, descend, goOut, (s, fill) => {
+  [spared, isFirstTrip, ended] = [s, fill, false];
 });
 next = requestAnimationFrame(frame);

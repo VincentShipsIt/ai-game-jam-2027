@@ -4,6 +4,9 @@ import type { Fighter } from "../../../sim/fighter";
 import type { Plate } from "../../../sim/giant";
 import { smooth } from "./motion";
 
+// The offline fault detector also constructs the giant, without a browser.
+export const rigEnabled = new URLSearchParams(globalThis.location?.search).get("hunter") === "new";
+
 type Face = NonNullable<Fighter["on"]>;
 type Part = { mesh: Mesh; plate?: Plate };
 const surfaces = new WeakMap<Box, Part[]>();
@@ -18,7 +21,7 @@ function vertex(g: BufferGeometry, i: number, out: Vector3) {
 // The shell is rigid in mesh space. Most of its triangles are nowhere near a
 // given handhold. Group adjacent strips once, before the first climb.
 export function surface(box: Box, root: Object3D, plate?: Plate) {
-  if (new URLSearchParams(location.search).get("hunter") !== "new") return;
+  if (!rigEnabled) return;
   const parts = surfaces.get(box) ?? [];
   root.traverse((node) => {
     const mesh = node as Mesh;

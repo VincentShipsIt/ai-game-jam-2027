@@ -321,7 +321,8 @@ export class Wear {
     }
     if (isLoose) {
       m.rim.material.color.copy(LOOSE).multiplyScalar(pulse);
-      m.light.material.color.copy(BEHIND).multiplyScalar(0.85 + 0.15 * Math.sin(time * 7));
+      // Enough to show the gap. Any brighter, and it washes out the hunter who cuts there.
+      m.light.material.color.copy(BEHIND).multiplyScalar(0.36 + 0.08 * Math.sin(time * 7));
       m.glow.material.opacity = 0.35 + 0.15 * Math.sin(time * 7);
     }
 

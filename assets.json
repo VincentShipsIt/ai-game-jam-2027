@@ -227,6 +227,12 @@
     "source": "Recorded in the game and prepared for the website with GPT-6.3 Astra in Codex",
     "licence": "Our own work, MIT like the code"
   },
+  "site/share.jpg": {
+    "sha256": "ecd82528f5a7a136c9421fee3172d11f425308ef770e91c4865029730ec43b42",
+    "size": 267200,
+    "source": "Painted with OpenAI image generation in Codex, title lettering added",
+    "licence": "Our own work, MIT like the code"
+  },
   "site/shore-portrait.webp": {
     "sha256": "8cf4d7a51b013cf74535c358c9388193e7bcc84b6c2caf4d27aa2829f9593466",
     "size": 213218,

@@ -43,7 +43,7 @@ const drawn = (page: Page, id: string) =>
   );
 const bronze = (page: Page) => page.locator("#goods dd").nth(2).locator("span");
 
-test("hunter, town, hunt, reward and a stronger town", async ({ page }) => {
+test("hunter, town, hunt, reward and a stronger town", { tag: "@journey" }, async ({ page }) => {
   await page.goto("/");
   await join(page, "Ren");
   await page.getByRole("link", { name: "Your town" }).click();

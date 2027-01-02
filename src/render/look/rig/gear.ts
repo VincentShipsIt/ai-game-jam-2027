@@ -83,7 +83,6 @@ export class Gear {
     return this.blades[0].blade.tip.getWorldPosition(out);
   }
   guide(me: Fighter, cable: Cable) {
-    const { hook } = me;
     if (me.rig !== this.worn) {
       const changed =
         me.rig.haul !== this.worn.haul ||
@@ -98,11 +97,7 @@ export class Gear {
       }
     }
     const { reel } = this;
-    const line = hook
-      ? hook.box.toWorld(hook.local, direction)
-      : cable.isOut
-        ? direction.copy(cable.anchor)
-        : null;
+    const line = cable.isOut ? direction.copy(cable.anchor) : null;
     reel.hook.visible = !line;
     if (line) reel.root.worldToLocal(line);
     // Keep the fairlead over the left mounting plate, even on a cross-body cast.
@@ -121,8 +116,8 @@ export class Gear {
     const { reel } = this;
     const { moves } = me;
     const { act, charge } = moves;
-    reel.drum.rotation.z += me.reel * dt * 0.6;
-    cable.draw(me, reel.ring, dt, time, reduced);
+    reel.drum.rotation.z += Math.max(-45, Math.min(45, cable.line.reel)) * dt * 0.6;
+    cable.draw(me, reel.ring.getWorldPosition(root), dt, time, reduced);
 
     const stroke = cut.stroke;
     const key = cut.arcing ? String(act?.id ?? "arrival") : "";

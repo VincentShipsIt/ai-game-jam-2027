@@ -14,6 +14,8 @@ export default defineConfig({
   use: {
     baseURL: `http://localhost:${PORT}`,
     viewport: { width: 1280, height: 720 },
+    // The steps of a failed test with their times. Pictures would slow a check machine down.
+    trace: { mode: "retain-on-failure", screenshots: false, snapshots: false },
     launchOptions: {
       // The check machines have no graphics card, so they draw in software.
       args: process.env.CI

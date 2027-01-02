@@ -30,9 +30,10 @@ export class Keelpicker extends Colossus {
   readonly head = new Box("head", new Vector3(13, 10, 24));
   /**
    * The winch house low in the eye of the wheel. It stays still while the wheel turns around it,
-   * and leaves the eye open. The wound is there.
+   * and leaves the eye open. The wound is there. The box reaches down into the rim, below the drawn
+   * cradle: the rim has flat sides, and a slit between them would let hunters in.
    */
-  readonly axle = new Box("axle", new Vector3(12, 7.5, 11));
+  readonly axle = new Box("axle", new Vector3(12, 9.75, 11));
   readonly rim = Array.from(
     { length: SPOKES },
     (_, i) => new Box(`rim${i}`, new Vector3(13, 8, 18.5)),
@@ -89,7 +90,7 @@ export class Keelpicker extends Colossus {
       (i) =>
         new Plate(`ring plate ${i}`, "ring", this.rim[i * 2], new Vector3(0, 0.6, 0), ringHalf, 0),
     );
-    this.hubPlate = new Plate("hub plate", "hub", this.axle, new Vector3(), hubHalf, 0);
+    this.hubPlate = new Plate("hub plate", "hub", this.axle, new Vector3(0, 2.25, 0), hubHalf, 0);
     this.plates = [...this.rings, this.hubPlate];
     this.parts = [
       this.torso,
@@ -480,7 +481,7 @@ export class Keelpicker extends Colossus {
     const d = this.duck;
     put(this.torso, 0, 24 - d, 0);
     put(this.head, 0, Math.max(9, 17 - 6 * d), 42, 0.04 + 0.1 * d);
-    this.axle.pos.copy(this.hub).y -= 19;
+    this.axle.pos.copy(this.hub).y -= 21.25;
     this.axle.quat.copy(facing);
     for (const [i, box] of this.rim.entries()) {
       box.quat.setFromAxisAngle(SIDE, this.spin + (i * Math.PI * 2) / SPOKES).premultiply(facing);

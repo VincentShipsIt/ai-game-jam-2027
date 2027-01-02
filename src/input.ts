@@ -69,6 +69,10 @@ export class Controls {
     this.yaw -= x;
     this.pitch = Math.min(1.35, Math.max(-1.1, this.pitch - y));
   }
+  /** Seconds since the player last turned the view. */
+  get idle() {
+    return this.still;
+  }
   /** Ease the view toward a better one, unless the player is turning it. */
   guide(to: Vector3, dt: number) {
     if (this.still < 0.8) return;

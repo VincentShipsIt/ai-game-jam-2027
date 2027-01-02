@@ -29,7 +29,7 @@ import { takesPart } from "../strokes";
 import { reflect } from "../tide";
 import { Brace } from "./brace";
 import { finish } from "./cloth";
-import { Pin } from "./contact";
+import { Pin, rigEnabled } from "./contact";
 import { cutPose, Gear, sweep } from "./gear";
 import { clamp, Motion, smooth } from "./motion";
 
@@ -43,7 +43,7 @@ export function player(
   sheathed: boolean,
   splash?: Splash,
 ) {
-  if (!owner || new URLSearchParams(location.search).get("hunter") !== "new") return;
+  if (!owner || !rigEnabled) return;
   loaded ??= new GLTFLoader().loadAsync(model);
   return loaded.then((asset) => new Player(scene, asset, owner, cable, sheathed, splash));
 }
@@ -306,6 +306,8 @@ export class Player {
     const rush = clamp((speed - T.swing.flow) / (T.swing.fast - T.swing.flow));
     const edge = this.skin.userData.rush;
     edge.value += ((flying ? rush : 0) - edge.value) * (1 - Math.exp(-6 * dt));
+    const held = this.skin.userData.held;
+    held.value += ((me.onGiant ? 1 : 0) - held.value) * (1 - Math.exp(-6 * dt));
     const t = reduced ? 0 : time;
     const wind = reduced ? 0 : clamp(speed / 9);
     const bank = reduced ? 0 : Math.sin(turn);
