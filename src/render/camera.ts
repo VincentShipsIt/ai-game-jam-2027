@@ -91,9 +91,16 @@ const ROOM = 0.75;
 const SWIFT = 54 * deg;
 /** Seconds the hand has to rest before anything but the hand turns the view. */
 const REST = 0.6;
-/** The fastest the lens comes closer for that, in metres a second, and how close. */
+/** The fastest the lens comes closer for that, in metres a second. */
 const PULL = 45;
-const CLOSEST = 1.2;
+/**
+ * It never comes nearer than this to the middle of the hunter, in metres. Nearer, their body covers
+ * everything, however wide the picture gets. And how high that middle lies over the feet.
+ */
+const CLOSEST = 2.65;
+const CENTRE = 0.9;
+/** The nearest place it looks for. */
+const NEAREST = 2.8;
 /** The fastest it moves at all, as seen from the hunter. Further in one step is another place. */
 const FASTEST = 46;
 const ELSEWHERE = 25;
@@ -114,8 +121,6 @@ const BODY = 0.4;
 const PATIENCE = 0.12;
 /** And the fastest it goes back out. */
 const AWAY = 20;
-/** The frame that holds the hunter is never made for a lens nearer than this. */
-const FITS_FROM = 1.2;
 /** With this much room behind the hunter the lens stays where it is. */
 const ROOMY = 5;
 /** Places in the picture the hunter may have, as shares of the frame that keeps them inside. */
@@ -124,6 +129,8 @@ const GRID = [0, -0.35, 0.35, -0.7, 0.7, -1, 1];
 const ASIDE = 26;
 /** How far, as an angle, the hunter moves over in the picture for a place with room. */
 const WORTH = 4;
+/** And what a place behind the stone counts against one in the open, as an angle. */
+const HIDDEN = 1.5;
 /** The most of the picture's height the hunter takes while it can still get wider. */
 const TALLEST = 0.37;
 /** And their share at which the picture counts as wide enough when the lens looks for room. */
@@ -459,7 +466,7 @@ export class ChaseCamera {
     // Landing from a dive they curl up low at once.
     const curls = me.state === "climb" && me.moves.act?.move === "dive";
     const middle = curls ? 0.4 : me.state === "climb" ? 0.75 : 1;
-    this.waist += (middle - this.waist) * (1 - Math.exp((curls ? -40 : -10) * dt));
+    this.waist += (middle - this.waist) * (1 - Math.exp((curls ? -90 : -10) * dt));
     body.copy(chest).setY(me.pos.y + this.waist);
     v.subVectors(body, lens.position);
     const away = v.length();
@@ -487,7 +494,7 @@ export class ChaseCamera {
       glide(fix.x, goalFix.x, 0.3, dt, SWIFT);
       glide(fix.y, goalFix.y, 0.3, dt, SWIFT);
     } else fix.x.v = fix.y.v = lean.x.v = lean.y.v = 0;
-    // On the ground the lens can go no lower. So looking up, the view stops where the hunter would
+    // On the ground, and just over the water, the lens can go no lower. So looking up, the view stops where the hunter would
     // leave it below, and the crosshair goes on alone. It stands still for that, it does not turn.
     const rose = lp - this.tilt;
     this.tilt = lp;
@@ -495,7 +502,7 @@ export class ChaseCamera {
       const off = goalFix.y - fixY;
       const most = Math.max(0, off < 0 ? rose : -rose);
       const free = off < 0 || this.idle > REST ? SWIFT * dt : 0;
-      if (off < 0 ? me.state === "ground" : fixY < 0) {
+      if (off < 0 ? me.state === "ground" || lens.position.y < LOW + 0.05 : fixY < 0) {
         fix.y.x = fixY + Math.max(-most - free, Math.min(most + free, off));
         stood = Math.sign(off) * Math.min(most, Math.abs(fix.y.x - fixY));
       }
@@ -563,7 +570,7 @@ export class ChaseCamera {
     const isOut =
       Math.abs(ax) > roomy(half(far) * lens.aspect, far) ||
       Math.abs(ay) > corner(ax, roomy(half(far), far));
-    const near = Math.min(far, Math.max(FITS_FROM, this.reach));
+    const near = Math.min(far, Math.max(NEAREST, this.reach));
     const rx = roomy(half(near) * lens.aspect, near),
       ry = roomy(half(near), near);
     const x = Math.max(-rx, Math.min(rx, ax)),
@@ -593,7 +600,7 @@ export class ChaseCamera {
             const room = Math.min(enough, boom.room(body, toward(view, cx, cy, w), far));
             // Each place is judged by the lens that would stand there: near by, the hunter takes
             // more of the picture and does not fit so far out.
-            const there = Math.min(widest, Math.max(FITS_FROM, room));
+            const there = Math.min(widest, Math.max(NEAREST, room));
             const nx = roomy(half(there) * lens.aspect, there),
               ny = roomy(half(there), there);
             if (Math.abs(cx) > nx + 0.01 || Math.abs(cy) > corner(cx, ny) + 0.01) continue;
@@ -605,6 +612,32 @@ export class ChaseCamera {
             gy = cy;
             mx = Math.max(rx, nx);
             my = Math.max(ry, ny);
+          }
+      }
+      // Nowhere enough room: then the picture gets as wide as it can. And if that does not help
+      // either, the lens stands behind the stone, and the outline of the hunter shows through.
+      if (boom.room(body, toward(view, gx, gy, w), far) < NEAREST) {
+        const wide = Math.tan((WIDEST_LOW * deg) / 2);
+        const wx = roomy(wide * lens.aspect, NEAREST),
+          wy = roomy(wide, NEAREST);
+        let best = Number.POSITIVE_INFINITY;
+        for (const i of GRID)
+          for (const k of GRID) {
+            const cx = i * wx,
+              cy = k * corner(cx, wy);
+            let cost = Math.hypot(cx - px, cy - py) + 0.5 * Math.hypot(cx - x, cy - y);
+            if (cost >= best) continue;
+            toward(view, cx, cy, w);
+            if (boom.room(body, w, far) < NEAREST) {
+              const at = boom.beyond(body, w, NEAREST, this.off || far, far * 1.5);
+              cost += HIDDEN + Math.abs(Math.log((at || 99) / (this.off || far)));
+              if (!at || cost >= best) continue;
+            }
+            best = cost;
+            gx = cx;
+            gy = cy;
+            mx = Math.max(rx, wx);
+            my = Math.max(ry, wy);
           }
       }
       // It wanders there from where the hunter stood a step ago, and never leaves the frame.
@@ -620,6 +653,8 @@ export class ChaseCamera {
       w.normalize().negate();
       if (this.reach < far) free = boom.room(body, w, far);
     }
+    if (free < NEAREST)
+      free = boom.beyond(body, w, NEAREST, this.off || far, far * 1.5) || Math.max(NEAREST, free);
     // Beside a wall, stone that only sweeps past between the two takes a moment. The lens waits out
     // there, where the outline shows through, instead of diving through the stone and back.
     const isCut = isHeld && free < Math.min(this.off, far) - 1;
@@ -636,7 +671,7 @@ export class ChaseCamera {
     // The arm shortens at once where the ground cuts it off. The lens takes its time.
     const last = Math.min(this.reach, isMoved ? Math.max(far, this.off) : far);
     this.reach = Math.max(
-      CLOSEST,
+      NEAREST,
       last - Math.min(PULL, EVEN * last) * dt,
       Math.min(free, last + Math.min(4 * last, AWAY) * dt + 0.01),
     );
@@ -686,6 +721,7 @@ export class ChaseCamera {
       reaches(Math.abs(w.dot(side)), on) < tall * lens.aspect
     )
       lens.position.copy(spot);
+    this.keepOff(view);
     w.subVectors(lens.position, body);
     stood.set(w.dot(side), w.dot(upward), w.dot(view));
     this.off = lens.position.distanceTo(body);
@@ -703,6 +739,23 @@ export class ChaseCamera {
       lens.fov = Math.min(held, lens.fov + WIDEN * dt);
       lens.updateProjectionMatrix();
     }
+  }
+
+  /** The last word on how near the lens may be, over stone and over every limit of its speed. */
+  private keepOff(view: Vector3) {
+    const at = this.lens.position;
+    spot.copy(chest).setY(chest.y - 1.3 + CENTRE);
+    w.subVectors(at, spot);
+    const far = w.length();
+    if (far >= CLOSEST) return;
+    if (far < 0.1) w.copy(view).negate();
+    at.copy(spot).addScaledVector(w.normalize(), CLOSEST);
+    if (at.y >= LOW) return;
+    // Over the water then, and as far off as that.
+    const down = LOW - spot.y;
+    const flat = Math.hypot(w.x, w.z) || 1;
+    const out = Math.sqrt(Math.max(0, CLOSEST ** 2 - down ** 2)) / flat;
+    at.set(spot.x + w.x * out, LOW, spot.z + w.z * out);
   }
 
   bump(amount: number, max = 1.5) {

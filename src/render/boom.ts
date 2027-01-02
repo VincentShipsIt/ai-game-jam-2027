@@ -536,6 +536,20 @@ export class Boom {
     return r < NEAREST ? far : r;
   }
 
+  /**
+   * A place for the lens on this way, whatever stone is in between: of those from `least` to `most`
+   * metres off with air around them, the one nearest to `off`. 0 if there is none.
+   */
+  beyond(from: Vector3, way: Vector3, least: number, off: number, most: number) {
+    let best = 0;
+    for (let r = least; r <= most; r *= 1.12) {
+      if (best && Math.abs(r - off) >= Math.abs(best - off)) continue;
+      push.copy(from).addScaledVector(way, r);
+      if (push.y >= LOW && this.stones.air(push) >= TIGHT) best = r;
+    }
+    return best;
+  }
+
   /** Moves a place that lies just inside stone out of it, by less than `deep`, never into the water. */
   clear(at: Vector3, deep: number) {
     if (this.stones.air(at) >= CLEAR) return;
