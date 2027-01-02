@@ -1,8 +1,9 @@
 import {
   AdditiveBlending,
-  type BufferGeometry,
+  BufferGeometry,
   Color,
   DoubleSide,
+  Float32BufferAttribute,
   Group,
   Mesh,
   MeshBasicMaterial,
@@ -362,5 +363,62 @@ export class Warning {
     for (const m of [this.edge, this.closing])
       if (g.isSet) m.material.color.setScalar(1.2 + 0.3 * Math.sin(time * 40));
       else m.material.color.setRGB(1.5, 0.1, 0.05);
+  }
+}
+
+/** How long one chevron is along the way, and how many there are. */
+const CHEVRON = 5.5;
+const CHEVRONS = 4;
+
+/** The way a wiping hand will take: chevrons that run along the armour, white shortly before it comes. */
+export class WipePath {
+  private readonly mesh: Mesh<BufferGeometry, MeshBasicMaterial>;
+  private readonly turn = new Quaternion();
+  private readonly isCalm =
+    globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+
+  constructor(scene: Scene) {
+    // Each points along +Z and lies in the plane of X and Z.
+    const points: number[] = [];
+    const wide = 3.2;
+    const thick = 0.45;
+    for (let i = 0; i < CHEVRONS; i++) {
+      const z = (i - (CHEVRONS - 1) / 2) * CHEVRON;
+      for (const x of [-wide, wide]) {
+        const a = [0, 0, z + 1],
+          b = [x, 0, z - 1],
+          c = [x, 0, z - 1 - thick],
+          d = [0, 0, z + 1 - thick];
+        points.push(...a, ...b, ...c, ...a, ...c, ...d);
+      }
+    }
+    const geometry = new BufferGeometry();
+    geometry.setAttribute("position", new Float32BufferAttribute(points, 3));
+    this.mesh = new Mesh(
+      geometry,
+      new MeshBasicMaterial({ transparent: true, side: DoubleSide, depthWrite: false, fog: false }),
+    );
+    this.mesh.visible = false;
+    scene.add(this.mesh);
+  }
+
+  draw(g: Giant, time: number) {
+    const arm = g.drawn;
+    this.mesh.visible = !!arm;
+    if (!arm?.stroke || arm.left === null) return;
+    const { box, end, way, out, turn, from, beyond } = arm.stroke;
+    const { position, quaternion, material } = this.mesh;
+    // Under the hand, where its fingertips will run: along the middle of their way.
+    const run = this.isCalm ? 0 : ((time * 9) % CHEVRON) - CHEVRON / 2;
+    position
+      .copy(end)
+      .addScaledVector(way, 16.5 + (beyond - from) / 2 + run)
+      .addScaledVector(out, -4.6);
+    box.toWorld(position, position);
+    quaternion.copy(box.quat).multiply(this.turn.copy(turn));
+    const isSoon = arm.left < 0.4;
+    material.opacity = 0.8 * Math.min(1, (T.wipe.raise - arm.left) * 5);
+    if (isSoon) material.color.setScalar(1);
+    else material.color.setRGB(1, 0.5, 0.08);
   }
 }

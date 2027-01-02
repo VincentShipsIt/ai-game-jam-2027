@@ -4,7 +4,7 @@ import { stageOf, within } from "../sim/stages";
 import { Breakpalm } from "./look/breakpalm-body";
 import { type Shell, shell } from "./look/breakpalm-shell";
 import { reflect } from "./look/tide";
-import { Warning, Wear } from "./look/wear";
+import { Warning, Wear, WipePath } from "./look/wear";
 import type { Weight } from "./look/weight";
 
 const w = new Vector3();
@@ -19,6 +19,7 @@ export class GiantLook {
   private readonly armour: PlateLook;
   private readonly wear?: Wear;
   private readonly warning?: Warning;
+  private readonly path?: WipePath;
 
   constructor(
     scene: Scene,
@@ -31,6 +32,7 @@ export class GiantLook {
     if (isFought) {
       this.wear = new Wear();
       this.warning = new Warning(scene);
+      this.path = new WipePath(scene);
     }
     this.armour = new PlateLook(scene, onLand, this.wear);
     this.body = new Breakpalm(scene, g, this.armour);
@@ -49,6 +51,7 @@ export class GiantLook {
   draw(dt: number, time: number) {
     this.body.draw(dt, time);
     this.warning?.draw(this.g, time);
+    this.path?.draw(this.g, time);
   }
 }
 
