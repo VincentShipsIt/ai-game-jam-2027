@@ -19,7 +19,7 @@ import {
 } from "../sim/town";
 import { TALK } from "../words";
 import { make, pips, write } from "./dom";
-import { bulkText, canGive, clock, DONE, together, WAY } from "./goods";
+import { bulkText, canGive, clock, nextStep, together } from "./goods";
 import { openTown } from "./store";
 
 const $ = <E extends HTMLElement>(id: string) => document.getElementById(id) as E;
@@ -87,14 +87,28 @@ $("give").onclick = async () => {
   if (!error) sound?.play("give");
   draw();
 };
+/** The building that the next step asks for, ordered without looking for its card. */
+const next = $<HTMLButtonElement>("next");
+let asked: BuildingId | undefined;
+next.onclick = () => {
+  if (asked) void order(asked, next);
+};
 function drawWay(town: Town) {
   const { phase, map, given } = town.round;
+  const step = nextStep(town);
+  write(document.querySelector<HTMLElement>("#bar .button")!, step.go);
+  asked = step.build;
+  next.hidden = !asked;
+  if (asked) {
+    next.disabled = waiting.has(asked);
+    write(next, `Build the ${BUILDINGS[asked].name.toLowerCase()}`);
+  }
   const done = isDone(town.round);
   write($("way-title"), done ? "Every land is free" : `Map ${map + 1}`);
   // It may have gone down before giants gave anything in bulk, so this does not say that it did.
   const giant = phase === "hunt" ? LANDS[map] : `A fallen ${LANDS[map]}`;
   const bulk = `${giant} gives ${bulkText(map)}${phase === "hunt" ? " when it goes down" : ""}.`;
-  write($("way-text"), done ? DONE : `${WAY[phase]} ${bulk}`);
+  write($("way-text"), done || town.hunts < 2 ? step.text : `${step.text} ${bulk}`);
   const mates = phase === "gather" ? store.mates() : [];
   $("mates").hidden = !mates.length;
   write($("mates"), together(mates));

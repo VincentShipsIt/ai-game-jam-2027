@@ -23,7 +23,12 @@ class TownSound {
     const samples = new Samples(ctx, out, shelf);
     this.samples = samples;
     this.loud();
-    await shelf.load("town", this.address);
+    try {
+      await shelf.load("town", this.address);
+    } catch {
+      // The town stays silent, as it is without recordings.
+      return;
+    }
     samples.loop("town-loop", 1, 1);
     samples.music("town");
   }

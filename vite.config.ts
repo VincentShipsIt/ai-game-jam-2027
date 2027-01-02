@@ -20,9 +20,10 @@ function version() {
 const RECORDED_SOUND = process.env.RECORDED_SOUND === "on";
 const packs = fileURLToPath(new URL("./src/render/packs-on.ts", import.meta.url));
 
-// Relative paths, so the exported folder also runs inside an itch.io ZIP.
 export default defineConfig({
-  base: "./",
+  // Relative paths, so the exported folder also runs inside an itch.io ZIP. Only the online game
+  // names another place: there the files come from the network that is close to every player.
+  base: process.env.GAME_FILES ?? "./",
   resolve: { alias: RECORDED_SOUND ? [{ find: /^\.\/packs$/, replacement: packs }] : [] },
   define: { "import.meta.env.VITE_GAME_VERSION": JSON.stringify(version()) },
   build: {

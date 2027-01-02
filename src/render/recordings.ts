@@ -22,6 +22,9 @@ type Report = (share: number) => void;
 const reports = new Set<Report>();
 let share = 0;
 let loading: Promise<boolean> | undefined;
+let music: Promise<boolean> | undefined;
+/** After `loadSounds`: whether the music came too. */
+export const hasMusic = async () => !!(await music);
 
 /**
  * For a loading screen: gets and prepares everything that can be heard in the first fight, and
@@ -29,6 +32,10 @@ let loading: Promise<boolean> | undefined;
  * than once and never fails: `false` means that the game makes its sounds in code.
  */
 export function loadSounds(map: number, report?: Report): Promise<boolean> {
+  if (!hasRecordings(map)) {
+    report?.(1);
+    return Promise.resolve(false);
+  }
   if (report) {
     reports.add(report);
     report(share);
@@ -42,7 +49,6 @@ export function loadSounds(map: number, report?: Report): Promise<boolean> {
 }
 
 async function load(map: number) {
-  if (!hasRecordings(map)) return false;
   let done = 0;
   try {
     for (const [name, part] of needed(map)) {
@@ -55,7 +61,9 @@ async function load(map: number) {
   } catch {
     return false;
   }
-  // Without it the fight still sounds, only without music.
-  void shelf.load(LATER, PACKS[LATER]!).catch(() => {});
+  music = shelf.load(LATER, PACKS[LATER]!).then(
+    () => true,
+    () => false,
+  );
   return true;
 }

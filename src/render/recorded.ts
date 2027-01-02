@@ -123,6 +123,11 @@ export class Recorded {
     this.samples.loud(this.volume);
     this.places();
   }
+  /** For good. Whoever calls it has other sounds. */
+  stop() {
+    if (this.ctx instanceof AudioContext) void this.ctx.close();
+    this.ctx = this.samples = null;
+  }
   /** The music on or off. */
   music(isOn: boolean) {
     this.volume = isOn ? MUSIC : 0;

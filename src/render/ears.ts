@@ -9,7 +9,7 @@ import type { World, WorldEvent } from "../sim/world";
 import { load } from "../town/save";
 import { Sound } from "./audio";
 import { type Ground, type Mood, Recorded } from "./recorded";
-import { hasRecordings, loadSounds, shelf } from "./recordings";
+import { hasMusic, hasRecordings, loadSounds, shelf } from "./recordings";
 
 /** From this far away nothing is heard, in metres. */
 const FAR = 230;
@@ -277,6 +277,9 @@ export class PageSound extends Sound {
   private ears: Ears | null = null;
   private isReady = false;
   private isAsked = false;
+  private isStarted = false;
+  /** The giant you are in. */
+  private within: "alive" | "dead" | null = null;
 
   constructor(private map: number) {
     super();
@@ -289,23 +292,37 @@ export class PageSound extends Sound {
   }
 
   override start() {
+    this.isStarted = true;
     this.play?.start();
     if (!this.isReady) super.start();
   }
   private async prepare() {
     this.isAsked = true;
-    const isThere = await loadSounds(this.map);
-    if (isThere) {
+    if (await loadSounds(this.map)) {
       this.isReady = true;
       super.stop();
       this.play?.places();
-    } else this.play = this.ears = null;
+      if (await hasMusic()) return;
+    }
+    this.giveUp();
+  }
+  /** A pack did not come, so everything sounds as in a build without recordings. */
+  private giveUp() {
+    this.play?.stop();
+    this.play = this.ears = null;
+    if (!this.isReady) return;
+    this.isReady = false;
+    if (!this.isStarted) return;
+    super.start();
+    if (this.within) super.inside(this.within === "alive");
   }
   override inside(isAlive = true) {
+    this.within = isAlive ? "alive" : "dead";
     super.inside(isAlive);
     this.play?.inside(isAlive);
   }
   override outside() {
+    this.within = null;
     super.outside();
     this.play?.outside();
   }
