@@ -37,6 +37,7 @@ import { Cords } from "./look/cord";
 import { Firelight } from "./look/firelight";
 import { mouth } from "./look/hollow";
 import { portal } from "./look/portal";
+import { HIT_HOLD } from "./look/rig/motion";
 import { Runoff } from "./look/runoff";
 import { fallingSlate } from "./look/shale";
 import { spillways } from "./look/spindrift";
@@ -273,7 +274,8 @@ export class View {
     );
     this.chase.bump((0.12 + 0.6 * weight) * k, 1);
     if (plate && this.giant instanceof GiantLook) {
-      this.giant.jolt(plate, weight * k);
+      const hold = this.hunters.rigged && (move === "heavy" || move === "counter");
+      this.giant.jolt(plate, weight * k, hold ? HIT_HOLD : 0);
       if (!this.reduced?.matches) this.giant.rock(plate, at, me.pos, weightOf(move, false));
     }
     // No wider than the hunter is tall: the blow is theirs, and the ring only marks it.

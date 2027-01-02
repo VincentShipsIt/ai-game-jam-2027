@@ -22,6 +22,8 @@ GPT-6.3 Astra in Codex also wrote the procedural giant and hunter models, armour
 | Three.js                                 | 3D drawing and vector maths                | MIT         |
 | Vite, TypeScript, Bun, Biome, Playwright | Building and testing. Not part of the game | Open source |
 
+The optional hunter uses the rig and motion clips from Quaternius [Universal Animation Library Standard](https://opengameart.org/content/universal-animation-library) and [Universal Animation Library 2 Standard](https://opengameart.org/content/universal-animation-library-2), both [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). The mesh, clothing and combat poses were made for this game in Blender and TypeScript with Codex.
+
 No level, character, menu or game rule comes from an earlier game.
 
 ## Website

@@ -5,6 +5,7 @@ import {
   DoubleSide,
   DynamicDrawUsage,
   Mesh,
+  NotEqualStencilFunc,
   type Object3D,
   type Scene,
   ShaderMaterial,
@@ -77,6 +78,20 @@ export class Slash {
 
   tint(color: Color) {
     this.mesh.material.uniforms.tint.value.copy(color);
+  }
+
+  /** Read the same stencil as the outline. Never write into it. */
+  behindHunter(enabled: boolean) {
+    const m = this.mesh.material;
+    m.stencilWrite = enabled;
+    m.stencilWriteMask = 0;
+    m.stencilRef = 1;
+    m.stencilFunc = NotEqualStencilFunc;
+  }
+
+  clear() {
+    this.isFresh = true;
+    this.mesh.visible = false;
   }
 
   /** What was cut so far stays as a faint trace. */

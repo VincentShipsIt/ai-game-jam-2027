@@ -250,6 +250,9 @@ interface Worn {
   light: Mesh<BufferGeometry, MeshBasicMaterial>;
   glow: ReturnType<typeof halo>;
   jolt: number;
+  hold: number;
+  startHold: boolean;
+  paused: number;
   was: Stage;
   /** How far it hangs off, 0 to 1. */
   off: number;
@@ -295,6 +298,9 @@ export class Wear {
       light,
       glow,
       jolt: 0,
+      hold: 0,
+      startHold: false,
+      paused: 0,
       was: "whole",
       off: 0,
       swing: 0,
@@ -325,9 +331,11 @@ export class Wear {
   }
 
   /** A blow landed on it. */
-  jolt(p: Plate, amount: number) {
+  jolt(p: Plate, amount: number, hold = 0) {
     const m = this.plates.get(p);
     if (!m) return;
+    m.hold = hold;
+    m.startHold = hold > 0;
     m.jolt = Math.min(1.5, m.jolt + amount);
     m.rate += amount * 0.5;
   }
@@ -349,7 +357,14 @@ export class Wear {
       if (stage === "loose") m.rate = 1.6;
     }
     m.was = stage;
-    m.jolt = Math.max(0, m.jolt - dt * 5);
+    // Stop only this plate's spring. It still travels with the giant.
+    // The impact picture is time zero. Only later pictures consume the hold.
+    const elapsed = m.startHold ? 0 : dt;
+    m.startHold = false;
+    const springStep = Math.max(0, elapsed - m.hold);
+    m.paused += elapsed - springStep;
+    m.hold = Math.max(0, m.hold - elapsed);
+    m.jolt = Math.max(0, m.jolt - springStep * 5);
     const k = within(p);
     const isCracked = stage === "cracked",
       isLoose = stage === "loose";
@@ -379,7 +394,7 @@ export class Wear {
 
     // While the arm is in the cut, the plate does not swing either.
     const isStill = m.age < m.blow.hold;
-    m.off += ((isLoose ? 1 : 0) - m.off) * (1 - Math.exp(-7 * dt));
+    m.off += ((isLoose ? 1 : 0) - m.off) * (1 - Math.exp(-7 * springStep));
     if (dt > 0) {
       // Whatever jolts the body sets the plate swinging on its hinge.
       v.copy(p.box.pos).sub(m.last).divideScalar(dt);
@@ -389,8 +404,8 @@ export class Wear {
         m.speed.lerp(v, 1 - Math.exp(-10 * dt));
       }
       m.last.copy(p.box.pos);
-      m.rate += (-m.swing * 30 - m.rate * 2.2) * dt;
-      if (!isStill) m.swing = Math.max(-0.07, Math.min(0.07, m.swing + m.rate * dt));
+      m.rate += (-m.swing * 30 - m.rate * 2.2) * springStep;
+      if (!isStill) m.swing = Math.max(-0.07, Math.min(0.07, m.swing + m.rate * springStep));
     }
 
     group.position.copy(p.box.pos);
@@ -398,7 +413,7 @@ export class Wear {
     const flat = p.kind === "hand" ? FLAT : 1;
     group.scale.set(1, flat, 1);
     const h = p.box.half;
-    const sway = m.swing + 0.015 * Math.sin(time * 2.3 + p.side);
+    const sway = m.swing + 0.015 * Math.sin((time - m.paused) * 2.3 + p.side);
     const give = isCracked ? 0.2 * k : 0;
     if (p.kind === "leg") {
       // The shell springs open, slips down and hangs crooked.

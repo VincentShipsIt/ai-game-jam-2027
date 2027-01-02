@@ -40,6 +40,8 @@ import {
   oilskin,
   tail,
 } from "./look/outfit";
+import type { Duel } from "./look/rig/duel";
+import { type Player, player } from "./look/rig/player";
 import { Sculpt } from "./look/sculpt";
 import { Arc, FAINT, Slash } from "./look/slash";
 import { along, CHAIN, FINISH, STROKES, strokeOf, takesPart } from "./look/strokes";
@@ -153,6 +155,13 @@ function reach(parent: Group, material: Material, leg: boolean) {
 
 /** The player's hunter and the company around them. */
 export class HunterLook {
+  /** The duel view supplies its live state here, alongside the shared company. */
+  duel?: Duel;
+  private rig?: Player;
+  get rigged() {
+    return !!this.rig;
+  }
+  private color?: string;
   private readonly coats: InstancedMesh;
   private readonly lanterns: Points;
   private readonly hero = new Group();
@@ -320,15 +329,25 @@ export class HunterLook {
     for (const m of solid) m.renderOrder = 4;
     this.outline = ghost(solid);
     scene.add(this.coats, this.lanterns, this.hero, this.outline.mesh, this.arcs);
+    player(scene, owner, this.cable, this.isSheathed, this.splash)
+      ?.then((rig) => {
+        if (this.color) rig.dye(this.color);
+        this.rig = rig;
+        this.hero.visible = this.arcs.visible = this.outline.mesh.visible = false;
+      })
+      .catch((error) => console.warn("Could not load hunter", error));
   }
 
   /** Colours the cloth of the player's own coat. */
   dye(color: string) {
+    this.color = color;
+    if (this.rig) return this.rig.dye(color);
     dyeCloth(this.hero, color);
   }
 
   /** The point of the weapon in the leading hand. */
   tip(out: Vector3) {
+    if (this.rig) return this.rig.gear.tip(out);
     return this.tools[0].group.localToWorld(out.copy(this.model.tip));
   }
 
@@ -342,6 +361,7 @@ export class HunterLook {
   }
 
   lampPosition(out: Vector3) {
+    if (this.rig) return this.rig.lamp(out);
     this.lamp.localToWorld(out.set(0, -0.208, 0));
   }
 
@@ -349,6 +369,10 @@ export class HunterLook {
     this.swing = 1;
   }
   arrive() {
+    if (this.rig) {
+      this.rig.motion.arrival = 0;
+      return;
+    }
     Object.assign(this.blow, {
       stroke: STROKES.arrive,
       move: "arrive",
@@ -504,6 +528,17 @@ export class HunterLook {
     this.cable.follow(me, dt);
     // The wide view of the fall belongs to the giant.
     if ("outcome" in world && world.outcome === "won") this.cable.line.stow();
+    if (this.rig)
+      return this.rig.draw(
+        me,
+        look,
+        dt,
+        time,
+        reduced,
+        isDirect,
+        world.giant instanceof Giant && world.giant.heaves,
+        this.duel,
+      );
     this.drawHero(me, look, dt, time, onBell, reduced, isDirect);
     const fast = (me.vel.length() - T.swing.flow) / (T.swing.fast - T.swing.flow);
     const edge: { value: number } = this.material.userData.rush;

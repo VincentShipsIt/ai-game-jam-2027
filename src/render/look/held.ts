@@ -1,50 +1,9 @@
 import { Box3, Group, type Material, type Mesh, type Object3D, Vector3 } from "three";
 import type { Hand, WeaponId } from "../../sim/weapons";
+import { knife } from "./arms/knives";
 import { Sculpt } from "./sculpt";
 
-/**
- * Plain stand-ins for what a hunter holds and wears. One function makes each model, and swapping
- * that function swaps the model. A weapon has its grip at the origin and runs along +y; its length
- * is measured from the model. The winch turns about its own y axis, and the ring has its hole
- * along z.
- */
-const grip = "#352d2b",
-  brass = "#dfac5e",
-  steel = "#d5dee8",
-  spine = "#7d8a99";
-
-/** One long curved stripping knife. Plain on purpose: its look comes later. */
-function knife(material: Material) {
-  const s = new Sculpt();
-  s.loft(grip, [
-    [-0.2, 0, 0],
-    [-0.19, 0.036, 0.04],
-    [0.13, 0.032, 0.036],
-  ]);
-  s.loft(brass, [
-    [0.12, 0.03, 0.04],
-    [0.13, 0.045, 0.11],
-    [0.17, 0.045, 0.11],
-    [0.18, 0.03, 0.06],
-  ]);
-  // A long, even sweep back toward the spine, widest two thirds out.
-  const along = (t: number) => ({ y: 0.17 + t * 1.45, z: -0.34 * t * t });
-  const width = (t: number) =>
-    t > 0.97 ? 0.004 : 0.07 + 0.07 * Math.sin(Math.PI * t ** 1.3) * (1 - t ** 6);
-  for (const side of [-1, 1])
-    for (const [from, to, color] of [
-      [-1, -0.2, spine],
-      [-0.2, 1, steel],
-    ] as const)
-      s.grid(1, 12, (u, v) => {
-        const k = from + (to - from) * u;
-        const { y, z } = along(v);
-        const thick = 0.035 * (1 - Math.abs(k + 0.2) / 1.2) * (1 - v * 0.7);
-        return [[side * Math.max(0, thick), y, z + k * width(v)], color, 1.25];
-      });
-  return s.mesh(material);
-}
-
+const brass = "#dfac5e";
 const MODELS: Record<WeaponId, (material: Material) => Object3D> = { knives: knife };
 
 /** +x is the hunter's left, because the hunter faces +z. */
