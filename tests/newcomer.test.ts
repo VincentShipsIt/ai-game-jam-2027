@@ -1,8 +1,7 @@
 import { expect, test } from "bun:test";
 import { Vector3 } from "three";
-import { fightGuide, guardLesson, openingGuide, wayGuide } from "../src/guide";
+import { fightGuide, guardLesson, openingGuide, wayGuide, wayOf } from "../src/guide";
 import { Bare } from "../src/replay";
-import { CAMP } from "../src/sim/camp";
 import { type Input, idle } from "../src/sim/fighter";
 import type { Giant } from "../src/sim/giant";
 import { newTown, refusal } from "../src/sim/town";
@@ -28,6 +27,8 @@ interface Newcomer {
 const NEWCOMERS: Newcomer[] = [
   { name: "reads and taps", late: 0.5, press: 0.12 },
   { name: "is slow", late: 1.2, press: 0.25 },
+  // Neither a tap nor long enough for the second key.
+  { name: "lets go too late for a tap", late: 1, press: 0.6 },
   { name: "holds the hook", late: 0.5, press: 4 },
   { name: "runs past the small ones", late: 0.5, press: 0.12, runs: true },
   { name: "runs past and holds", late: 0.7, press: 4, runs: true },
@@ -46,11 +47,14 @@ const KNOWN = [
   "Aim at the light",
   "Tap right mouse to fly in",
   "Left mouse to fly in",
+  "Hold right mouse, then left mouse to fly in",
   "Left mouse to cut",
   "Look at a plate",
   "Let go to fly",
   "Space to get off",
   // Without the opening.
+  "Left mouse to fly in and cut",
+  "Left mouse to cut as you arrive",
   "Run with the company. W to move",
   "Aim at a green plate",
   "It is behind you. Turn around",
@@ -71,6 +75,7 @@ function play(seed: number, who: Newcomer, hasOpening: boolean) {
   const at = { hook: -1, fly: -1, cut: -1 };
   const to = new Vector3();
   let pressed = -9;
+  let [hasSlipped, wasTethered] = [false, false];
   let hint = "";
   let since = 0;
   while (world.time < begins + 60 && at.cut < 0 && !world.opening?.isOver) {
@@ -78,7 +83,7 @@ function play(seed: number, who: Newcomer, hasOpening: boolean) {
     const input: Input = idle();
     const from = eye(me, new Vector3());
     if (world.time >= begins) {
-      const light = opening ? (opening.light ?? (opening.isPrelude ? CAMP.at : null)) : null;
+      const light = opening ? wayOf(opening, me) : null;
       const aimed = world.aimAt(from, look, me.rig.range)?.plate;
       const near = world.plateNear(me, look);
       const isLost = !!light && look.angleTo(to.copy(light).sub(from)) > 0.6;
@@ -86,8 +91,8 @@ function play(seed: number, who: Newcomer, hasOpening: boolean) {
       seen.push({
         time: world.time,
         hint: opening
-          ? openingGuide(opening, me, near, aimed, isLost)
-          : fightGuide(giant, me, near, {}) || wayGuide(giant, me, aimed, {}, isBehind),
+          ? openingGuide(opening, me, near, aimed, isLost, hasSlipped)
+          : fightGuide(giant, me, near, {}) || wayGuide(giant, me, aimed, {}, isBehind, hasSlipped),
       });
       let now = hint;
       while (seen.length && seen[0].time <= world.time - who.late) now = seen.shift()!.hint;
@@ -136,16 +141,21 @@ function play(seed: number, who: Newcomer, hasOpening: boolean) {
         turn(p.box.pos);
       }
       if (/ap right/.test(hint) && world.time > pressed + who.press + 0.8) pressed = world.time;
-      input.hook = world.time < pressed + who.press && hint !== "Let go to fly";
-      if (/^Left mouse to (fly in|cut)$|quick taps/.test(hint)) input.strike = isOn(0.35);
+      const isHeld = hasSlipped && /^Hold right|^Left mouse to fly in/.test(hint);
+      input.hook = isHeld || (world.time < pressed + who.press && hint !== "Let go to fly");
+      if (/^Left mouse to (fly in|cut)|quick taps/.test(hint)) input.strike = isOn(0.35);
       if (hint === "Space to get off") input.dodge = isOn(0.6);
     }
     input.look.copy(look);
     world.send(me.id, input);
     hunt.advance();
+    hasSlipped ||= wasTethered && me.state === "ground";
+    wasTethered = me.state === "tether";
     // With a short tap the flight begins in the step in which the hook bites.
-    if (at.hook < 0 && (me.hook?.plate || me.state === "zip")) at.hook = world.time - begins;
-    if (at.fly < 0 && me.state === "zip") at.fly = world.time - begins;
+    const isFlying = me.state === "zip" || me.state === "swing";
+    if (at.hook < 0 && (isFlying || (me.hook && me.hook.flight <= 0)))
+      at.hook = world.time - begins;
+    if (at.fly < 0 && isFlying) at.fly = world.time - begins;
     for (const e of world.events)
       if (at.cut < 0 && e.type === "blow" && e.who === me.id && e.on === "armour")
         at.cut = world.time - begins;
