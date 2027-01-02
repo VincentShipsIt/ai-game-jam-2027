@@ -21,7 +21,7 @@ interface Hunt {
 const online = `http://localhost:${TOWNS}`;
 const slow = { timeout: 60_000 };
 const ABOUT =
-  "We count how this game is played: how far you get, the moves you use, how well it runs, your kind of device and the site that led you here. This stays on our own server without your name or address, tied only to a code made from your town, and after 90 days only daily totals remain.";
+  "We count how you play, your kind of device and the site you came from. No name and no address, only a code made from your town. After 90 days only daily totals stay.";
 
 const stepsOf = (r: Report) => STEPS.filter((_, i) => r.steps & (1 << i));
 const sum = (list: number[]) => list.reduce((a, b) => a + b, 0);
@@ -43,13 +43,12 @@ const kept = (page: Page) => page.evaluate(() => Object.values({ ...sessionStora
 const ready = (page: Page) =>
   expect.poll(() => page.evaluate(() => localStorage.getItem("town")), slow).toBeTruthy();
 
-/**
- * After a click or a redirect. The switch comes with the new page's program, which a slow computer
- * starts late. `goto` and `reload` wait for that by themselves.
- */
+/** The switch stands behind one small word on the first screen. */
+const open = (page: Page) => page.locator("#numbers summary").click(slow);
+/** After a click or a redirect. A slow computer starts the new page's program late. */
 async function arrive(page: Page, at: RegExp) {
   await expect(page).toHaveURL(at, slow);
-  await expect(toggle(page)).toBeVisible(slow);
+  await page.waitForLoadState();
 }
 
 /** Stands in for the part of the server that takes reports. */
@@ -174,6 +173,9 @@ test("the switch stops and starts the counting at once, and is remembered", asyn
   const got = await listen(page);
   await page.goto(`${online}/?manual&seed=1&picture=light`);
   await ready(page);
+  await expect(page.getByText("Privacy", { exact: true })).toBeVisible();
+  await expect(page.getByText(ABOUT, { exact: true })).not.toBeVisible();
+  await open(page);
   await expect(page.getByText(ABOUT, { exact: true })).toBeVisible();
   const control = toggle(page);
   await expect(control).toBeChecked();
@@ -188,6 +190,7 @@ test("the switch stops and starts the counting at once, and is remembered", asyn
   await leave(page);
 
   await page.reload();
+  await open(page);
   await expect(control).not.toBeChecked();
   await page.getByRole("button", { name: "Start the hunt" }).click();
   await skip(page, 900);
@@ -197,6 +200,8 @@ test("the switch stops and starts the counting at once, and is remembered", asyn
   expect(await kept(page)).toBe("");
 
   await page.goto(`${online}/?manual&seed=1&picture=light`);
+  await page.locator("#numbers summary").focus();
+  await page.keyboard.press("Enter");
   await control.focus();
   await page.keyboard.press("Space");
   await expect(control).toBeChecked();
@@ -221,6 +226,7 @@ test("a thumb works the switch too", async ({ browser }) => {
   const got = await listen(page);
   await page.goto(`${online}/?manual&seed=1&picture=light`);
   expect((await reportWith(page, got, "opened")).device).toBe("touch");
+  await page.getByText("Privacy", { exact: true }).tap();
   const box = (await page.locator("#numbers label").boundingBox())!;
   expect(box.height).toBeGreaterThanOrEqual(40);
   await page.getByText("Count my visits").tap();
@@ -242,6 +248,7 @@ for (const [name, value] of [
     );
     await page.goto(`${online}/?manual&seed=1&picture=light&inside`);
     await ready(page);
+    await open(page);
     await expect(toggle(page)).toBeDisabled();
     await expect(toggle(page)).not.toBeChecked();
     await expect(
@@ -294,7 +301,7 @@ test("a first visitor who comes by a marked link still makes a hunter", async ({
   expect((await reportWith(page, got, "opened")).tag).toBe("trailer");
 });
 
-test("a first visitor sees the switch before anything is sent, and one choice holds everywhere", async ({
+test("nothing is sent from a page that leads on, and one choice holds everywhere", async ({
   page,
 }) => {
   await drawSeldom(page);
@@ -325,38 +332,32 @@ test("a first visitor sees the switch before anything is sent, and one choice ho
   await page.waitForTimeout(1000);
   release();
   await arrive(page, /hunter\.html/);
-  await expect(page.locator("#go + #numbers")).toBeVisible();
-  await expect(page.getByText(ABOUT, { exact: true })).toBeVisible();
-  await expect(toggle(page)).toBeChecked();
+  await expect(page.locator("#numbers")).toHaveCount(0);
+  await reportWith(page, got, "opened");
   expect(await sentFrom()).not.toMatch(/ \/( |$)/);
 
-  await toggle(page).click();
-  await expect(toggle(page)).not.toBeChecked();
-  const sent = await sentFrom();
   await page.getByLabel("Name").fill("Ren");
   await page.getByRole("button", { name: "Join the company" }).click();
   await arrive(page, /index\.html/);
+  await open(page);
+  await expect(toggle(page)).toBeChecked();
+  await toggle(page).click();
   await expect(toggle(page)).not.toBeChecked();
+  const sent = await sentFrom();
   await leave(page);
 
   await page.getByRole("link", { name: "Your town" }).click();
   await arrive(page, /town\.html/);
-  await expect(page.locator("main > #numbers:last-child")).toBeAttached();
-  await expect(page.getByText(ABOUT, { exact: true })).toBeVisible();
-  await expect(toggle(page)).not.toBeChecked();
+  await expect(page.locator("#title")).toHaveText("Ren's town", slow);
+  await expect(page.locator("#numbers")).toHaveCount(0);
   await leave(page);
   expect(await sentFrom()).toBe(sent);
 
-  const before = got.length;
-  await toggle(page).click();
-  await expect
-    .poll(async () => {
-      await leave(page);
-      return got.length;
-    }, slow)
-    .toBeGreaterThan(before);
   await page.getByRole("link", { name: "Go to the hunt" }).click();
   await arrive(page, /index\.html/);
+  await open(page);
+  await expect(toggle(page)).not.toBeChecked();
+  await toggle(page).click();
   await expect(toggle(page)).toBeChecked();
   // A visitor who is known stays on the first page, and it reports.
   await page.evaluate(() => sessionStorage.clear());

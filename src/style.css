@@ -584,19 +584,37 @@ a:focus-visible {
     left: calc(50% + 110px);
   }
 }
-/* Whether visits are counted, quietly below the buttons. */
+/* One word in the corner of the first screen. Whether visits are counted is chosen behind it. */
 #numbers {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0 16px;
-  max-width: 760px;
-  padding: 6px 12px;
-  border-radius: 4px;
-  background: #0d1720b3;
+  position: fixed;
+  right: 20px;
+  bottom: 12px;
   color: #cdd5d6;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.4;
+}
+#numbers summary {
+  width: fit-content;
+  margin-left: auto;
+  padding: 10px 4px;
+  list-style: none;
+  cursor: pointer;
+}
+#numbers summary::-webkit-details-marker {
+  display: none;
+}
+#numbers :is(summary, input):focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 3px;
+}
+#numbers > div {
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  width: min(300px, calc(100vw - 40px));
+  padding: 6px 14px 12px;
+  border-radius: 4px;
+  background: #0d1720f2;
 }
 #numbers label {
   display: flex;
@@ -604,7 +622,7 @@ a:focus-visible {
   gap: 8px;
   min-height: 44px;
   color: var(--paper);
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 600;
   cursor: pointer;
 }
@@ -622,10 +640,6 @@ a:focus-visible {
 #numbers input:checked {
   background: radial-gradient(circle 5px at 23px 50%, #17202a 95%, #0000) #cdd5d6;
 }
-#numbers input:focus-visible {
-  outline: 3px solid #fff;
-  outline-offset: 3px;
-}
 #numbers label:has(:disabled) {
   opacity: 0.6;
   cursor: default;
@@ -635,9 +649,6 @@ a:focus-visible {
   color: #cdd5d6;
   font-weight: 400;
 }
-#numbers div {
-  flex: 1 1 280px;
-}
 #numbers p {
   margin: 0;
 }
@@ -645,37 +656,18 @@ a:focus-visible {
   display: block;
   color: var(--paper);
 }
-/* A phone held sideways has little height to spare. */
-@media (max-height: 500px) and (min-width: 621px) {
-  #numbers {
-    margin: -10px 0 calc(12px - 5vw);
-    padding-block: 4px;
-  }
-}
-main > #numbers {
-  margin: 0 clamp(16px, 3vw, 40px) 32px;
-}
-form > #numbers {
-  flex: none;
-  width: 100%;
-  margin: 4px 0 0;
-}
-form#menu:has(#numbers) > #status:empty {
-  min-height: 0;
-}
-/* Someone new should see it without scrolling, so the column of the hunter page makes room. */
-@media (min-width: 621px) {
-  body:not(.known) form#menu:has(#numbers) {
-    width: min(760px, 100%);
-    padding-block: 20px;
-    gap: 10px;
-  }
-  body:not(.known) form#menu:has(#numbers) > #lead {
-    max-width: 352px;
-  }
-}
+/* A phone has no free corner, so the word follows the buttons. */
 @media (max-width: 620px) {
-  body:not(.known):has(form > #numbers)::after {
-    background: linear-gradient(0deg, #0d1720f2 55%, #0d172000 85%);
+  #numbers {
+    position: relative;
+    right: auto;
+    bottom: auto;
+  }
+  #numbers summary {
+    margin-left: 0;
+  }
+  #numbers > div {
+    right: auto;
+    left: 0;
   }
 }

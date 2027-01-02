@@ -50,7 +50,7 @@ const NOTHING: Numbers = {
 const CHOICE = "numbers";
 const KEPT = "numbers-visit";
 const ABOUT =
-  "We count how this game is played: how far you get, the moves you use, how well it runs, your kind of device and the site that led you here. This stays on our own server without your name or address, tied only to a code made from your town, and after 90 days only daily totals remain.";
+  "We count how you play, your kind of device and the site you came from. No name and no address, only a code made from your town. After 90 days only daily totals stay.";
 const REFUSED = "Your browser asks not to be counted, so you are not.";
 
 const built: unknown = import.meta.env.VITE_GAME_VERSION;
@@ -103,11 +103,11 @@ function count(server: string, home: Home, isTown: boolean): Numbers {
       }
     };
 
-  // The end of what each page holds: the hunt, the hunter and the town.
-  const last = document.querySelector("#menu .actions, form#menu > #go, main > #device");
-  const show = last
+  // Only the first screen has the switch. The hunter and the town follow what was chosen there.
+  const actions = document.querySelector("#menu .actions");
+  const show = actions
     ? addSwitch(
-        last,
+        actions,
         isRefused,
         safe((isOn: boolean) => {
           save(CHOICE, isOn ? "on" : "off");
@@ -132,10 +132,10 @@ function count(server: string, home: Home, isTown: boolean): Numbers {
   for (const type of ["keydown", "pointerdown", "pointermove", "wheel", "touchstart"])
     window.addEventListener(type, touch, { capture: true, passive: true });
   // Only the hunt may send a visitor on at once. It says itself when it stays.
-  let stays = hasTools(query) || !last?.matches(".actions");
+  let stays = hasTools(query) || !actions;
   let isShown = false;
   const reveal = safe(() => {
-    if (!last || !stays || isShown || document.hidden) return;
+    if (!stays || isShown || document.hidden) return;
     // The second picture comes after the first one was on the screen.
     requestAnimationFrame(() =>
       requestAnimationFrame(
@@ -280,9 +280,9 @@ function around(server: string): Around {
   };
 }
 
-/** The switch at the end of a page. Returns how to show its state. */
+/** One small word on the first screen, with the switch behind it. Returns how to show its state. */
 function addSwitch(after: Element, isRefused: boolean, choose: (isOn: boolean) => void) {
-  const box = make("div");
+  const box = make("details");
   box.id = "numbers";
   const label = make("label");
   const input = document.createElement("input");
@@ -297,14 +297,14 @@ function addSwitch(after: Element, isRefused: boolean, choose: (isOn: boolean) =
   about.id = "numbers-about";
   if (isRefused) about.append(make("strong", "", REFUSED));
   about.append(make("p", "", ABOUT));
-  box.append(label, about);
+  const inside = make("div");
+  inside.append(label, about);
+  box.append(make("summary", "", "Privacy"), inside);
   after.after(box);
   const show = (isOn: boolean) => {
     input.checked = isOn;
     state.textContent = isOn ? "On" : "Off";
   };
-  // The form around it takes every input for a change to the hunter.
-  input.oninput = (e) => e.stopPropagation();
   input.onchange = () => {
     choose(input.checked);
     show(input.checked);
