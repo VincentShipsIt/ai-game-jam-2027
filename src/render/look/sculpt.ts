@@ -1,4 +1,5 @@
 import {
+  BufferAttribute,
   BufferGeometry,
   CanvasTexture,
   Color,
@@ -16,6 +17,34 @@ export const tau = Math.PI * 2;
 export type Point = [number, number, number];
 type Ring = [y: number, width: number, depth: number, x?: number, z?: number];
 type Vertex = [point: Point, color: string, light?: number, uv?: [number, number]];
+
+/** A shape as plain numbers, so that a worker can make it and hand it over. */
+export interface Cast {
+  attributes: Record<string, Float32Array>;
+  index: Uint16Array | Uint32Array | null;
+}
+
+export function castOf(g: BufferGeometry): Cast {
+  const attributes: Cast["attributes"] = {};
+  for (const [name, { array }] of Object.entries(g.attributes))
+    attributes[name] = array as Float32Array;
+  return { attributes, index: g.index ? (g.index.array as Uint16Array | Uint32Array) : null };
+}
+
+/** The geometry uses the arrays of the cast itself. */
+export function geometryOf({ attributes, index }: Cast) {
+  const g = new BufferGeometry();
+  for (const [name, array] of Object.entries(attributes))
+    g.setAttribute(name, new BufferAttribute(array, name === "uv" ? 2 : 3));
+  if (index) g.setIndex(new BufferAttribute(index, 1));
+  return g;
+}
+
+export function solid<M extends Material>(shape: Cast | BufferGeometry, material: M) {
+  const m = new Mesh(shape instanceof BufferGeometry ? shape : geometryOf(shape), material);
+  m.castShadow = m.receiveShadow = true;
+  return m;
+}
 
 /** One indexed surface per moving piece, including the trim and small details. */
 export class Sculpt {
@@ -122,9 +151,11 @@ export class Sculpt {
   }
 
   mesh<M extends Material>(material: M) {
-    const m = new Mesh(this.geometry(), material);
-    m.castShadow = m.receiveShadow = true;
-    return m;
+    return solid(this.geometry(), material);
+  }
+
+  cast() {
+    return castOf(this.geometry());
   }
 }
 

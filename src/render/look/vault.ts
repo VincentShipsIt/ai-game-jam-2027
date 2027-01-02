@@ -13,8 +13,8 @@ import {
 } from "three";
 import { random } from "../../sim/boxes";
 import { TUBE } from "../../sim/street";
-import { type Point, Sculpt, tau } from "./sculpt";
-import { rock } from "./terraces";
+import { castOf, geometryOf, type Point, Sculpt, solid, tau } from "./sculpt";
+import { rock, rockShape } from "./terraces";
 import { noise, reflect } from "./tide";
 
 const surface = `
@@ -78,77 +78,23 @@ function capillaries() {
   return map;
 }
 
-export function vault(
-  scene: Scene,
-  air: Color,
-  living: boolean,
-  time: { value: number },
-  rand: () => number,
-  falls: Sculpt,
-  street: boolean,
-) {
+/** Where the middle of the roof lies along the gorge. */
+const ROOF = -103;
+
+export function vaultShapes(rand: () => number, falls: Sculpt, street: boolean) {
   // The square street sweeps out a cylinder. Arch the vault above both sets of bearings.
   function clearance(z: number) {
     if (!street) return 0;
     const away = Math.max(0, z - TUBE.front - 4, TUBE.back - z - 4);
     return Math.max(0, 1 - away / 17);
   }
-  const skin = new ShaderMaterial({
-    side: BackSide,
-    uniforms: {
-      time,
-      veins: { value: capillaries() },
-      fog: { value: air },
-      alive: { value: Number(living) },
-    },
-    vertexShader: surface,
-    fragmentShader: `
-    varying vec3 p;uniform sampler2D veins; uniform vec3 fog; uniform float time,alive;
-    ${noise}
-    void main(){
-      vec2 u=vec2(p.x*.081+p.y*.053,(p.z+p.y*.35)*.093);
-      u+=vec2(n(u*.81),n(u*.74+9.))*1.29;
-      float grain=n(u*5.)*.18+n(u*13.)*.09;
-      float blood=abs(n(u*1.1)-.5);
-      float fine=abs(n(2.6*u)-.48);
-      float pulse=pow(.5+.5*sin(time*2.4+p.z*.035+u.x*.2),6.);
-      float shine=smoothstep(.03,.46,blood)*.64+n(u*.68)*.59+grain+pulse*.15;
-      vec3 c=mix(vec3(.14,.032,.064),vec3(1.32,.32,.285),shine);
-      c*=.58+.42*smoothstep(.006,.078,fine);
-      c*=.61+.39*smoothstep(.008,.125,blood);
-      vec2 uv=vec2(p.x+p.y*.46,p.z+p.y*.71)*.016+u*.026;
-      c*=texture2D(veins,uv).rgb;
-      c+=vec3(1.52,.68,.39)*smoothstep(.64,1.29,shine);
-      c=mix(vec3(.054,.044,.082),c,smoothstep(5.,39.,p.y));
-      c=mix(c,c*vec3(.09,.23,.33),smoothstep(209.,264.,-p.z));
-      c=mix(vec3(dot(c,vec3(.32)))*vec3(.52,.92,1.),c,alive);
-      gl_FragColor=vec4(mix(c,fog,1.-exp(-pow(length(p-cameraPosition)*.0057,2.))),1.);
-      #include <colorspace_fragment>
-    }`,
-  });
-  skin.addEventListener("dispose", () => skin.uniforms.veins.value.dispose());
-  const roof = new Mesh(
-    new CylinderGeometry(63, 63, 372, 48, street ? 24 : 1, true).rotateX(Math.PI / 2),
-    skin,
-  );
-  roof.position.set(0, 0, -103);
-  roof.scale.y = 0.74;
+  const roof = new CylinderGeometry(63, 63, 372, 48, street ? 24 : 1, true).rotateX(Math.PI / 2);
   if (street) {
-    const p = roof.geometry.attributes.position;
+    const p = roof.attributes.position;
     for (let i = 0; i < p.count; i++) {
       const y = p.getY(i);
-      if (y > 0) p.setY(i, y * (1 + 0.25 * clearance(p.getZ(i) + roof.position.z)));
+      if (y > 0) p.setY(i, y * (1 + 0.25 * clearance(p.getZ(i) + ROOF)));
     }
-  }
-  const cap = new Mesh(new SphereGeometry(65, 32, 14, Math.PI, Math.PI), skin);
-  cap.position.set(0, 0, -249);
-  cap.scale.y = 0.76;
-  const entrance = cap.clone();
-  entrance.position.z = 32;
-  entrance.rotation.y = Math.PI;
-  for (const m of [roof, cap, entrance]) {
-    scene.add(m);
-    reflect(m);
   }
   const ribs = new Sculpt(),
     cords = new Sculpt(),
@@ -235,12 +181,73 @@ export function vault(
         ]);
       }
     }
-  for (const s of [ribs, cords]) {
-    const m = rock(s);
+  return {
+    roof: castOf(roof),
+    ribs: rockShape(ribs),
+    cords: rockShape(cords),
+    shafts: shafts.cast(),
+  };
+}
+
+export function vault(
+  scene: Scene,
+  air: Color,
+  living: boolean,
+  time: { value: number },
+  shapes: ReturnType<typeof vaultShapes>,
+) {
+  const skin = new ShaderMaterial({
+    side: BackSide,
+    uniforms: {
+      time,
+      veins: { value: capillaries() },
+      fog: { value: air },
+      alive: { value: Number(living) },
+    },
+    vertexShader: surface,
+    fragmentShader: `
+    varying vec3 p;uniform sampler2D veins; uniform vec3 fog; uniform float time,alive;
+    ${noise}
+    void main(){
+      vec2 u=vec2(p.x*.081+p.y*.053,(p.z+p.y*.35)*.093);
+      u+=vec2(n(u*.81),n(u*.74+9.))*1.29;
+      float grain=n(u*5.)*.18+n(u*13.)*.09;
+      float blood=abs(n(u*1.1)-.5);
+      float fine=abs(n(2.6*u)-.48);
+      float pulse=pow(.5+.5*sin(time*2.4+p.z*.035+u.x*.2),6.);
+      float shine=smoothstep(.03,.46,blood)*.64+n(u*.68)*.59+grain+pulse*.15;
+      vec3 c=mix(vec3(.14,.032,.064),vec3(1.32,.32,.285),shine);
+      c*=.58+.42*smoothstep(.006,.078,fine);
+      c*=.61+.39*smoothstep(.008,.125,blood);
+      vec2 uv=vec2(p.x+p.y*.46,p.z+p.y*.71)*.016+u*.026;
+      c*=texture2D(veins,uv).rgb;
+      c+=vec3(1.52,.68,.39)*smoothstep(.64,1.29,shine);
+      c=mix(vec3(.054,.044,.082),c,smoothstep(5.,39.,p.y));
+      c=mix(c,c*vec3(.09,.23,.33),smoothstep(209.,264.,-p.z));
+      c=mix(vec3(dot(c,vec3(.32)))*vec3(.52,.92,1.),c,alive);
+      gl_FragColor=vec4(mix(c,fog,1.-exp(-pow(length(p-cameraPosition)*.0057,2.))),1.);
+      #include <colorspace_fragment>
+    }`,
+  });
+  skin.addEventListener("dispose", () => skin.uniforms.veins.value.dispose());
+  const roof = new Mesh(geometryOf(shapes.roof), skin);
+  roof.position.set(0, 0, ROOF);
+  roof.scale.y = 0.74;
+  const cap = new Mesh(new SphereGeometry(65, 32, 14, Math.PI, Math.PI), skin);
+  cap.position.set(0, 0, -249);
+  cap.scale.y = 0.76;
+  const entrance = cap.clone();
+  entrance.position.z = 32;
+  entrance.rotation.y = Math.PI;
+  for (const m of [roof, cap, entrance]) {
     scene.add(m);
-    if (s === ribs) reflect(m);
+    reflect(m);
   }
-  const light = shafts.mesh(
+  const ribs = rock(shapes.ribs);
+  scene.add(ribs, rock(shapes.cords));
+  reflect(ribs);
+  const light = solid(
+    shapes.shafts,
     new ShaderMaterial({
       side: DoubleSide,
       transparent: true,

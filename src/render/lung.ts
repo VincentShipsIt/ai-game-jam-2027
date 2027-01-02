@@ -2,15 +2,15 @@ import { DoubleSide, InstancedMesh, MeshBasicMaterial, Object3D, type Scene } fr
 import { random } from "../sim/boxes";
 import { BED, type Lung } from "../sim/lung";
 import { T } from "../sim/tuning";
-import { flyingFish } from "./look/flying-fish";
-import { hem, membrane, sail } from "./look/membrane";
-import { Sculpt } from "./look/sculpt";
+import { fishShapes, flyingFish } from "./look/flying-fish";
+import { hem, membrane, membraneShapes, sail, sailShapes } from "./look/membrane";
+import { type Cast, geometryOf, Sculpt } from "./look/sculpt";
 
 const STREAKS = 84;
 const o = new Object3D();
 
 /** The bright end of each tuft leads, with two fine streamers trailing behind. */
-function seeds() {
+function seedShape() {
   const seed = new Sculpt();
   seed.oval("#ffda78", [0, 0, 0], 0.057, 0.057, 0.15, 4);
   for (const side of [-1, 1]) {
@@ -20,8 +20,12 @@ function seeds() {
       1.4 - v,
     ]);
   }
+  return seed.cast();
+}
+
+function seeds(shape: Cast) {
   const mesh = new InstancedMesh(
-    seed.geometry(),
+    geometryOf(shape),
     new MeshBasicMaterial({
       transparent: true,
       depthWrite: false,
@@ -35,23 +39,34 @@ function seeds() {
   return mesh;
 }
 
+export function lungShapes(lung: Lung) {
+  return {
+    seeds: seedShape(),
+    membrane: membraneShapes(lung),
+    sail: sailShapes(),
+    fish: fishShapes(),
+  };
+}
+
 export class LungLook {
   private readonly reduced = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)");
   private readonly folds;
   private readonly fish;
   private readonly floor;
-  private readonly streaks = seeds();
+  private readonly streaks;
   private readonly drift;
   private blown = 0;
 
   constructor(
     scene: Scene,
     private readonly lung: Lung,
+    shapes: ReturnType<typeof lungShapes>,
   ) {
-    const { floor, bank } = membrane(lung);
+    this.streaks = seeds(shapes.seeds);
+    const { floor, bank } = membrane(shapes.membrane);
     this.floor = floor;
     scene.add(floor, bank, this.streaks);
-    const cloth = sail();
+    const cloth = sail(shapes.sail);
     this.folds = lung.folds.map((f) => {
       const wall = cloth.wall.clone(),
         top = cloth.top.clone();
@@ -60,7 +75,7 @@ export class LungLook {
       scene.add(wall, top);
       return { wall, top };
     });
-    const model = flyingFish();
+    const model = flyingFish(shapes.fish);
     this.fish = lung.fish.map(() => {
       const fish = model();
       scene.add(fish.body);

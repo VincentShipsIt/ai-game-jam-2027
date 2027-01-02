@@ -1,9 +1,9 @@
 import type { Vector4 } from "three";
 import type { Floor, Inside } from "../../sim/inside";
 import { BED } from "../../sim/lung";
-import { paint, Sculpt, tau } from "./sculpt";
+import { type Cast, paint, Sculpt, solid, tau } from "./sculpt";
 import { noise } from "./tide";
-import type { Garden } from "./undergrowth";
+import { Plants } from "./undergrowth";
 
 // Nearest two grains of salt determine the cracks. Only the dry tops run this part.
 const paving = `
@@ -33,7 +33,17 @@ const paving = `
 `;
 
 /** Project the same broken brush strokes across the rock and down its flutes. */
-export function rock(s: Sculpt, dryTop?: number, falling?: Vector4) {
+export function rockShape(s: Sculpt) {
+  const shape = s.cast();
+  const { position: p, uv } = shape.attributes;
+  for (let i = 0; i < uv.length / 2; i++) {
+    uv[i * 2] = (p[i * 3] + p[i * 3 + 1] * 0.45) / 6;
+    uv[i * 2 + 1] = (p[i * 3 + 2] + p[i * 3 + 1] * 0.79) / 6;
+  }
+  return shape;
+}
+
+export function rock(shape: Cast, dryTop?: number, falling?: Vector4) {
   const finish = paint().clone();
   finish.customProgramCacheKey = () =>
     falling ? (dryTop === undefined ? "pool" : "paving") : "country";
@@ -92,10 +102,7 @@ export function rock(s: Sculpt, dryTop?: number, falling?: Vector4) {
     `,
         );
   };
-  const m = s.mesh(finish);
-  const { position: p, uv } = m.geometry.attributes;
-  for (let i = 0; i < p.count; i++)
-    uv.setXY(i, (p.getX(i) + p.getY(i) * 0.45) / 6, (p.getZ(i) + p.getY(i) * 0.79) / 6);
+  const m = solid(shape, finish);
   m.castShadow = false;
   return m;
 }
@@ -154,15 +161,18 @@ function stone(
   }
 }
 
+/** One floor with the ferns on it. `x` is where that floor lies. */
+export interface Island {
+  x: number;
+  shape: Cast;
+  ferns: Float64Array;
+}
+
 /** Erode the wall below the lip. The walkable top still goes all the way to each corner. */
-export function island(
-  f: Floor,
-  rand: () => number,
-  garden: Garden,
-  hall: Inside,
-  falling: Vector4,
-) {
+export function islandShape(f: Floor, rand: () => number, trees: Plants, hall: Inside): Island {
   const s = new Sculpt();
+  const ferns = new Plants();
+  const done = () => ({ x: f.x, shape: rockShape(s), ferns: ferns.places() });
   const n = f.round ? 168 : 8 * Math.ceil((f.hx + f.hz) / 2.3);
   const edge = Array.from({ length: n }, (_, i) => {
     const a = (tau * i) / n,
@@ -214,11 +224,7 @@ export function island(
     ];
   });
   // Only the cliff belongs here. The lung lays its own skin over the rock.
-  if (f === BED) {
-    const shelf = rock(s, undefined, falling);
-    shelf.position.y = -0.15;
-    return shelf;
-  }
+  if (f === BED) return done();
   for (const [i, { x, z, rx, rz, bulge: b, moss }] of edge.entries()) {
     // At a low step the apron of scree rests on the lower playable floor.
     if (step) {
@@ -239,7 +245,7 @@ export function island(
           moss,
         );
         if (moss && i % 2)
-          garden.fern(bx + rx * 0.74, floor + 0.052, bz + rz * 0.74, 0.82, rand() * tau);
+          ferns.add(bx + rx * 0.74, floor + 0.052, bz + rz * 0.74, 0.82, rand() * tau);
       }
     }
     if (step && i % 2 === 0) {
@@ -301,7 +307,7 @@ export function island(
       moss,
     );
     if (!moss) continue;
-    if (i % 3 === 0) garden.fern(px, f.top + 0.14, pz, 0.4 + rand() * 0.59, tau * rand());
+    if (i % 3 === 0) ferns.add(px, f.top + 0.14, pz, 0.4 + rand() * 0.59, tau * rand());
     for (let j = 0; j < 3; j++) {
       const ax = px + 0.53 * rx + 0.54 * (rand() - 0.5),
         az = pz + 0.53 * rz + 0.54 * (rand() - 0.5);
@@ -357,7 +363,7 @@ export function island(
             ],
             7,
           );
-          garden.pine(x, root, z + 0.78, height * (side < 0 ? 1 : 0.78), side < 0 ? Math.PI : 0);
+          trees.add(x, root, z + 0.78, height * (side < 0 ? 1 : 0.78), side < 0 ? Math.PI : 0);
         }
       }
     }
@@ -401,7 +407,7 @@ export function island(
       moss,
     );
     if (moss && i % 4 === 0)
-      garden.fern(x + f.x, f.top + 0.06, z + f.z, 0.36 + rand() * 0.4, rand() * tau);
+      ferns.add(x + f.x, f.top + 0.06, z + f.z, 0.36 + rand() * 0.4, rand() * tau);
   }
   if (f.wet && !f.round) {
     // A thick root anchors the pine behind the rim.
@@ -421,14 +427,21 @@ export function island(
         const x = side * ((side < 0 ? 2.45 : 4.7) + rand() * 5),
           z = 5.56 - rand() * 3;
         stone(s, rand, x, 0.095 + rand() * 0.22, z, 0.83, 0.68, 0.67, true);
-        garden.fern(x, 0.2, z, 0.48 + rand() * 1.08, rand() * tau);
+        ferns.add(x, 0.2, z, 0.48 + rand() * 1.08, rand() * tau);
       }
   }
-  return rock(s, f.wet ? undefined : f.top, falling);
+  return done();
+}
+
+export function island(f: Floor, { shape }: Island, falling: Vector4) {
+  if (f !== BED) return rock(shape, f.wet ? undefined : f.top, falling);
+  const shelf = rock(shape, undefined, falling);
+  shelf.position.y = -0.15;
+  return shelf;
 }
 
 /** Vary the shelf profile continuously along the gorge. Plant trees and waterfalls at its crests. */
-export function terraces(rand: () => number, garden: Garden, falls: Sculpt, hollow: boolean) {
+export function terraceShapes(rand: () => number, trees: Plants, falls: Sculpt, hollow: boolean) {
   const s = new Sculpt(),
     detail = new Sculpt();
   for (const side of [-1, 1])
@@ -504,7 +517,7 @@ export function terraces(rand: () => number, garden: Garden, falls: Sculpt, holl
           const angle = (side === 1 ? Math.PI : 0) + rand() - 0.5;
           // Keep the taller crowns in the windows between ribs.
           if (layer > 0 && Math.abs(z - 27 - Math.round((z - 27) / 18) * 18) < 5.4) continue;
-          garden.pine(x + side * 2, y + 0.12, z, height, angle);
+          trees.add(x + side * 2, y + 0.12, z, height, angle);
         }
       }
       const cascades =
@@ -556,7 +569,7 @@ export function terraces(rand: () => number, garden: Garden, falls: Sculpt, holl
       });
       for (const { x, y, z } of ridge) {
         if (rand() < 0.31) stone(detail, rand, x, y + 0.31, z + end * 1.8, 2.3, 2.43, 4.6, true);
-        if (rand() < 0.062) garden.pine(x, y + 0.27, z + end * 2, 3 + rand() * 5, rand() * tau);
+        if (rand() < 0.062) trees.add(x, y + 0.27, z + end * 2, 3 + rand() * 5, rand() * tau);
         if (rand() < 0.48)
           detail.sweep(
             "#455329",
@@ -569,5 +582,5 @@ export function terraces(rand: () => number, garden: Garden, falls: Sculpt, holl
           );
       }
     }
-  return { banks: rock(s), fringe: rock(detail) };
+  return { banks: rockShape(s), fringe: rockShape(detail) };
 }

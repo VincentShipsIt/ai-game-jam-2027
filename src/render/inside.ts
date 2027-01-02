@@ -30,13 +30,14 @@ import { Hollow } from "../sim/hollow";
 import { HEART, type Inside } from "../sim/inside";
 import { ChaseCamera } from "./camera";
 import { Debris } from "./effects";
+import { placeOf, Shapes } from "./forge";
 import { HunterLook } from "./hunter";
 import { clash } from "./look/clash";
 import { country, drowned, dusk } from "./look/country";
-import { flower, heart } from "./look/heart";
+import { flowers, heart } from "./look/heart";
 import { deposit, shaft } from "./look/hollow";
 import { paint } from "./look/sculpt";
-import { SpiritLook } from "./look/spirits";
+import { SpiritLook, spiritPieces } from "./look/spirits";
 import { LungLook } from "./lung";
 import { picture } from "./picture";
 import type { Quality } from "./quality";
@@ -54,7 +55,7 @@ export class InsideView {
   readonly camera = this.chase.lens;
   private readonly hunters: HunterLook;
   private readonly spirits: SpiritLook[];
-  private readonly buds: ReturnType<typeof flower>[];
+  private readonly buds: ReturnType<typeof flowers>;
   private readonly pulse: ReturnType<typeof heart> | null;
   private readonly deposits: ReturnType<typeof deposit>[] = [];
   private readonly shafts: ReturnType<typeof shaft>[] = [];
@@ -80,6 +81,8 @@ export class InsideView {
     private readonly renderer: WebGLRenderer,
     private readonly quality: Quality,
     hall: Inside,
+    /** What a worker made ready. Whatever is missing is made here, by the same recipe. */
+    shapes = new Shapes(placeOf(hall)),
   ) {
     const s = this.scene;
     const rand = random(5);
@@ -105,18 +108,31 @@ export class InsideView {
     this.sun.shadow.bias = -0.0008;
     this.sun.shadow.normalBias = 0.15;
 
-    const land = country(s, hall, !dead, hollow ? () => hollow.tide : undefined);
+    const land = country(
+      s,
+      hall,
+      !dead,
+      shapes.of("country"),
+      hollow ? () => hollow.tide : undefined,
+    );
     this.water = land.water;
     this.ripple = land.ripple;
     this.deep = land.deep;
     this.breathe = land.breathe;
     this.salt =
       hall.salt &&
-      new SaltFloor(s, hall.salt, quality.shadows, this.deep.position.y, hall.floors, this.water);
-    this.street = hall.street && new StreetLook(s, hall.street);
-    this.lung = hall.lung && new LungLook(s, hall.lung);
-    this.buds = hall.buds.map((b) => flower(s, b));
-    this.pulse = hollow ? null : heart(s);
+      new SaltFloor(
+        s,
+        hall.salt,
+        quality.shadows,
+        this.deep.position.y,
+        shapes.of(quality.shadows ? "salt" : "saltLight"),
+        this.water,
+      );
+    this.street = hall.street && new StreetLook(s, hall.street, shapes.of("street"));
+    this.lung = hall.lung && new LungLook(s, hall.lung, shapes.of("lung"));
+    this.buds = flowers(s, hall.buds, shapes.of("flower"));
+    this.pulse = hollow ? null : heart(s, shapes.of("heart"));
     for (const d of hollow?.deposits ?? []) this.deposits.push(deposit(s, d));
     for (const way of hollow?.shafts ?? []) {
       const light = shaft(4, 46);
@@ -141,12 +157,13 @@ export class InsideView {
     );
     s.add(this.pollen);
 
-    this.spirits = hall.spirits.map((x) => new SpiritLook(x));
+    const pieces = spiritPieces(shapes.of("spirits"));
+    this.spirits = hall.spirits.map((x) => new SpiritLook(x, pieces));
     for (const x of this.spirits) {
       s.add(x.root);
       if (x.warning) s.add(x.warning);
     }
-    this.hunters = new HunterLook(s, hall);
+    this.hunters = new HunterLook(s, hall, undefined, shapes.of("hunter"));
     this.shots = new InstancedMesh(
       new SphereGeometry(0.42, 8, 6),
       new MeshBasicMaterial({ color: "#ffd9a0", fog: false }),

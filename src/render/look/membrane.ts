@@ -1,7 +1,7 @@
 import { CanvasTexture, RepeatWrapping } from "three";
 import { random } from "../../sim/boxes";
 import { BED, FOLD, type Lung } from "../../sim/lung";
-import { paint, Sculpt } from "./sculpt";
+import { paint, Sculpt, solid } from "./sculpt";
 
 const brass = "#edb45f";
 const ivory = "#ffebbd";
@@ -10,7 +10,7 @@ const sides = [-1, 1];
 export const hem = 0.035;
 
 /** The gores gather at each seam. Only their bellies inflate, so the join never slips. */
-export function membrane(lung: Lung) {
+export function membraneShapes(lung: Lung) {
   const rand = random(471);
   const quilt = new Sculpt();
   const reeds = new Sculpt();
@@ -100,8 +100,12 @@ export function membrane(lung: Lung) {
       v ? ink : ivory,
     ]);
   }
-  const bank = reeds.mesh(paint());
-  const floor = quilt.mesh(paint());
+  return { quilt: quilt.cast(), reeds: reeds.cast() };
+}
+
+export function membrane(shapes: ReturnType<typeof membraneShapes>) {
+  const bank = solid(shapes.reeds, paint());
+  const floor = solid(shapes.quilt, paint());
   floor.position.y = bank.position.y = BED.top;
   floor.castShadow = bank.castShadow = false;
   return { floor, bank };
@@ -164,7 +168,7 @@ function silk() {
 }
 
 /** A pleated sail. Keep both lips straight, bow the cloth between them by at most 15 cm. */
-export function sail() {
+export function sailShapes() {
   const cloth = new Sculpt();
   const seam = new Sculpt();
   const rand = random(617);
@@ -236,10 +240,14 @@ export function sail() {
       ]);
     }
   }
+  return { cloth: cloth.cast(), seam: seam.cast() };
+}
+
+export function sail(shapes: ReturnType<typeof sailShapes>) {
   const skin = paint().clone();
   skin.emissive.set("#ffb64c");
   skin.emissiveIntensity = 0;
-  const top = seam.mesh(skin);
+  const top = solid(shapes.seam, skin);
   top.castShadow = false;
-  return { wall: cloth.mesh(silk()), top };
+  return { wall: solid(shapes.cloth, silk()), top };
 }

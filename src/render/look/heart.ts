@@ -1,4 +1,5 @@
 import {
+  type BufferGeometry,
   DoubleSide,
   Group,
   MeshBasicMaterial,
@@ -13,16 +14,13 @@ import { type Bud, HEART } from "../../sim/inside";
 import { goesOut } from "../prepare";
 import { glow } from "../shapes";
 import { halo } from "./coast";
-import { type Point, paint, Sculpt, tau } from "./sculpt";
+import { geometryOf, type Point, paint, Sculpt, solid, tau } from "./sculpt";
 import { noise, reflect } from "./tide";
 
-/** A flower hangs from the vault. The shell opens out and up, exposing the hook point. */
-export function flower(scene: Scene, bud: Bud) {
-  const group = new Group(),
-    stem = new Sculpt(),
+export function flowerShapes() {
+  const stem = new Sculpt(),
     petal = new Sculpt(),
     core = new Sculpt();
-  group.position.copy(bud.box.pos);
   for (let i = 0; i < 4; i++) {
     const x = Math.sin(i * 1.6),
       z = Math.cos(i * 1.6);
@@ -51,7 +49,29 @@ export function flower(scene: Scene, bud: Bud) {
       0.7 + v * 0.44,
     ];
   });
-  const piece = petal.mesh(paint());
+  core.oval("#ffdb89", [0, 0, 0], 0.89, 1.17, 0.89, 12);
+  return { stem: stem.cast(), petal: petal.cast(), core: core.cast() };
+}
+
+/** Flowers hang from the vault. All in a hall share their shapes. */
+export function flowers(scene: Scene, buds: Bud[], shapes: ReturnType<typeof flowerShapes>) {
+  const stem = geometryOf(shapes.stem),
+    petal = geometryOf(shapes.petal),
+    core = geometryOf(shapes.core);
+  return buds.map((bud) => flower(scene, bud, stem, petal, core));
+}
+
+/** The shell opens out and up, exposing the hook point. */
+function flower(
+  scene: Scene,
+  bud: Bud,
+  stem: BufferGeometry,
+  petal: BufferGeometry,
+  core: BufferGeometry,
+) {
+  const group = new Group();
+  group.position.copy(bud.box.pos);
+  const piece = solid(petal, paint());
   const petals = Array.from({ length: 8 }, (_, i) => {
     const p = piece.clone();
     p.castShadow = false;
@@ -60,14 +80,13 @@ export function flower(scene: Scene, bud: Bud) {
     group.add(p);
     return p;
   });
-  core.oval("#ffdb89", [0, 0, 0], 0.89, 1.17, 0.89, 12);
-  const lamp = core.mesh(new MeshBasicMaterial({ vertexColors: true, fog: false }));
+  const lamp = solid(core, new MeshBasicMaterial({ vertexColors: true, fog: false }));
   const light = new PointLight("#ffc065", 0, 46, 1.6);
   // Flowers stand far apart, so the camera is near one at most.
   goesOut(light);
   const shine = halo(glow(), 9, "#ff922f");
   lamp.add(shine);
-  group.add(stem.mesh(paint()), lamp, light);
+  group.add(solid(stem, paint()), lamp, light);
   scene.add(group);
   let open = 0;
   return (dt: number, time: number, eye: Vector3, hunter: Vector3) => {
@@ -85,13 +104,11 @@ export function flower(scene: Scene, bud: Bud) {
   };
 }
 
-export function heart(scene: Scene) {
-  const root = new Group(),
-    s = new Sculpt(),
+export function heartShapes() {
+  const s = new Sculpt(),
     veins = new Sculpt(),
     branches = new Sculpt(),
     rand = random(88);
-  root.position.copy(HEART);
   // Share the same surface between the flesh and the filaments to keep them attached as it beats.
   const surface = (a: number, v: number, pad = 0): Point => {
     const t = a + v * 0.97 + 0.11 * Math.sin(7 * v + a);
@@ -192,6 +209,26 @@ export function heart(scene: Scene) {
       ];
     });
   }
+  const drop = new Sculpt();
+  drop.loft("#ffd379", [
+    [0, 0, 0],
+    [0.08, 0.132, 0.132],
+    [0.21, 0.17, 0.17],
+    [0.48, 0.094, 0.094],
+    [1, 0, 0],
+  ]);
+  return {
+    flesh: s.cast(),
+    lobes: lobes.cast(),
+    veins: veins.cast(),
+    branches: branches.cast(),
+    drop: drop.cast(),
+  };
+}
+
+export function heart(scene: Scene, shapes: ReturnType<typeof heartShapes>) {
+  const root = new Group();
+  root.position.copy(HEART);
   const flesh = new ShaderMaterial({
     uniforms: { beat: { value: 0 }, cuts: { value: 0 }, heartAt: { value: HEART } },
     side: DoubleSide,
@@ -219,7 +256,8 @@ export function heart(scene: Scene) {
        #include <colorspace_fragment>
      }`,
   });
-  const fibre = veins.mesh(
+  const fibre = solid(
+    shapes.veins,
     new MeshBasicMaterial({ vertexColors: true, side: DoubleSide, fog: false }),
   );
   // With MSAA the pixel centre can fall outside a thin vein. Sample its colour inside the triangle.
@@ -239,22 +277,14 @@ export function heart(scene: Scene) {
   const bloom = halo(glow(), 27, "#ff9b37");
   bloom.position.z = 6.6;
   bloom.renderOrder = 3;
-  const drop = new Sculpt();
-  drop.loft("#ffd379", [
-    [0, 0, 0],
-    [0.08, 0.132, 0.132],
-    [0.21, 0.17, 0.17],
-    [0.48, 0.094, 0.094],
-    [1, 0, 0],
-  ]);
-  const tear = drop.mesh(new MeshBasicMaterial({ vertexColors: true, fog: false }));
+  const tear = solid(shapes.drop, new MeshBasicMaterial({ vertexColors: true, fog: false }));
   const glint = halo(glow(), 1.36, "#ffaf3d");
   tear.add(glint);
-  root.add(s.mesh(flesh), lobes.mesh(paint()), fibre, bloom, tear);
+  root.add(solid(shapes.flesh, flesh), solid(shapes.lobes, paint()), fibre, bloom, tear);
   reflect(root);
   fibre.layers.disable(1);
   scene.add(root);
-  const wood = branches.mesh(paint());
+  const wood = solid(shapes.branches, paint());
   wood.castShadow = false;
   wood.position.copy(HEART);
   scene.add(wood);
