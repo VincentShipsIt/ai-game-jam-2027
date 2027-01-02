@@ -18,7 +18,7 @@ import { View } from "./render/scene";
 import { createBot } from "./sim/bot";
 import { calmBot } from "./sim/calm-bot";
 import type { Colossus } from "./sim/colossus";
-import type { Fighter, Input } from "./sim/fighter";
+import { type Fighter, type Input, idle } from "./sim/fighter";
 import { rig } from "./sim/gear";
 import { Giant, type Plate } from "./sim/giant";
 import { type Haul, Hollow } from "./sim/hollow";
