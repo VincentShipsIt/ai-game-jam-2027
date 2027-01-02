@@ -234,7 +234,7 @@ export class Opening {
   /** Small ones that the hunter has to deal with first. */
   get isAttacked() {
     const { runts, me } = this;
-    return runts.isComing || runts.standing.some((r) => r.pos.distanceTo(me.pos) < 18);
+    return runts.isComing || runts.standing.some((r) => r.pos.distanceTo(me.pos) < RUNTS.near);
   }
 
   /** Wood comes to the hunter, and with enough of it the camp begins. */

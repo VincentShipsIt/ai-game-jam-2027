@@ -450,26 +450,25 @@ test("there is always something to strike within three seconds, and the first ho
 });
 
 test("nobody is sent to the light while small ones attack", () => {
-  const { world, me, until } = visit();
+  const { world, me, until, first } = visit();
   until(1);
   expect(openingGuide(world.opening!, me, null, null, {} as Lessons)).toBe("W to move");
   const bot = createOpeningBot();
   const sent = { attacked: 0, free: 0 };
-  let times = 0;
-  let was = "";
   until(24, (i) => {
     if (world.time > 4) Object.assign(i, bot(world, me));
     const opening = world.opening!;
     const line = opening.isOver ? "" : openingGuide(opening, me, null, null, {} as Lessons);
-    if (line !== was && line === "Run to the light" && opening.phase === "plate") times++;
-    was = line;
     if (line !== "Run to the light") return;
     const isNear = opening.runts.standing.some((r) => r.pos.distanceTo(me.pos) < 15);
     sent[isNear ? "attacked" : "free"]++;
+    const bell = first("bell");
+    // With the bell and after the last small one, and not between one and the next.
+    if (bell && world.time > bell.time + OPENING.rest + 0.1)
+      expect(opening.runts.all.every((r) => r.health <= 0)).toBe(true);
   });
   expect(sent.attacked).toBe(0);
-  // With the bell and after the last small one, and not between one and the next.
-  expect(times).toBe(2);
+  expect(first("bell")).toBeDefined();
   expect(sent.free).toBeGreaterThan(30);
 });
 

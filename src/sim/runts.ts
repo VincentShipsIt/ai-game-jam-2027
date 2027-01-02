@@ -28,6 +28,8 @@ export const RUNTS = {
   /** Nearer than this they stop, look up and then cross in front of the hunter. */
   close: 3.4,
   stay: 0.75,
+  /** Nearer than this one of them is an attack, and nothing sends the hunter elsewhere. */
+  near: 31,
   /** How far a blow reaches them, in metres from the hunter. */
   reach: 5.2,
   /** What a light blow takes, and a heavy one. The small ones fall after two light ones, the big after three. */
@@ -161,7 +163,8 @@ export class Runts {
     side.set(-way.z, 0, way.x);
     const [near, far] = RUNTS.ahead;
     const [close, wide] = RUNTS.beside;
-    const k = r.place / (RUNTS.waves[r.wave] - 1);
+    // The last ones come one by one, so each of them comes up nearer.
+    const k = (r.place / (RUNTS.waves[r.wave] - 1)) * (r.wave === 2 ? 0.8 : 1);
     r.pos
       .copy(me.pos)
       .addScaledVector(way, near + (far - near) * k)
