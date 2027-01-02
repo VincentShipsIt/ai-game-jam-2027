@@ -3,43 +3,12 @@ import { expect, test } from "bun:test";
 import { type Material, type Mesh, Scene, Vector3 } from "three";
 import { BeastLook } from "../src/render/beast";
 import { drawPair, hearPair, pairOf } from "../src/render/duel-pair";
-import { everyEvent, rehearse } from "../src/render/duel-rehearsal";
 import { Debris } from "../src/render/effects";
 import { HunterLook } from "../src/render/hunter";
 import { clash } from "../src/render/look/clash";
 import { Duel } from "../src/sim/duel";
 import { createDuelBot } from "../src/sim/duel-bot";
 import { T } from "../src/sim/tuning";
-
-test("every kind of event in the duel is rehearsed", async () => {
-  const text = await Bun.file("src/sim/duel.ts").text();
-  const list = text.slice(
-    text.indexOf("export type DuelEvent"),
-    text.indexOf("export class Beast"),
-  );
-  const kinds = [...list.matchAll(/type: "(\w+)"/g)].map((m) => m[1]).sort();
-  expect(kinds.length).toBeGreaterThan(20);
-  const rehearsed = [...new Set<string>(everyEvent(new Vector3()).map((e) => e.type))].sort();
-  expect(rehearsed).toEqual(kinds);
-});
-
-test("the rehearsal shows the cable, the air, every attack and a fall", () => {
-  const seen = new Set<string>();
-  const d = rehearse(
-    (d) => {
-      if (d.me.hook) seen.add("cable");
-      if (d.aloft >= 0) seen.add("air");
-      if (d.isGuarding) seen.add("guard");
-      if (d.wounds.isLow) seen.add("low");
-      if (d.beast.landsIn !== null) seen.add(d.beast.attack);
-      if (d.beast.isBroken) seen.add("broken");
-    },
-    (e) => seen.add(e.type),
-  );
-  for (const k of ["cable", "air", "guard", "low", "rush", "sweep", "slam", "broken"])
-    expect([k, seen.has(k)]).toEqual([k, true]);
-  expect(d.outcome).toBe("won");
-});
 
 /** What the graphics card has to build for a scene. */
 function built(scene: Scene) {
@@ -52,7 +21,7 @@ function built(scene: Scene) {
   return all;
 }
 
-test("nothing new has to be built once the duel runs", () => {
+test("nothing new has to be built after the first picture", async () => {
   const scene = new Scene();
   const first = new Duel(1);
   const pair = pairOf(first);
@@ -62,13 +31,8 @@ test("nothing new has to be built once the duel runs", () => {
   scene.add(beast.root, new Debris(10, "#a98a63", 20, 1, true).mesh);
   clash(scene);
   const eye = new Vector3(0, 3, 8);
-  rehearse(
-    (d, dt) => {
-      pair.fighters = d.fighters;
-      drawPair(hunters, beast, pair, d, eye, dt, d.time);
-    },
-    (e) => hearPair(hunters, e),
-  );
+  await hunters.ready;
+  drawPair(hunters, beast, pair, first, eye, T.step, 0);
   const before = built(scene);
   const d = new Duel(7);
   const bot = createDuelBot("parries", 7);
@@ -87,6 +51,8 @@ test("the duel's view makes its effects only when it is built", async () => {
   const text = await Bun.file("src/render/duel.ts").text();
   const later = text.slice(text.indexOf("  async prepare("));
   expect(later.length).toBeGreaterThan(1000);
+  // The hunter's model is there before the first picture.
+  expect(later).toMatch(/^ {2}async prepare\(duel: Duel\) \{\s*await this\.hunters\.ready;/);
   expect(later).not.toMatch(
     /new (Mesh|\w*Material|\w*Light|Sprite|Points|Debris)\b|\.add\(|clash\(/,
   );

@@ -30,7 +30,6 @@ import { T } from "../sim/tuning";
 import { BeastLook } from "./beast";
 import { DuelCamera } from "./duel-camera";
 import { drawPair, hearPair, hideTrails, type Pair, pairOf } from "./duel-pair";
-import { rehearse } from "./duel-rehearsal";
 import { Debris } from "./effects";
 import { HunterLook } from "./hunter";
 import { clash } from "./look/clash";
@@ -263,37 +262,11 @@ export class DuelView {
   }
 
   /**
-   * Waits for the hunter, plays everything once out of sight and builds every shader, so that
-   * nothing stops the fight later.
+   * Waits for the hunter's model and draws the first picture. That picture builds every shader
+   * the scene can need, hidden things included, so all of it has to be in the scene by now.
    */
   async prepare(duel: Duel) {
     await this.hunters.ready;
-    let shown = 0;
-    let time = 0;
-    const pic = picture(this.renderer, this.quality);
-    rehearse(
-      (d, dt) => {
-        this.company.fighters = d.fighters;
-        // Only some pictures go to the graphics card. The first builds every shader, hidden
-        // things included.
-        time += dt;
-        this.pose(d, dt, time);
-        if (shown++ % 40 === 0) pic.render(this.scene, this.camera, "outside");
-      },
-      (e) => this.hear(e),
-    );
-    pic.render(this.scene, this.camera, "outside");
-    // Let every effect run out.
-    for (let i = 0; i < 60; i++) {
-      this.chips.update(0.1);
-      this.sparks.update(0.1);
-    }
-    this.waveAge = this.guardAge = 9;
-    this.chase.shake = 0;
-    this.hunters.leave();
-    this.reset(duel);
-    for (let i = 0; i < 30; i++) this.pose(duel, 1 / 30, 0);
-    this.chase.reset();
     this.draw(duel, 1 / 60, 0);
     // Wait until the graphics card has done it all.
     const gl = this.renderer.getContext();
@@ -389,11 +362,6 @@ export class DuelView {
   }
 
   draw(duel: Duel, dt: number, time: number) {
-    this.pose(duel, dt, time);
-    picture(this.renderer, this.quality).render(this.scene, this.camera, "outside");
-  }
-
-  private pose(duel: Duel, dt: number, time: number) {
     const { me, beast } = duel;
     this.chase.follow(duel, dt, time);
     this.wounds?.draw(me.health, duel.wounds.isLow || !me.alive, dt, time, this.reduced);
@@ -436,5 +404,6 @@ export class DuelView {
     this.chips.update(dt);
     this.sea.uniforms.time.value = time;
     this.sea.uniforms.eyeAt.value.copy(this.camera.position);
+    picture(this.renderer, this.quality).render(this.scene, this.camera, "outside");
   }
 }

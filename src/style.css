@@ -685,7 +685,7 @@ body.waits {
 }
 body.waits #menu > :not(h1),
 body.waits #hud {
-  display: none !important;
+  display: none;
 }
 body.waits #menu {
   z-index: 1;
