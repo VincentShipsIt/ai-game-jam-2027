@@ -214,6 +214,8 @@ export function gather(into: Totals, from: Totals): Totals {
     Object.assign(into.places[key], { longestGap: gap, longestWork: work });
   for (const land of Object.values(into.lands)) fill(land, noLand());
   for (const speed of Object.values(into.places)) fill(speed, noSpeed());
+  for (const after of Object.values(into.stoppedAfter))
+    while (after.length <= SPANS.length) after.push(0);
   return into;
 }
 
