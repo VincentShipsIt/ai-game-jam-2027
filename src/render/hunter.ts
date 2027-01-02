@@ -7,12 +7,15 @@ import {
   type Material,
   Matrix4,
   Mesh,
+  MeshBasicMaterial,
   MeshStandardMaterial,
   Object3D,
+  PointLight,
   Points,
   PointsMaterial,
   Quaternion,
   type Scene,
+  Sprite,
   Vector3,
 } from "three";
 import { faceNormal, joint } from "../sim/boxes";
@@ -358,6 +361,27 @@ export class HunterLook {
     this.forget();
     this.layArcs();
   }
+  /** In a duel: blades crossed in front, and how far a parry flicks them out. */
+  guard = false;
+  flick = 0;
+  private guarding = 0;
+  /** A blow that was left before it landed. */
+  leave() {
+    this.blow.age = Math.max(this.blow.age, this.blow.time);
+    this.dim();
+  }
+  private isCalm = false;
+  /** Seen from close by: a dimmer lamp and no glow over the body. */
+  calm() {
+    if (this.isCalm) return;
+    this.isCalm = true;
+    this.lamp.traverse((o) => {
+      if (o instanceof PointLight) o.intensity *= 0.3;
+      else if (o instanceof Sprite) o.visible = false;
+      else if (o instanceof Mesh && o.material instanceof MeshBasicMaterial)
+        o.material.color.multiplyScalar(0.3);
+    });
+  }
   /** Something brighter shows: what the weapon left in the air steps back. */
   dim() {
     this.blow.isDim = true;
@@ -470,7 +494,7 @@ export class HunterLook {
     if (!("giant" in world) && this.wasSwinging && me.state === "air")
       this.flow("release", me.vel.length());
     this.wasSwinging = me.state === "swing";
-    const isDirect = "giant" in world && world.giant instanceof Giant && world.giant.isDirect;
+    const isDirect = !!world.giant?.isDirect;
     this.cable.follow(me, dt);
     // The wide view of the fall belongs to the giant.
     if ("outcome" in world && world.outcome === "won") this.cable.line.stow();
@@ -487,7 +511,13 @@ export class HunterLook {
     this.belt.follow(this.cable.isOut ? this.cable.anchor : null, dt);
     this.cable.draw(me, this.leaves(at), dt, time, reduced);
     this.belt.wind(Math.max(-45, Math.min(45, this.cable.line.reel)), dt);
-    const wide = isDirect ? (this.blow.isHeld ? 1.3 : this.blow.stroke.wide * 0.8) : 1;
+    const wide = this.isCalm
+      ? 1
+      : isDirect
+        ? this.blow.isHeld
+          ? 1.3
+          : this.blow.stroke.wide * 0.8
+        : 1;
     const travels = !isDirect || this.travels;
     this.arcs.position.copy(this.hero.position);
     this.arcs.rotation.y = this.yaw;
@@ -529,6 +559,12 @@ export class HunterLook {
       }
       arc.lay((t, tip, root) => {
         along(stroke, side, t, start, toward);
+        if (this.isCalm) {
+          // Close by, a thin line along the blade itself.
+          tip.copy(start).addScaledVector(toward, length);
+          root.copy(tip).addScaledVector(toward, -0.22 * Math.sin(Math.PI * (0.08 + 0.84 * t)));
+          return;
+        }
         // Flattened toward the viewer's side, so the armour in front does not swallow it.
         toward.z = toward.z * 0.4 - 0.1;
         toward.normalize();
@@ -664,6 +700,12 @@ export class HunterLook {
         bend.normalize().lerp(toward, share);
         quick = this.isStuck ? 160 : 70;
       }
+      if (this.guarding > 0.02 && !p.down && owned < 0.5) {
+        const f = this.flick;
+        normal.lerp(start.set(side * (0.22 + 0.3 * f), 0.42 + 0.1 * f, 0.42), this.guarding);
+        bend.lerp(toward.set(-side * (0.6 - 1.3 * f), 0.8, 0.25).normalize(), this.guarding);
+        quick = 45;
+      }
       const k = 1 - Math.exp(-quick * dt);
       hand.lerp(normal, k);
       to.lerp(bend, k);
@@ -677,7 +719,7 @@ export class HunterLook {
       basis.makeBasis(flat.crossVectors(delta, across), delta, across);
       tool.group.quaternion.setFromRotationMatrix(basis);
     }
-    this.flare.visible = this.wound > 0.05;
+    this.flare.visible = this.wound > 0.05 && !this.isCalm;
     if (this.flare.visible) {
       const lead = this.tools[0];
       this.flare.position
@@ -784,7 +826,8 @@ export class HunterLook {
     else if (isTowed && Math.hypot(this.pulled.x, this.pulled.z) > 0.25)
       yaw = Math.atan2(this.pulled.x, this.pulled.z);
     else if (owned > 0 && (blow.move === "rise" || blow.move === "wrench")) yaw = me.facing;
-    else if (flying && Math.hypot(me.vel.x, me.vel.z) > 2) yaw = Math.atan2(me.vel.x, me.vel.z);
+    else if (flying && !this.isCalm && Math.hypot(me.vel.x, me.vel.z) > 2)
+      yaw = Math.atan2(me.vel.x, me.vel.z);
     // Hanging from the hips, the body faces where you look and the cable may leave on any side.
     else if (isHung) yaw = Math.atan2(look.x, look.z);
     else if (hook) yaw = Math.atan2(at.x, at.z);
@@ -921,6 +964,11 @@ export class HunterLook {
       const off = (heavy ? 0.22 : 0.05) * thrown;
       h.position.x -= Math.sin(facing) * off;
       h.position.z -= Math.cos(facing) * off;
+    }
+    this.guarding += ((this.guard ? 1 : 0) - this.guarding) * (1 - Math.exp(-30 * dt));
+    if (this.guarding > 0.02 && !down) {
+      height -= 0.14 * this.guarding;
+      lean += (0.12 - 0.3 * this.flick) * this.guarding;
     }
     if (reduced || onBell) hips = 0;
     this.hips += (hips - this.hips) * turnK;

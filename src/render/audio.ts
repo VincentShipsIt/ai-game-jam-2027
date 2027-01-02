@@ -235,6 +235,30 @@ export class Sound {
   warn(big: boolean) {
     this.tone(big ? 330 : 660, big ? 495 : 990, big ? 0.6 : 0.4, big ? 0.2 : 0.07, "triangle");
   }
+  /** The warnings of a duel, each its own voice. */
+  threat(attack: "rush" | "sweep" | "slam") {
+    if (attack === "rush") {
+      this.tone(500, 900, 0.18, 0.12, "triangle");
+      this.burst(1800, 0.2, 0.15, "bandpass");
+    } else if (attack === "sweep") {
+      this.tone(300, 220, 0.4, 0.14, "sawtooth");
+      this.burst(900, 0.45, 0.25, "bandpass");
+    } else {
+      this.tone(110, 260, 0.7, 0.3, "sawtooth");
+      this.tone(156, 370, 0.7, 0.12, "square");
+    }
+  }
+  /** A blow turned aside on the blades. */
+  parry() {
+    this.tone(1760, 1700, 0.5, 0.16, "triangle");
+    this.tone(2637, 2600, 0.35, 0.08, "sine");
+    this.burst(5000, 0.12, 0.4, "highpass");
+  }
+  /** A blow taken on guard, or wood struck. */
+  knock(hard: number) {
+    this.tone(240, 120, 0.14, 0.3 * hard, "triangle");
+    this.burst(700, 0.12, 0.4 * hard, "bandpass");
+  }
   gone() {
     this.burst(1900, 0.7, 0.35, "bandpass");
     this.tone(540, 200, 1, 0.12, "triangle");

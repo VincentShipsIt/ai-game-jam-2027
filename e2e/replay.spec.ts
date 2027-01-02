@@ -101,7 +101,7 @@ test("K saves the hunt, and ?replay plays its last 20 seconds again", async ({ p
   const text = await save(page);
   const file = JSON.parse(text);
   expect(file).toMatchObject({
-    format: 2,
+    format: 3,
     width: 1280,
     height: 720,
     map: 2,

@@ -2,13 +2,13 @@
  * Keeps the inputs of a whole hunt, so that the same hunt can be played again from its seed.
  * K saves them as a file. `?replay` opens such a file. Nothing leaves the computer by itself.
  *
- * The file is JSON, format 2: { format, commit, map, seed, size, friends, width, height, notes,
+ * The file is JSON, format 3: { format, commit, map, seed, size, friends, width, height, notes,
  * inputs }. `width` and `height` are the size of the picture in CSS pixels when the key was pressed.
  * `inputs` is base64 of 20 bytes for every step of the rules, all little-endian:
  *   0  x, int8, divided by 127
  *   1  y, int8, divided by 127
  *   2  buttons, uint16 little-endian. Bit 0 is the first true-or-false field of `Input`:
- *      hook, strike, dodge, brace, call. Bits 5 to 15 are free for later ones.
+ *      hook, strike, dodge, brace, call, up, target. Bits 7 to 15 are free for later ones.
  *   4  look x, y, z, three float32. The aim the rules get, seen from the hunter's eye.
  *   16 yaw of the camera, int16. Radians = value / 65536 * 2π, so the full turn wraps around.
  *   18 pitch of the camera, int16. Radians = value / 32767 * π/2, up is positive.
@@ -88,7 +88,7 @@ export interface Frame {
 }
 /** A saved hunt as it stands in the file. */
 export interface Saved extends Start, Frame {
-  format: 2;
+  format: 3;
   notes: Note[];
   inputs: string;
 }
@@ -302,7 +302,7 @@ export class Recorder {
     notes.splice(after < 0 ? notes.length : after, 0, fault);
     const { commit, map, seed, size, friends } = this.start;
     const saved: Saved = {
-      format: 2,
+      format: 3,
       commit,
       map,
       seed,
@@ -343,7 +343,7 @@ export function readReplay(text: string): Replay {
   }
   const { format, commit, map, seed, size, friends, width, height, notes, inputs } = file;
   if (format === undefined) throw new Error("This is not a saved hunt.");
-  if (format !== 2) throw new Error("This hunt was saved in another format.");
+  if (format !== 3) throw new Error("This hunt was saved in another format.");
   const broken = new Error("This saved hunt is damaged, or comes from another version.");
   if (
     typeof commit !== "string" ||

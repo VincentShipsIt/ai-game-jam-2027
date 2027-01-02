@@ -1,0 +1,67 @@
+/* The duel: one quiet line, the keys small at the edge, and five thumb buttons. */
+.duel #goal {
+  top: 18px;
+  font-size: 16px;
+  font-weight: 400;
+  opacity: 0.8;
+}
+.duel #foe {
+  top: 50px;
+}
+.duel #hint {
+  left: auto;
+  right: 20px;
+  bottom: 20px;
+  max-width: 300px;
+  margin: 0;
+  padding: 0.6em 0.9em;
+  background: #0b141c80;
+  text-align: left;
+  white-space: pre-line;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.duel.touched #hint {
+  top: 82px;
+  bottom: auto;
+  left: 0;
+  right: 0;
+  max-width: 86%;
+  margin: 0 auto;
+  text-align: center;
+}
+.duel.touched #you {
+  left: 20px;
+  top: 62px;
+  bottom: auto;
+  width: 120px;
+}
+.duel #touch button {
+  width: 66px;
+  height: 66px;
+  font-size: 13px;
+}
+.duel #touch .strike {
+  right: 22px;
+  bottom: 40px;
+  width: 88px;
+  height: 88px;
+}
+.duel #touch .dodge {
+  right: 122px;
+  bottom: 24px;
+}
+.duel #touch .brace {
+  right: 112px;
+  bottom: 104px;
+}
+.duel #touch .up {
+  right: 34px;
+  bottom: 142px;
+}
+.duel #touch .hook {
+  right: 196px;
+  bottom: 70px;
+  width: 60px;
+  height: 60px;
+}

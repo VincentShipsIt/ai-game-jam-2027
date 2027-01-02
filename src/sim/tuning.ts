@@ -492,6 +492,82 @@ export const T = {
       },
     },
   },
+  /** One hunter against one small monster, in `?duel`. */
+  duel: {
+    /** How far apart they begin, how wide the ground is, and seconds until the next one comes. */
+    apart: 11,
+    ground: 26,
+    again: 2,
+    /** The hunter. */
+    run: 8.5,
+    /** How fast a jump leaves the ground. */
+    jump: 9.5,
+    /**
+     * Holding on to a target: from how far, how near it needs no look, how far off the middle of
+     * the view (cosine), and seconds of running away before it lets go.
+     */
+    lock: { far: 30, near: 7, view: 0.5, flee: 0.7 },
+    /** How near the two bodies come, and how far a blow reaches, between their middles. */
+    room: 1.7,
+    reach: 3.6,
+    /** A blow carries the hunter in from this far. */
+    lunge: 6,
+    /** Seconds before a blow of your own lands in which it can no longer be left. */
+    commit: 0.04,
+    /** Seconds without control after being hit, and after a blow taken on guard. */
+    reels: 0.45,
+    braced: 0.3,
+    parry: {
+      /** Pressed at most this long before the blow lands. */
+      window: 0.2,
+      /** After a press that met nothing, this long without another. */
+      lock: 0.4,
+      /** How long the monster lies open, and how much deeper the answer cuts. */
+      open: 1.5,
+      answer: 2,
+    },
+    /** Share of the harm that gets through a held guard, and how hard it pushes back. */
+    guard: { share: 0.25, push: 14, walk: 0.4 },
+    dodge: {
+      speed: 15,
+      /** Dodged at most this long before the blow lands, the strike back is ready. */
+      late: 0.15,
+    },
+    /** What each blow takes. The answer after a parry or a late dodge takes double. */
+    cut: { quick: [5, 5, 8], counter: 7 },
+    /** Seconds the third blow of a chain staggers it, and how much sooner each blow makes it attack. */
+    flinch: 0.7,
+    provoked: 0.3,
+    beast: {
+      health: 150,
+      speed: 6.5,
+      near: 4.2,
+      windup: 0.6,
+      damage: 14,
+      recover: 0.8,
+      wake: 99,
+      dash: 20,
+      rush: 0.3,
+      reach: 2.4,
+      stagger: 1.5,
+      rest: 0.3,
+      rise: 0.5,
+      far: 9,
+      turns: 6,
+      circles: 0.6,
+      flinches: false,
+      tough: true,
+    },
+    /**
+     * Its attacks. `warn` seconds of warning, then the blow lands `lands` seconds later. `reach`
+     * in metres from its middle, or for the slam from the middle of the ring.
+     */
+    attacks: {
+      rush: { warn: 0.5, lands: 0.25, reach: 2.3, damage: 14, recover: 0.9, far: 14 },
+      sweep: { warn: 0.65, lands: 0.1, reach: 3.9, damage: 16, recover: 0.8, far: 4.6 },
+      slam: { warn: 0.85, lands: 0.15, reach: 3.4, damage: 24, recover: 1.3, far: 7 },
+    },
+  },
   /**
    * Seconds to watch the giant go down, before you are inside. Its name comes after `name`, once
    * the body lies still.

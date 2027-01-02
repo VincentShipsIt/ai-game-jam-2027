@@ -1,7 +1,8 @@
+import type { Button } from "./keys";
 import type { Input } from "./sim/fighter";
 
-type Held = "hook" | "strike" | "dodge" | "brace" | "call";
-const BUTTONS: [Held, string][] = [
+type Held = Button;
+const BUTTONS: readonly (readonly [Held, string])[] = [
   ["hook", "Hook"],
   ["dodge", "Leap"],
   ["strike", "Strike"],
@@ -26,10 +27,11 @@ export class Touch {
   constructor(
     target: HTMLElement,
     private readonly turn: (x: number, y: number) => void,
+    buttons = BUTTONS,
   ) {
     const pad = document.createElement("div");
     pad.id = "touch";
-    for (const [name, text] of BUTTONS) {
+    for (const [name, text] of buttons) {
       const button = document.createElement("button");
       button.type = "button";
       button.textContent = text;

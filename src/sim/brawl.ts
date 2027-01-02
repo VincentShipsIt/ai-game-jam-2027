@@ -21,7 +21,7 @@ export type Mood =
   | "fall"
   | "flee"
   | "gone";
-export type Move = "lunge" | "shot" | "sweep" | "leap";
+export type Move = "lunge" | "shot" | "sweep" | "leap" | "slam";
 
 /** What makes one kind fight differently from another. Metres, seconds, health. */
 export interface Build {
@@ -60,6 +60,9 @@ export interface Build {
   readonly backs?: number;
   /** How hard a hook pulls it in. At 4 it comes all the way. */
   readonly pull?: number;
+  /** How fast it turns while it circles, and how much it circles. */
+  readonly turns?: number;
+  readonly circles?: number;
   /** Only a heavy blow or a hook lays it open. */
   readonly tough?: boolean;
 }
@@ -164,12 +167,20 @@ export abstract class Brawl<B extends Brawler> {
     s.move = "lunge";
     s.combo = 0;
   }
+  /** Seconds of warning before this attack. */
+  protected windup(s: B): number {
+    return s.build.windup;
+  }
   /** Share of the usual warning. */
   protected haste(_s: B) {
     return 1;
   }
   /** The warning is over and the attack begins. */
   protected loose(_s: B, _target: Fighter | null) {}
+  /** Seconds it rests after this attack. */
+  protected rest(s: B): number {
+    return s.build.recover;
+  }
   /** After a rush or a sweep. */
   protected next(s: B) {
     s.set("recover");
@@ -225,14 +236,17 @@ export abstract class Brawl<B extends Brawler> {
     switch (s.mood) {
       case "drift": {
         if (!target && this.idle(s, dt)) break;
-        turnTo(s, 8, dt);
+        turnTo(s, K.turns ?? 8, dt);
         s.patience -= dt;
         // Circle, keeping its own distance.
         const gap = d - K.near;
         b.copy(a).multiplyScalar(
           Math.max(-1, Math.min(1, gap * (gap < 0 ? (K.backs ?? 0.5) : 0.5))),
         );
-        b.addScaledVector(c.set(a.z, 0, -a.x), s.turn * (Math.abs(gap) < 4 ? 0.75 : 0.25));
+        b.addScaledVector(
+          c.set(a.z, 0, -a.x),
+          s.turn * (Math.abs(gap) < 4 ? 0.75 : 0.25) * (K.circles ?? 1),
+        );
         // Do not crowd each other.
         for (const o of this.all)
           if (o !== s && o.alive && o.area === s.area) {
@@ -255,21 +269,23 @@ export abstract class Brawl<B extends Brawler> {
         }
         break;
       }
-      case "windup":
+      case "windup": {
         s.vel.multiplyScalar(Math.exp(-7 * dt));
-        turnTo(s, s.clock < K.windup * 0.75 ? 9 : 1, dt);
-        if (s.clock < K.windup * this.haste(s)) break;
+        const windup = this.windup(s);
+        turnTo(s, s.clock < windup * 0.75 ? 9 : 1, dt);
+        if (s.clock < windup * this.haste(s)) break;
         s.from.copy(s.pos);
         if (target) s.aim.copy(target.pos);
         s.set("attack");
         this.loose(s, target);
         break;
+      }
       case "attack":
         this.attack(s, dt);
         break;
       case "recover":
         s.vel.multiplyScalar(Math.exp(-6 * dt));
-        if (s.clock > K.recover) {
+        if (s.clock > this.rest(s)) {
           s.patience = K.rest + this.rand() * 1.4;
           s.set("drift");
         }

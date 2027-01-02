@@ -1,0 +1,184 @@
+/** `?duel`: one hunter against one small monster. `&bot` lets the computer play, `&seed` repeats. */
+import "./duel.css";
+import { TableControls } from "./controls";
+import { DuelTape } from "./duel-tape";
+import { type Action, AGAIN, KEYS } from "./keys";
+import { Sound } from "./render/audio";
+import { DuelView } from "./render/duel";
+import type { DuelEvent } from "./sim/duel";
+import { createDuelBot, type Style } from "./sim/duel-bot";
+import { T } from "./sim/tuning";
+
+const $ = <E extends HTMLElement>(id: string) => document.getElementById(id) as E;
+const query = new URLSearchParams(location.search);
+const isBot = query.has("bot");
+const manual = query.has("manual");
+let seed = Number(query.get("seed")) || (Math.random() * 1e9) | 0;
+const asked = query.get("bot");
+const style: Style = asked === "taps" || asked === "dodges" ? asked : "parries";
+
+let tape = new DuelTape(seed);
+let bot = createDuelBot(style, seed);
+const view = new DuelView($<HTMLCanvasElement>("view"), tape.duel);
+const controls = new TableControls($("view"));
+const sound = new Sound();
+
+document.body.classList.add("duel");
+$("menu").hidden = true;
+$("hud").hidden = false;
+for (const id of ["cross", "town", "call", "company"]) $(id).hidden = true;
+$("foe").hidden = false;
+$("foe").querySelector("small")!.textContent = "";
+
+const isTouch = () => document.body.classList.contains("touched");
+let flash = 0;
+let said = "";
+let wasStruck = false;
+
+function restart() {
+  if (!query.has("seed")) seed = (seed + 1) | 0;
+  tape = new DuelTape(seed);
+  bot = createDuelBot(style, seed);
+  view.reset(tape.duel);
+  said = "";
+}
+controls.again = restart;
+window.addEventListener("keydown", (e) => {
+  sound.start();
+  if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+  if (e.code === "KeyM") sound.swap();
+  if (e.code === "KeyK") {
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([tape.save()], { type: "application/json" }));
+    link.download = `goliath-falls-duel-${seed}.json`;
+    link.click();
+  }
+});
+for (const type of ["pointerdown", "pointerup"])
+  window.addEventListener(type, () => sound.start(), { capture: true });
+
+const againKey = () =>
+  isTouch() ? KEYS.attack.touch : controls.usesPad ? AGAIN.padName : AGAIN.name;
+
+function hear(e: DuelEvent) {
+  view.hear(e);
+  switch (e.type) {
+    case "warn":
+      sound.threat(e.attack);
+      break;
+    case "parry":
+      sound.parry();
+      break;
+    case "guard":
+      sound.knock(1);
+      break;
+    case "jump":
+    case "dodge":
+      sound.throwing();
+      break;
+    case "evaded":
+      sound.evaded();
+      break;
+    case "hurt":
+      sound.hurt();
+      flash = 0.5;
+      break;
+    case "land":
+      if (e.attack === "slam") sound.impact(0.7);
+      break;
+    case "blow":
+      sound.knock(0.5 + e.weight * 0.5);
+      if (e.answer) sound.blow(e.move, true, e.weight, "deep");
+      break;
+    case "whiff":
+      sound.blow(e.move, false, 0, "fair");
+      break;
+    case "won":
+      sound.crack(1);
+      said = `Beaten in ${e.seconds.toFixed(1)} s`;
+      break;
+    case "lost":
+      said = `You fell after ${e.seconds.toFixed(1)} s. ${againKey()} to start over`;
+      break;
+  }
+}
+
+function advance() {
+  const read = controls.read(T.step);
+  const input = isBot ? bot(tape.duel) : read;
+  if (!isBot) input.look.copy(view.look);
+  // Thumbs have no key of their own to start again.
+  const { me } = tape.duel;
+  if (isTouch() && tape.duel.outcome === "lost" && me.downFor > 1 && input.strike && !wasStruck)
+    restart();
+  wasStruck = input.strike;
+  tape.step(input);
+  for (const e of tape.duel.events) hear(e);
+}
+
+const say = (id: string, text: string) => {
+  const el = $(id);
+  if (el.textContent !== text) el.textContent = text;
+};
+const scale = (id: string, k: number) => {
+  $(id).style.transform = `scaleX(${Math.min(1, Math.max(0, k))})`;
+};
+const HINTS: [Action, string][] = [
+  ["attack", "attack"],
+  ["parry", "parry just before it hits, hold to guard"],
+  ["dodge", "dodge"],
+  ["up", "jump over a sweep"],
+  ["target", "let go of the target"],
+];
+const list = (by: "name" | "padName") =>
+  [
+    ...HINTS.map(([a, what]) => `${KEYS[a][by]}: ${what}`),
+    "Leave the white ring",
+    `${AGAIN[by]}: start over`,
+  ].join("\n");
+const BY_KEYS = list("name");
+const BY_PAD = list("padName");
+const BY_THUMB = `${KEYS.parry.touch} just before it hits, hold to guard. ${KEYS.dodge.touch}, or ${KEYS.up.touch} over a sweep. Leave the white ring.`;
+const keys = () => (isTouch() ? BY_THUMB : controls.usesPad ? BY_PAD : BY_KEYS);
+
+const turn = { x: 0, y: 0 };
+let behind = 0;
+let time = 0;
+function frame(dt: number) {
+  behind += dt;
+  while (behind >= T.step - 1e-9) {
+    behind -= T.step;
+    advance();
+  }
+  time += dt;
+  const { duel } = tape;
+  controls.turned(turn);
+  if (!isBot) view.chase.turn(turn.x, turn.y, !!duel.lock.on);
+  view.draw(duel, dt, time);
+  scale("health", duel.me.health / 100);
+  scale("foe-health", duel.beast.health / duel.beast.full);
+  say("goal", said);
+  say("hint", !isBot && duel.wins === 0 && duel.outcome === "fighting" ? keys() : "");
+  flash = Math.max(0, flash - dt * 1.6);
+  $("flash").style.opacity = String(flash);
+}
+
+let last = performance.now();
+function loop(now: number) {
+  requestAnimationFrame(loop);
+  frame(Math.min(0.1, Math.max(0, now - last) / 1000));
+  last = now;
+}
+if (!manual) requestAnimationFrame(loop);
+Object.assign(window, {
+  duel: {
+    view,
+    get rules() {
+      return tape.duel;
+    },
+    draw: (ms: number) => frame(ms / 1000),
+    skip: (seconds: number) => {
+      for (let i = 0; i < seconds * 60; i++) advance();
+    },
+  },
+});

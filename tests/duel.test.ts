@@ -1,0 +1,328 @@
+import { expect, test } from "bun:test";
+import { Vector3 } from "three";
+import { DuelTape, replayDuel } from "../src/duel-tape";
+import { ACTIONS, actionOfKey, actionOfMouse, KEYS } from "../src/keys";
+import { readReplay } from "../src/replay";
+import { ATTACKS, type Attack, Duel, type DuelEvent } from "../src/sim/duel";
+import { createDuelBot } from "../src/sim/duel-bot";
+import { type Input, idle } from "../src/sim/fighter";
+import { Lock } from "../src/sim/lock";
+import { T } from "../src/sim/tuning";
+
+const D = T.duel;
+const steps = (s: number) => Math.round(s / T.step);
+
+/** Face to face, `gap` metres apart, and it does nothing by itself. */
+function duel(gap = 3) {
+  const d = new Duel(1);
+  const { me, beast } = d;
+  me.pos.set(0, 0, 0);
+  beast.pos.set(0, 0, -gap);
+  beast.facing = 0;
+  beast.set("drift");
+  beast.patience = 1e9;
+  const events: DuelEvent[] = [];
+  const play = (seconds: number, input: Partial<Input> = {}) => {
+    for (let i = 0; i < Math.max(1, steps(seconds)); i++) {
+      d.send(0, { ...idle(), ...input });
+      d.step();
+      events.push(...d.events);
+    }
+  };
+  const count = (type: DuelEvent["type"]) => events.filter((e) => e.type === type).length;
+  /** It attacks, and the hunter presses `input` this long before the blow lands. */
+  const meet = (attack: Attack, before: number, input: Partial<Input>, hold = false) => {
+    d.provoke(attack);
+    while (beast.landsIn! > before + T.step + 1e-6) play(T.step);
+    play(T.step, input);
+    while (beast.landsIn !== null) play(T.step, hold ? input : {});
+  };
+  const tap = () => {
+    play(0.05, { strike: true });
+    play(0.5);
+  };
+  return { d, me, beast, events, play, count, meet, tap };
+}
+
+test("every warning lasts at least 0.45 s and has an event of its own", () => {
+  for (const attack of ATTACKS) {
+    expect(D.attacks[attack].warn).toBeGreaterThanOrEqual(0.45);
+    const f = duel();
+    f.d.provoke(attack);
+    expect(f.d.events).toContainEqual(expect.objectContaining({ type: "warn", attack }));
+  }
+});
+
+test("a parry counts in the last 0.2 s before the blow, not earlier and not later", () => {
+  for (const attack of ["rush", "sweep"] as const) {
+    const early = duel();
+    early.meet(attack, 0.3, { brace: true });
+    expect(early.count("parry")).toBe(0);
+    expect(early.count("hurt")).toBe(1);
+
+    for (const before of [0.18, 0.1, 0]) {
+      const f = duel();
+      f.meet(attack, before, { brace: true });
+      expect(f.count("parry")).toBe(1);
+      expect(f.me.health).toBe(100);
+      expect(f.beast.isOpen).toBe(true);
+      f.play(1.4);
+      expect(f.beast.isOpen).toBe(true);
+      f.play(0.2);
+      expect(f.beast.isOpen).toBe(false);
+    }
+
+    const late = duel();
+    late.d.provoke(attack);
+    while (late.beast.landsIn !== null) late.play(T.step);
+    late.play(T.step, { brace: true });
+    expect(late.count("hurt")).toBe(1);
+    expect(late.count("parry")).toBe(0);
+  }
+});
+
+test("after a parry the next blow is an answer that cuts double", () => {
+  const plain = duel();
+  plain.play(T.step, { dodge: true, x: 1 });
+  plain.play(0.45);
+  plain.tap();
+  const f = duel();
+  f.meet("sweep", 0.1, { brace: true });
+  f.tap();
+  const cut = (x: typeof f) => x.events.flatMap((e) => (e.type === "blow" ? [e] : []))[0];
+  expect(cut(f).move).toBe("counter");
+  expect(cut(f).answer).toBe(true);
+  expect(cut(f).cut / cut(plain).cut).toBeCloseTo(2);
+});
+
+test("hammering the parry key does not parry", () => {
+  const f = duel();
+  f.d.provoke("sweep");
+  let i = 0;
+  while (f.beast.landsIn !== null) f.play(T.step, { brace: i++ % 6 === 0 });
+  expect(f.count("parry")).toBe(0);
+  expect(f.count("hurt")).toBe(1);
+  // After the wait it works again.
+  const g = duel();
+  g.play(T.step, { brace: true });
+  g.play(D.parry.window + D.parry.lock + 0.05);
+  g.meet("rush", 0.1, { brace: true });
+  expect(g.count("parry")).toBe(1);
+});
+
+test("a slam cannot be parried or guarded, only left", () => {
+  const f = duel();
+  f.meet("slam", 0.1, { brace: true });
+  expect(f.count("parry")).toBe(0);
+  expect(f.me.health).toBe(100 - D.attacks.slam.damage);
+  const g = duel();
+  g.meet("slam", 0.5, { brace: true }, true);
+  expect(g.count("guard")).toBe(0);
+  expect(g.me.health).toBe(100 - D.attacks.slam.damage);
+  const h = duel();
+  h.meet("slam", 0.4, { dodge: true, x: 1 });
+  expect(h.me.health).toBe(100);
+});
+
+test("a held guard takes most of the harm, pushes back and opens nothing", () => {
+  const f = duel();
+  f.meet("sweep", 0.5, { brace: true }, true);
+  expect(f.count("guard")).toBe(1);
+  const lost = 100 - f.me.health;
+  expect(lost).toBeGreaterThan(0);
+  expect(lost).toBeLessThan(D.attacks.sweep.damage / 2);
+  f.play(0.3, { brace: true });
+  expect(f.me.pos.z).toBeGreaterThan(1);
+  expect(f.beast.isOpen).toBe(false);
+  expect(f.me.moves.isClose).toBe(false);
+});
+
+test("a dodge brings the hunter out of reach, also sideways around it", () => {
+  for (const [attack, gap, x, y] of [
+    ["rush", 8, 1, 0],
+    ["rush", 8, -1, 0],
+    ["sweep", 3, 0, -1],
+    ["slam", 3, 1, 0],
+  ] as const) {
+    const f = duel(gap);
+    f.d.provoke(attack);
+    while (f.beast.landsIn! > 0.4) f.play(T.step);
+    f.play(T.step, { dodge: true, x, y });
+    while (f.beast.landsIn !== null) f.play(T.step);
+    expect(f.me.health).toBe(100);
+    if (attack === "rush") {
+      // Out of its way, and no further from it than before.
+      expect(Math.abs(f.me.pos.x)).toBeGreaterThan(3);
+      expect(f.d.gap).toBeLessThan(gap + 0.5);
+    }
+  }
+});
+
+test("a jump goes over a sweep", () => {
+  const f = duel();
+  f.meet("sweep", 0.25, { up: true });
+  expect(f.count("jump")).toBe(1);
+  expect(f.count("dodge")).toBe(0);
+  expect(f.me.health).toBe(100);
+  expect(f.me.pos.y).toBeGreaterThan(0.9);
+});
+
+test("only a dodge in the last 0.15 s readies the strike back", () => {
+  const late = duel(6);
+  late.meet("rush", 0.1, { dodge: true, x: 1 });
+  expect(late.count("evaded")).toBe(1);
+  expect(late.me.moves.isClose).toBe(true);
+  const early = duel(6);
+  early.meet("rush", 0.3, { dodge: true, x: 1 });
+  expect(early.me.health).toBe(100);
+  expect(early.count("evaded")).toBe(0);
+  expect(early.me.moves.isClose).toBe(false);
+});
+
+test("parry and dodge end a blow of your own until just before it lands", () => {
+  for (const key of ["brace", "dodge"] as const) {
+    const f = duel();
+    f.play(0.05, { strike: true });
+    f.play(T.step);
+    expect(f.me.moves.act?.move).toBe("quick");
+    f.play(T.step, { [key]: true });
+    expect(f.me.moves.act).toBeNull();
+    expect(f.count("left")).toBe(1);
+    f.play(0.5);
+    expect(f.count("blow")).toBe(0);
+
+    // In its last moment the blow lands, and the press follows at once.
+    const g = duel();
+    g.play(0.05, { strike: true });
+    g.play(T.step);
+    while (g.me.moves.act!.lands - g.me.moves.act!.age > D.commit) g.play(T.step);
+    g.play(T.step, { [key]: true });
+    g.play(0.05);
+    expect(g.count("left")).toBe(0);
+    expect(g.count("blow")).toBe(1);
+    expect(g.count(key === "brace" ? "raise" : "dodge")).toBe(1);
+  }
+});
+
+test("the third quick blow staggers it", () => {
+  const f = duel();
+  for (let i = 0; i < 2; i++) {
+    f.play(0.05, { strike: true });
+    f.play(0.3);
+  }
+  expect(f.beast.mood).toBe("drift");
+  f.play(0.05, { strike: true });
+  f.play(0.3);
+  expect(f.beast.mood).toBe("stagger");
+});
+
+test("two seconds after a win the next one comes", () => {
+  const f = duel();
+  f.beast.health = 1;
+  f.tap();
+  expect(f.d.outcome).toBe("won");
+  f.play(1.5);
+  expect(f.d.outcome).toBe("won");
+  f.play(0.6);
+  expect(f.d.outcome).toBe("fighting");
+  expect(f.d.beast.health).toBe(f.d.beast.full);
+});
+
+test("a saved duel with parries plays back the same", () => {
+  const tape = new DuelTape(5);
+  const bot = createDuelBot("parries", 5);
+  const seen = (d: Duel) => [
+    d.me.pos.x,
+    d.me.pos.z,
+    d.me.health,
+    d.beast.pos.x,
+    d.beast.health,
+    d.beast.mood,
+  ];
+  const log: ReturnType<typeof seen>[] = [];
+  let parries = 0;
+  for (let i = 0; i < 60 * 30; i++) {
+    tape.step(bot(tape.duel));
+    parries += tape.duel.events.filter((e) => e.type === "parry").length;
+    log.push(seen(tape.duel));
+  }
+  expect(parries).toBeGreaterThan(2);
+  const back = replayDuel(tape.save());
+  for (const was of log) {
+    back.step();
+    expect(seen(back.duel)).toEqual(was);
+  }
+  expect(back.isOver).toBe(true);
+});
+
+test("each action has keys of its own, and no key means two things", () => {
+  expect(actionOfKey("KeyE")).toBe("parry");
+  expect(actionOfKey("ShiftLeft")).toBe("dodge");
+  expect(actionOfKey("Space")).toBe("up");
+  expect(actionOfKey("Tab")).toBe("target");
+  expect(actionOfMouse(0)).toBe("attack");
+  expect(actionOfMouse(2)).toBe("cable");
+  const keys = ACTIONS.flatMap((a) => KEYS[a].keys);
+  expect(new Set(keys).size).toBe(keys.length);
+  expect(new Set(ACTIONS.map((a) => KEYS[a].pad)).size).toBe(ACTIONS.length);
+  expect(ACTIONS.filter((a) => KEYS[a].touch)).toEqual(["attack", "cable", "up", "dodge", "parry"]);
+});
+
+test("a hunt saved with the old keys is refused", () => {
+  expect(() => readReplay(JSON.stringify({ format: 2 }))).toThrow(
+    "This hunt was saved in another format.",
+  );
+});
+
+test("the nearest one in view is held, the key lets go and takes it again", () => {
+  const f = duel(10);
+  f.play(T.step);
+  expect(f.d.lock.on).toBe(f.beast);
+  f.play(0.1, { target: true });
+  expect(f.d.lock.on).toBeNull();
+  f.play(1);
+  expect(f.d.lock.on).toBeNull();
+  f.play(T.step, { target: true });
+  expect(f.d.lock.on).toBe(f.beast);
+});
+
+test("the key goes round several targets, and none behind the view is taken", () => {
+  const at = (x: number, z: number) => ({ pos: new Vector3(x, 0, z), alive: true });
+  const [near, far, behind] = [at(0, -10), at(3, -14), at(0, 9)];
+  const lock = new Lock<typeof near>();
+  const o = new Vector3();
+  const look = new Vector3(0, 0, -1);
+  const step = (pressed: boolean, all = [far, near, behind]) =>
+    lock.step(o, look, o, pressed, all, T.step);
+  step(false, [behind]);
+  expect(lock.on).toBeNull();
+  step(false);
+  expect(lock.on).toBe(near);
+  step(true);
+  expect(lock.on).toBe(far);
+  step(true);
+  expect(lock.on).toBeNull();
+});
+
+test("running away lets go, and held on, walking sideways circles", () => {
+  const f = duel(5);
+  f.beast.vel.set(0, 0, 0);
+  for (let i = 0; i < 60; i++) {
+    const look = f.beast.pos.clone().sub(f.me.pos).setY(0).normalize();
+    f.beast.pos.set(0, 0, -5);
+    f.play(T.step, { x: 1, look });
+  }
+  expect(Math.abs(f.me.pos.x)).toBeGreaterThan(3);
+  expect(Math.abs(Math.hypot(f.me.pos.x, f.me.pos.z + 5) - 5)).toBeLessThan(1);
+  const g = duel(8);
+  for (let i = 0; i < 90 && (i === 0 || g.d.lock.on); i++) g.play(T.step, { y: -1 });
+  expect(g.d.lock.on).toBeNull();
+});
+
+test("holding on is no autopilot: a blow out of reach misses", () => {
+  const f = duel(12);
+  f.tap();
+  expect(f.d.lock.on).toBe(f.beast);
+  expect(f.count("whiff")).toBe(1);
+  expect(f.count("blow")).toBe(0);
+});

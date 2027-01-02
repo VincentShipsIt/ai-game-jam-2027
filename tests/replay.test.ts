@@ -291,7 +291,7 @@ test("the file holds the hunt and nothing else", () => {
     "inputs",
   ]);
   expect(file).toMatchObject({
-    format: 2,
+    format: 3,
     width: 1280,
     height: 720,
     commit: COMMIT,
@@ -318,7 +318,8 @@ test("a file that is no saved hunt is refused", () => {
   expect(() => readReplay("{}")).toThrow();
   for (const change of [
     { format: 1 },
-    { format: 3 },
+    { format: 2 },
+    { format: 4 },
     { width: -1 },
     { map: 99 },
     { size: 0 },

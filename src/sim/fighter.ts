@@ -17,8 +17,13 @@ export interface Input {
   hook: boolean;
   strike: boolean;
   dodge: boolean;
+  /** Tapped in time it parries, held it guards. */
   brace: boolean;
   call: boolean;
+  /** Up and off: jump, leave a wall, rise. Only the duel reads it so far. */
+  up: boolean;
+  /** Lets go of the locked target or takes the next. */
+  target: boolean;
 }
 
 export const idle = (): Input => ({
@@ -30,6 +35,8 @@ export const idle = (): Input => ({
   dodge: false,
   brace: false,
   call: false,
+  up: false,
+  target: false,
 });
 
 export type State = "ground" | "air" | "zip" | "swing" | "climb" | "tether" | "down";

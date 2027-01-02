@@ -1,0 +1,129 @@
+import { expect, test } from "bun:test";
+import { Vector3 } from "three";
+import { DuelCamera, FRAME } from "../src/render/duel-camera";
+import { Duel } from "../src/sim/duel";
+import { createDuelBot } from "../src/sim/duel-bot";
+import { type Input, idle } from "../src/sim/fighter";
+import { T } from "../src/sim/tuning";
+
+function seen(aspect: number, gap: number) {
+  const d = new Duel(1);
+  d.me.pos.set(0, 0, 0);
+  d.beast.pos.set(0, 0, -gap);
+  d.beast.set("drift");
+  d.beast.patience = 1e9;
+  const cam = new DuelCamera();
+  cam.size(aspect);
+  let moved = false;
+  const play = (seconds: number, input: Partial<Input> = {}) => {
+    for (let i = 0; i < Math.max(1, Math.round(seconds / T.step)); i++) {
+      if (!moved) d.beast.pos.set(0, 0, -gap);
+      d.send(0, { ...idle(), look: cam.look.clone(), ...input });
+      d.step();
+      cam.follow(d, T.step);
+    }
+  };
+  play(1);
+  return {
+    d,
+    cam,
+    play,
+    move: () => {
+      moved = true;
+    },
+  };
+}
+const on = (cam: DuelCamera, x: number, y: number, z: number) =>
+  new Vector3(x, y, z).project(cam.lens);
+function points(cam: DuelCamera, d: Duel) {
+  const m = d.me.pos;
+  const b = d.beast.pos;
+  const rx = -cam.look.z * 2.2;
+  const rz = cam.look.x * 2.2;
+  return [
+    on(cam, m.x, m.y, m.z),
+    on(cam, m.x, m.y + 1.8, m.z),
+    on(cam, b.x + rx, 1, b.z + rz),
+    on(cam, b.x - rx, 1, b.z - rz),
+    on(cam, b.x, 0, b.z),
+    on(cam, b.x, 2.6, b.z),
+  ];
+}
+const inside = (p: Vector3) => Math.abs(p.x) < 1 && Math.abs(p.y) < 1 && p.z < 1;
+const heading = (cam: DuelCamera) => Math.atan2(cam.look.x, cam.look.z);
+
+test("the camera stands close behind the shoulder and holds both whole", () => {
+  for (const aspect of [1.6, 390 / 844])
+    for (const gap of [2.2, 4, 11]) {
+      const { d, cam } = seen(aspect, gap);
+      const all = points(cam, d);
+      for (const p of all) expect(inside(p)).toBe(true);
+      if (aspect > 1) {
+        // The hunter does not hide the middle of the monster.
+        expect(all[4].x - all[0].x).toBeGreaterThan(0.25);
+        const e = cam.lens.position;
+        const far = Math.hypot(e.x - d.me.pos.x, e.z - d.me.pos.z);
+        expect(far).toBeGreaterThan(4.4);
+        expect(far).toBeLessThan(5.3);
+        const share = (all[1].y - all[0].y) / 2;
+        expect(share).toBeGreaterThan(0.28);
+        expect(share).toBeLessThan(0.42);
+      }
+    }
+});
+
+test("through a whole fight both stay in the picture", () => {
+  for (const aspect of [1.6, 390 / 844]) {
+    const d = new Duel(3);
+    const bot = createDuelBot("dodges", 3);
+    const cam = new DuelCamera();
+    cam.size(aspect);
+    let out = 0;
+    let n = 0;
+    for (let i = 0; i < 60 * 20; i++) {
+      d.send(0, bot(d));
+      d.step();
+      if (d.events.some((e) => e.type === "next")) cam.reset();
+      cam.follow(d, T.step);
+      if (!d.lock.on) continue;
+      n++;
+      if (!points(cam, d).slice(0, 5).every(inside)) out++;
+    }
+    expect(out / n).toBeLessThan(0.05);
+  }
+});
+
+test("during a blow the camera does not turn by itself", () => {
+  const { d, cam, play, move } = seen(1.6, 3);
+  move();
+  play(0.05, { strike: true });
+  play(T.step);
+  expect(d.me.moves.act).not.toBeNull();
+  const was = cam.lens.quaternion.clone();
+  d.beast.pos.x += 2;
+  play(0.1);
+  expect(d.me.moves.act).not.toBeNull();
+  expect(cam.lens.quaternion.angleTo(was)).toBeLessThan(1e-6);
+  play(1);
+  expect(cam.lens.quaternion.angleTo(was)).toBeGreaterThan(0.2);
+});
+
+test("the player turns the view, and held on it comes back", () => {
+  const { cam, play } = seen(1.6, 4);
+  const hold = () => play(T.step);
+  for (let i = 0; i < 120; i++) hold();
+  const was = heading(cam);
+  cam.turn(0.5, 0, true);
+  for (let i = 0; i < 20; i++) hold();
+  expect(Math.abs(heading(cam) - was)).toBeGreaterThan(0.15);
+  for (let i = 0; i < 60 * (FRAME.wait + 2); i++) hold();
+  expect(Math.abs(heading(cam) - was)).toBeLessThan(0.05);
+  // Let go, the view stays where the player put it.
+  play(T.step, { target: true });
+  play(2);
+  const free = heading(cam);
+  cam.turn(1, 0, false);
+  play(2);
+  const turned = free - heading(cam);
+  expect(Math.atan2(Math.sin(turned), Math.cos(turned))).toBeCloseTo(1, 1);
+});

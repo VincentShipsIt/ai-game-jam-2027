@@ -1,0 +1,346 @@
+import {
+  CanvasTexture,
+  CircleGeometry,
+  Color,
+  DataTexture,
+  DirectionalLight,
+  DoubleSide,
+  ExtrudeGeometry,
+  FogExp2,
+  HemisphereLight,
+  IcosahedronGeometry,
+  LinearFilter,
+  Mesh,
+  MeshBasicMaterial,
+  MeshStandardMaterial,
+  OctahedronGeometry,
+  RedFormat,
+  RepeatWrapping,
+  RingGeometry,
+  Scene,
+  type ShaderMaterial,
+  Shape,
+  SRGBColorSpace,
+  Vector3,
+  WebGLRenderer,
+} from "three";
+import { random } from "../sim/boxes";
+import type { Duel, DuelEvent } from "../sim/duel";
+import { T } from "../sim/tuning";
+import { BeastLook } from "./beast";
+import { DuelCamera } from "./duel-camera";
+import { Debris } from "./effects";
+import { HunterLook } from "./hunter";
+import { clash } from "./look/clash";
+import { picture } from "./picture";
+import { Quality } from "./quality";
+import { SKY } from "./shapes";
+import { shore, sky, water } from "./shore";
+
+const D = T.duel;
+const v = new Vector3();
+
+function flatMark(inner: number, color: string, opacity: number) {
+  const g = inner > 0 ? new RingGeometry(inner, 1, 64) : new CircleGeometry(1, 64);
+  const mesh = new Mesh(
+    g.rotateX(-Math.PI / 2),
+    new MeshBasicMaterial({
+      color: new Color(color),
+      transparent: true,
+      opacity,
+      depthWrite: false,
+      side: DoubleSide,
+    }),
+  );
+  mesh.visible = false;
+  mesh.renderOrder = 2;
+  return mesh;
+}
+
+/** Damp stone with slabs and cracks, so that movement over it can be seen. */
+function slate() {
+  const N = 1024;
+  const c = document.createElement("canvas");
+  c.width = c.height = N;
+  const g = c.getContext("2d")!;
+  const rand = random(8);
+  g.fillStyle = "#6b6a64";
+  g.fillRect(0, 0, N, N);
+  // Drawn again across each edge, so that the tile has no seam.
+  const tiled = (draw: () => void) => {
+    for (const x of [-N, 0, N])
+      for (const y of [-N, 0, N]) {
+        g.setTransform(1, 0, 0, 1, x, y);
+        draw();
+      }
+  };
+  for (let i = 0; i < 90; i++) {
+    const [x, y, r] = [rand() * N, rand() * N, 40 + rand() * 110];
+    const tone = rand() < 0.5 ? "#5c5d5a" : "#7a776e";
+    const pts = Array.from({ length: 7 }, (_, k) => {
+      const a = (k / 7) * Math.PI * 2;
+      const l = r * (0.7 + rand() * 0.4);
+      return [x + Math.cos(a) * l, y + Math.sin(a) * l];
+    });
+    tiled(() => {
+      g.globalAlpha = 0.45;
+      g.fillStyle = tone;
+      g.strokeStyle = "#3f4244";
+      g.lineWidth = 3;
+      g.beginPath();
+      for (const [px, py] of pts) g.lineTo(px, py);
+      g.closePath();
+      g.fill();
+      g.stroke();
+    });
+  }
+  for (let i = 0; i < 1500; i++) {
+    const [x, y, r] = [rand() * N, rand() * N, 1 + rand() * 5];
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalAlpha = 0.25;
+    g.fillStyle = rand() < 0.5 ? "#3f4244" : "#948f84";
+    g.fillRect(x, y, r * 1.6, r);
+  }
+  const t = new CanvasTexture(c);
+  t.colorSpace = SRGBColorSpace;
+  t.wrapS = t.wrapT = RepeatWrapping;
+  t.repeat.set(1 / 12, 1 / 12);
+  t.anisotropy = 4;
+  return t;
+}
+
+/** A flat shelf of rock with a broken edge, a little above the sea. */
+function shelf() {
+  const rand = random(21);
+  const edge = new Shape();
+  const n = 40;
+  const r = D.ground + 3;
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2;
+    const l = r + rand() * 3 + Math.sin(a * 3) * 1.5;
+    if (i) edge.lineTo(Math.cos(a) * l, Math.sin(a) * l);
+    else edge.moveTo(Math.cos(a) * l, Math.sin(a) * l);
+  }
+  edge.closePath();
+  const g = new ExtrudeGeometry(edge, {
+    depth: 3,
+    bevelEnabled: true,
+    bevelSize: 0.8,
+    bevelThickness: 0.5,
+    bevelSegments: 1,
+  });
+  g.rotateX(-Math.PI / 2).translate(0, -3.5, 0);
+  const ground = new Mesh(g, new MeshStandardMaterial({ map: slate(), roughness: 0.92 }));
+  ground.receiveShadow = true;
+  const stone = new MeshStandardMaterial({ color: "#4c5256", flatShading: true, roughness: 0.9 });
+  const rock = new IcosahedronGeometry(1, 0);
+  for (let i = 0; i < 26; i++) {
+    const a = rand() * Math.PI * 2;
+    const l = r + 5 + rand() * 14;
+    const m = new Mesh(rock, stone);
+    const s = 1 + rand() * 2.5;
+    m.scale.set(s * 1.4, s * 0.8, s);
+    m.rotation.y = rand() * 6;
+    m.position.set(Math.cos(a) * l, -0.8, Math.sin(a) * l);
+    ground.add(m);
+  }
+  return ground;
+}
+
+/** The swell lies down around the shelf, and the sea stands below it. */
+function calm(sea: ShaderMaterial) {
+  const [w, h] = [256, 512];
+  const px = new Uint8Array(w * h);
+  for (let j = 0; j < h; j++)
+    for (let i = 0; i < w; i++) {
+      const d = Math.hypot((i - 127.5) * 2, (j - 399.5) * 2);
+      px[j * w + i] = 255 * Math.min(1, Math.max(0, (D.ground + 50 - d) / 35));
+    }
+  const mask = new DataTexture(px, w, h, RedFormat);
+  mask.magFilter = mask.minFilter = LinearFilter;
+  mask.needsUpdate = true;
+  sea.uniforms.company.value = mask;
+  sea.vertexShader = sea.vertexShader.replace(
+    "p=vec3(xz.x,waveHeight(xz)+swellAt(xz),xz.y);",
+    "p=vec3(xz.x,waveHeight(xz)+swellAt(xz)-.7,xz.y);",
+  );
+}
+
+export class DuelView {
+  readonly renderer: WebGLRenderer;
+  readonly quality = new Quality();
+  readonly scene = new Scene();
+  readonly chase = new DuelCamera();
+  readonly camera = this.chase.lens;
+  /** The way the camera looks, level. */
+  readonly look = this.chase.look;
+  private readonly hunters: HunterLook;
+  private readonly company: { fighters: Duel["fighters"]; giant: { isDirect: boolean } };
+  private readonly beast = new BeastLook();
+  private readonly sea: ShaderMaterial;
+  private readonly sun = new DirectionalLight("#ffebc8", 3.2);
+  private readonly sparks;
+  private readonly chips = new Debris(120, "#a98a63", 20, 1, true);
+  private readonly ring = flatMark(0.94, "#ffffff", 0.95);
+  private readonly fill = flatMark(0, "#ffffff", 0.16);
+  private readonly wave = flatMark(0.85, "#ffffff", 0);
+  private readonly guard = flatMark(0.92, "#d8efff", 0);
+  private waveAge = 9;
+  private guardAge = 9;
+  /** A small quiet mark above the held target. */
+  private readonly mark = new Mesh(
+    new OctahedronGeometry(0.13).scale(1, 1.4, 1),
+    new MeshBasicMaterial({ color: "#dfe9ee", transparent: true, opacity: 0.6, depthWrite: false }),
+  );
+  private readonly reduced =
+    globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+
+  constructor(canvas: HTMLCanvasElement, duel: Duel) {
+    this.renderer = new WebGLRenderer({
+      canvas,
+      antialias: this.quality.smooth,
+      stencil: true,
+      powerPreference: "high-performance",
+    });
+    this.renderer.shadowMap.enabled = true;
+    const s = this.scene;
+    s.background = SKY;
+    s.fog = new FogExp2("#607a96", 0.0016);
+    const rim = new DirectionalLight("#adceff", 1.4);
+    rim.position.set(-0.5, 0.6, -1);
+    s.add(new HemisphereLight("#c0d3ec", "#606d83", 1.5), this.sun, this.sun.target, rim, sky());
+    this.sun.position.set(30, 45, 25);
+    this.sun.castShadow = this.quality.shadows;
+    this.sun.shadow.mapSize.set(2048, 2048);
+    const cam = this.sun.shadow.camera;
+    cam.left = cam.bottom = -32;
+    cam.right = cam.top = 32;
+    cam.far = 140;
+    this.sun.shadow.normalBias = 0.04;
+    this.sea = water(s, this.quality.hdr);
+    calm(this.sea);
+    const before = s.children.length;
+    shore(s);
+    for (const thing of s.children.slice(before)) thing.position.y -= 0.7;
+    const ground = shelf();
+    this.company = { fighters: duel.fighters, giant: { isDirect: true } };
+    this.hunters = new HunterLook(s, this.company);
+    this.hunters.calm();
+    this.sparks = clash(s);
+    this.guard.geometry.rotateX(Math.PI / 2);
+    s.add(
+      ground,
+      this.beast.root,
+      this.chips.mesh,
+      this.ring,
+      this.fill,
+      this.wave,
+      this.guard,
+      this.mark,
+    );
+    this.resize();
+    window.addEventListener("resize", () => this.resize());
+  }
+
+  private resize() {
+    this.renderer.setPixelRatio(this.quality.pixelRatio);
+    this.renderer.setSize(innerWidth, innerHeight, false);
+    picture(this.renderer, this.quality).resize();
+    this.chase.size(innerWidth / innerHeight);
+  }
+
+  /** A new fight: the camera jumps into place. */
+  reset(duel: Duel) {
+    this.company.fighters = duel.fighters;
+    this.chase.reset();
+  }
+  private bump(k: number) {
+    if (!this.reduced) this.chase.shake = Math.max(this.chase.shake, k);
+  }
+
+  hear(e: DuelEvent) {
+    switch (e.type) {
+      case "left":
+        this.hunters.leave();
+        break;
+      case "blow":
+        this.hunters.hit(e.move, false);
+        this.chips.burst(e.at, 4 + Math.round(10 * e.weight), 5 + 4 * e.weight, 0.09, 0.2);
+        if (e.answer) this.sparks.strike(e.at, true, false);
+        this.bump(0.04 + 0.1 * e.weight);
+        break;
+      case "parry":
+        this.sparks.strike(e.at, true, false);
+        this.guard.position.copy(e.at);
+        this.guardAge = 0;
+        this.bump(0.12);
+        break;
+      case "guard":
+        this.sparks.strike(e.at, false, false);
+        this.bump(0.08);
+        break;
+      case "hurt":
+        this.hunters.leave();
+        this.bump(0.25);
+        break;
+      case "land":
+        if (e.attack === "slam") {
+          this.wave.position.copy(e.at).setY(0.06);
+          this.waveAge = 0;
+          this.chips.burst(e.at, 24, 10, 0.14, 2);
+          this.bump(0.3);
+        }
+        break;
+      case "next":
+        this.chase.reset();
+        break;
+    }
+  }
+
+  draw(duel: Duel, dt: number, time: number) {
+    const { me, beast } = duel;
+    this.chase.follow(duel, dt, time);
+    v.set(Math.sin(me.facing), 0, Math.cos(me.facing));
+    this.hunters.guard = me.alive && (duel.isGuarding || duel.isParrying || duel.sinceParry < 0.3);
+    this.hunters.flick = Math.max(0, 1 - Math.min(duel.sinceRaise, duel.sinceParry) / 0.25);
+    this.hunters.draw(this.company, me, v, this.camera.position, dt, time);
+    this.beast.draw(beast, dt, time);
+
+    const target = duel.lock.on;
+    // It makes way for every warning.
+    this.mark.visible = !!target && target.landsIn === null && target.mood !== "rise";
+    if (target) {
+      this.mark.position.set(target.pos.x, target.pos.y + 2.1, target.pos.z);
+      this.mark.rotation.y = time * 1.5;
+    }
+    // The white ring of a slam.
+    const slams = beast.attack === "slam" && beast.landsIn !== null;
+    this.ring.visible = this.fill.visible = slams;
+    if (slams) {
+      const { reach, warn, lands } = D.attacks.slam;
+      const k = 1 - beast.landsIn! / (warn + lands);
+      this.ring.position.copy(beast.spot).setY(0.05);
+      this.ring.scale.setScalar(reach);
+      this.fill.position.copy(beast.spot).setY(0.04);
+      this.fill.scale.setScalar(Math.max(0.01, reach * k));
+    }
+    this.waveAge += dt;
+    this.wave.visible = this.waveAge < 0.4;
+    if (this.wave.visible) {
+      this.wave.scale.setScalar(D.attacks.slam.reach * (0.6 + this.waveAge * 2));
+      this.wave.material.opacity = 1 - this.waveAge / 0.4;
+    }
+    this.guardAge += dt;
+    this.guard.visible = this.guardAge < 0.3;
+    if (this.guard.visible) {
+      this.guard.quaternion.copy(this.camera.quaternion);
+      this.guard.scale.setScalar(0.25 + this.guardAge * 2);
+      this.guard.material.opacity = 1 - this.guardAge / 0.3;
+    }
+    this.sparks.update(dt);
+    this.chips.update(dt);
+    this.sea.uniforms.time.value = time;
+    this.sea.uniforms.eyeAt.value.copy(this.camera.position);
+    picture(this.renderer, this.quality).render(this.scene, this.camera, "outside");
+  }
+}

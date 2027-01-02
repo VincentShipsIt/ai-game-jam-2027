@@ -613,7 +613,13 @@ test("site and tag say where a visitor came from", () => {
 });
 
 test("every parameter the game reads is one of our tools", async () => {
-  for (const file of ["src/main.ts", "src/replay.ts", "src/render/quality.ts"]) {
+  for (const file of [
+    "src/main.ts",
+    "src/start.ts",
+    "src/duel.ts",
+    "src/replay.ts",
+    "src/render/quality.ts",
+  ]) {
     const text = await Bun.file(file).text();
     for (const [, name] of text.matchAll(/(?:query|location\.search\))\.(?:has|get)\("(\w+)"\)/g))
       expect(TOOLS).toContain(name);
