@@ -1123,13 +1123,14 @@ function frame(now: number) {
   else {
     view.idle = watching ? Number.POSITIVE_INFINITY : controls.idle;
     view.draw(world, me, look, dt, time);
-    if (begun) ahead.step();
     placeCross();
     if (!$("hud").hidden && falling <= 0) {
       if (world.outcome === "calm") hudCalm();
       else hud();
     }
   }
+  // The menu already makes the country inside ready, so a fight seldom has to.
+  if (!hall) ahead.step();
   $("intro").hidden = !!hall || world.outcome !== "fighting" || world.time > INTRO_TIME;
   light = Math.max(0, light - dt * 0.55);
   $("light").style.opacity = String(light);
