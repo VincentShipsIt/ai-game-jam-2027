@@ -535,7 +535,7 @@ export class Duel extends Brawl<Beast> {
       // Each blow carries the hunter on, each in its own way.
       const left = now.lands - now.age;
       const isAnswer = now.move === "counter";
-      if (now.hasLanded) me.vel.multiplyScalar(Math.exp(-14 * dt));
+      if (now.hasLanded) me.vel.multiplyScalar(landed ? 0.2 : Math.exp(-14 * dt));
       else {
         const way = this.aimWay;
         if (locked) toward(me.pos, beast.pos, way);
@@ -1096,6 +1096,8 @@ export class Duel extends Brawl<Beast> {
   }
   protected override walk(s: Beast, dt: number) {
     if (s.mood === "attack" || s.isLifted) return;
+    // In the step a blow lands it still stands where the blade met it.
+    if (s.sinceHit <= dt + EPS) return;
     super.walk(s, dt);
   }
 

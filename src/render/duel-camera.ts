@@ -20,6 +20,8 @@ export const FRAME = {
   tall: 2.8,
   /** Height of the hunter. */
   hunter: 1.9,
+  /** Metres further back while the hunter rolls. */
+  roll: 1.2,
   /** Share of the half picture that is used. */
   fill: 0.86,
   /** Seconds after the player turned the view until it comes back, and how far it may go. */
@@ -51,6 +53,8 @@ export class DuelCamera {
   private readonly pivot = new Vector3();
   private readonly other = new Vector3();
   private high = 0;
+  /** 0 to 1 while the hunter rolls, when the feet reach further toward the lower edge. */
+  private rolls = 0;
   private isFresh = true;
   shake = 0;
 
@@ -151,6 +155,11 @@ export class DuelCamera {
         need += 0.5;
       }
     }
+    const rolling = me.dodge > 0 ? 1 : 0;
+    this.rolls = this.isFresh
+      ? 0
+      : this.rolls + (rolling - this.rolls) * ease(rolling ? 20 : 3, dt);
+    if (target) need += this.rolls * F.roll;
     let slide = 0;
     if (isStill && target && Math.abs(this.off) < 0.05) {
       // It may not turn now, so it steps aside and back.
@@ -171,7 +180,7 @@ export class DuelCamera {
       this.back = need;
       this.slide = 0;
     } else {
-      this.back += (need - this.back) * ease(need > this.back ? 5 : 2, dt);
+      this.back += (need - this.back) * ease(need > this.back ? (rolling ? 10 : 5) : 2, dt);
       this.slide += (slide - this.slide) * ease(isStill ? 8 : 3, dt);
     }
     const aside = side + this.slide;
@@ -207,7 +216,7 @@ export class DuelCamera {
         );
         // The feet near the lower edge, so that there is ground to see ahead. Upright, the thumbs
         // need the lower part.
-        const low = feet + Math.atan(tv * (isTall ? 0.3 : 0.68));
+        const low = feet + Math.atan(tv * ((isTall ? 0.3 : 0.68) - 0.18 * this.rolls));
         const high = top - Math.atan(tv * 0.75);
         const aim = high > low ? (feet + top) / 2 : low;
         pan += (middle + this.off * 0.5 - pan) * this.held;

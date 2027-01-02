@@ -34,8 +34,9 @@ interface Pose {
   /** The log against the body. */
   tilt: number;
   swing: number;
-  /** The log held out in front. */
+  /** The log held out in front, and raised. */
   fore: number;
+  raise: number;
 }
 const KEYS = [
   "lift",
@@ -50,6 +51,7 @@ const KEYS = [
   "tilt",
   "swing",
   "fore",
+  "raise",
 ] as const;
 const rest = (): Pose => ({
   lift: 0,
@@ -64,6 +66,7 @@ const rest = (): Pose => ({
   tilt: 0.08,
   swing: 0,
   fore: 0,
+  raise: 0,
 });
 const clamp = (x: number) => Math.min(1, Math.max(0, x));
 const ease = (x: number) => {
@@ -71,8 +74,25 @@ const ease = (x: number) => {
   return k * k * (3 - 2 * k);
 };
 
+/** How far before the hunter's middle the blades meet an attack: crossed to parry, or on guard. */
+const MEET = 0.7;
+const GUARD = 0.42;
+/** How far ahead of its own middle each attack strikes, as drawn. */
+const FRONT = { rush: 1.2, sweep: 2.35, shove: 1.6 };
+/** The turn that points the long left end straight ahead. */
+const AHEAD = -Math.PI / 2;
+const WOUND = 0.9;
+
+/** How far the drawn body goes forward so that its attack meets the hunter `gap` away. */
+export function reachOf(s: Beast, gap: number, guards = false) {
+  if (s.attack === "slam") return 0;
+  const most = s.attack === "rush" ? 1 : s.numbers.reach;
+  const at = s.attack === "rush" ? Math.min(gap, 2.4) : Math.min(gap, most);
+  return Math.max(-0.6, Math.min(1.9, at - (guards ? GUARD : MEET) - FRONT[s.attack]));
+}
+
 /** The posture for this moment. `out` starts at rest. Returns how quickly to get there. */
-export function poseOf(s: Beast, out: Pose, time: number) {
+export function poseOf(s: Beast, out: Pose, time: number, reach = 0) {
   Object.assign(out, REST);
   const n = s.numbers;
   const k = ease(s.warned * 1.5);
@@ -95,7 +115,7 @@ export function poseOf(s: Beast, out: Pose, time: number) {
     } else if (s.attack === "sweep") {
       // Feet planted wide, the long left end drawn far back and low.
       out.lift = -0.1 * k;
-      out.twist = 1.15 * k + shake * 2;
+      out.twist = WOUND * k + shake * 2;
       out.roll = -0.2 * k;
       out.spread = 0.8 * k;
       out.look = -1 * k;
@@ -121,27 +141,37 @@ export function poseOf(s: Beast, out: Pose, time: number) {
   }
   if (s.mood === "attack" || s.mood === "recover") {
     const t = s.mood === "attack" ? s.clock : n.lands + 0.2 + s.clock;
-    const go = clamp(t / n.lands);
+    const go = clamp((t + 1e-6) / n.lands);
     const back = s.mood === "recover" ? ease(s.clock / n.recover) : 0;
     const on = 1 - back;
+    // Each attack is furthest out in the very step the rules land it.
     if (s.attack === "rush") {
-      out.lift = 0.15 * Math.sin(go * Math.PI) - 0.05 * on;
-      out.ahead = 0.4 * on;
-      out.pitch = 0.08 * on;
+      const turn = ease(go * 1.6);
+      out.lift = 0.15 * Math.sin(go * Math.PI) + 0.1 * go * on;
+      out.ahead = (-1.1 + (1.1 + reach) * go) * on;
+      out.pitch = -0.28 * (1 - go) - 0.12 * go * on;
       out.nod = 0.2 * on;
-      out.swing = -1.2 * on;
+      out.swing = -1.2 * (1 - turn);
+      out.fore = 0.6 * turn * on;
+      out.raise = 0.3 * turn * on;
       out.tilt = 0.08 * back;
     } else if (s.attack === "sweep") {
-      const round = ease((t + 0.02) / (n.lands + 0.14));
-      out.twist = (1.15 - 3.2 * round) * on;
-      out.lift = -0.15 * on;
+      const after = clamp((t - n.lands) / 0.2);
+      const round =
+        t <= n.lands ? WOUND + (AHEAD - WOUND) * go : AHEAD - 1.3 * (1 - (1 - after) ** 2);
+      // Home the short way round.
+      out.twist = round + (-Math.PI * 2 - round) * back;
+      out.ahead = reach * go * on;
+      out.lift = -0.1 * on + 0.15 * go * on;
       out.spread = 0.5 * on;
-      out.tilt = 0.08 - 0.3 * on;
+      out.raise = 0.25 * go * on;
+      out.tilt = 0.08 - 0.3 * (1 - go) * on;
       out.look = -0.8 * on;
     } else if (s.attack === "shove") {
-      out.fore = 1.4 * go * on;
-      out.ahead = 0.8 * go * on;
-      out.pitch = 0.15 * on;
+      out.fore = (0.2 + 0.7 * go) * on;
+      out.ahead = (-0.5 + (0.5 + reach) * go) * on;
+      out.raise = 0.3 * go * on;
+      out.pitch = 0.1 * on;
       out.tilt = 0.08 * back;
     } else {
       out.lift = (0.9 - 1.1 * go) * on;
@@ -151,7 +181,7 @@ export function poseOf(s: Beast, out: Pose, time: number) {
       out.nod = 0.4 * on;
       out.tilt = 0.08 * back;
     }
-    return s.mood === "attack" ? 70 : 14;
+    return s.mood === "attack" ? 1000 : 14;
   }
   if (s.isLifted) {
     // Carried up, legs kicking, turning over slowly.
@@ -168,12 +198,13 @@ export function poseOf(s: Beast, out: Pose, time: number) {
       // Thrown open: reared back and over on one side, the log askew.
       const left = s.build.stagger - s.clock;
       const on = ease(left / 0.3);
-      out.lift = 0.2 * on;
-      out.ahead = -0.3 * on;
-      out.pitch = -0.45 * on;
-      out.roll = 0.45 * on + Math.sin(time * 7) * 0.06 * on;
+      // The chest stays where the rules have the body, so that the answer meets it.
+      out.lift = 0.15 * on;
+      out.ahead = -0.12 * on;
+      out.pitch = -0.4 * on;
+      out.roll = 0.4 * on + Math.sin(time * 7) * 0.06 * on;
       out.paws = 0.6 * on;
-      out.nod = -0.5 * on;
+      out.nod = -0.35 * on;
       out.tilt = 0.5 * on;
       out.swing = 0.5 * on;
       return 25;
@@ -238,6 +269,13 @@ export class BeastLook {
   private readonly pose = rest();
   private readonly want = rest();
   private stride = 0;
+  private reach = 0;
+  private came = false;
+  /** Where a rush will end, seen from the hunter. */
+  private rushGap(s: Beast, gap: number) {
+    const left = Math.hypot(s.spot.x - s.pos.x, s.spot.z - s.pos.z);
+    return Math.max(1.7, gap - left);
+  }
   /** The log flying off a monster felled at the end of a chain. */
   private readonly loose = new Group();
   private readonly fly = { x: 0, y: 0, z: 0, vy: 0, vx: 0, vz: 0, spin: 0, on: false };
@@ -324,13 +362,33 @@ export class BeastLook {
     return this.bare.visible;
   }
 
-  draw(s: Beast, dt: number, time: number) {
-    const rate = poseOf(s, this.want, time);
+  /** `gap` is how far the hunter stands from it. */
+  draw(s: Beast, dt: number, time: number, gap = 3, guards = false) {
+    // Measured while the attack comes, and kept once it has landed.
+    if (s.landsIn !== null)
+      this.reach = reachOf(s, s.attack === "rush" ? this.rushGap(s, gap) : gap, guards);
+    else if (this.came) this.reach = reachOf(s, gap, guards);
+    let rate = poseOf(s, this.want, time, this.reach);
+    // Met on the blades, it shows the moment of contact before it is thrown back.
+    if (this.came && s.landsIn === null && s.mood === "stagger") {
+      const met: Beast = Object.create(s, {
+        mood: { value: "attack" },
+        clock: { value: s.numbers.lands },
+      });
+      rate = poseOf(met, this.want, time, this.reach);
+    }
+    this.came = s.landsIn !== null;
     const k = 1 - Math.exp(-rate * dt);
     const p = this.pose;
     for (const key of KEYS) p[key] += (this.want[key] - p[key]) * k;
-    // The body answers where it was struck.
-    const jolt = Math.exp(-s.sinceHit * 9) * (0.5 + s.hitWeight);
+    if (Math.abs(p.twist) > Math.PI && Math.abs(this.want.twist) < 0.5) {
+      p.twist -= Math.PI * 2 * Math.round(p.twist / (Math.PI * 2));
+    }
+    // The body answers where it was struck, from the picture after the contact on.
+    const jolt =
+      Math.min(1, Math.max(0, s.sinceHit - 0.02) / 0.05) *
+      Math.exp(-s.sinceHit * 8) *
+      (0.5 + s.hitWeight);
     const on = (part: Beast["hitPart"]) => (s.hitPart === part ? jolt : 0);
     const [head, body, leg, log] = [on("head"), on("body"), on("leg"), on("log")];
     const side = s.hitSide;
@@ -355,7 +413,7 @@ export class BeastLook {
     this.laden.visible = !this.bare.visible;
     this.log.visible = !this.logTaken;
     if (!this.fly.on) {
-      this.log.position.set(0, SHAPE.high - 0.55 - p.fore * 0.15, 0.15 + p.fore * 1.35);
+      this.log.position.set(0, SHAPE.high - 0.55 - p.fore * 0.15 + p.raise, 0.15 + p.fore * 1.35);
       this.log.rotation.set(0, p.swing + log * 0.3 * side, p.tilt + log * 0.25 * side);
     }
     const pace = Math.min(1, Math.hypot(s.vel.x, s.vel.z) / 5);

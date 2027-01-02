@@ -36,3 +36,28 @@ test("without its log the other body shows", () => {
   l.draw(s, 0.1, 0);
   expect(l.isBare).toBe(true);
 });
+
+test("the long end of the log points ahead in the step a sweep lands", () => {
+  const d = new Duel(1);
+  const s = d.beast;
+  d.me.pos.set(0, 0, 0);
+  s.pos.set(0, 0, -3);
+  s.facing = 0;
+  s.set("drift");
+  d.provoke("sweep");
+  const l = new BeastLook();
+  let landed = false;
+  for (let i = 0; i < 120 && !landed; i++) {
+    d.step();
+    l.draw(s, 1 / 60, d.time, d.gap);
+    landed = d.events.some((e) => e.type === "land");
+  }
+  expect(landed).toBe(true);
+  l.root.updateMatrixWorld(true);
+  let end: Vector3 | null = null;
+  l.root.traverse((o) => {
+    if (o.position.x === SHAPE.left) end = o.getWorldPosition(new Vector3());
+  });
+  expect(Math.abs(end!.x)).toBeLessThan(0.3);
+  expect(Math.abs(end!.z)).toBeLessThan(1.2);
+});

@@ -356,7 +356,13 @@ export class DuelView {
     this.wounds?.draw(me.health, wounds.isLow || !me.alive, dt, time, this.reduced);
     this.hunters.duel = duel;
     this.hunters.draw(this.company, me, v, this.camera.position, dt, time);
-    this.beast.draw(beast, dt, time);
+    this.beast.draw(
+      beast,
+      dt,
+      time,
+      duel.gap,
+      (duel.isGuarding && !duel.isParrying) || (duel.reply === "guard" && duel.reels > 0),
+    );
 
     const target = duel.lock.on;
     // It makes way for every warning.
