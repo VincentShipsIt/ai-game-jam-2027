@@ -43,6 +43,7 @@ interface Slope {
   roll?: (s: number, side: number) => number;
   /** Spacing of the ribs under the hide. */
   rib?: number;
+  roots?: Giant["steps"];
   /** How much the front (+c) side is cut back at s, for spillways. */
   notch?: (s: number) => number;
   ends?: [number, number];
@@ -161,6 +162,20 @@ function slope(f: Form, o: Slope) {
         y -= shoulder * (0.32 + 0.22 * fall - 0.36 * ribK) + 0.23 * fall * ss(0.4, 1, y0);
         c *= 1 - 0.055 * shoulder * ss(0.84, 1, y0);
       }
+      // Bunch the hide up under the stone. The step sinks into the
+      // shoulder here, including where the side would otherwise roll away.
+      let root = 0;
+      if (o.roots && y0 > 0) {
+        const [px, , pz] = o.at(s, 0, c0 * W);
+        for (const { at, box } of o.roots) {
+          const d = Math.max(Math.abs(px - at.x) - box.half.x, Math.abs(pz - at.z) - box.half.z);
+          root = Math.max(root, ss(5, 0, d));
+        }
+        const lip = root * ss(0.25, 0.78, y0);
+        const fold = 0.44 * ribK + n * 0.27;
+        y = mix(y, H + 0.08 + fold - 1.05 * ss(0.88, 0.52, y0), lip);
+        c = mix(c, sgn * (W + 0.07 + fold), lip * ss(0.78, 0.97, ac));
+      }
       // Round the ends.
       const k = e0 || e1 ? 0.15 + 0.85 * Math.sqrt(endK) : 1;
       const kk = (v === 0 && e0) || (v === 1 && e1) ? 0 : k;
@@ -179,7 +194,7 @@ function slope(f: Form, o: Slope) {
       return [
         o.at(s, y, c),
         {
-          c: col,
+          c: blend(col, HIDE, root * 0.52),
           l: 0.95 + ribK * 0.15 * ribAmt,
           ao: clamp(
             0.9 + relief * 0.22 - ss(-0.3, -1, y0) * 0.35 + swell - (o.core ? side * 0.35 : 0),
@@ -299,6 +314,7 @@ export function trunk(g: Giant) {
       rows: 28,
       lane: 5,
       seed: 5,
+      roots: g.steps.filter((step) => step.on === g.ridge),
       rib: 6,
       at: along,
       ends: [0.03, 0.03],
@@ -343,6 +359,7 @@ export function trunk(g: Giant) {
         rows: 72,
         lane: 4.5,
         seed: 13 + i,
+        roots: g.steps.filter((step) => step.on === part),
         rib: 9,
         at,
         notch,
