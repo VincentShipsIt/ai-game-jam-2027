@@ -6,8 +6,9 @@ import { pathToFileURL } from "node:url";
 import { expect, test } from "@playwright/test";
 
 interface Hunt {
-  world: { time: number };
-  hall: { time: number } | null;
+  world: { time: number; map: number; outcome: string };
+  hall: { time: number; area: number; outcome: string } | null;
+  me: { state: string; pos: { x: number; y: number; z: number } };
   controls: { active: boolean };
   hold(still: boolean): void;
   skip(seconds: number): void;
@@ -67,8 +68,26 @@ test("the unpacked ZIP plays from the first page to the end, without internet", 
   const told: string[] = [];
   let seconds = 0;
   const title = page.locator("#title");
+  /** Where the game stands. Without it a check that gets stuck on another computer says nothing. */
+  const stand = () =>
+    page.evaluate(() => {
+      const { hunt } = window as unknown as { hunt: Hunt };
+      const { world, hall, me } = hunt;
+      return JSON.stringify({
+        map: world.map,
+        outcome: world.outcome,
+        time: Math.round(world.time),
+        hall: hall && { area: hall.area, outcome: hall.outcome, time: Math.round(hall.time) },
+        me: [me.state, ...[me.pos.x, me.pos.y, me.pos.z].map(Math.round)],
+      });
+    });
   for (let part = 0; part < 40; part++) {
-    await expect(page.locator("#menu")).toBeVisible({ timeout: 60_000 });
+    await expect(page.locator("#menu"))
+      .toBeVisible({ timeout: 60_000 })
+      .catch(async (error) => {
+        process.stdout.write(`${told.join("\n")}\nStuck at ${await stand()}\n${wrong.join("\n")}\n`);
+        throw error;
+      });
     const now = (await title.textContent())!;
     told.push(`${Math.floor(seconds / 60)} min ${Math.floor(seconds % 60)} s: ${now}`);
     if (now === "The three lands are free") break;
@@ -80,13 +99,16 @@ test("the unpacked ZIP plays from the first page to the end, without internet", 
       );
       continue;
     }
-    seconds += await page.evaluate(async () => {
+    const began = Date.now();
+    const run = await page.evaluate(async () => {
       const { hunt } = window as unknown as { hunt: Hunt };
       const clock = () => hunt.world.time + (hunt.hall?.time ?? 0);
       hunt.hold(true);
       let played = 0;
+      let rounds = 0;
       for (let i = 0; i < 400; i++) {
         const before = clock();
+        rounds++;
         const { hall } = hunt;
         // The mouse is nobody's, so the picture must not play a step by itself.
         hunt.controls.active = false;
@@ -98,8 +120,12 @@ test("the unpacked ZIP plays from the first page to the end, without internet", 
         await new Promise((go) => setTimeout(go));
       }
       hunt.hold(false);
-      return played;
+      return { played, rounds };
     });
+    seconds += run.played;
+    told.push(
+      `  played ${Math.round(run.played)} s in ${run.rounds} rounds, ${Math.round((Date.now() - began) / 1000)} s here`,
+    );
   }
   await info.attach("the way through", { body: told.join("\n"), contentType: "text/plain" });
   process.stdout.write(`${told.join("\n")}\n`);
