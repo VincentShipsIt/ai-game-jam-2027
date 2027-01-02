@@ -1,10 +1,11 @@
 import { expect, test } from "bun:test";
 import "../e2e/faults/canvas";
 import {
+  type BufferAttribute,
   type BufferGeometry,
   FogExp2,
   Frustum,
-  type InstancedMesh,
+  InstancedMesh,
   Matrix4,
   Mesh,
   PerspectiveCamera,
@@ -431,6 +432,18 @@ test("who only runs is caught up by the attackers and passes the company at its 
   }
 });
 
+/** The logs of the camp, and the mesh with its ground, its blades and its bell. */
+function campOf(scene: Scene) {
+  const logs: InstancedMesh[] = [];
+  const rest: Mesh[] = [];
+  scene.traverse((o) => {
+    if (o instanceof InstancedMesh) logs.push(o);
+    else if (o instanceof Mesh && o.geometry.getAttribute("uv")) rest.push(o);
+  });
+  expect([logs.length, rest.length]).toEqual([1, 1]);
+  return { logs: logs[0], rest: rest[0].geometry.getAttribute("position") as BufferAttribute };
+}
+
 test("the bell hangs still until it rings", () => {
   const scene = new Scene();
   const look = new CampLook(scene);
@@ -440,15 +453,12 @@ test("the bell hangs still until it rings", () => {
     let most = 0;
     for (let t = from; t < from + 2; t += T.step) {
       look.draw(Math.min(1, t), camp!, t, T.step, lens, CAMP.at);
-      scene.traverse((o) => {
-        if (!(o instanceof Mesh) || !o.castShadow) return;
-        // The last corner of the camp is the lowest of the bell, which hangs at the mast.
-        const at = o.geometry.getAttribute("position");
-        const out = at.getZ(at.count - 1) + 11.5;
-        const down = 8.1 - at.getY(at.count - 1);
-        // While it grows out of nothing it has no angle yet.
-        if (down > 0.2) most = Math.max(most, Math.abs(Math.atan2(out, down)));
-      });
+      // The last corner is the lowest of the bell, which hangs at the mast.
+      const { rest } = campOf(scene);
+      const out = rest.getZ(rest.count - 1) + 11.5;
+      const down = 8.1 - rest.getY(rest.count - 1);
+      // While it grows out of nothing it has no angle yet.
+      if (down > 0.2) most = Math.max(most, Math.abs(Math.atan2(out, down)));
     }
     return most;
   };
@@ -622,28 +632,23 @@ test("what stands between the lens and the hunter makes way, and comes back", ()
   const scene = new Scene();
   const look = new CampLook(scene);
   const { camp } = visit().world;
-  const corner = new Vector3();
-  const last = new Vector3();
+  const size = new Vector3();
+  const at = new Vector3();
+  const matrix = new Matrix4();
   /** How much of the wood of this building is there, after half a second with this picture. */
   const wood = (name: Building, lens: Vector3, me: Vector3) => {
     for (let i = 0; i < 30; i++) look.draw(1, camp!, 1 + i * T.step, T.step, lens, me);
     const [low, high] = BUILDINGS[name];
     let most = 0;
-    scene.traverse((o) => {
-      if (!(o instanceof Mesh) || !o.castShadow) return;
-      const at = o.geometry.getAttribute("position");
-      const { index } = o.geometry;
-      const isIn = (i: number, p: Vector3) => {
-        p.fromBufferAttribute(at, index!.getX(i));
-        // Not the gravel under it.
-        if (p.y < 0.25) return false;
-        return (["x", "y", "z"] as const).every((k) => p[k] > low[k] - 0.5 && p[k] < high[k] + 0.5);
-      };
-      // The longest edge in there.
-      for (let i = 1; i < index!.count; i++)
-        if (i % 3 && isIn(i, corner) && isIn(i - 1, last))
-          most = Math.max(most, corner.distanceTo(last));
-    });
+    const { logs } = campOf(scene);
+    for (let i = 0; i < logs.count; i++) {
+      logs.getMatrixAt(i, matrix);
+      at.setFromMatrixPosition(matrix);
+      const isIn = (["x", "y", "z"] as const).every(
+        (k) => at[k] > low[k] - 0.3 && at[k] < high[k] + 0.3,
+      );
+      if (isIn) most = Math.max(most, size.setFromMatrixScale(matrix).length());
+    }
     return most;
   };
   const far = CAMP.at.clone().add(new Vector3(0, 30, 60));
@@ -689,8 +694,39 @@ test("the camp costs a hunt nothing out of sight, and next to nothing far off", 
     return drawn(scene, lens);
   };
   expect(at(120, false)).toEqual({ picture: 0, shadows: 0 });
-  expect(at(120, true)).toEqual({ picture: 1, shadows: 0 });
-  expect(at(20, true)).toEqual({ picture: 2, shadows: 1 });
+  expect(at(120, true)).toEqual({ picture: 2, shadows: 0 });
+  expect(at(20, true)).toEqual({ picture: 3, shadows: 1 });
+});
+
+test("a camp that stands and burns is not worked out corner by corner", () => {
+  const scene = new Scene();
+  const look = new CampLook(scene);
+  const { world, until } = visit(2, false);
+  const camp = world.camp!;
+  const { logs, rest } = campOf(scene);
+  const wood = logs.geometry.getAttribute("position") as BufferAttribute;
+  const lens = CAMP.at.clone().add(new Vector3(0, 3, 20));
+  const draw = () => look.draw(1, camp, world.time, T.step, lens, CAMP.at);
+  draw();
+  const was = [wood.version, rest.version];
+  for (let i = 0; i < 30; i++) {
+    until(world.time + T.step);
+    draw();
+  }
+  expect([wood.version, rest.version]).toEqual(was);
+  // Also not the wood that is trodden down.
+  while (!camp.broken.size && world.time < 90) until(world.time + T.step);
+  for (let i = 0; i < 30; i++) {
+    until(world.time + T.step);
+    draw();
+  }
+  expect(camp.broken.size).toBeGreaterThan(0);
+  expect(wood.version).toBe(was[0]);
+  // What changes in each picture is only the fire, and it is small.
+  scene.traverse((o) => {
+    if (o instanceof Mesh && !o.geometry.getAttribute("uv"))
+      expect(o.geometry.getAttribute("position").count).toBeLessThan(40);
+  });
 });
 
 test("the opening is made ready unseen, and leaves nothing behind", () => {
