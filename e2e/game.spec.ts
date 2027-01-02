@@ -183,14 +183,15 @@ test("mouse and keys cut, wind up and wrench off a plate of Breakpalm", async ({
     controls.yaw = Math.PI;
     controls.pitch = Math.atan2(plate.y - 2, 32);
   });
-  const draw = (frames: number) =>
-    page.evaluate((frames) => {
+  /** Four steps of the rules for each picture, as on a slow computer. Without a graphics card every picture is dear. */
+  const play = (steps: number) =>
+    page.evaluate((steps) => {
       const { controls, draw } = (window as unknown as { hunt: Hunt }).hunt;
-      for (let i = 0; i < frames; i++) {
+      for (let left = steps; left > 0; left -= 4) {
         controls.active = true;
-        draw(1000 / 60);
+        draw((Math.min(4, left) * 1000) / 60);
       }
-    }, frames);
+    }, steps);
   /** How much of the plate in reach is cut, or sets that share. */
   const cut = (share?: number) =>
     page.evaluate((share) => {
@@ -208,7 +209,7 @@ test("mouse and keys cut, wind up and wrench off a plate of Breakpalm", async ({
       if (share !== undefined) plate.tear = plate.toughness * share;
       return plate.broken ? 1 : plate.tear / plate.toughness;
     }, share);
-  await draw(60);
+  await play(60);
   // The camera sits beside the hunter, so aim from there.
   await page.evaluate(() => {
     const { world, view, controls } = (window as unknown as { hunt: Hunt }).hunt;
@@ -218,41 +219,41 @@ test("mouse and keys cut, wind up and wrench off a plate of Breakpalm", async ({
     controls.yaw = Math.atan2(x, z);
     controls.pitch = Math.atan2(y, Math.hypot(x, z));
   });
-  await draw(2);
+  await play(2);
   await page.mouse.click(640, 360, { button: "right" });
-  await draw(90);
+  await play(90);
   expect((await state(page)).state).toBe("climb");
   await expect(page.locator("#cable-text")).toHaveText("Whole armour");
   await expect(page.locator("#hint")).toContainText("Three quick taps of left mouse");
   // A click shorter than one picture still counts.
   await page.mouse.click(640, 360);
-  await draw(20);
+  await play(20);
   expect(await cut()).toBeGreaterThan(0);
   for (let i = 0; i < 2; i++) {
     await page.mouse.click(640, 360);
-    await draw(20);
+    await play(20);
   }
   await expect(page.locator("#cable-text")).toHaveText("Seam open");
   await expect(page.locator("#hint")).toContainText("Seam open");
 
   const before = await cut(0.5);
   await page.mouse.down();
-  await draw(50);
+  await play(50);
   await expect(page.locator("#hint")).toHaveText("Let go!");
   expect(await cut()).toBeCloseTo(before);
   await page.mouse.up();
-  await draw(40);
+  await play(40);
   expect(await cut()).toBeGreaterThan(before + 0.03);
   await expect(page.locator("#cable-text")).toHaveText("Cracked");
 
   await cut(0.8);
-  await draw(2);
+  await play(2);
   await expect(page.locator("#cable-text")).toHaveText("Loose");
   await page.mouse.click(640, 360, { button: "right" });
-  await draw(10);
+  await play(10);
   await expect(page.locator("#hint")).toContainText("wrench");
   await page.keyboard.press("Space");
-  await draw(30);
+  await play(30);
   expect(await cut()).toBe(1);
 });
 

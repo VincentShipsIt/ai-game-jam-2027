@@ -1,0 +1,344 @@
+{
+  "concept/a/1-giant.png": {
+    "sha256": "2d813d2a034b10634902b2811e02d35306089f7fe49a2405bd3f08a10cfa12d1",
+    "size": 1433671,
+    "source": "Concept art made with GPT-6.3 Astra and Codex image generation",
+    "licence": "Our own work, MIT like the code"
+  },
+  "concept/a/2-break.png": {
+    "sha256": "cafb3861226e53a7ed42211f5201f5c9535dc01e8d53cdc83330d66a21768293",
+    "size": 1705956,
+    "source": "Concept art made with GPT-6.3 Astra and Codex image generation",
+    "licence": "Our own work, MIT like the code"
+  },
+  "concept/a/3-inside.png": {
+    "sha256": "6b4e8b65fcc7d921ba08ef60ef61e1c7096fb068cd79100f4df471de6f3a82ff",
+    "size": 1740170,
+    "source": "Concept art made with GPT-6.3 Astra and Codex image generation",
+    "licence": "Our own work, MIT like the code"
+  },
+  "concept/a/4-heart.png": {
+    "sha256": "58fc97a0930a1ee6a3d48c78cba5c133464050472055b174f9a4c35f1656d91e",
+    "size": 1807466,
+    "source": "Concept art made with GPT-6.3 Astra and Codex image generation",
+    "licence": "Our own work, MIT like the code"
+  },
+  "concept/a/5-gear.png": {
+    "sha256": "25c71167dc030a0a2ee756aec0cee3cb6b1d9c25d01cc18be858ad7d871ae209",
+    "size": 1647072,
+    "source": "Concept art made with GPT-6.3 Astra and Codex image generation",
+    "licence": "Our own work, MIT like the code"
+  },
+  "concept/b/1-giant.png": {
+    "sha256": "738508269791c14dc7f8da6f5afc6fb9653f98e8b655d8dea3f2f4795e291d49",
+    "size": 2121719,
+    "source": "Concept art made with GPT-6.3 Astra and Codex image generation",
+    "licence": "Our own work, MIT like the code"
+  },
+  "concept/b/2-break.png": {
+    "sha256": "1b8f9b0ee8d027d005ed22e1df997476eba2f44873c76328a9f55782e6d5d0c7",
+    "size": 2113577,
+    "source": "Concept art made with GPT-6.3 Astra and Codex image generation",
+    "licence": "Our own work, MIT like the code"
+  },
+  "concept/b/3-inside.png": {
+    "sha256": "170f1b45c03cf452c642c06a76f685fc15067757a83efe548a77cf77a4e3b786",
+    "size": 2367358,
+    "source": "Concept art made with GPT-6.3 Astra and Codex image generation",
+    "licence": "Our own work, MIT like the code"
+  },
+  "concept/b/4-heart.png": {
+    "sha256": "c4bdfdad919ab4c7d159fa5d26447406de07a54359508aab171963e0c4b3a94d",
+    "size": 2057812,
+    "source": "Concept art made with GPT-6.3 Astra and Codex image generation",
+    "licence": "Our own work, MIT like the code"
+  },
+  "concept/b/5-gear.png": {
+    "sha256": "2592d7b5854db00097e7e359ab01664aa70d4cc05d57c8c32f97bfaeb7a32d18",
+    "size": 2003508,
+    "source": "Concept art made with GPT-6.3 Astra and Codex image generation",
+    "licence": "Our own work, MIT like the code"
+  },
+  "concept/beasts/breakpalm-after.webp": {
+    "sha256": "7c6e4844d9cd5bc5a0b3ee44542c82f21763a6edc917eba8b0a2b1b133b4eac4",
+    "size": 460790,
+    "source": "Concept art made with GPT-6.3 Astra and Codex image generation",
+    "licence": "Our own work, MIT like the code"
+  },
+  "concept/beasts/breakpalm.webp": {
+    "sha256": "7c85ad30ca29df99c2691afe6002524b45e0d2078dc078c8c06b9086cdf93e84",
+    "size": 323546,
+    "source": "Concept art made with GPT-6.3 Astra and Codex image generation",
+    "licence": "Our own work, MIT like the code"
+  },
+  "concept/beasts/hushbill-after.webp": {
+    "sha256": "336bf6fbc004b65625e7330ba0bd2d360cd8846de53262254a5ac9a6ea26b0a1",
+    "size": 391096,
+    "source": "Concept art made with GPT-6.3 Astra and Codex image generation",
+    "licence": "Our own work, MIT like the code"
+  },
+  "concept/beasts/hushbill.webp": {
+    "sha256": "7477275955eed70d55e9dbc5e0bb2172b18625bf68f69bfb99205be4636ab014",
+    "size": 295978,
+    "source": "Concept art made with GPT-6.3 Astra and Codex image generation",
+    "licence": "Our own work, MIT like the code"
+  },
+  "concept/beasts/keelpicker-after.webp": {
+    "sha256": "d3b9347f5e2900c78f7fc4f0553f6126b5abb6588f1ee76f271c7c3cbab8d73d",
+    "size": 390074,
+    "source": "Concept art made with GPT-6.3 Astra and Codex image generation",
+    "licence": "Our own work, MIT like the code"
+  },
+  "concept/beasts/keelpicker.webp": {
+    "sha256": "32bd31e949411796d02a70e941d517a2533b13f064a62b8040fb5b842aa442b6",
+    "size": 369526,
+    "source": "Concept art made with GPT-6.3 Astra and Codex image generation",
+    "licence": "Our own work, MIT like the code"
+  },
+  "site/breakpalm-portrait.mp4": {
+    "sha256": "9c4426a889ae083db1228149216821d5cddae7bf11ed2bad373278a918bbf18a",
+    "size": 948234,
+    "source": "Recorded in the game and prepared for the website with GPT-6.3 Astra in Codex",
+    "licence": "Our own work, MIT like the code"
+  },
+  "site/breakpalm-portrait.webp": {
+    "sha256": "427d5c38c7ddf51759c5ad77b6f5de7b75443c662bc55e0afa9fff277ece4968",
+    "size": 88202,
+    "source": "Recorded in the game and prepared for the website with GPT-6.3 Astra in Codex",
+    "licence": "Our own work, MIT like the code"
+  },
+  "site/breakpalm-side.mp4": {
+    "sha256": "727fa947fe1649a8870367bc91ee91fb953d95f9df3a68b6e6d5b63e0f2928a1",
+    "size": 1038024,
+    "source": "Recorded in the game and prepared for the website with GPT-6.3 Astra in Codex",
+    "licence": "Our own work, MIT like the code"
+  },
+  "site/breakpalm-sm.webp": {
+    "sha256": "461d8846219604a1285e9b3ef43fbd26817e3365706fa551f3ea2bd5cf908c97",
+    "size": 49702,
+    "source": "Recorded in the game and prepared for the website with GPT-6.3 Astra in Codex",
+    "licence": "Our own work, MIT like the code"
+  },
+  "site/breakpalm.mp4": {
+    "sha256": "51e581eb000580132b58a70c47952bbb91b026d9c65006890e2776315eacbaf7",
+    "size": 1289562,
+    "source": "Recorded in the game and prepared for the website with GPT-6.3 Astra in Codex",
+    "licence": "Our own work, MIT like the code"
+  },
+  "site/breakpalm.webp": {
+    "sha256": "f4cefffee16b2799fc3ac91c42c029ec23b5228831f93c95cd0a7e06d33f7041",
+    "size": 99488,
+    "source": "Recorded in the game and prepared for the website with GPT-6.3 Astra in Codex",
+    "licence": "Our own work, MIT like the code"
+  },
+  "site/heart-portrait.webp": {
+    "sha256": "9fa15ed9458bce0b70208baa6f50153e6a5efa7628d81deeab887cc8f28d00a3",
+    "size": 137104,
+    "source": "Recorded in the game and prepared for the website with GPT-6.3 Astra in Codex",
+    "licence": "Our own work, MIT like the code"
+  },
+  "site/heart-sm.webp": {
+    "sha256": "e1e5b5f6efd4a844003faa7937789e060625b8a4910f1a9d6c2c91c9ef46dead",
+    "size": 38914,
+    "source": "Recorded in the game and prepared for the website with GPT-6.3 Astra in Codex",
+    "licence": "Our own work, MIT like the code"
+  },
+  "site/heart.webp": {
+    "sha256": "4d86596eea313fb30baf72c9328b2027c6dec1b611c6b70f6e3f814dda3f302f",
+    "size": 148788,
+    "source": "Recorded in the game and prepared for the website with GPT-6.3 Astra in Codex",
+    "licence": "Our own work, MIT like the code"
+  },
+  "site/hushbill-portrait.webp": {
+    "sha256": "15dc0245dc984792bd39990941479220585c2c4299d96cdd3f95bb825d10eac5",
+    "size": 217886,
+    "source": "Recorded in the game and prepared for the website with GPT-6.3 Astra in Codex",
+    "licence": "Our own work, MIT like the code"
+  },
+  "site/hushbill-sm.webp": {
+    "sha256": "d1bd0d954133120032ffd4abeacb9643691dcc37802780ed2154b38a0834c6a9",
+    "size": 42468,
+    "source": "Recorded in the game and prepared for the website with GPT-6.3 Astra in Codex",
+    "licence": "Our own work, MIT like the code"
+  },
+  "site/hushbill.webp": {
+    "sha256": "c58ff6e2192c5353ca7482ec0944d8504701681eb93cf8007c59e6895bed74a3",
+    "size": 168952,
+    "source": "Recorded in the game and prepared for the website with GPT-6.3 Astra in Codex",
+    "licence": "Our own work, MIT like the code"
+  },
+  "site/keelpicker-portrait.webp": {
+    "sha256": "8da9a2846da59993b416f5ede9139dfda21d7104deafb22568274fd727ad526f",
+    "size": 256670,
+    "source": "Recorded in the game and prepared for the website with GPT-6.3 Astra in Codex",
+    "licence": "Our own work, MIT like the code"
+  },
+  "site/keelpicker-sm.webp": {
+    "sha256": "bf65de61f3c7d2e82a4bdc4152d1830f6eed6e880ff20bc2ac08db30073ba72c",
+    "size": 54060,
+    "source": "Recorded in the game and prepared for the website with GPT-6.3 Astra in Codex",
+    "licence": "Our own work, MIT like the code"
+  },
+  "site/keelpicker.webp": {
+    "sha256": "f3bcb6d16063dffba4884daf1f2c5f025ce16bbf6906598957977b249468abff",
+    "size": 216006,
+    "source": "Recorded in the game and prepared for the website with GPT-6.3 Astra in Codex",
+    "licence": "Our own work, MIT like the code"
+  },
+  "site/lung-portrait.mp4": {
+    "sha256": "f1c5c7e66c96033cf692aeff746993caafe79ee1c74d74b56b626b4baf00249f",
+    "size": 873588,
+    "source": "Recorded in the game and prepared for the website with GPT-6.3 Astra in Codex",
+    "licence": "Our own work, MIT like the code"
+  },
+  "site/lung-portrait.webp": {
+    "sha256": "a40b0a6b5457ee3970793411b0f181916831d773eed2249854b40b1111fe00fd",
+    "size": 103138,
+    "source": "Recorded in the game and prepared for the website with GPT-6.3 Astra in Codex",
+    "licence": "Our own work, MIT like the code"
+  },
+  "site/lung-side.mp4": {
+    "sha256": "54a64c4d03d2067d8b5de0ea9b576f32274f46d00b04bf61dbff8919568f5ea8",
+    "size": 996540,
+    "source": "Recorded in the game and prepared for the website with GPT-6.3 Astra in Codex",
+    "licence": "Our own work, MIT like the code"
+  },
+  "site/lung-sm.webp": {
+    "sha256": "f122124fa1100641d55a71b21bdef634236b40f94a47f86b3cb21036f2a4cabc",
+    "size": 53678,
+    "source": "Recorded in the game and prepared for the website with GPT-6.3 Astra in Codex",
+    "licence": "Our own work, MIT like the code"
+  },
+  "site/lung.mp4": {
+    "sha256": "ff699743a056b755acf22146608bce2d504b8322c644854c62be3544dcfb5f61",
+    "size": 1012293,
+    "source": "Recorded in the game and prepared for the website with GPT-6.3 Astra in Codex",
+    "licence": "Our own work, MIT like the code"
+  },
+  "site/lung.webp": {
+    "sha256": "66d79f83808f4fb457ff342989a9a1faf676cab92b9001af2ac7ce0f97781cc7",
+    "size": 100676,
+    "source": "Recorded in the game and prepared for the website with GPT-6.3 Astra in Codex",
+    "licence": "Our own work, MIT like the code"
+  },
+  "site/shore-portrait.webp": {
+    "sha256": "8cf4d7a51b013cf74535c358c9388193e7bcc84b6c2caf4d27aa2829f9593466",
+    "size": 213218,
+    "source": "Recorded in the game and prepared for the website with GPT-6.3 Astra in Codex",
+    "licence": "Our own work, MIT like the code"
+  },
+  "site/shore.webp": {
+    "sha256": "435058c9359b719fccb972726e5fb6df180aaed7fafdab0afccf6f0e8a6122c3",
+    "size": 241978,
+    "source": "Recorded in the game and prepared for the website with GPT-6.3 Astra in Codex",
+    "licence": "Our own work, MIT like the code"
+  },
+  "site/step-portrait.mp4": {
+    "sha256": "f15c7dccdbcc3637be1925e26f21e5e35786423ae4d2bccfb3c10d431812613a",
+    "size": 902898,
+    "source": "Recorded in the game and prepared for the website with GPT-6.3 Astra in Codex",
+    "licence": "Our own work, MIT like the code"
+  },
+  "site/step-portrait.webp": {
+    "sha256": "b1a54aab2342366bd2971bd1c71fb2fc6ec3fbb2dcba9dbf9b25d0b95e8282ee",
+    "size": 100642,
+    "source": "Recorded in the game and prepared for the website with GPT-6.3 Astra in Codex",
+    "licence": "Our own work, MIT like the code"
+  },
+  "site/step-side.mp4": {
+    "sha256": "7bbdfae7bc421cefd2c5d49ec65effc52cef42eb453e3e2a0fa606b8d1ffb002",
+    "size": 1029479,
+    "source": "Recorded in the game and prepared for the website with GPT-6.3 Astra in Codex",
+    "licence": "Our own work, MIT like the code"
+  },
+  "site/step-sm.webp": {
+    "sha256": "5581487da8b46c6bc2301947c88d64d764472b0bd17b7c93cb9da39c9e648873",
+    "size": 59874,
+    "source": "Recorded in the game and prepared for the website with GPT-6.3 Astra in Codex",
+    "licence": "Our own work, MIT like the code"
+  },
+  "site/step.mp4": {
+    "sha256": "fe9544005bb793fcb2275a28e9a0bb3bca23f92ce74e4d40e3d01cd6062bcd38",
+    "size": 1185103,
+    "source": "Recorded in the game and prepared for the website with GPT-6.3 Astra in Codex",
+    "licence": "Our own work, MIT like the code"
+  },
+  "site/step.webp": {
+    "sha256": "be18a8ac4414a971fb66512528381a4ac1ddff27ace3e983ba92adcb1e419d74",
+    "size": 117104,
+    "source": "Recorded in the game and prepared for the website with GPT-6.3 Astra in Codex",
+    "licence": "Our own work, MIT like the code"
+  },
+  "site/street-portrait.mp4": {
+    "sha256": "7dec8e7d30c8d2a011dea8e4614addb33becf02b2f81fbe671d80ee7d0a8f6ac",
+    "size": 855472,
+    "source": "Recorded in the game and prepared for the website with GPT-6.3 Astra in Codex",
+    "licence": "Our own work, MIT like the code"
+  },
+  "site/street-portrait.webp": {
+    "sha256": "bbc090a824d290f7e78446b394d270bd31a56ce935ee803b59601b956fcee6dd",
+    "size": 91544,
+    "source": "Recorded in the game and prepared for the website with GPT-6.3 Astra in Codex",
+    "licence": "Our own work, MIT like the code"
+  },
+  "site/street-side.mp4": {
+    "sha256": "ace144332245cb7debf699b4d7915b7465c7d5754945341cdbdfc4ef4e672a22",
+    "size": 932973,
+    "source": "Recorded in the game and prepared for the website with GPT-6.3 Astra in Codex",
+    "licence": "Our own work, MIT like the code"
+  },
+  "site/street-sm.webp": {
+    "sha256": "04462199be3eaf90f65208ac46cb60de05e159879c1a92fde9efc1af531d1a44",
+    "size": 67490,
+    "source": "Recorded in the game and prepared for the website with GPT-6.3 Astra in Codex",
+    "licence": "Our own work, MIT like the code"
+  },
+  "site/street.mp4": {
+    "sha256": "e5e5ab37adb7d6b37152974cfd32f52524042c262b153962912618b054d0e00f",
+    "size": 968724,
+    "source": "Recorded in the game and prepared for the website with GPT-6.3 Astra in Codex",
+    "licence": "Our own work, MIT like the code"
+  },
+  "site/street.webp": {
+    "sha256": "cdf40e5b3107f06a96e7edbb72790372678742a4e253a3b176704d06aa92bd99",
+    "size": 124540,
+    "source": "Recorded in the game and prepared for the website with GPT-6.3 Astra in Codex",
+    "licence": "Our own work, MIT like the code"
+  },
+  "site/vault-portrait.mp4": {
+    "sha256": "c037d6013bca45f968313f5c10a8f637650017b8e9213145727edf0d3a99c941",
+    "size": 684358,
+    "source": "Recorded in the game and prepared for the website with GPT-6.3 Astra in Codex",
+    "licence": "Our own work, MIT like the code"
+  },
+  "site/vault-portrait.webp": {
+    "sha256": "f50fa48eda1987576dc67a6d4a8e31101a06363133c7202b965e7e7ecc1149e4",
+    "size": 79480,
+    "source": "Recorded in the game and prepared for the website with GPT-6.3 Astra in Codex",
+    "licence": "Our own work, MIT like the code"
+  },
+  "site/vault-side.mp4": {
+    "sha256": "fb7319d2926a71367d793bcb7da885a563356facfc2c23d8175873cb690038b6",
+    "size": 732759,
+    "source": "Recorded in the game and prepared for the website with GPT-6.3 Astra in Codex",
+    "licence": "Our own work, MIT like the code"
+  },
+  "site/vault-sm.webp": {
+    "sha256": "6b76c3fdfdb97c6b5d39fdb755580583116faee6ab249716a7aef56a01683be8",
+    "size": 49078,
+    "source": "Recorded in the game and prepared for the website with GPT-6.3 Astra in Codex",
+    "licence": "Our own work, MIT like the code"
+  },
+  "site/vault.mp4": {
+    "sha256": "b0d427ac9992851ef4a53a922b7c2fa0e6b8394718df8cb1922e8bf42cad6af6",
+    "size": 815449,
+    "source": "Recorded in the game and prepared for the website with GPT-6.3 Astra in Codex",
+    "licence": "Our own work, MIT like the code"
+  },
+  "site/vault.webp": {
+    "sha256": "60e1b5182051ed961df844cc6beaa4679341490e937088bc1d32daae06aa8683",
+    "size": 94336,
+    "source": "Recorded in the game and prepared for the website with GPT-6.3 Astra in Codex",
+    "licence": "Our own work, MIT like the code"
+  }
+}
