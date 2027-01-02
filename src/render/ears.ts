@@ -84,7 +84,8 @@ const OUTSIDE: Tell<WorldEvent, Place> = {
     if (e.who === p.me.id) play.snap();
   },
 
-  strike: (play, e, p) => play.strike(e.hit, false, e.who === p.me.id ? 1 : p.near(e.at) ** 2 / 2),
+  strike: (play, e, p) =>
+    play.strike(e.hit, false, "hide", e.who === p.me.id ? 1 : p.near(e.at) ** 2 / 2),
   windup: (play, e, p) => {
     if (e.who === p.me.id) play.windup();
   },
@@ -136,7 +137,8 @@ const OUTSIDE: Tell<WorldEvent, Place> = {
 
 const INSIDE: Tell<InsideEvent, readonly InsideEvent[]> = {
   strike: (play, e, all) => {
-    if (!all.some((c) => c.type === "cut")) play.strike(e.hit, e.heavy);
+    const isHeart = all.some((c) => c.type === "cut");
+    play.strike(e.hit, e.heavy && !isHeart, isHeart ? "hide" : "shell");
   },
   cut: (play) => play.cut(),
   haul: (play, e) => play.haul(e.caught),
@@ -152,7 +154,7 @@ const INSIDE: Tell<InsideEvent, readonly InsideEvent[]> = {
   gone: (play) => play.gone(),
   kneel: (play) => play.bloom(),
   bloom: (play) => play.bloom(),
-  loose: (play) => play.bloom(),
+  loose: (play) => play.loose(),
   rise: null,
   area: null,
   groan: (play) => play.groan(),
@@ -162,7 +164,7 @@ const INSIDE: Tell<InsideEvent, readonly InsideEvent[]> = {
   land: (play) => play.land(),
   flood: (play) => play.flood(),
   out: null,
-  end: (play, e) => (e.choice === "take" ? play.taken() : play.bloom()),
+  end: (play, e) => (e.choice === "take" ? play.rip() : play.bloom()),
   lost: null,
 };
 
@@ -236,7 +238,10 @@ export class Ears {
     if (hall) {
       if (hall.outcome === "lost") return "lost";
       if (hall.outcome !== "fighting") return "calm";
-      return hall instanceof Hollow ? "body" : hall.area === 2 ? "heart" : "inside";
+      if (hall instanceof Hollow) return "body";
+      if (hall.area !== 2) return "inside";
+      const { guardian } = hall;
+      return guardian.alive && !["wait", "kneel"].includes(guardian.mood) ? "guardian" : "heart";
     }
     if (world.outcome === "won") return "fall";
     if (world.outcome === "lost") return "lost";

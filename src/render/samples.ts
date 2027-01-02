@@ -12,6 +12,8 @@ export type Piece = "approach" | "fight" | "inside" | "heart" | "town";
 export type Accent = "torn" | "fall" | "lost";
 /** One bar of the pieces that keep strict time: three beats at 75 a minute. */
 const BAR = 2.4;
+/** The quiet pieces inside a giant were lost under the blows. */
+const LOUD: Partial<Record<Piece, number>> = { inside: 1.8, heart: 1.5 };
 const STRICT: ReadonlySet<Piece> = new Set(["fight", "inside"]);
 
 /** When the next bar of a piece begins. A piece without a strict beat can be left at once. */
@@ -92,6 +94,24 @@ export class Shelf {
   }
 }
 
+interface How {
+  gain?: number;
+  /** Seconds from now. */
+  late?: number;
+  pan?: number;
+  /** How much of its high tones the distance takes, 0 to 1. */
+  dull?: number;
+  /** How far its pitch may differ each time. */
+  bend?: number;
+  pitch?: number;
+  /** Without the echo of the hall. */
+  isDry?: boolean;
+  /** It steps back for a warning, like the music and the sea. */
+  isSoft?: boolean;
+}
+/** The echo of a wet hall: how long it lasts in seconds, and its highest tones. */
+const ECHO = { time: 2.4, wait: 0.03, tones: 3200 };
+
 type Playing = { from: AudioBufferSourceNode; gain: GainNode };
 export class Samples {
   private last = new Map<string, string>();
@@ -102,6 +122,8 @@ export class Samples {
   private musicOut: GainNode;
   /** Warnings turn down everything that runs through this. */
   private under: GainNode;
+  /** What goes in here comes back as the one echo that all sounds share. */
+  private hall: GainNode;
 
   constructor(
     private ctx: BaseAudioContext,
@@ -112,6 +134,29 @@ export class Samples {
     this.under.connect(out);
     this.musicOut = ctx.createGain();
     this.musicOut.connect(this.under);
+    this.hall = ctx.createGain();
+    this.hall.gain.value = 0;
+    const echo = ctx.createConvolver();
+    echo.buffer = this.echo();
+    const low = ctx.createBiquadFilter();
+    low.type = "lowpass";
+    low.frequency.value = ECHO.tones;
+    this.hall.connect(echo).connect(low).connect(out);
+  }
+  /** Noise that dies away, a different one for each ear. */
+  private echo() {
+    const { sampleRate } = this.ctx;
+    const buffer = this.ctx.createBuffer(2, Math.round(ECHO.time * sampleRate), sampleRate);
+    for (const side of [0, 1]) {
+      const data = buffer.getChannelData(side);
+      for (let i = Math.round(ECHO.wait * sampleRate); i < data.length; i++)
+        data[i] = (Math.random() * 2 - 1) * 10 ** ((-3 * i) / data.length);
+    }
+    return buffer;
+  }
+  /** How much of each sound comes back from the walls. 0 is the open shore. */
+  room(wet: number) {
+    this.hall.gain.setTargetAtTime(wet, this.ctx.currentTime, 0.3);
   }
 
   has(kind: string) {
@@ -123,7 +168,8 @@ export class Samples {
     return !(this.ctx instanceof AudioContext) || this.ctx.state === "running";
   }
   /** Plays one of the recordings of a sound, never the same one twice in a row. */
-  play(kind: string, { gain = 1, late = 0, pan = 0, dull = 0, bend = 0.05 } = {}) {
+  play(kind: string, how: How = {}) {
+    const { gain = 1, late = 0, pan = 0, dull = 0, bend = 0.05, pitch = 1, isDry, isSoft } = how;
     const all = this.shelf.kinds.get(kind);
     if (!all || gain < 0.01 || !this.isHeard) return false;
     const fresh = all.length > 1 ? all.filter((n) => n !== this.last.get(kind)) : all;
@@ -131,7 +177,7 @@ export class Samples {
     this.last.set(kind, name);
     const from = this.ctx.createBufferSource();
     from.buffer = this.shelf.sounds.get(name) ?? null;
-    from.playbackRate.value = 1 + (Math.random() * 2 - 1) * bend;
+    from.playbackRate.value = pitch + (Math.random() * 2 - 1) * bend;
     const g = this.ctx.createGain();
     g.gain.value = gain;
     let end: AudioNode = from.connect(g);
@@ -146,13 +192,14 @@ export class Samples {
       side.pan.value = pan;
       end = end.connect(side);
     }
-    end.connect(this.out);
+    end.connect(isSoft ? this.under : this.out);
+    if (!isDry) end.connect(this.hall);
     from.start(this.ctx.currentTime + late);
     return true;
   }
   /** A warning comes first: music and sea step back while it lasts. */
-  warn(kind: string, seconds: number, depth = 0.45, gain = 1) {
-    if (!this.play(kind, { gain, bend: 0 })) return false;
+  warn(kind: string, seconds: number, depth = 0.45, gain = 1, pitch = 1) {
+    if (!this.play(kind, { gain, bend: 0, pitch })) return false;
     this.hold(depth, seconds);
     return true;
   }
@@ -162,33 +209,25 @@ export class Samples {
     this.under.gain.setTargetAtTime(depth, now, 0.03);
     this.under.gain.setTargetAtTime(1, now + seconds, 0.25);
   }
-  /** Sets how loud a sound that runs all the time is. `bright` is a second one, without its deep part. */
-  loop(name: string, gain: number, soft = 0.15, bright = 0) {
-    const key = bright ? `${name} ${bright}` : name;
-    let l = this.loops.get(key);
+  /** Sets how loud a sound that runs all the time is. */
+  loop(name: string, gain: number, soft = 0.15) {
+    let l = this.loops.get(name);
     if (!l) {
       const buffer = this.shelf.sounds.get(name);
       if (!buffer || gain < 0.005) return;
-      if (bright) {
-        const high = this.ctx.createBiquadFilter();
-        high.type = "highpass";
-        high.frequency.value = bright;
-        high.connect(this.under);
-        // From its middle, so that it never runs along with the other one.
-        l = this.run(buffer, high, this.ctx.currentTime, buffer.duration / 2);
-      } else l = this.run(buffer, this.under, this.ctx.currentTime);
-      this.loops.set(key, l);
+      l = this.run(buffer, this.under, this.ctx.currentTime);
+      this.loops.set(name, l);
     }
     l.gain.gain.setTargetAtTime(gain, this.ctx.currentTime, soft);
   }
-  private run(buffer: AudioBuffer, to: AudioNode, at: number, offset = 0): Playing {
+  private run(buffer: AudioBuffer, to: AudioNode, at: number): Playing {
     const from = this.ctx.createBufferSource();
     from.buffer = buffer;
     from.loop = true;
     const gain = this.ctx.createGain();
     gain.gain.value = 0;
     from.connect(gain).connect(to);
-    from.start(at, offset);
+    from.start(at);
     return { from, gain };
   }
 
@@ -202,9 +241,10 @@ export class Samples {
     const now = this.ctx.currentTime;
     const at = Math.max(now + 0.05, nextBar(this.piece, this.began, now + 0.05));
     const next = this.run(buffer, this.musicOut, at);
-    // A strict piece starts on its first drum; a free one rises out of the last one.
+    // A strict piece starts on its first drum; a free one, or one out of silence, rises.
+    const isHard = STRICT.has(piece) && !!this.piece;
     next.gain.gain.setValueAtTime(0, at);
-    next.gain.gain.linearRampToValueAtTime(1, at + (STRICT.has(piece) ? 0.02 : BAR));
+    next.gain.gain.linearRampToValueAtTime(LOUD[piece] ?? 1, at + (isHard ? 0.02 : BAR));
     this.leave(at, STRICT.has(piece) ? 0.25 : 0.7);
     this.track = next;
     this.piece = piece;
@@ -240,7 +280,7 @@ export class Samples {
     if (this.track) {
       const g = this.track.gain.gain;
       g.setTargetAtTime(0.3, at, 0.04);
-      g.setTargetAtTime(1, at + buffer.duration - 0.8, 0.3);
+      g.setTargetAtTime((this.piece && LOUD[this.piece]) ?? 1, at + buffer.duration - 0.8, 0.3);
       return;
     }
     // Without music under it, it is the music, until the next piece begins.

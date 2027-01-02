@@ -14,16 +14,16 @@ import { World, type WorldEvent } from "../src/sim/world";
 /** The recordings of Breakpalm's hunt by name. The files themselves are not needed to test this. */
 const KINDS =
   `arrive bell-heard bite-bronze bite-stone bloom collapse counter dive-land dull-clink evaded
-  fall-water flight-wind-loop flood foot-salt foot-stone foot-water gone guard-warn hand-land
-  hand-warn heart-loop heavy-bronze heavy-hide hook-throw horn hurt inside-giant-loop
+  fall-water falls-loop flight-wind-loop flood foot-salt foot-stone foot-water gone give guard-warn guardian-warn hand-land
+  hand-warn heart-loop heavy-bronze heavy-hide heavy-shell hook-throw horn hurt inside-giant-loop
   knees-breakpalm leap mend music-approach music-fall music-fight music-heart music-inside
-  music-lost music-torn music-town pass-cut plate-crack plate-loose quick-bronze quick-hide
+  music-lost music-torn music-town pass-cut plate-crack plate-loose quick-bronze quick-hide quick-shell
   rise-cut roar-breakpalm rope-load-loop rope-snap salt-hall-loop sea-storm-loop seam shudder
   step-far step-near stomp-warn tear-off tile-give whiff winch-haul windup wrench`.split(/\s+/);
 
 const NOW = 100;
 /** What was started in this test: the recording, and how long after it was asked for. */
-let started: { name: string; late: number }[] = [];
+let started: { name: string; late: number; pitch: number; gain: number; ways: number }[] = [];
 const names = () => started.map((s) => s.name);
 
 const param = () => ({
@@ -44,10 +44,22 @@ const node = () => ({
   ratio: param(),
   attack: param(),
   release: param(),
+  /** What it is connected to. */
+  to: [] as unknown[],
   buffer: null as unknown as { name: string },
-  connect: (to: unknown) => to,
+  connect(to: unknown) {
+    this.to.push(to);
+    return to;
+  },
   start(at: number) {
-    started.push({ name: this.buffer.name, late: at - NOW });
+    const [first] = this.to as { gain: { value: number }; to: unknown[] }[];
+    started.push({
+      name: this.buffer.name,
+      late: at - NOW,
+      pitch: this.playbackRate.value,
+      gain: first.gain.value,
+      ways: first.to.length,
+    });
   },
   stop() {},
 });
@@ -60,6 +72,11 @@ const context = () =>
     createBiquadFilter: node,
     createStereoPanner: node,
     createDynamicsCompressor: node,
+    createConvolver: node,
+    sampleRate: 100,
+    createBuffer: (_: number, length: number) => ({
+      getChannelData: () => new Float32Array(length),
+    }),
   }) as unknown as BaseAudioContext;
 // Names a class that the sound code asks for. Nothing here is one.
 Object.assign(globalThis, { AudioContext: class {} });
@@ -72,6 +89,8 @@ function listen(kinds: readonly string[] = KINDS) {
   started = [];
   return new Ears(play);
 }
+
+const playOf = (ears: Ears) => (ears as unknown as { play: Recorded }).play;
 
 let world: World;
 let me: Fighter;
@@ -93,6 +112,8 @@ function hearInside(...events: InsideEvent[]) {
   const hall = new Inside(1, 1, 3, "salt");
   const own = hall.fighters[0];
   hall.events = events;
+  playOf(ears).inside(true);
+  started = [];
   ears.inside(hall, own, 0);
   return names();
 }
@@ -115,9 +136,9 @@ test("the new moves of Breakpalm have their recordings", () => {
   expect(hear({ type: "warn", kind: "wipe", at, who: me.id })).toEqual(["hand-warn"]);
   expect(hear({ type: "wiped", at })).toEqual(["hand-land", "plate-loose"]);
   expect(hear({ type: "slap", at })).toEqual(["hand-land"]);
-  expect(hear({ type: "warn", kind: "bell", at, who: me.id })).toEqual(["stomp-warn"]);
+  expect(hear({ type: "warn", kind: "bell", at, who: me.id })).toEqual(["hand-warn"]);
   expect(hear({ type: "warn", kind: "bell", at, who: me.id }, { type: "slap", at })).toEqual([
-    "stomp-warn",
+    "hand-warn",
     "hand-land",
     "bell-heard",
   ]);
@@ -166,17 +187,19 @@ test("what others do with their hook and weapon is not heard as your own", () =>
   ).toEqual([]);
 });
 
-test("the heart of flesh sounds like flesh, and a cut into it is heard as one", () => {
+test("the heart sounds like flesh, and the guards before it like shell", () => {
   const at = here();
   const strike: InsideEvent = { type: "strike", who: 0, at, hit: true, heavy: false };
   const who = new Inside(1, 1, 3, "salt").fighters[0].id;
   expect(hearInside({ type: "cut", left: 2 }, { ...strike, who })).toEqual([
     "heavy-hide",
-    "bite-stone",
+    "winch-haul",
     "roar-breakpalm",
+    "quick-hide",
   ]);
-  expect(hearInside({ type: "end", choice: "take" })).toEqual(["heavy-hide", "collapse"]);
-  expect(hearInside({ ...strike, who, heavy: true })).toEqual(["heavy-hide"]);
+  expect(hearInside({ type: "end", choice: "take" })).toEqual(["tear-off"]);
+  expect(hearInside({ ...strike, who })).toEqual(["quick-shell"]);
+  expect(hearInside({ ...strike, who, heavy: true })).toEqual(["heavy-shell"]);
 });
 
 test("the heart is heard at the moment its light rises, once in each beat", () => {
@@ -186,7 +209,7 @@ test("the heart is heard at the moment its light rises, once in each beat", () =
   const beats: number[] = [];
   const shelfOf = () => names().filter((n) => n === "heart-loop").length;
   // Going in is what makes the heart audible.
-  const play = (ears as unknown as { play: Recorded }).play;
+  const play = playOf(ears);
   play.inside(true);
   for (let i = 0; i < 60 * 3 * beat; i++) {
     const was = shelfOf();
@@ -249,6 +272,41 @@ test("in a whole hunt each contact is heard at once, and listening changes nothi
   expect(world.giant.plates.map((p: Plate) => p.tear)).toEqual(
     quiet.giant.plates.map((p: Plate) => p.tear),
   );
+});
+
+test("steps in water stay far below steps on stone", () => {
+  const play = playOf(listen());
+  for (let i = 0; i < 50; i++) play.step(1, "water");
+  const wet = started.splice(0).map((s) => s.gain);
+  for (let i = 0; i < 50; i++) play.step(1, "stone");
+  expect(Math.max(...wet)).toBeLessThan(0.23);
+  expect(Math.max(...wet)).toBeLessThan(Math.max(...started.map((s) => s.gain)) * 0.65);
+  expect(new Set(wet).size).toBeGreaterThan(20);
+});
+
+test("each gulp of one breath is higher than the last, and a new breath begins low again", () => {
+  const play = playOf(listen([...KINDS, "hushbill-whistle", "hushbill-gulp"]));
+  for (const part of ["whistle", "gulp", "gulp", "gulp", "whistle", "gulp"] as const)
+    play.breath(part);
+  const [, a, b, c, , again] = started.map((s) => s.pitch);
+  expect(a).toBeLessThan(b);
+  expect(b).toBeLessThan(c);
+  expect(again).toBe(a);
+});
+
+test("the walls inside give back a cut, but not a torn plate", () => {
+  const play = playOf(listen());
+  play.strike(true, false, "shell");
+  play.rip();
+  const ways = Object.fromEntries(started.map((s) => [s.name, s.ways]));
+  expect(ways).toMatchObject({ "quick-shell": 2, "tear-off": 1 });
+});
+
+test("guards that raise their arms together are heard once, and the guardian always", () => {
+  const play = playOf(listen());
+  for (const kind of ["dancer", "singer", "guardian", "dancer", "guardian"] as const)
+    play.warn(kind);
+  expect(names()).toEqual(["guard-warn", "guardian-warn", "guardian-warn"]);
 });
 
 test("without a recording nothing breaks", () => {

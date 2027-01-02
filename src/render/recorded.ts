@@ -7,7 +7,16 @@ import { type Piece, Samples, type Shelf } from "./samples";
 
 /** What the music follows. */
 export type Mood =
-  "approach" | "hunt" | "fall" | "inside" | "heart" | "body" | "calm" | "portal" | "lost";
+  | "approach"
+  | "hunt"
+  | "fall"
+  | "inside"
+  | "guardian"
+  | "heart"
+  | "body"
+  | "calm"
+  | "portal"
+  | "lost";
 /** What came down on the ground, or on the giant's own body. */
 export type Landing = Extract<GiantEvent, { type: "impact" }>["kind"] | "slap" | "bell" | "wipe";
 export type Ground = "water" | "stone" | "salt";
@@ -20,6 +29,16 @@ const SPEED = 343;
 const QUIET = 6;
 /** Your own steps are always there, so they stay far below the blows. */
 const STEP = 0.32;
+/** The same in water, which splashes. */
+const WADE = 0.18;
+/** Water that falls somewhere in the halls inside a giant. */
+const BED = 0.35;
+/** How slowly the air around you changes when you go in or out. */
+const AIR = 1;
+/** How much of each sound the walls in there give back. */
+const ROOM = 0.22;
+/** Cuts follow each other fast, so each is a little higher or lower than the last. */
+const CUT = 0.12;
 /** Who falls into the water faster than this, in metres a second, makes more than a step. */
 const SPLASH = 18;
 /** A browser's compressor makes everything this much louder by itself. Measured: 3 dB. */
@@ -30,6 +49,7 @@ const PIECES: Record<Mood, Piece | null> = {
   hunt: "fight",
   fall: null,
   inside: "inside",
+  guardian: "fight",
   heart: "heart",
   body: "inside",
   calm: "town",
@@ -44,18 +64,22 @@ const MOVES: Record<Exclude<Move, "quick" | "heavy">, string> = {
   counter: "counter",
   wrench: "wrench",
 };
-/** The sound of each announced blow, and how long and how far the rest steps back for it. */
-const WARNINGS: Record<Warning, [sound: string, seconds: number, depth: number] | null> = {
-  stomp: ["stomp-warn", 1, 0.65],
-  slam: ["hand-warn", 1.4, 0.6],
-  sweep: ["hand-warn", 1.4, 0.6],
-  slap: ["hand-warn", 1.4, 0.6],
-  wipe: ["hand-warn", 1.4, 0.6],
-  bell: ["stomp-warn", 1, 0.65],
-  roll: ["roll-warn", 2.2, 0.5],
-  dig: ["dig-warn", 1.2, 0.6],
+/** So far do music and surf step back while a warning sounds. It has to be heard with closed eyes. */
+const DUCK = 0.4;
+/** The sound of each announced blow, and how long the rest steps back for it. */
+const WARNINGS: Record<Warning, [sound: string, seconds: number] | null> = {
+  stomp: ["stomp-warn", 1.5],
+  slam: ["hand-warn", 1.4],
+  sweep: ["hand-warn", 1.4],
+  slap: ["hand-warn", 1.4],
+  wipe: ["hand-warn", 1.4],
+  bell: ["hand-warn", 1.4],
+  roll: ["roll-warn", 2.2],
+  dig: ["dig-warn", 1.3],
   set: null,
 };
+/** Guards often raise their arms together. Within this many seconds one of them speaks for all. */
+const GUARDS = 1.2;
 const NAMES = ["breakpalm", "keelpicker", "hushbill"];
 
 /** The recorded sounds. The levels between them are in the recordings; here is only distance. */
@@ -67,6 +91,8 @@ export class Recorded {
   private isAlive = false;
   private lastHeard = -QUIET - 1;
   private volume = MUSIC;
+  private gulps = 0;
+  private lastGuard = -GUARDS;
 
   constructor(
     private map: number,
@@ -157,7 +183,7 @@ export class Recorded {
   }
   /** Call it with every picture: how near its waterfalls are. */
   falling(near: number) {
-    this.samples?.loop("sea-storm-loop", 0.5 * near, 0.3, 700);
+    this.samples?.loop("falls-loop", this.isIndoors ? BED : near, 0.3);
   }
   knees() {
     this.samples?.play(`knees-${NAMES[this.map]}`, { bend: 0.02 });
@@ -166,8 +192,11 @@ export class Recorded {
     const s = this.samples;
     if (!s) return;
     const { whistle, gulp, hush } = T.hushbill;
-    if (part === "whistle") s.warn("hushbill-whistle", whistle);
-    else if (part === "gulp") s.warn("hushbill-gulp", gulp, 0.7);
+    if (part === "whistle") {
+      this.gulps = 0;
+      s.warn("hushbill-whistle", whistle, DUCK);
+      // It fills up: each gulp is higher than the one before.
+    } else if (part === "gulp") s.warn("hushbill-gulp", gulp, 0.7, 1, 0.88 + 0.12 * this.gulps++);
     else s.warn("hushbill-hush", hush, 0.06);
   }
   heard() {
@@ -180,7 +209,7 @@ export class Recorded {
     const warning = WARNINGS[kind];
     // What is meant for you is always heard in full.
     const gain = isMine ? 1 : near ** 1.3;
-    if (warning && gain >= 0.05) this.samples?.warn(...warning, gain);
+    if (warning && gain >= 0.05) this.samples?.warn(warning[0], warning[1], DUCK, gain);
   }
   mend() {
     this.samples?.play("mend");
@@ -206,14 +235,17 @@ export class Recorded {
     this.samples?.play("rope-snap");
   }
 
-  strike(hit: boolean, heavy: boolean, gain = 1) {
-    this.samples?.play(hit ? (heavy ? "heavy-hide" : "quick-hide") : "whiff", { gain });
+  /** `on`: the guards inside are shell and coral, everything else that is no armour is hide. */
+  strike(hit: boolean, heavy: boolean, on: "shell" | "hide", gain = 1) {
+    const kind = hit ? `${heavy ? "heavy" : "quick"}-${on}` : "whiff";
+    this.samples?.play(kind, { gain, bend: CUT });
   }
   windup() {
     this.samples?.play("windup");
   }
   wound() {
-    this.samples?.play("seam", { gain: 0.35, bend: 0 });
+    // Not the ring of a seam, which means something else.
+    this.samples?.play("bite-bronze", { gain: 0.3, bend: 0, pitch: 0.7 });
   }
   blow(move: Move, hit: boolean, weight: number, feel: Feel, on: "armour" | "stone") {
     const s = this.samples;
@@ -228,7 +260,7 @@ export class Recorded {
     }
     const gain = feel === "deep" ? 1.1 : 0.85;
     const ground = on === "armour" ? "bronze" : "hide";
-    if (move === "quick" || move === "heavy") s.play(`${move}-${ground}`, { gain });
+    if (move === "quick" || move === "heavy") s.play(`${move}-${ground}`, { gain, bend: CUT });
     else s.play(MOVES[move], { gain });
   }
   seam() {
@@ -241,7 +273,7 @@ export class Recorded {
     this.samples?.play(stage > 1 ? "plate-loose" : "plate-crack");
   }
   rip() {
-    this.samples?.play("tear-off");
+    this.samples?.play("tear-off", { isDry: true });
     if (!this.isIndoors) this.samples?.accent("torn");
   }
   hurt() {
@@ -258,7 +290,8 @@ export class Recorded {
     this.samples?.loop("flight-wind-loop", 1.4 * air * air, 0.09);
   }
   step(hard: number, ground: Ground) {
-    this.samples?.play(`foot-${ground}`, { gain: STEP * hard, bend: 0.08 });
+    const gain = (ground === "water" ? WADE : STEP) * hard * (0.75 + Math.random() * 0.5);
+    this.samples?.play(`foot-${ground}`, { gain, bend: 0.12, isSoft: true });
   }
   /** You come down, this fast in metres a second. */
   touch(speed: number, ground: Ground) {
@@ -282,23 +315,37 @@ export class Recorded {
     const s = this.samples;
     if (!s) return;
     const indoors = this.isIndoors ? 1 : 0;
-    s.loop("sea-storm-loop", 1 - 0.92 * indoors, 0.6);
-    s.loop("inside-giant-loop", indoors, 0.6);
-    s.loop("salt-hall-loop", indoors, 0.6);
-    s.loop("street-water-loop", indoors, 0.6);
+    s.room(ROOM * indoors);
+    s.loop("sea-storm-loop", 1 - 0.92 * indoors, AIR);
+    s.loop("inside-giant-loop", indoors, AIR);
+    s.loop("salt-hall-loop", indoors, AIR);
+    s.loop("street-water-loop", indoors, AIR);
   }
   /** One beat of its heart. The picture says when. */
   beat() {
     if (this.isIndoors && this.isAlive) this.samples?.play("heart-loop", { gain: 0.8, bend: 0 });
   }
   warn(kind: Kind) {
-    this.samples?.warn("guard-warn", 0.7, 0.7, kind === "guardian" ? 1.2 : 0.8);
+    if (kind === "guardian") {
+      this.samples?.warn("guardian-warn", 1, 0.5);
+      return;
+    }
+    const now = this.ctx?.currentTime ?? 0;
+    if (now - this.lastGuard < GUARDS) return;
+    this.lastGuard = now;
+    this.samples?.warn("guard-warn", 0.6, 0.7, 0.9, 0.9 + Math.random() * 0.25);
   }
   gone() {
-    this.samples?.play("gone");
+    this.samples?.play("gone", { pitch: 0.85 });
   }
+  /** Ore breaks off and comes along. */
+  loose() {
+    this.samples?.play("gone", { gain: 0.7 });
+    this.samples?.play("give", { gain: 0.9 });
+  }
+  /** Something opens. Lower than it was recorded, where it rang like thin glass. */
   bloom() {
-    this.samples?.play("bloom");
+    this.samples?.play("bloom", { pitch: 0.7 });
   }
   flood() {
     this.samples?.play("flood");
@@ -310,7 +357,7 @@ export class Recorded {
     else s?.play("roar-breakpalm", { gain: 0.6 });
   }
   turn() {
-    this.samples?.play("street-turn");
+    this.samples?.play("street-turn", { isDry: true });
   }
   lung(isIn: boolean) {
     this.samples?.play(isIn ? "lung-in" : "lung-out");
@@ -321,15 +368,10 @@ export class Recorded {
   land() {
     this.samples?.play("step-near", { gain: 0.7 });
   }
-  /** A cut into the flesh of its heart. */
+  /** A cut into its heart. */
   cut() {
-    this.samples?.play("heavy-hide");
-    this.samples?.play("bite-stone");
-    this.roar();
-  }
-  /** The heart is out, and the mountain lies down. */
-  taken() {
-    this.samples?.play("heavy-hide");
-    this.samples?.play("collapse");
+    this.samples?.play("heavy-hide", { isDry: true });
+    this.samples?.play("winch-haul", { isDry: true });
+    this.samples?.play(`roar-${NAMES[this.map]}`, { bend: 0.03, isDry: true });
   }
 }

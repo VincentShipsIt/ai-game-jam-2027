@@ -1213,6 +1213,7 @@ Object.assign(window, {
     hold,
     onward: () => $("play").click(),
     spoils,
+    sound,
     skip,
     draw: (ms: number) => frame(last + ms),
     get me() {
