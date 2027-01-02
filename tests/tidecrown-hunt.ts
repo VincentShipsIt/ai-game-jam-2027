@@ -1,6 +1,9 @@
 /** Plays a hunt against Tidecrown and notes how it went, for the tests and for measuring. */
 import { Vector3 } from "three";
+import { Box } from "../src/sim/boxes";
 import { GIANTS } from "../src/sim/round";
+import { leanOf } from "../src/sim/route";
+import { stageOf } from "../src/sim/stages";
 import { Tidecrown } from "../src/sim/tidecrown";
 import { createTidecrownBot } from "../src/sim/tidecrown-bot";
 import { T } from "../src/sim/tuning";
@@ -12,10 +15,11 @@ export const tidecrownWorld = (seed = 1, size: number = T.company.size) =>
 
 const l = new Vector3();
 const waist = new Vector3();
-/** How deep a point is inside any part or plate of the giant. */
+const hung = new Box("hung", new Vector3());
+/** How deep a point is inside any part or plate of the giant, loose plates where they hang. */
 export function sunkIn(g: Tidecrown, p: Vector3) {
   let most = 0;
-  const test = (b: Tidecrown["torso"]) => {
+  const test = (b: Box) => {
     b.toLocal(p, l);
     most = Math.max(
       most,
@@ -23,7 +27,16 @@ export function sunkIn(g: Tidecrown, p: Vector3) {
     );
   };
   for (const b of g.parts) test(b);
-  for (const q of g.plates) if (!q.broken) test(q.box);
+  for (const q of g.plates) {
+    if (q.broken) continue;
+    if (stageOf(q) !== "loose") {
+      test(q.box);
+      continue;
+    }
+    hung.half.copy(q.box.half);
+    leanOf(q, hung.pos, hung.quat);
+    test(hung);
+  }
   return most;
 }
 

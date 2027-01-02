@@ -1,14 +1,15 @@
 /**
  * Keeps everybody outside every part of a giant, however that part is turned and wherever it
  * comes down. The common rules stop flyers and climbers in the air. This adds what they leave
- * out: people on the ground under any part, the company on its cables and in the air, and a
- * climber for whom no hold is left.
+ * out: people on the ground under any part, the company on its cables and in the air, a climber
+ * for whom no hold is left, and whoever hangs against a plate in the moment it springs loose.
  */
 import { Vector3 } from "three";
+import { faceNormal } from "./boxes";
 import { type Contact, contact, Solids } from "./collide";
 import type { Colossus } from "./colossus";
 import type { Fighter } from "./fighter";
-import { addArmour } from "./route";
+import { addArmour, faceOf } from "./route";
 import { T } from "./tuning";
 
 const WAYS = 16;
@@ -51,9 +52,10 @@ export class Clearance {
         s.move(from, f.pos, f.vel, dt, hit);
         if (f.pos.y < 0) f.pos.y = 0;
         if (s.depth(f.pos) > 0) this.walk(f);
-      } else if (!isOwn && f.pos.y < 2.5 && s.depth(f.pos) > 0.01) {
-        // Pressed down onto the ground by a part that came from above.
-        this.walk(f);
+      } else if (!isOwn && s.depth(f.pos) > 0.01) {
+        // Pressed down onto the ground, or caught by a plate that sprang loose.
+        if (f.pos.y < 2.5) this.walk(f);
+        else this.spring(f);
       }
     }
   }
@@ -66,6 +68,11 @@ export class Clearance {
   private unclasp(f: Fighter) {
     if (!f.on || f.route?.via.length) return;
     const s = this.solids;
+    // Armour that springs loose under the hands takes them along at once.
+    if (s.depth(f.pos) > 0.01 && s.spaceOn(f.pos, f.on.box, 0.5) < 0) {
+      faceNormal(f.on.face, f.on.box, push);
+      f.pos.addScaledVector(push, s.exit(f.pos, push, f.on.box));
+    }
     if (s.space(f.pos, 0.5, f.on.box) > -T.cut.off) return;
     at.copy(f.pos).y += 1;
     if (s.depth(f.pos) < CAUGHT && s.depth(at) < CAUGHT) return;
@@ -80,6 +87,24 @@ export class Clearance {
     push.set(0, 0, 0);
     this.leave(f.pos, AROUND);
     f.vel.subVectors(f.pos, from).setLength(8);
+  }
+
+  /** Out of what sprang into this place, rather away from the body than in behind a plate. */
+  private spring(f: Fighter) {
+    push.set(0, 0, 0);
+    const limb = this.solids.holder(f.pos, 0);
+    const plate = this.giant.plates.find((p) => p.part === limb && !p.broken);
+    const face = plate && faceOf(plate);
+    if (plate && face) {
+      faceNormal(face, plate.box, push);
+      for (let far = 0.25; far < 8; far += 0.25) {
+        at.copy(f.pos).addScaledVector(push, far);
+        if (!this.isFree(at)) continue;
+        f.pos.copy(at);
+        return;
+      }
+    }
+    this.leave(f.pos, AROUND);
   }
 
   /** Out over the ground to the nearest free place. */

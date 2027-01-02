@@ -99,8 +99,8 @@ function cracks(wide: number, high: number, seed: number) {
   }
   for (const [x0, y0, x1, y1] of lines) {
     const len = Math.hypot(x1 - x0, y1 - y0) || 1;
-    const ox = (-(y1 - y0) / len) * 0.28,
-      oy = ((x1 - x0) / len) * 0.28;
+    const ox = (-(y1 - y0) / len) * 0.12,
+      oy = ((x1 - x0) / len) * 0.12;
     at.push(x0 - ox, y0 - oy, 0, x1 - ox, y1 - oy, 0, x1 + ox, y1 + oy, 0);
     at.push(x0 - ox, y0 - oy, 0, x1 + ox, y1 + oy, 0, x0 + ox, y0 + oy, 0);
   }
@@ -225,7 +225,7 @@ export class TidecrownLook {
     }
     const dead = g.mood === "dead";
     this.fire.color.setRGB(dead ? 0.12 : 1.3, dead ? 0.08 : 0.55, dead ? 0.05 : 0.12);
-    this.glow.color.setRGB(dead ? 0.1 : 2.2, dead ? 0.08 : 1.1, dead ? 0.06 : 0.3);
+    this.glow.color.setRGB(dead ? 0.1 : 1.4, dead ? 0.08 : 0.65, dead ? 0.06 : 0.15);
     for (const [p, c] of this.covers) {
       const stage = stageOf(p);
       c.mesh.visible = stage !== "gone";

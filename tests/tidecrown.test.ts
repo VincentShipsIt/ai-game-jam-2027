@@ -477,6 +477,33 @@ test("a climber caught between two parts lets go into the open", () => {
   expect(sunkIn(g, me.pos)).toBe(0);
 });
 
+test("a plate that springs loose pushes out whoever hangs against it", () => {
+  const { me, g, play } = alone();
+  const p = plate(g, "left leg");
+  const local = new Vector3(p.box.half.x, 6, 0);
+  p.box.toWorld(local, me.pos).x += 0.6;
+  me.state = "tether";
+  me.hook = { flight: 0, box: p.box, plate: p, local, length: 1, hanging: true };
+  me.held.hook = true;
+  p.tear = p.toughness * T.stages[1] + 1;
+  play(T.step, () => ({ hook: true }));
+  expect(sunkIn(g, me.pos)).toBe(0);
+  expect(p.box.toLocal(me.pos, new Vector3()).x).toBeGreaterThan(p.box.half.x);
+});
+
+test("a plate that springs loose takes along whoever clings to it", () => {
+  const { me, g, play } = alone();
+  const p = plate(g, "left leg");
+  const local = new Vector3(p.part.half.x, 6, 0);
+  me.on = { box: p.part, face: { axis: 0, sign: 1 }, local };
+  me.state = "climb";
+  play(0.5);
+  p.tear = p.toughness * T.stages[1] + 1;
+  play(T.step);
+  expect(me.on?.box).toBe(p.part);
+  expect(sunkIn(g, me.pos)).toBe(0);
+});
+
 test("one of the company knocked into a leg stays outside it", () => {
   const { world, g, play } = alone(2);
   const f = world.fighters[1];
@@ -507,7 +534,7 @@ test("the computer player wins, cuts early and is never inside the body", () => 
 });
 
 test("swinging round it nobody gets inside", () => {
-  const { row } = huntTidecrown(3, createSwingBot(), 60);
+  const { row } = huntTidecrown(2, createSwingBot(-1), 90);
   expect(row.inside).toBe(0);
 });
 

@@ -97,7 +97,7 @@ export function trialGuide(
         : open.some((p) => stageOf(p) === "loose")
           ? "That plate is loose. Cut it off!"
           : next
-            ? "Cut its plates off. A hip plate gone opens the breast"
+            ? "Cut a hip plate off to open its breast"
             : "Cut off the breast plate";
   // The hints for the moves read only what every giant has, as long as nothing threatens.
   let hint = g.chest.broken ? "" : fightGuide(g as Giant, me, near, done);
