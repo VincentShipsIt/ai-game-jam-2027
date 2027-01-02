@@ -53,7 +53,7 @@ No game design document, prompts, art, music, story, levels, code or prototype f
 - `giants.html` shows each giant in the real game: `bun run dev`, then open `/giants.html`. Drag to turn, scroll to come closer. It is a tool for us and is not part of the build. `bun e2e/giants.ts <folder>` takes pictures of it.
 - To check two copies at once on one computer, set `GAME_PORT` and `TOWN_PORT` for `bun run e2e`.
 - `src/sim/tuning.ts` holds the numbers that decide how the fight feels.
-- `site/` is the website, goliathfalls.com. `site/public/` is served as it is, without a build step, and Vercel publishes it from `main`. When `share.jpg` changes, give it a new name, because X keeps the old one for days.
+- `site/` is the website, goliathfalls.com. `site/public/` is served as it is, without a build step, and Vercel publishes it from `main`. The picture shown when somebody posts a link is `assets/site/share.jpg`, for the website and the game's pages. Each upload gives it a new address, because X keeps the old one for days.
 - Pictures, models, textures, videos and sounds never go into this repository. `assets.json` says which files belong to a commit, and `assets/` holds them on your computer, ignored by Git.
   - `bun run assets` fetches what the game needs (`game` and `sound`). Name other groups to get them: `bun run assets site concept`. `dev`, `build` and `online` run it first. A missing or wrong file stops the build.
   - `bun run assets:put --source "Who made it" --licence "What allows it" assets/game/breakpalm.glb` uploads a file, updates `assets.json` and the links to it. Commit both. Names at cdn.goliathfalls.com contain a hash of the content, so nothing there is ever replaced.
