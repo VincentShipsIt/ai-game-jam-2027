@@ -14,7 +14,6 @@ import type { Fighter } from "../../sim/fighter";
 import { Giant, type Plate } from "../../sim/giant";
 import { Hushbill } from "../../sim/hushbill";
 import type { World } from "../../sim/world";
-import { comesOn } from "../prepare";
 
 /** A fire on the shore: where its light stands, and the middle, radius and strength of its glow. */
 export interface Hearth {
@@ -81,9 +80,13 @@ export class Firelight {
         }`,
       }),
     );
-    this.mesh.frustumCulled = this.mesh.visible = this.light.visible = false;
-    comesOn(this.light, 1, true);
+    this.mesh.frustumCulled = this.mesh.visible = false;
     scene.add(this.mesh, this.light);
+  }
+
+  /** Without detail nothing but the glow is drawn. */
+  set detail(on: boolean) {
+    this.light.visible = on;
   }
 
   rip(plate: Plate) {
@@ -98,7 +101,6 @@ export class Firelight {
 
   draw(me: Fighter, lamp: Vector3, dt: number, detail: boolean) {
     this.count = 0;
-    this.light.visible = detail;
     this.age += dt;
     const g = this.world.giant;
     const p = this.source;
