@@ -136,10 +136,16 @@ function count(server: string, home: Home, isTown: boolean): Numbers {
   const touch = safe(() => counter.touch());
   for (const type of ["keydown", "pointerdown", "pointermove", "wheel", "touchstart"])
     window.addEventListener(type, touch, { capture: true, passive: true });
+  document.querySelector("#play")?.addEventListener(
+    "click",
+    safe(() => counter.press()),
+    { capture: true },
+  );
   const isTool = hasTools(query);
   // Only the hunt may send a visitor on at once. It says itself when it stays.
   const isHunt = !isTool && !!actions;
   let stays = !isHunt;
+  if (stays) counter.stay();
   let isShown = false;
   const reveal = safe(() => {
     if (!stays || isShown || document.hidden || (isNew && !place)) return;
@@ -160,6 +166,7 @@ function count(server: string, home: Home, isTown: boolean): Numbers {
   const stay = () => {
     if (isShown) return;
     stays = true;
+    safe(() => counter.stay())();
     reveal();
   };
   reveal();
