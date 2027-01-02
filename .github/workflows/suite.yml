@@ -29,12 +29,17 @@ jobs:
       - run: bun run typecheck
       - run: bun run test
   windows:
-    name: Plays on Windows, part ${{ matrix.part }} of 2
+    name: Plays on Windows, ${{ matrix.part }}
     runs-on: windows-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
-      matrix: { part: [1, 2] }
+      matrix:
+        include:
+          - { part: part 1 of 2, tests: --grep-invert @journey --shard=1/2 }
+          - { part: part 2 of 2, tests: --grep-invert @journey --shard=2/2 }
+          # Opens the most pages, which is slow without a graphics card, so it gets a machine alone.
+          - { part: the town journey, tests: --grep @journey }
     steps:
       - uses: actions/checkout@v7
         with: { ref: "${{ inputs.commit }}" }
@@ -43,7 +48,7 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run build
       - run: bunx playwright install chromium
-      - run: bun run e2e --shard=${{ matrix.part }}/2
+      - run: bun run e2e ${{ matrix.tests }}
   zip:
     name: The ZIP plays on Windows in ${{ matrix.browser }}
     runs-on: windows-latest
