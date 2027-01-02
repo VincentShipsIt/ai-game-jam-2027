@@ -95,7 +95,7 @@ export class KeelpickerLook {
     this.town.group.position.copy(g.hub);
     this.town.group.quaternion.copy(g.rim[0].quat);
     this.town.draw(g.mood === "dead");
-    this.drum.group.position.copy(g.axle.pos);
+    this.drum.group.position.copy(g.hubPlate.box.pos);
     this.drum.group.quaternion.copy(g.axle.quat);
     this.drum.light.material.color.setScalar(
       g.mood === "dead" ? 0.04 : g.chest.broken ? 1.38 + 0.18 * Math.sin(time * 3) : 0.78,
@@ -106,7 +106,7 @@ export class KeelpickerLook {
     // All the limb centres converge on the hub during the roll. Retract the exposed
     // lengths with them so the bill and claws never stick out through the turning wheel.
     const extent = 1 - g.curl;
-    const tuck = (g.axle.pos.y - g.hub.y) * g.curl;
+    const tuck = (g.hubPlate.box.pos.y - g.hub.y) * g.curl;
     for (const [box, part] of this.parts) {
       part.visible = extent > 0.01;
       part.position.copy(box.pos);
