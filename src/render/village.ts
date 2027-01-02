@@ -68,10 +68,11 @@ const WALL = ["wood", "wood", "stone", "stone"] as const;
 /** Old bronze turns green. */
 const GREEN = "#3f7f72";
 const DARK = "#3a2f29";
-const PALE = "#aaa898";
+const PALE = "#8b908f";
 const ROCK = "#39434b";
 
-const times = (n: number, row: (i: number) => Row) => Array.from({ length: n }, (_, i) => row(i));
+const times = (n: number, rows: (i: number) => Row | Row[]) =>
+  Array.from({ length: n }, (_, i) => rows(i)).flat();
 
 /** A roof with its eaves, which get a green edge in the bronze stage. */
 const roof = (at: Vec, size: Vec, wider: Vec = [0, 0, 0]): Row[] => [
@@ -174,7 +175,7 @@ export const BUILDINGS: Record<BuildingId, readonly Row[]> = {
     },
     ...roof([0, 6, 2], [19, 8, 15], [3, 0, 0]),
     { part: "door", of: "wood", at: [0, 1, -3.5], size: [3, 4.2, 0.5] },
-    ...times(MOST_LEVEL, (i): Row[] => {
+    ...times(MOST_LEVEL, (i) => {
       const x = (i % 2 ? 1 : -1) * (3.6 + Math.floor(i / 2) * 3.4);
       const level = i + 1;
       return [
@@ -182,7 +183,7 @@ export const BUILDINGS: Record<BuildingId, readonly Row[]> = {
         { part: "course", of: "stone", at: [x, 9.5, 3], size: [1.6, 5, 1.6], level },
         { part: "glow", of: "smoke", at: [x, 15.5, 3], size: [4, 4, 4], level },
       ];
-    }).flat(),
+    }),
   ],
   forge: [
     { part: "wall", of: "stone", at: [0, 0, 2], size: [13, 6.5, 11] },
@@ -190,12 +191,12 @@ export const BUILDINGS: Record<BuildingId, readonly Row[]> = {
     { part: "door", of: "wood", at: [-1, 0, -3.5], size: [6.6, 5, 0.4] },
     { part: "door", of: "ember", at: [-1, 0, -3.8], size: [5.4, 3.8, 0.4] },
     { part: "glow", of: "ember", at: [-1, 2.6, -5], size: [15, 15, 15], flicker: 1 },
-    { part: "post", of: "stone", at: [4.5, 5, 8], size: [4, 15, 4], grow: { size: [0, 1.6, 0] } },
+    { part: "post", of: "stone", at: [4.5, 0, 5], size: [4, 15, 4], grow: { size: [0, 1.6, 0] } },
     { part: "glow", of: "ember", at: [4.5, 16, 5], size: [5, 5, 5], grow: { at: [0, 1.6, 0] } },
     {
       part: "band",
       of: "bronze",
-      at: [4.5, 17, 8],
+      at: [4.5, 12, 5],
       size: [4.2, 1, 4.2],
       grow: { at: [0, 1.6, 0] },
       from: 3,
@@ -216,7 +217,7 @@ export const BUILDINGS: Record<BuildingId, readonly Row[]> = {
       size: [1, 0.4, 0.5],
       grow: { at: [1.3, 0, 0], size: [2.6, 0, 0] },
     },
-    ...times(MOST_LEVEL, (i): Row[] => [
+    ...times(MOST_LEVEL, (i) => [
       {
         part: "band",
         of: "bronze",
@@ -232,7 +233,7 @@ export const BUILDINGS: Record<BuildingId, readonly Row[]> = {
         size: [1.8, 2.9, 0.4],
         level: i + 1,
       },
-    ]).flat(),
+    ]),
   ],
   bell: [
     { part: "course", of: WALL, at: [0, 0, 0], size: [8, 4, 8] },
@@ -476,7 +477,7 @@ export const COMMON: readonly Row[] = [
     part: "glow",
     of: "light",
     at: [98, TERRACE + 29, 41],
-    size: [34, 34, 34],
+    size: [22, 22, 22],
     flicker: 0.2,
     from: 3,
   },
@@ -487,7 +488,7 @@ export const HAND = 9;
 /** The hand lies with its knuckles toward the sea. It stays behind the line that the giant must not cross. */
 export const GROUND: readonly Row[] = [
   { part: "palm", of: "stone", tint: ROCK, at: [14, -HAND - 6, 18], size: [342, HAND + 5.4, 92] },
-  { part: "palm", of: "stone", tint: "#4f5d3c", at: [14, -1.2, 18], size: [318, 1.2, 84] },
+  { part: "palm", of: "stone", tint: "#434f35", at: [14, -1.2, 18], size: [318, 1.2, 84] },
   ...[-62, -20, 24, 66].map(
     (x, i): Row => ({
       part: "knuckle",

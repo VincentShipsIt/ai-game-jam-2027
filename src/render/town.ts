@@ -9,7 +9,16 @@ import {
 } from "three";
 import { BUILDING_IDS, type BuildingId, type Town, villageSize, villageStage } from "../sim/town";
 import { T } from "../sim/tuning";
-import { glowMaterial, glows, isBright, makeMaterials, merge, type Placed } from "./parts";
+import {
+  glowMaterial,
+  glows,
+  isBright,
+  join,
+  makeMaterials,
+  type Placed,
+  type Shaped,
+  shape,
+} from "./parts";
 import {
   BUILDINGS,
   COMMON,
@@ -25,7 +34,6 @@ import {
   SCAFFOLD,
   type Stage,
   standing,
-  type Vec,
 } from "./village";
 
 /** How each moving piece turns about its pivot. */
@@ -49,7 +57,6 @@ function askedStage(): Stage | undefined {
 }
 
 const eye = new Vector3();
-const isMoving = (row: { moves?: Move }) => !!row.moves;
 
 /** The village of one town. It stands in the hunt and in the town page alike. */
 export class TownLook {
@@ -58,6 +65,10 @@ export class TownLook {
   readonly shown = new Map<BuildingId, string>();
   stage: Stage = 0;
   private look = "";
+  private readonly pieces = new Map<
+    BuildingId | "common",
+    { key: string; placed: Placed; shaped: Shaped }
+  >();
   private readonly asked = askedStage();
   private readonly materials = makeMaterials();
   private readonly still: Map<Material, Mesh>;
@@ -105,39 +116,61 @@ export class TownLook {
     if (look === this.look) return;
     this.look = look;
 
-    const all: Placed[] = [
-      { rows: standing([...GROUND, ...COMMON], { stage, size }), at: [0, 0, 0], scale: 1 },
-    ];
+    // Only what has changed is worked out again. A building may be finished in the middle of a hunt.
+    this.refresh("common", `${stage} ${size}`, () => ({
+      rows: standing([...GROUND, ...COMMON], { stage, size }),
+      at: [0, 0, 0],
+      scale: 1,
+    }));
     for (const id of BUILDING_IDS) {
       const level = town.levels[id];
-      const rows = [
-        ...PLOT,
-        ...(level ? BUILDINGS[id] : EMPTY),
-        ...(town.queue[0]?.id === id ? SCAFFOLD : []),
-      ];
-      const [x, z] = PLOTS[id];
-      all.push({ rows: standing(rows, { stage, level, size }), at: [x, 0, z], scale: PLOT_SCALE });
+      const isWorking = town.queue[0]?.id === id;
+      const isNew = this.refresh(id, `${stage} ${this.shown.get(id)}`, () => {
+        const rows = [
+          ...PLOT,
+          ...(level ? BUILDINGS[id] : EMPTY),
+          ...(isWorking ? SCAFFOLD : []),
+        ].filter((row) => !row.moves);
+        const [x, z] = PLOTS[id];
+        return { rows: standing(rows, { stage, level }), at: [x, 0, z], scale: PLOT_SCALE };
+      });
+      if (isNew) this.move(id, stage, level);
     }
-    const fixed = all.map((p) => ({ ...p, rows: p.rows.filter((row) => !isMoving(row)) }));
-    for (const [id, mesh] of this.still) mesh.visible = merge(fixed, id, mesh.geometry);
+    const all = [...this.pieces.values()];
+    for (const [id, mesh] of this.still)
+      mesh.visible = join(
+        all.map((p) => p.shaped),
+        id,
+        mesh.geometry,
+      );
     this.lights.geometry.dispose();
-    this.lights.geometry = glows(fixed, eye.copy(TownLook.centre).setY(HAND));
+    this.lights.geometry = glows(
+      all.map((p) => p.placed),
+      eye.copy(TownLook.centre).setY(HAND),
+    );
     this.lights.visible = true;
+  }
 
+  /** True when this piece of the village had to be worked out again. */
+  private refresh(id: BuildingId | "common", key: string, place: () => Placed) {
+    if (this.pieces.get(id)?.key === key) return false;
+    const placed = place();
+    this.pieces.set(id, { key, placed, shaped: shape(placed) });
+    return true;
+  }
+
+  /** The moving pieces of one building. */
+  private move(id: BuildingId, stage: Stage, level: number) {
     for (const [move, { piece, meshes }] of this.moving) {
       const { of, at, grow } = PIVOTS[move];
-      const level = town.levels[of];
-      const [x, z] = PLOTS[of];
-      piece.visible = level > 0;
+      if (of !== id) continue;
+      const [x, z] = PLOTS[id];
       const pivot = (i: number) => (at[i] + grow[i] * level) * PLOT_SCALE;
+      piece.visible = level > 0;
       piece.position.set(x + pivot(0), pivot(1), z + pivot(2));
-      const rows = standing(
-        BUILDINGS[of].filter((row) => row.moves === move),
-        { stage, level, size },
-      );
-      const origin: Vec = [0, 0, 0];
-      for (const [id, mesh] of meshes)
-        mesh.visible = merge([{ rows, at: origin, scale: 1 }], id, mesh.geometry);
+      const rows = BUILDINGS[id].filter((row) => row.moves === move);
+      const shaped = shape({ rows: standing(rows, { stage, level }), at: [0, 0, 0], scale: 1 });
+      for (const [material, mesh] of meshes) mesh.visible = join([shaped], material, mesh.geometry);
     }
   }
 

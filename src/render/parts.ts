@@ -1,11 +1,11 @@
 import {
   BoxGeometry,
+  BufferAttribute,
   type BufferGeometry,
   Color,
   ConeGeometry,
   CylinderGeometry,
   Euler,
-  Float32BufferAttribute,
   InstancedBufferAttribute,
   InstancedBufferGeometry,
   Matrix4,
@@ -15,7 +15,6 @@ import {
   Quaternion,
   ShaderMaterial,
   SphereGeometry,
-  Uint32BufferAttribute,
   Vector3,
   Vector4,
 } from "three";
@@ -108,13 +107,18 @@ export const SHAPES: Record<Exclude<Part, "glow">, readonly Piece[]> = {
   ],
 };
 
-const COLORS: Record<Material | "smoke", string> = {
-  wood: "#6a4c35",
+const COLORS: Record<Material, string> = {
+  wood: "#5e4532",
   slate: "#3f4f5d",
-  stone: "#8b8d84",
-  bronze: "#d28a3c",
+  stone: "#737a7d",
+  bronze: "#b06c2c",
   light: "#ffc861",
   ember: "#ff8a3c",
+};
+/** A glow is softer than the lamp it is around. */
+const GLOWS: Record<Material | "smoke", string> = {
+  ...COLORS,
+  light: "#ffb54d",
   smoke: "#9fb0bd",
 };
 /** The one set of materials. The corners carry the colours, so a tint costs no further call. */
@@ -154,51 +158,67 @@ const e = new Euler();
 const v = new Vector3();
 const s = new Vector3();
 
-/** All parts of one material in one shape. */
-export function merge(all: readonly Placed[], material: Material, into: BufferGeometry) {
-  const found: { piece: Piece; row: Standing; on: Placed }[] = [];
-  let corners = 0;
-  let count = 0;
-  for (const on of all)
-    for (const row of on.rows) {
-      if (row.part === "glow") continue;
-      for (const piece of SHAPES[row.part])
-        if ((piece.of ?? row.of) === material) {
-          found.push({ piece, row, on });
-          corners += piece.shape.attributes.position.count;
-          count += piece.shape.index!.count;
-        }
-    }
-  const position = new Float32Array(corners * 3);
-  const color = new Float32Array(corners * 3);
-  const index = new Uint32Array(count);
-  let corner = 0;
-  let next = 0;
-  for (const { piece, row, on } of found) {
-    local.compose(
-      v.fromArray(row.at),
-      q.setFromEuler(e.set(...(row.turn ?? ([0, 0, 0] as const)))),
-      s.fromArray(row.size),
-    );
-    m.makeScale(on.scale, on.scale, on.scale)
-      .setPosition(...on.at)
-      .multiply(local);
-    const c = colorOf(piece.tint ?? (piece.of ? undefined : row.tint) ?? COLORS[material]);
-    for (const i of piece.shape.index!.array) index[next++] = corner + i;
-    const from = piece.shape.attributes.position;
-    for (let i = 0; i < from.count; i++, corner++) {
-      v.fromBufferAttribute(from, i)
-        .applyMatrix4(m)
-        .toArray(position, corner * 3);
-      c.toArray(color, corner * 3);
+/** The corners of some rows, three for each triangle, apart by material. */
+export type Shaped = ReadonlyMap<Material, { position: Float32Array; color: Float32Array }>;
+
+/** Works out every corner of these rows. Slow next to `join`, so only for what has changed. */
+export function shape({ rows, at, scale }: Placed): Shaped {
+  const found = new Map<Material, { piece: Piece; row: Standing }[]>();
+  for (const row of rows) {
+    if (row.part === "glow") continue;
+    for (const piece of SHAPES[row.part]) {
+      const material = piece.of ?? (row.of as Material);
+      const list = found.get(material);
+      if (list) list.push({ piece, row });
+      else found.set(material, [{ piece, row }]);
     }
   }
+  const shaped = new Map<Material, { position: Float32Array; color: Float32Array }>();
+  for (const [material, list] of found) {
+    const length = list.reduce((sum, { piece }) => sum + piece.shape.index!.count * 3, 0);
+    const position = new Float32Array(length);
+    const color = new Float32Array(length);
+    let next = 0;
+    for (const { piece, row } of list) {
+      local.compose(
+        v.fromArray(row.at),
+        q.setFromEuler(e.set(...(row.turn ?? ([0, 0, 0] as const)))),
+        s.fromArray(row.size),
+      );
+      m.makeScale(scale, scale, scale)
+        .setPosition(...at)
+        .multiply(local);
+      const c = colorOf(piece.tint ?? (piece.of ? undefined : row.tint) ?? COLORS[material]);
+      const corners = piece.shape.index!;
+      for (let i = 0; i < corners.count; i++, next += 3) {
+        v.fromBufferAttribute(piece.shape.attributes.position, corners.getX(i))
+          .applyMatrix4(m)
+          .toArray(position, next);
+        c.toArray(color, next);
+      }
+    }
+    shaped.set(material, { position, color });
+  }
+  return shaped;
+}
+
+/** Puts all of one material into one shape, to be drawn in one call. False when there is none. */
+export function join(all: readonly Shaped[], material: Material, into: BufferGeometry) {
+  const found = all.flatMap((shaped) => shaped.get(material) ?? []);
+  const length = found.reduce((sum, { position }) => sum + position.length, 0);
+  const position = new Float32Array(length);
+  const color = new Float32Array(length);
+  let next = 0;
+  for (const one of found) {
+    position.set(one.position, next);
+    color.set(one.color, next);
+    next += one.position.length;
+  }
   into.dispose();
-  into.setAttribute("position", new Float32BufferAttribute(position, 3));
-  into.setAttribute("color", new Float32BufferAttribute(color, 3));
-  into.setIndex(new Uint32BufferAttribute(index, 1));
+  into.setAttribute("position", new BufferAttribute(position, 3));
+  into.setAttribute("color", new BufferAttribute(color, 3));
   into.computeBoundingSphere();
-  return found.length > 0;
+  return length > 0;
 }
 
 /** Soft lights that face the camera, all in one call. */
@@ -236,7 +256,7 @@ export function glows(all: readonly Placed[], origin: Vector3) {
       if (row.part !== "glow") continue;
       at.set(...row.at, row.size[0]).multiplyScalar(scale);
       place.push(at.x + on[0] + origin.x, at.y + on[1] + origin.y, at.z + on[2] + origin.z, at.w);
-      tint.push(...colorOf(row.tint ?? COLORS[row.of]).toArray(), row.of === "smoke" ? 0.35 : 1);
+      tint.push(...colorOf(row.tint ?? GLOWS[row.of]).toArray(), row.of === "smoke" ? 0.35 : 1);
       flicker.push(row.flicker ?? 0);
     }
   const g = new InstancedBufferGeometry();

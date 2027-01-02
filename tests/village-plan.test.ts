@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { Box3, BufferGeometry, Vector3 } from "three";
-import { merge, type Placed, SHAPES } from "../src/render/parts";
+import { join, type Placed, SHAPES, shape } from "../src/render/parts";
 import {
   BUILDINGS,
   COMMON,
@@ -46,12 +46,13 @@ function village(stage: Stage, level: number, size: number) {
     });
   }
   const parts = all.reduce((sum, { rows }) => sum + rows.length, 0);
+  const shaped = all.map(shape);
   const box = new Box3();
   let triangles = 0;
   for (const material of MATERIALS) {
     const g = new BufferGeometry();
-    if (!merge(all, material, g)) continue;
-    triangles += g.index!.count / 3;
+    if (!join(shaped, material, g)) continue;
+    triangles += g.attributes.position.count / 3;
     g.computeBoundingBox();
     box.union(g.boundingBox!);
   }
@@ -91,7 +92,7 @@ test("every row has a place, a size and a time at which it stands", () => {
 test("the whole village stands on the hand, and the hand stays behind the line", () => {
   const ground: Placed = { rows: standing(GROUND, { stage: 0 }), at: [0, 0, 0], scale: 1 };
   const g = new BufferGeometry();
-  merge([ground], "stone", g);
+  join([shape(ground)], "stone", g);
   g.computeBoundingBox();
   const hand = g.boundingBox!;
   // The company stops ten metres before the line, and nobody gets further than this to either side.
@@ -156,11 +157,11 @@ test("a bigger village has more houses, up to the end", () => {
       );
 });
 
-test("a merged part is where its row says", () => {
+test("a part is where its row says", () => {
   const g = new BufferGeometry();
   const row: Row = { part: "wall", of: "wood", at: [1, 2, 3], size: [4, 6, 8] };
-  merge([{ rows: standing([row], { stage: 0 }), at: [10, 0, 20], scale: 2 }], "wood", g);
+  join([shape({ rows: standing([row], { stage: 0 }), at: [10, 0, 20], scale: 2 })], "wood", g);
   g.computeBoundingBox();
   expect(g.boundingBox).toEqual(new Box3(new Vector3(8, 4, 18), new Vector3(16, 16, 34)));
-  expect(merge([], "wood", g)).toBe(false);
+  expect(join([], "wood", g)).toBe(false);
 });
