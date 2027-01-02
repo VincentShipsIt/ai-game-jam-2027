@@ -208,6 +208,10 @@ export class View {
   get swung() {
     return this.chase.isSwung ? this.chase.seen : null;
   }
+  /** How far the aim lies from the middle of the picture while the lens turns toward the hook. */
+  get shift() {
+    return this.chase.shift;
+  }
   rip(plate: Plate) {
     if (this.giant instanceof GiantLook) this.giant.rip(plate, this.pulled ?? undefined);
     else this.giant.rip(plate);
@@ -312,9 +316,19 @@ export class View {
     this.echoes.add(at, loud);
   }
 
+  /** What the cable of the player's hunter is doing. */
+  get line() {
+    return this.hunters.line;
+  }
+  /** Seconds since the player last turned the view. Until then the camera leaves it alone. */
+  set idle(seconds: number) {
+    this.chase.idle = seconds;
+  }
+
   /** From the side of the town, far enough back to see all of it go down. */
   private watchFall({ giant }: World) {
     const { lens } = this.chase;
+    this.chase.shift.set(0, 0);
     lens.position.set(giant.body.x + 50, 18, giant.body.z + giant.front + 46);
     lens.lookAt(v.copy(giant.body).setY(26));
     lens.updateMatrixWorld();
@@ -382,6 +396,8 @@ export class View {
       b.mesh.material.opacity = 1 - b.age;
     }
     this.impacts.update(dt, this.camera.position);
+    const { line } = this.hunters;
+    this.chase.tether = line.isOut && line.state !== "back" ? line.anchor : null;
     this.chase.follow(world, me, look, dt);
     if (world.outcome === "won") this.watchFall(world);
     this.hunters.company.watch(this.camera.position);

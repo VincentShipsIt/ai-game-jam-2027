@@ -25,6 +25,8 @@ export interface Ring {
 
 export type WorldEvent =
   | { type: "impact"; at: Vector3; size: number }
+  /** The hook leaves the belt. */
+  | { type: "throw"; who: number }
   | { type: "hook"; at: Vector3; plate: boolean }
   | { type: "miss" }
   | { type: "rip"; plate: Plate; at: Vector3 }
@@ -1551,6 +1553,7 @@ export class World {
 
   private throwHook(f: Fighter, input: Input) {
     const from = eye(f, a).clone();
+    this.events.push({ type: "throw", who: f.id });
     // Clinging to loose armour, the hook goes into it: one leap and it comes away. Thrown again,
     // or aimed at another plate far off, it flies on as usual.
     const under = this.cuts && f.state === "climb" && !f.hook ? this.inReach(f, input.look) : null;

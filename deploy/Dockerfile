@@ -1,4 +1,4 @@
-# Built from the folder that deploy/town.sh packs: the server as one file and the built game.
+# Built from the folder that deploy/pack.sh packs: the server as one file and the built game.
 FROM oven/bun:1.4.5-alpine
 WORKDIR /app
 COPY . .
