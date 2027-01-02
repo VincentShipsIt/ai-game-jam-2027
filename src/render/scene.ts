@@ -247,6 +247,10 @@ export class View {
     if ("mend" in this.giant) this.giant.mend(plate);
     this.chase.bump(0.6);
   }
+  /** How hard your foot comes down in this picture. */
+  get footfall() {
+    return this.hunters.footfall;
+  }
   /** Where the lens points when it had to swing out to keep the hunter in view. */
   get swung() {
     return this.chase.isSwung ? this.chase.seen : null;

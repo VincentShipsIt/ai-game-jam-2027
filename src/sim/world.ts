@@ -26,8 +26,11 @@ export interface Ring {
   damage: number;
 }
 
+/** What of the giant came down. */
+type Hit = Extract<GiantEvent, { type: "impact" }>["kind"];
+
 export type WorldEvent =
-  | { type: "impact"; at: Vector3; size: number }
+  | { type: "impact"; kind: Hit; at: Vector3; size: number }
   /** The hook leaves the belt. */
   | { type: "throw"; who: number }
   | { type: "hook"; at: Vector3; plate: boolean }
@@ -570,7 +573,7 @@ export class World {
       } else if (e.type === "slap") this.slapped(e.at, e.hand, e.out, e.on);
       else {
         const h = T.hit[e.kind];
-        this.events.push({ type: "impact", at: e.at, size: h.ring });
+        this.events.push({ type: "impact", kind: e.kind, at: e.at, size: h.ring });
         this.rings.push({
           id: this.ringId++,
           at: e.at,

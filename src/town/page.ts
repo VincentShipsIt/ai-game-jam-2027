@@ -1,5 +1,6 @@
 import { openNumbers } from "../numbers/open";
 import { TownScene } from "../render/town-scene";
+import { openTownSound } from "../render/town-sound";
 import { COST_GOODS, GOOD_NAMES, GOODS, type Good } from "../sim/goods";
 import { isFromGiants } from "../sim/monsters";
 import { goal, isDone, LANDS } from "../sim/round";
@@ -24,6 +25,22 @@ import { openTown } from "./store";
 const $ = <E extends HTMLElement>(id: string) => document.getElementById(id) as E;
 const store = openTown();
 openNumbers(store, true);
+
+const sound = openTownSound();
+if (sound) {
+  const button = $("music");
+  const say = () => write(button, sound.isPlaying ? "Music is on" : "Music is off");
+  button.hidden = false;
+  button.onclick = () => {
+    sound.swap();
+    say();
+  };
+  say();
+  document.addEventListener("click", (e) => {
+    void sound.start();
+    if (e.target instanceof Element && e.target.closest("button")) sound.play("button");
+  });
+}
 
 const title = (g: Good) => GOOD_NAMES[g][0].toUpperCase() + GOOD_NAMES[g].slice(1);
 const goods = GOODS.map((g) => {
@@ -65,7 +82,9 @@ const needs = COST_GOODS.map((g) => {
   return { g, text, fill };
 });
 $("give").onclick = async () => {
-  write($("status"), await store.give());
+  const error = await store.give();
+  write($("status"), error);
+  if (!error) sound?.play("give");
   draw();
 };
 /** The building that the next step asks for, ordered without looking for its card. */
@@ -127,7 +146,9 @@ const waiting = new Set<BuildingId>();
 async function order(id: BuildingId, button: HTMLButtonElement) {
   waiting.add(id);
   button.disabled = true;
-  write($("status"), await store.build(id));
+  const error = await store.build(id);
+  write($("status"), error);
+  if (!error) sound?.play("build");
   waiting.delete(id);
   draw();
 }
