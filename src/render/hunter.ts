@@ -41,6 +41,17 @@ import { Sculpt } from "./look/sculpt";
 import { Arc, Slash } from "./look/slash";
 import { along, CHAIN, STROKES, strokeOf, takesPart } from "./look/strokes";
 import { reflect } from "./look/tide";
+import {
+  CARRY,
+  GLANCE,
+  held as heldAge,
+  isHeavy,
+  kickback,
+  smooth,
+  WIND,
+  WOUND,
+  weightOf,
+} from "./look/weight";
 import { glow, UP } from "./shapes";
 
 const o = new Object3D();
@@ -176,7 +187,15 @@ export class HunterLook {
     count: 0,
     isHeld: false,
     move: "quick" as Move,
+    /** How the arm and the body take the impact. Known once it has landed. */
+    weight: GLANCE,
+    hasHit: false,
+    /** Seconds since the arm met the armour. */
+    since: 0,
   };
+  private hips = 0;
+  /** How far shoulders and hips are wound up for a heavy blow, in seconds. */
+  private winding = 0;
   private lastStrike = 0;
   private wound = 0;
   private yaw = 0;
@@ -324,11 +343,27 @@ export class HunterLook {
       stroke: STROKES.arrive,
       move: "arrive",
       age: 0,
-      lands: 0.07,
+      // The rules cut on arrival, so the arm is in the armour two pictures later.
+      lands: 0.035,
       time: 0.35,
       isHeld: false,
     });
+    this.forget();
     this.layArcs();
+  }
+  /** The blow landed: the arm stays in the cut for a moment, and then the body springs back. */
+  hit(move: Move, isDull: boolean) {
+    if (this.reduced?.matches) return;
+    const { blow } = this;
+    blow.weight = weightOf(move, isDull);
+    blow.hasHit = true;
+    blow.since = move === "arrive" ? -blow.lands : 0;
+    // In flight the edge is out already, and meets the armour at any moment.
+    if (move === "pass") blow.lands = blow.age;
+  }
+  private forget() {
+    this.blow.weight = GLANCE;
+    this.blow.hasHit = false;
   }
   /** Follows the move the rules run. Where there are no moves they only count seconds. */
   private follow(me: Fighter, dt: number, isDirect: boolean) {
@@ -339,13 +374,15 @@ export class HunterLook {
       if (act) {
         if (act.id !== blow.id) {
           blow.id = act.id;
+          this.forget();
           blow.move = act.move;
           blow.stroke = strokeOf(act.move, act.index, chain.length);
           for (const t of this.tools) t.slash.tint(blow.stroke.tint);
           this.layArcs();
         }
         blow.isHeld = act.isCarried;
-        blow.lands = Math.max(0.05, act.lands);
+        // A dive cuts in the step it arrives.
+        blow.lands = Math.max(1 / 60, act.lands);
         blow.time = act.time;
         blow.age = act.isCarried ? 0 : act.age;
         return;
@@ -355,6 +392,7 @@ export class HunterLook {
         if (blow.move !== "pass" || blow.age > blow.time) {
           blow.move = "pass";
           blow.stroke = STROKES.pass;
+          this.forget();
           blow.age = 0;
           blow.lands = 0.12;
           blow.time = 0.5;
@@ -441,7 +479,7 @@ export class HunterLook {
       group.localToWorld(at.copy(this.model.tip));
       at.sub(end).multiplyScalar(wide).add(end);
       slash.draw(at, end, travels ? shine : 0, dt);
-      arc.draw(this.blow.age > this.blow.time ? 1 : this.through, dt);
+      arc.draw(this.blow.age > this.blow.time ? 1 : this.through(this.armAge), dt);
     }
     this.lamp.getWorldPosition(at);
     this.cable.trail(at, reduced ? 0 : edge.value, dt);
@@ -479,13 +517,28 @@ export class HunterLook {
   }
 
   /** How far through the cut the blow is: 0 wound up, 1 cut through. */
-  private get through() {
+  private through(age: number) {
     const { blow } = this;
     if (blow.isHeld) return blow.move === "pass" ? 1 : 0;
     if (blow.move === "rise" || blow.move === "pass" || blow.move === "wrench")
-      return Math.min(1, blow.age / (blow.time * 0.7));
+      return Math.min(1, age / (blow.time * 0.7));
     const span = blow.move === "quick" ? 0.13 : 0.15;
-    return Math.min(1, Math.max(0, (blow.age - blow.lands + span * 0.5) / span));
+    return Math.min(1, Math.max(0, (age - blow.lands + span * 0.5) / span));
+  }
+  /** The age the striking arm shows. It stands still in the cut while the blow goes on. */
+  private get armAge() {
+    const { age, lands, weight } = this.blow;
+    return heldAge(age, lands, weight.hold);
+  }
+  /** The arm is in the cut and stands still. */
+  private get isStuck() {
+    const { since, weight, hasHit } = this.blow;
+    return hasHit && since < weight.hold;
+  }
+  /** How far the body is thrown back after the hold, 0 to 1. */
+  private get thrown() {
+    const { since, weight, hasHit } = this.blow;
+    return hasHit ? kickback((since - weight.hold) / weight.recoil) : 0;
   }
   /** How much of the pose the blow owns. */
   private get owned() {
@@ -517,12 +570,12 @@ export class HunterLook {
     const { blow } = this;
     const { stroke } = blow;
     const owned = this.owned;
-    const cut = this.through;
+    const age = this.armAge;
+    const cut = this.through(age);
     const isLong = blow.move === "rise" || blow.move === "pass" || blow.move === "wrench";
     const isCutting = blow.isHeld
       ? true
-      : owned > 0 &&
-        (isLong ? cut < 1 : blow.age > blow.lands - 0.08 && blow.age < blow.lands + 0.16);
+      : owned > 0 && (isLong ? cut < 1 : age > blow.lands - 0.08 && age < blow.lands + 0.16);
     for (const [i, tool] of this.tools.entries()) {
       const { side, at: hand, to } = tool;
       let quick = 18;
@@ -568,7 +621,7 @@ export class HunterLook {
       if (this.wound > 0.02 && !p.down) {
         const { from } = STROKES.heavy;
         const shake = this.wound >= 1 ? Math.sin(time * 70) * 0.015 : 0;
-        const k = Math.min(1, 0.35 + this.wound);
+        const k = Math.min(1, Math.max(0.35 + this.wound, smooth(this.winding / WIND)));
         normal.lerp(start.set(side * from.hand[0], from.hand[1] + shake, from.hand[2]), k);
         bend.lerp(toward.set(side * from.to[0], from.to[1], from.to[2]).normalize(), k);
         quick = 30;
@@ -578,9 +631,11 @@ export class HunterLook {
         along(stroke, side, c, start, toward);
         // On the way in the pull shows first. The blow takes over as it lands.
         const share = owned * (blow.isHeld ? 1 - 0.6 * this.haul : 1 - 0.3 * this.haul);
+        // Off the armour again.
+        start.z -= (isHeavy(blow.move) ? 0.3 : 0.16) * this.thrown;
         normal.lerp(start, share);
         bend.normalize().lerp(toward, share);
-        quick = 70;
+        quick = this.isStuck ? 160 : 70;
       }
       const k = 1 - Math.exp(-quick * dt);
       hand.lerp(normal, k);
@@ -621,8 +676,19 @@ export class HunterLook {
     const { blow } = this;
     const charge = isDirect ? me.moves.charge : 0;
     this.wound = charge > 0 ? charge : blow.age < 0.05 ? 0 : Math.max(0, this.wound - dt * 8);
+    this.winding = reduced || charge <= 0 ? 0 : this.winding + dt;
+    const wind = smooth(this.winding / WIND);
     const owned = isDirect ? this.owned : 0;
-    const cut = this.through;
+    // A heavy blow stops the body with the arm. In a light one it goes on.
+    const heavy = isHeavy(blow.move);
+    const cut = this.through(heavy ? this.armAge : blow.age);
+    const thrown = isDirect ? this.thrown : 0;
+    // The shoulders of a light blow stay where it took them until the next one picks them up.
+    const over = smooth((blow.age - blow.time) / CARRY.time);
+    const bodied =
+      isDirect && blow.move === "quick" && !blow.isHeld
+        ? Math.min(1, blow.age / 0.04 + 0.3) * (1 - over)
+        : owned;
     const { stroke } = blow;
     const h = this.hero,
       hook = me.hook;
@@ -698,7 +764,7 @@ export class HunterLook {
     const lead = this.tools[0].side * (stroke.by === "next" && this.tools.length > 1 ? -1 : 1);
     const spun =
       owned > 0 && stroke.spin && !blow.isHeld && !isTowed
-        ? stroke.spin * lead * Math.PI * 2 * Math.min(1, blow.age / (blow.time * 0.75)) ** 0.8
+        ? stroke.spin * lead * Math.PI * 2 * Math.min(1, this.armAge / (blow.time * 0.75)) ** 0.8
         : 0;
     right.set(Math.cos(facing), 0, -Math.sin(facing));
     const wallRun = wall ? Math.max(0, Math.min(1, (speed - T.fighter.climbWall) / 8)) : 0;
@@ -743,7 +809,7 @@ export class HunterLook {
     const flip = turnOver < 1 ? turnOver * turnOver * (3 - 2 * turnOver) * Math.PI * 2 : 0;
     h.rotation.set(
       flip + this.tilt,
-      facing + spun,
+      facing + spun + this.hips,
       h.rotation.z + (bank - h.rotation.z) * k,
       "YZX",
     );
@@ -797,18 +863,32 @@ export class HunterLook {
     }
     let twist = hook ? 0.2 + 0.21 * load + 0.22 * haul : run * wave * 0.29 - hit * 1.08;
     let turnK = k;
+    let hips = 0;
     if (this.wound > 0.02 && !down) {
-      lean += (STROKES.heavy.lean[0] - lean) * this.wound;
-      twist = 0;
-      if (!flying) height -= 0.12 * this.wound;
-    } else if (owned > 0 && !down) {
+      const wound = Math.max(this.wound, wind);
+      lean += (STROKES.heavy.lean[0] - 0.12 * wind - lean) * wound;
+      twist = lead * WOUND.shoulders * wind;
+      hips = lead * WOUND.hips * wind;
+      if (!flying) height -= 0.12 * wound + 0.06 * wind;
+    } else if (bodied > 0 && !down) {
       const want = stroke.lean[0] + (stroke.lean[1] - stroke.lean[0]) * cut;
       // On a wall the body has less room to lean in.
       lean += ((wall ? want * 0.6 : want) - lean) * owned;
-      twist = lead * (stroke.twist[0] + (stroke.twist[1] - stroke.twist[0]) * cut) * owned;
+      const [back, out] = stroke.twist;
+      const carried = heavy || reduced ? 0 : smooth((blow.age - blow.lands - 0.03) / CARRY.time);
+      twist =
+        lead * (back + (out - back) * cut + Math.sign(out - back) * CARRY.turn * carried) * bodied;
+      hips = 0.35 * twist;
       if (!flying) height -= (stroke.sink ?? 0.06) * cut * owned;
-      turnK = 1 - Math.exp(-40 * dt);
+      turnK = 1 - Math.exp(-(heavy && this.isStuck ? 90 : 40) * dt);
+      // Thrown back off the armour, hips and all.
+      lean -= (heavy ? 0.45 : 0.1) * thrown;
+      const off = (heavy ? 0.22 : 0.05) * thrown;
+      h.position.x -= Math.sin(facing) * off;
+      h.position.z -= Math.cos(facing) * off;
     }
+    if (reduced || onBell) hips = 0;
+    this.hips += (hips - this.hips) * turnK;
     // Seen from the tilted body.
     this.pull.copy(this.pulled).applyQuaternion(this.inverse.copy(h.quaternion).invert());
     if (towed > 0.01 && !down && !wall) {
@@ -978,5 +1058,6 @@ export class HunterLook {
       this.skim = 0.045;
     }
     this.airborne = flying;
+    blow.since += dt;
   }
 }

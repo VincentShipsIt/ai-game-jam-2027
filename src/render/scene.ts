@@ -42,6 +42,7 @@ import { fallingSlate } from "./look/shale";
 import { spillways } from "./look/spindrift";
 import { Squall } from "./look/squall";
 import { STROKES } from "./look/strokes";
+import { weightOf } from "./look/weight";
 import { picture } from "./picture";
 import { Quality } from "./quality";
 import { SKY, STONE } from "./shapes";
@@ -97,6 +98,7 @@ export class View {
     size: number;
   }[] = [];
   private pulled: Vector3 | null = null;
+  private readonly reduced = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)");
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -239,7 +241,9 @@ export class View {
     // Where the weapon meets the armour, not somewhere inside it.
     const spot = this.hunters.tip(new Vector3()).lerp(at, 0.5);
     if (move === "wrench") this.pulled = me.vel.clone();
-    const plate = me.cut?.plate;
+    // A blow on bare stone moves no plate.
+    const plate = me.cut?.time === this.world.time ? me.cut.plate : undefined;
+    this.hunters.hit(move, feel === "dull");
     if (feel === "dull") {
       this.sparks.strike(spot, false);
       this.scraps.burst(spot, 2, 5, 0.04, 0.3);
@@ -256,7 +260,10 @@ export class View {
       0.4,
     );
     this.chase.bump((0.12 + 0.6 * weight) * k, 1);
-    if (plate && this.giant instanceof GiantLook) this.giant.jolt(plate, weight * k);
+    if (plate && this.giant instanceof GiantLook) {
+      this.giant.jolt(plate, weight * k);
+      if (!this.reduced?.matches) this.giant.rock(plate, at, me.pos, weightOf(move, false));
+    }
     // No wider than the hunter is tall: the blow is theirs, and the ring only marks it.
     // The counter gets more, because its ring is the sign that it worked.
     const ring = move === "counter" ? 0.9 + 1.25 * weight : 0.6 + 0.7 * weight;
