@@ -1,0 +1,509 @@
+import { expect, type Page, test } from "@playwright/test";
+import type {
+  BufferAttribute,
+  BufferGeometry,
+  InstancedMesh,
+  Material,
+  Object3D,
+  Scene,
+  ShaderMaterial,
+  Texture,
+  WebGLRenderer,
+} from "three";
+import type { View } from "../src/render/scene";
+import type { Fighter } from "../src/sim/fighter";
+import type { Inside } from "../src/sim/inside";
+import type { World } from "../src/sim/world";
+
+interface Hunt {
+  world: World;
+  view: View;
+  me: Fighter;
+  hall: Inside | null;
+  ahead: { isReady: boolean };
+  skip(seconds: number): void;
+  draw(ms: number): void;
+  hold(still: boolean): void;
+}
+interface Box {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+interface Loaded {
+  /** Every number that was shown, in order. */
+  numbers: number[];
+  /** The button could be seen while the number was. */
+  wasEarly: boolean;
+  before: Box | null;
+  made: { shaders: number; textures: number; buffers: number };
+  /** Shaders that were used before the driver had built them. */
+  hasty: number;
+  isParallel: boolean;
+  ms: number;
+  times: string[];
+}
+interface Played {
+  late: string[];
+  seconds: number;
+  heavy: boolean;
+  inside: boolean;
+  updates: number;
+}
+type Watched = typeof globalThis & {
+  hunt: Hunt;
+  loading: { loaded(): Loaded; play(): Played };
+};
+
+/** Runs in the page before the game. It notes everything that is made on the graphics card. */
+function watch(drawsPixels: boolean) {
+  const page = globalThis as Watched;
+  const numbers: number[] = [];
+  let wasEarly = false;
+  let before: Box | null = null;
+  let isLoaded = false;
+  let ms = 0;
+  const made = { shaders: 0, textures: 0, buffers: 0 };
+  let updates = 0;
+  let hasty = 0;
+  let isParallel = false;
+  let moment = "the menu";
+  let scene: Scene | null = null;
+  let depth = 0;
+  const late: string[] = [];
+  let fresh: { what: string; data?: unknown; texture?: unknown; at?: string }[] = [];
+
+  // The number, and the moment the button takes its place.
+  const observer = new MutationObserver(() => {
+    const gauge = document.getElementById("loading");
+    const play = document.getElementById("play");
+    if (gauge) {
+      const n = Number(gauge.getAttribute("aria-valuenow"));
+      if (numbers.at(-1) !== n) numbers.push(n);
+      if (play && getComputedStyle(play).visibility !== "hidden") wasEarly = true;
+      const { x, y, width, height } = gauge.getBoundingClientRect();
+      before = { x, y, width, height };
+    } else if (numbers.length) {
+      isLoaded = true;
+      ms = performance.now();
+      observer.disconnect();
+    }
+  });
+  observer.observe(document, {
+    subtree: true,
+    childList: true,
+    attributeFilter: ["aria-valuenow"],
+  });
+
+  type Call = (...args: unknown[]) => unknown;
+  const gl = WebGL2RenderingContext.prototype as unknown as Record<string, Call>;
+  const wrap = (name: string, note: (args: unknown[]) => void) => {
+    const call = gl[name];
+    gl[name] = function (this: unknown, ...args: unknown[]) {
+      note(args);
+      return call.apply(this, args);
+    };
+  };
+  const note = (kind: keyof typeof made, what: string, more: object = {}) => {
+    if (isLoaded) fresh.push({ what, ...more });
+    else made[kind]++;
+  };
+
+  const filled = new WeakSet<object>();
+  const buffers = new Map<number, object | null>();
+  const textures = new Map<string, object | null>();
+  let unit = 0;
+  const TEXTURE_2D = 0x0de1;
+  const bound = (target: unknown) =>
+    textures.get(`${unit} ${target === TEXTURE_2D ? TEXTURE_2D : 0x8513}`) ?? null;
+  /** The first fill of an object makes it. Every later one only updates it. */
+  const fill = (
+    thing: object | null | undefined,
+    kind: "textures" | "buffers",
+    what: string,
+    more: object,
+  ) => {
+    if (!thing) return;
+    if (filled.has(thing)) {
+      if (isLoaded) updates++;
+      return;
+    }
+    filled.add(thing);
+    note(kind, what, more);
+  };
+  wrap("bindBuffer", ([target, buffer]) => buffers.set(target as number, buffer as object));
+  wrap("activeTexture", ([u]) => {
+    unit = u as number;
+  });
+  wrap("bindTexture", ([target, texture]) => textures.set(`${unit} ${target}`, texture as object));
+  wrap("bufferData", ([target, data]) => {
+    const bytes = typeof data === "number" ? data : ((data as ArrayBufferView)?.byteLength ?? 0);
+    fill(buffers.get(target as number), "buffers", `a buffer of ${bytes} bytes`, { data });
+  });
+  wrap("bufferSubData", () => {
+    if (isLoaded) updates++;
+  });
+  wrap("texStorage2D", ([target, , , w, h]) => {
+    const texture = bound(target);
+    fill(texture, "textures", `a texture of ${w} by ${h}`, { texture });
+  });
+  wrap("texImage2D", (a) => {
+    const texture = bound(a[0]);
+    const image = a[5] as { width?: number; height?: number } | undefined;
+    const size = a.length >= 9 ? `${a[3]} by ${a[4]}` : `${image?.width} by ${image?.height}`;
+    fill(texture, "textures", `a texture of ${size}`, { texture });
+  });
+  wrap("texSubImage2D", ([target]) => {
+    const texture = bound(target);
+    fill(texture, "textures", "a texture", { texture });
+  });
+  wrap("linkProgram", () => note("shaders", "a shader"));
+
+  let renderer: WebGLRenderer | null = null;
+  const devtools = new EventTarget();
+  devtools.addEventListener("observe", (e) => {
+    const r = (e as CustomEvent<WebGLRenderer & { isWebGLRenderer?: boolean }>).detail;
+    if (!r.isWebGLRenderer) return;
+    renderer = r;
+    const context = r.getContext() as WebGL2RenderingContext;
+    isParallel = r.extensions.has("KHR_parallel_shader_compile");
+    if (!drawsPixels) {
+      // Three.js builds and uploads the same whether or not pixels follow. Without a graphics
+      // card, drawing every picture would take too long.
+      const nothing = () => {};
+      Object.assign(context, {
+        drawArrays: nothing,
+        drawElements: nothing,
+        drawArraysInstanced: nothing,
+        drawElementsInstanced: nothing,
+        drawRangeElements: nothing,
+        blitFramebuffer: nothing,
+        clear: nothing,
+      });
+      const many = context.getExtension("WEBGL_multi_draw");
+      if (many)
+        Object.assign(many, {
+          multiDrawArraysWEBGL: nothing,
+          multiDrawElementsWEBGL: nothing,
+          multiDrawArraysInstancedWEBGL: nothing,
+          multiDrawElementsInstancedWEBGL: nothing,
+        });
+    }
+    if (isParallel) {
+      const ask = context.getProgramParameter.bind(context);
+      const done = new WeakSet<object>();
+      const COMPLETION = 0x91b1;
+      context.getProgramParameter = (p: WebGLProgram, name: number) => {
+        if (name === COMPLETION) {
+          const isDone = ask(p, name);
+          if (isDone) done.add(p);
+          return isDone;
+        }
+        if (!isLoaded && !done.has(p) && name !== context.DELETE_STATUS) {
+          if (ask(p, COMPLETION)) done.add(p);
+          else hasty++;
+        }
+        return ask(p, name);
+      };
+    }
+    const render = r.render.bind(r);
+    r.render = (root, camera) => {
+      if (depth === 0 && (root as Scene).isScene) scene = root as Scene;
+      depth++;
+      render(root, camera);
+      depth--;
+    };
+    const direct = r.renderBufferDirect.bind(r);
+    r.renderBufferDirect = (camera, root, geometry, material, object, group) => {
+      const from = fresh.length;
+      direct(camera, root, geometry, material, object, group);
+      if (fresh.length === from) return;
+      const at = `${material.type}${root ? (depth > 1 ? " in the reflection" : "") : " in the shadow map"} on ${pathOf(object)}`;
+      for (const f of fresh.slice(from)) f.at = at;
+    };
+  });
+  Object.assign(window, { __THREE_DEVTOOLS__: devtools });
+
+  /** Names of the fields that hold an object, because few objects carry a name of their own. */
+  let names: Map<Object3D, string> | null = null;
+  function owners() {
+    const found = new Map<Object3D, string>();
+    const seen = new Set<object>([page.hunt.world, page.hunt.view.scene]);
+    const look = (value: unknown, path: string, left: number) => {
+      if (!value || typeof value !== "object" || seen.has(value) || left < 0) return;
+      seen.add(value);
+      if (ArrayBuffer.isView(value) || value instanceof Node) return;
+      const thing = value as Object3D & { isWebGLRenderer?: boolean; isVector3?: boolean };
+      if (thing.isObject3D) {
+        if (path) found.set(thing, path);
+        return;
+      }
+      if (thing.isWebGLRenderer || thing.isVector3) return;
+      const entries =
+        value instanceof Map || value instanceof Set
+          ? [...value.values()].entries()
+          : Object.entries(value);
+      for (const [key, inner] of entries) {
+        if (["renderer", "world", "g", "hall", "friend"].includes(String(key))) continue;
+        look(inner, path ? `${path}.${key}` : String(key), left - 1);
+      }
+    };
+    look(page.hunt.view, "", 7);
+    return found;
+  }
+  function pathOf(object: Object3D) {
+    names ??= owners();
+    const parts: string[] = [];
+    for (let o: Object3D | null = object; o; o = o.parent) {
+      const own = o.name || names.get(o);
+      if (own) {
+        parts.unshift(own);
+        if (names.has(o)) break;
+      } else parts.unshift(o.parent ? `${o.type}[${o.parent.children.indexOf(o)}]` : o.type);
+    }
+    return parts.join("/");
+  }
+  function ownerOf(f: (typeof fresh)[number]) {
+    let found = f.at ?? "outside of any draw";
+    (scene as Scene | null)?.traverse((o) => {
+      const thing = o as InstancedMesh<BufferGeometry, Material>;
+      const g = thing.geometry;
+      if (!g) return;
+      if (f.data) {
+        const all: [string, BufferAttribute | null | undefined][] = [
+          ...Object.entries(g.attributes as Record<string, BufferAttribute>),
+          ["index", g.index],
+          ["instanceMatrix", thing.instanceMatrix],
+          ["instanceColor", thing.instanceColor],
+        ];
+        for (const [name, a] of all)
+          if (a && a.array === f.data) found = `${name} of ${g.type} on ${pathOf(o)}`;
+      }
+      if (f.texture && renderer) {
+        for (const m of [thing.material].flat()) {
+          const values = [
+            ...Object.entries(m),
+            ...Object.entries((m as ShaderMaterial).uniforms ?? {}).map(
+              ([k, u]) => [k, u.value] as [string, unknown],
+            ),
+          ];
+          for (const [k, v] of values) {
+            if (!(v as Texture | null)?.isTexture) continue;
+            const kept = renderer.properties.get(v) as { __webglTexture?: unknown };
+            if (kept.__webglTexture === f.texture) found = `${k} of ${m.type} on ${pathOf(o)}`;
+          }
+        }
+      }
+    });
+    return found;
+  }
+
+  const opened = new Set<Scene>();
+  function draw(step: number) {
+    names = null;
+    page.hunt.draw(step);
+    const here = scene as Scene | null;
+    // Look at everything, so that the check does not depend on where the camera points.
+    if (here && !opened.has(here)) {
+      opened.add(here);
+      here.traverse((o) => {
+        o.frustumCulled = false;
+      });
+      page.hunt.draw(0);
+    }
+    for (const f of fresh) late.push(`${f.what}, ${ownerOf(f)}, ${moment}`);
+    fresh = [];
+  }
+
+  function play(): Played {
+    const { hunt } = page;
+    const { world } = hunt;
+    hunt.hold(true);
+    moment = "at the start of the hunt";
+    draw(16);
+    let step = 0;
+    let since = 0;
+    let heavy = 0;
+    let last = "";
+    const known = new Set<string>();
+    const MINUTE = 60 * 60;
+    while (step < 60 * 900 && !hunt.hall && world.outcome !== "lost") {
+      hunt.skip(1 / 60);
+      step++;
+      since++;
+      if (hunt.hall) break;
+      let due = false;
+      for (const e of world.events) {
+        if ("who" in e && e.who !== hunt.me.id) continue;
+        const what = e.type === "blow" ? `blow ${e.move} ${e.feel}` : e.type;
+        last = `, after "${what}"`;
+        if (
+          !heavy &&
+          e.type === "blow" &&
+          e.weight > 0.5 &&
+          e.move !== "quick" &&
+          e.feel !== "dull"
+        ) {
+          heavy = step;
+          due = true;
+        }
+        if (known.has(what)) continue;
+        known.add(what);
+        due = true;
+      }
+      const now = `hunter ${hunt.me.state}, giant ${world.giant.mood}, ${world.outcome}`;
+      if (!known.has(now)) {
+        known.add(now);
+        due = true;
+      }
+      const isWatched = step <= MINUTE || (heavy > 0 && step < heavy + 60);
+      if (!due && since < (isWatched ? 20 : 300)) continue;
+      moment = `at ${(step / 60).toFixed(1)} s of the hunt (${now}${last})`;
+      draw(Math.min(100, (since * 1000) / 60));
+      since = 0;
+    }
+    const seconds = step / 60;
+    const inside = !!hunt.hall;
+    if (inside) {
+      moment = "when entering the giant";
+      draw(16);
+      for (let i = 0; i < 60 * 20; i++) {
+        hunt.skip(1 / 60);
+        const events = hunt.hall?.events ?? [];
+        let due = i % 20 === 19;
+        for (const e of events) {
+          if (known.has(`inside ${e.type}`)) continue;
+          known.add(`inside ${e.type}`);
+          last = `, after "${e.type}"`;
+          due = true;
+        }
+        if (!due) continue;
+        moment = `at ${(i / 60).toFixed(1)} s inside the giant${last}`;
+        draw(100);
+      }
+    }
+    return { late: [...late], seconds, heavy: heavy > 0, inside, updates };
+  }
+
+  function loaded(): Loaded {
+    const times = performance
+      .getEntriesByType("measure")
+      .filter((m) => m.name.startsWith("loading: "))
+      .map((m) => `${m.name.slice(9)} ${Math.round(m.duration)} ms`);
+    return { numbers, wasEarly, before, made, hasty, isParallel, ms, times };
+  }
+  page.loading = { loaded, play };
+}
+
+const slow = { timeout: 120_000 };
+
+async function open(page: Page, query: string, drawsPixels = false) {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.addInitScript(watch, drawsPixels);
+  await page.goto(`/?${query}`);
+  return errors;
+}
+const loaded = (page: Page) => page.evaluate(() => (globalThis as Watched).loading.loaded());
+const button = (page: Page) => page.getByRole("button", { name: "Start the hunt" });
+
+test("after 100% nothing is built, compiled or uploaded for the first time", {
+  tag: "@quick",
+}, async ({ page }) => {
+  const errors = await open(page, "seed=1&map=0&picture=full");
+  await expect(button(page)).toBeVisible(slow);
+  const l = await loaded(page);
+  console.log(`loading without pixels: ${Math.round(l.ms)} ms (${l.times.join(", ")})`);
+  expect(errors).toEqual([]);
+  expect(l.numbers[0]).toBe(0);
+  expect(l.numbers.length).toBeGreaterThan(5);
+  expect(l.numbers).toEqual([...l.numbers].sort((a, b) => a - b));
+  expect(Math.max(...l.numbers)).toBeLessThan(100);
+  expect(l.wasEarly).toBe(false);
+  expect(l.hasty).toBe(0);
+  expect(l.made.shaders).toBeGreaterThan(20);
+  expect(l.made.buffers).toBeGreaterThan(100);
+  expect(l.made.textures).toBeGreaterThan(5);
+  // The button stands exactly where the number stood.
+  expect(await button(page).boundingBox()).toEqual(l.before);
+  await expect(page.getByRole("progressbar")).toHaveCount(0);
+  expect(await page.evaluate(() => (globalThis as Watched).hunt.ahead.isReady)).toBe(true);
+
+  await button(page).click();
+  const played = await page.evaluate(() => (globalThis as Watched).loading.play());
+  expect(errors).toEqual([]);
+  expect(played.seconds).toBeGreaterThan(60);
+  expect(played.heavy).toBe(true);
+  expect(played.inside).toBe(true);
+  expect(played.updates).toBeGreaterThan(0);
+  expect(played.late, `made while playing:\n${played.late.join("\n")}`).toEqual([]);
+});
+
+test("the number is there before the scripts, and the links work meanwhile", async ({ page }) => {
+  // The scripts never arrive.
+  await page.route("**/*.js", () => {});
+  await page.goto("/?seed=1", { waitUntil: "commit" });
+  const gauge = page.getByRole("progressbar", { name: "Getting ready" });
+  await expect(gauge).toBeVisible();
+  await expect(gauge).toHaveAttribute("aria-valuenow", "0");
+  await expect(page.locator("#title")).toHaveText("Goliath Falls");
+  await expect(button(page)).toBeHidden();
+  await expect(page.getByRole("link", { name: "Your hunter" })).toBeVisible();
+  await page.getByRole("link", { name: "Your town" }).click();
+  await page.waitForURL(/town\.html/, { waitUntil: "commit" });
+});
+
+test("a step that fails is reported, and the game starts all the same", async ({ page }) => {
+  await page.addInitScript(() => {
+    const devtools = new EventTarget();
+    devtools.addEventListener("observe", (e) => {
+      const r = (e as CustomEvent<WebGLRenderer>).detail;
+      if (!("compile" in r)) return;
+      r.compile = () => {
+        throw new Error("no shaders today");
+      };
+    });
+    Object.assign(window, { __THREE_DEVTOOLS__: devtools });
+  });
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto("/?seed=1&picture=light");
+  await button(page).click(slow);
+  expect(errors).toContain("no shaders today");
+  await expect(page.locator("#goal")).toHaveText("Cut both plates off one leg", slow);
+});
+
+test("losing the 3D while loading does not hold the page", async ({ page }) => {
+  await page.addInitScript(() => {
+    const devtools = new EventTarget();
+    devtools.addEventListener("observe", (e) => {
+      const r = (e as CustomEvent<WebGLRenderer>).detail;
+      if (!("compile" in r)) return;
+      const compile = r.compile.bind(r);
+      let isLost = false;
+      r.compile = (...args) => {
+        const result = compile(...args);
+        if (!isLost) {
+          isLost = true;
+          r.forceContextLoss();
+        }
+        return result;
+      };
+    });
+    Object.assign(window, { __THREE_DEVTOOLS__: devtools });
+  });
+  await page.goto("/?seed=1&picture=light");
+  await expect(button(page)).toBeVisible(slow);
+  await expect(page.getByRole("progressbar")).toHaveCount(0);
+});
+
+test("how long loading takes with every pixel drawn", async ({ page }) => {
+  const errors = await open(page, "seed=1&map=0", true);
+  await expect(button(page)).toBeVisible(slow);
+  const l = await loaded(page);
+  console.log(
+    `loading with pixels: ${Math.round(l.ms)} ms, ${l.made.shaders} shaders (${l.times.join(", ")})`,
+  );
+  expect(errors).toEqual([]);
+});
