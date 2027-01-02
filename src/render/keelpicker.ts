@@ -1,164 +1,152 @@
-import { type Object3D, Quaternion, type Scene, Vector3 } from "three";
-import type { Box } from "../sim/boxes";
+import { type BufferGeometry, Mesh, type MeshStandardMaterial, type Scene, Vector3 } from "three";
 import { type Plate, smooth } from "../sim/giant";
 import type { Keelpicker } from "../sim/keelpicker";
 import { T } from "../sim/tuning";
-import { beak, chitin, claw, leg, mantle, shoulders } from "./look/chitin";
-import { shield, wound } from "./look/moorings";
-import { Sculpt } from "./look/sculpt";
+import { chitin } from "./look/chitin";
+import { coarseShadow } from "./look/keelpicker-mesh";
+import { pose, rig } from "./look/keelpicker-rig";
+import { hideMaterial, type Skin } from "./look/keelpicker-skin";
+import { patch, seal, shield, wound } from "./look/moorings";
 import { reflect } from "./look/tide";
 import { wreckage } from "./look/wreckage";
 
-type Cover = ReturnType<typeof shield>;
-const forward = new Vector3(0, 0, 1),
-  reach = new Vector3(),
-  end = new Vector3(),
-  up = new Vector3(),
-  turn = new Quaternion();
+interface Cover extends Skin {
+  piece: Mesh<BufferGeometry, MeshStandardMaterial>;
+}
+
+function grow(g: Keelpicker) {
+  return {
+    body: chitin(),
+    wheel: wreckage(),
+    wound: wound(g.axle.half),
+    seal: seal(g.chest.box.half),
+    shields: [shield(g.rings[0].box.half, 0), shield(g.rings[0].box.half, 1)],
+    patch: null as BufferGeometry | null,
+  };
+}
+// Every Keelpicker has the same measures, so its shapes are grown once.
+let grown: ReturnType<typeof grow> | undefined;
+
+function solid(shape: BufferGeometry, skin: Skin) {
+  const mesh = new Mesh(shape, skin.material);
+  mesh.receiveShadow = true;
+  return mesh;
+}
 
 export class KeelpickerLook {
-  private readonly parts: [Box, Object3D][] = [];
-  private readonly wheel = wreckage();
-  private readonly hub = wound();
-  private readonly skin = chitin();
-  private readonly back = mantle(this.skin);
-  private readonly face = beak(this.skin);
+  private readonly shapes;
+  private readonly skin = hideMaterial();
+  private readonly sore = hideMaterial();
+  private readonly body;
+  private readonly wheel: Mesh;
+  private readonly hub: Mesh;
   private readonly plates = new Map<Plate, Cover>();
-  private readonly fallen: { piece: Cover; vel: Vector3; life: number }[] = [];
-  private readonly neck;
-  private readonly tips: Object3D[] = [];
-  private readonly bronze = shield(false);
-  private timber?: Cover;
+  private readonly fallen: { cover: Cover; vel: Vector3; life: number }[] = [];
 
   constructor(
     private readonly scene: Scene,
     private readonly g: Keelpicker,
     private readonly onLand: (at: Vector3, size: number) => void,
   ) {
-    const shell = this.skin;
-    this.parts.push([g.head, this.face.group], [g.torso, shoulders(shell)]);
-    for (const i of [0, 1]) {
-      const side = i ? 1 : -1;
-      const { heel: foot, blades } = claw(shell, side);
-      this.tips.push(blades);
-      reflect(foot);
-      this.parts.push(
-        [g.upper[i], leg(shell, false, side)],
-        [g.fore[i], leg(shell, true, side)],
-        [g.foot[i], foot],
-      );
-    }
-    reflect(this.face.group);
-    // The front of the mantle and the root of the bill separate when the head dips.
-    const s = new Sculpt();
-    s.sweep(
-      "#7d8681",
-      [
-        [0, 0, 0, 11],
-        [0, 0, 0.4, 11.8],
-        [0, 0, 0.81, 10.6],
-        [0, 0, 1, 9],
-      ],
-      18,
-    );
-    this.neck = s.mesh(shell);
-    for (const [, part] of this.parts) scene.add(part);
-    scene.add(this.back, this.wheel, this.hub.group, this.neck);
-    for (const p of g.plates) this.mount(p, p === g.chest ? shield(false, true) : this.bronze);
+    grown ??= grow(g);
+    this.shapes = grown;
+    this.body = rig(this.shapes.body.full, this.shapes.body.coarse, this.skin.material);
+    coarseShadow(this.body.mesh);
+    // Only the coarse copy shows in the water.
+    reflect(this.body.mirror);
+    this.body.mirror.layers.disable(0);
+    this.wheel = solid(this.shapes.wheel, hideMaterial());
+    coarseShadow(this.wheel);
+    this.hub = solid(this.shapes.wound, this.sore);
+    scene.add(this.body.mesh, this.wheel, this.hub);
+    for (const [i, p] of g.plates.entries())
+      this.mount(p, p === g.chest ? this.shapes.seal : this.shapes.shields[i % 2]);
   }
-  private mount(p: Plate, model: Cover) {
-    const piece = model.clone();
-    piece.material = model.material.clone();
-    // Until it is torn it looks the same as the others made from this one.
-    piece.material.userData.like = model.material.uuid;
-    this.plates.set(p, piece);
+  private mount(p: Plate, shape: BufferGeometry) {
+    const skin = hideMaterial();
+    const piece = solid(shape, skin);
+    this.plates.set(p, { ...skin, piece });
     this.scene.add(piece);
   }
   mend(p: Plate) {
     const old = this.plates.get(p);
     if (old) {
-      this.scene.remove(old);
+      this.scene.remove(old.piece);
       old.material.dispose();
     }
-    this.timber ??= shield(true);
-    this.mount(p, this.timber);
+    this.shapes.patch ??= patch(p.box.half);
+    this.mount(p, this.shapes.patch);
   }
   rip(p: Plate) {
-    const piece = this.plates.get(p);
-    if (!piece) return;
+    const cover = this.plates.get(p);
+    if (!cover) return;
     this.plates.delete(p);
-    piece.material.emissive.setScalar(0);
-    piece.position.copy(p.box.pos);
-    piece.quaternion.copy(p.box.quat);
+    cover.mood.set(0, 0, 1, 0.3);
+    cover.piece.position.copy(p.box.pos);
+    cover.piece.quaternion.copy(p.box.quat);
     const vel = new Vector3(0, 1, 0).applyQuaternion(p.box.quat).multiplyScalar(14);
     vel.x += p.box.pos.x > 0 ? 14 : -14;
     vel.y += 10;
-    this.fallen.push({ piece, vel, life: 8 });
+    this.fallen.push({ cover, vel, life: 8 });
   }
   draw(dt: number, time: number) {
     const g = this.g;
     this.wheel.position.copy(g.hub);
     this.wheel.quaternion.copy(g.rim[0].quat);
-    this.hub.group.position.copy(g.axle.pos);
-    this.hub.group.quaternion.copy(g.axle.quat);
-    this.hub.light.material.color.setScalar(
-      g.mood === "dead" ? 0.04 : g.chest.broken ? 1.38 + 0.18 * Math.sin(time * 3) : 0.78,
-    );
-    this.face.draw(g, time);
-    // All the limb centres converge on the hub during the roll. Retract the exposed
-    // lengths with them so the bill and claws never stick out through the turning wheel.
-    const extent = 1 - g.curl;
-    // The girdle folds in with the arms. The trunk keeps its bulk and
-    // turns with its box inside the rim, clear of the stationary wound.
-    this.back.position.copy(g.torso.pos);
-    this.back.quaternion.copy(g.torso.quat);
-    this.back.morphTargetInfluences![0] = g.curl;
-    for (const [box, part] of this.parts) {
-      part.visible = extent > 0.01;
-      part.position.copy(box.pos);
-      part.quaternion.copy(box.quat);
-      // During a curl the boxes turn independently. Aim both collars back along
-      // the line between their joint centres to keep the elbow sealed.
-      if (g.curl > 0.001 && extent > 0.01) {
-        const fore = g.fore.indexOf(box),
-          i = fore >= 0 ? fore : g.upper.indexOf(box);
-        if (i >= 0) {
-          end.copy(g.foot[i].pos).y += 0.5 * extent;
-          if (fore < 0) end.lerp(g.fore[i].pos, 2);
-          reach.subVectors(box.pos, end).normalize();
-          up.set(0, 1, 0).applyQuaternion(box.quat);
-          part.quaternion.premultiply(turn.setFromUnitVectors(up, reach));
-        }
-      }
-      part.scale.setScalar(extent);
-    }
-    // The heel stays level for riders as the four hooks break the surface.
+    this.hub.position.copy(g.axle.pos);
+    this.hub.quaternion.copy(g.axle.quat);
+    const dead = g.mood === "dead";
+    this.sore.mood.x = dead ? 0.04 : g.chest.broken ? 1.38 + 0.18 * Math.sin(time * 3) : 0.78;
+
     const k = T.keelpicker;
+    const t = g.clock;
     const release = k.warn + 2 * (k.pull + k.breath);
     const dig = g.jammed
-      ? 1 - smooth(g.clock / 0.7)
+      ? 1 - smooth(t / 0.7)
       : g.mood === "brace"
-        ? smooth((g.clock - 0.37) / 0.43) * (1 - smooth((g.clock - release + 0.52) / 0.52))
+        ? smooth((t - 0.37) / 0.43) * (1 - smooth((t - release + 0.52) / 0.52))
         : 0;
-    for (const blade of this.tips) blade.rotation.x = 0.31 * dig;
-    g.torso.toWorld(this.neck.position.set(0, 0, 11 * extent), this.neck.position);
-    g.head.toWorld(reach.set(0, 0, -13 * extent), reach).sub(this.neck.position);
-    this.neck.visible = extent > 0.01;
-    this.neck.scale.set(extent, extent, reach.length());
-    this.neck.quaternion.setFromUnitVectors(forward, reach.normalize());
-    for (const [p, piece] of this.plates) {
+    const impact = g.mood === "eat" ? 2 : 1.6;
+    const span = (a: number, b: number, c: number) =>
+      smooth((t - a) / b) * (1 - smooth((t - c) / 0.5));
+    let open = 0;
+    if (g.mood === "bite" || g.mood === "eat")
+      open = smooth(t / 0.9) * (1 - smooth((t - impact + 0.28) / 0.28));
+    else if (g.mood === "brace") {
+      // It roars as it digs in, and snarls through both heaves.
+      const pull = (n: number) =>
+        Math.sin(
+          Math.PI * Math.min(1, Math.max(0, (t - k.warn - n * (k.pull + k.breath)) / k.pull)),
+        );
+      const heave = Math.max(pull(0), pull(1));
+      open = Math.max(
+        span(0, 0.6, k.warn - 0.2),
+        span(0, 0.6, release - 0.6) * (0.45 + 0.45 * heave),
+      );
+    } else if (g.mood === "shake") open = span(0, 0.6, T.giant.shakeWarn + T.giant.shake - 0.6);
+    else if (g.mood === "roll") open = span(0, 0.25, 0.4);
+    else if (g.mood === "kneel" || g.mood === "rest") open = 0.8 * span(0, 0.3, 1.2);
+    const shake = open * 0.03 * Math.sin(time * 31);
+    const gape = g.lying ? 0.06 : 0.07 + 0.02 * Math.sin(time * 1.9) + open * 0.56 + shake;
+    this.skin.mood.z = g.lying ? 0 : 1;
+    pose(this.body.now, g, gape, 0.3 * dig);
+
+    for (const [p, { piece, mood }] of this.plates) {
       const tear = Math.min(1, p.tear / p.toughness);
       piece.position.copy(p.box.pos);
       piece.quaternion.copy(p.box.quat);
       piece.visible = !p.broken;
       const lift = tear * tear * (1 + 0.11 * Math.sin(time * 13));
-      piece.scale.x = 1 + 0.034 * lift;
-      piece.rotateZ(0.037 * lift);
-      piece.material.emissive.setRGB(0.076 * tear, 0.014 * tear, 0.003 * tear);
+      piece.scale.x = 1 + 0.04 * lift;
+      piece.rotateZ(0.04 * lift);
+      mood.y = tear < 0.08 ? 0 : tear;
+      mood.x = dead ? 0 : p === g.chest ? 1 + 0.12 * Math.sin(time * 2.7) : 1;
+      mood.w = dead ? 0.2 : 1;
     }
     for (let i = this.fallen.length - 1; i >= 0; i--) {
       const scrap = this.fallen[i],
-        { piece, vel } = scrap;
+        { cover, vel } = scrap,
+        piece = cover.piece;
       scrap.life -= dt;
       vel.y -= 26 * dt;
       piece.position.addScaledVector(vel, dt);
@@ -173,7 +161,7 @@ export class KeelpickerLook {
       if (scrap.life < 2) piece.position.y -= 12 * (2 - scrap.life);
       if (scrap.life <= 0) {
         this.scene.remove(piece);
-        piece.material.dispose();
+        cover.material.dispose();
         this.fallen.splice(i, 1);
       }
     }

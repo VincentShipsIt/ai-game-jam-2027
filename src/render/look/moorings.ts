@@ -1,178 +1,660 @@
-import { DoubleSide, Group, MeshBasicMaterial } from "three";
+import { type Color, Vector3 } from "three";
 import { random } from "../../sim/boxes";
-import { type Point, paint, Sculpt, tau } from "./sculpt";
+import {
+  clamp,
+  type Dot,
+  ease,
+  GLOW,
+  HIDE,
+  Hide,
+  HORN,
+  mix,
+  noise,
+  rgb,
+  SHELL,
+  tau,
+} from "./keelpicker-mesh";
+import { tones } from "./keelpicker-scute";
+import { timber, woods } from "./keelpicker-timber";
 
-const patina = "#66bba3",
-  bronze = "#d59b5f",
-  bone = "#ffe7bd",
-  root = "#3b3637";
+const bronze = rgb("#474a3a"),
+  deep = rgb("#2c2e25"),
+  young = rgb("#6a6650");
 
-// The edges are squarer than the centre. This lets a single shell wrap
-// the tread while the inner lip grows around the opening in the hub.
-function outline(n: number) {
-  return Math.sign(n) * Math.abs(n) ** 0.55;
+type Bend = (z: number) => number;
+
+interface Lobe {
+  /** Where growth began and the way it spread, in (z, y). */
+  z: number;
+  y: number;
+  dir: number;
+  len: number;
+  /** Half the angle of the fan. */
+  fan: number;
+  base: number;
+  dome: number;
+  lip: number;
+  seed: number;
+  color: Color;
+  wear?: number;
+  ribs?: number;
+  cols?: number;
+  /** Squashes the fan across its direction. */
+  wide?: number;
 }
 
-export function shield(wood: boolean, hub = false) {
-  const s = new Sculpt(),
-    w = hub ? 13.2 : 14.4,
-    d = hub ? 12.5 : 11;
-  const rand = random(122);
-  const field = wood ? "#c68748" : patina;
-  const edge = wood ? "#ffdb98" : bone;
-  function at(x: number, a: number, r: number): Point {
-    const c = outline(Math.cos(a)),
-      b = outline(Math.sin(a));
-    const z = d * r * b;
-    const y = 8.74 * r * c - (hub ? 0 : 1.26 * r * b * b);
-    return [x, y, z];
-  }
-  function rim(a: number, x: number) {
-    const flute = Math.sin(6 * a + 2 * x * x);
-    return 1.01 + 0.022 * flute + 0.034 * Math.cos(x * 13 + 2 * flute) - 0.035 * x * x;
-  }
-  // Cross the running surface and return under it, including the underside
-  // exposed as a torn plate falls away.
-  s.grid(48, 18, (u, v, _i, j) => {
-    const a = tau * u,
-      x = 2 * v - 1;
-    const r = rim(a, x);
-    return [
-      at(x * (w - 0.92), a, r),
-      j === 1 || j === 17 ? edge : j % 5 === 0 ? bronze : field,
-      0.79 + rand() * 0.31,
-    ];
+/** One fan of shell, grown outward from its hinge like an oyster. */
+function lobe(h: Hide, side: number, o: Lobe, bend: Bend) {
+  const cols = o.cols ?? 18,
+    rows = 5,
+    ribs = o.ribs ?? 7,
+    wear = o.wear ?? 1;
+  const cd = Math.cos(o.dir),
+    sd = Math.sin(o.dir),
+    wide = o.wide ?? 1;
+  const spot = (u: number, r: number, lift: number, out: Vector3) => {
+    const c = u * 2 - 1;
+    const b = c * o.fan;
+    const k =
+      (1 - 0.3 * c * c) *
+      (1 +
+        0.14 * noise(c * 1.6 + o.seed, o.seed * 1.3) +
+        0.06 * (Math.abs(Math.cos(c * ribs * 1.5708)) - 0.6) +
+        0.03 * noise(c * 8, o.seed));
+    const al = Math.cos(b) * o.len * k * r,
+      ac = Math.sin(b) * o.len * k * r * wide;
+    const z = o.z + al * cd - ac * sd,
+      y = o.y + al * sd + ac * cd;
+    return out.set(side * (o.base + lift), y + bend(z), z);
+  };
+  const height = (u: number, r: number) => {
+    const c = u * 2 - 1;
+    const rib = (Math.abs(Math.cos(c * ribs * 1.5708)) - 0.6) * 0.9 * ease(0.2, 1, r);
+    const across = Math.sqrt(Math.max(0, 1 - c * c * 0.85));
+    return (
+      o.lip * (0.5 + 0.5 * across) * (0.6 + 0.4 * r) +
+      o.dome * Math.sin(Math.PI * Math.min(1, r * 0.8 + 0.1)) * across +
+      rib
+    );
+  };
+  const paint = (d: Dot, u: number, r: number, w: number, open: number) => {
+    d.kind = SHELL;
+    d.c.copy(o.color).lerp(deep, clamp(0.7 * (1 - r) + 0.3 * noise(u * 3, r * 2, o.seed)));
+    d.wear = w;
+    d.open = open;
+    d.uv(u * o.len * o.fan * 1.6 + o.seed * 7, r * o.len);
+  };
+  h.sheet(
+    cols,
+    rows,
+    (u, v, d) => {
+      const r = v < 1 ? mix(0.04, 0.95, v / 0.8) : 1;
+      spot(u, r, height(u, r) - (1 - ease(0, 0.25, r)) * 0.8, d.p);
+      const side2 = Math.abs(u * 2 - 1);
+      paint(
+        d,
+        u,
+        r,
+        wear * Math.max(ease(0.95, 1, r), 0.5 * ease(0.92, 1, side2) * ease(0.4, 0.8, r)),
+        mix(0.5, 1, ease(0, 0.5, r)),
+      );
+    },
+    (_p, out) => out.set(side, 0, 0),
+  );
+  // The lip runs around the whole free edge.
+  const rim: [number, number][] = [];
+  for (let j = 2; j < rows; j++) rim.push([0, j / rows]);
+  for (let i = 0; i <= cols; i++) rim.push([i / cols, 1]);
+  for (let j = rows - 1; j >= 2; j--) rim.push([1, j / rows]);
+  const mid = spot(0.5, 0.5, 0, new Vector3());
+  h.sheet(
+    rim.length - 1,
+    2,
+    (_u, v, d, i, j) => {
+      const [u, r] = rim[i];
+      const top = height(u, r);
+      spot(u, r, [top, top - 0.45, -1][j], d.p);
+      if (j === 1) {
+        d.p.y += (d.p.y - mid.y) * 0.025;
+        d.p.z += (d.p.z - mid.z) * 0.025;
+      }
+      paint(
+        d,
+        u + r,
+        r + v * 0.08,
+        j === 2 ? wear * 0.2 : wear * (r === 1 ? 1 : 0.6),
+        j === 2 ? 0.35 : 1,
+      );
+    },
+    (p, out) => out.set(side * 3, p.y - mid.y, p.z - mid.z),
+  );
+}
+
+/** The hold for a cable: a thick ridge that swells out of the plate and curls over into a hook. */
+function hold(
+  h: Hide,
+  side: number,
+  x: number,
+  scale: number,
+  color: Color,
+  turn: number,
+  flip = 1,
+) {
+  // z, y, lift, girth. It runs up the plate as a ridge, arches out and hooks back.
+  const line = [
+    [-10, -5.5, -2.4, 3.4],
+    [-7.5, -3.6, -1.2, 3.6],
+    [-4.5, -1.2, -0.3, 3.3],
+    [-1.5, 1.4, 0.5, 3],
+    [1.8, 3.4, 1.1, 2.7],
+    [4.8, 3.6, 1.4, 2.3],
+    [6.6, 2, 1.4, 1.9],
+    [6.6, -0.4, 1.2, 1.4],
+    [5.2, -2, 0.9, 0.8],
+    [3.6, -2.4, 0.6, 0.12],
+  ];
+  const cs = Math.cos(turn),
+    sn = Math.sin(turn);
+  const pts = line.map(([z, y, l, g]) => {
+    const zz = z * flip * scale,
+      yy = y * scale;
+    return [side * (x + l), zz * sn + yy * cs, zz * cs - yy * sn, g * scale];
   });
+  h.tube(
+    pts,
+    12,
+    30,
+    (d, t, a) => {
+      d.kind = SHELL;
+      const crest = Math.cos(a);
+      d.c
+        .copy(color)
+        .multiplyScalar(1.2)
+        .lerp(deep, 0.7 * clamp(0.5 - crest));
+      d.wear = clamp(ease(0.85, 1, crest) * ease(0.2, 0.45, t) + ease(0.88, 1, t) * 0.7);
+      d.open = mix(0.3, 1, ease(-0.6, 0.5, crest));
+      d.v *= 1.5;
+    },
+    (t, a) => {
+      const c = Math.cos(a);
+      // Pressed to the plate, keeled on top and ringed like horn.
+      const body = c > 0 ? 0.6 + 0.3 * c ** 8 : 1.1;
+      const flare = 1 + (0.05 + 0.8 * (1 - ease(0, 0.55, t))) * Math.abs(Math.sin(a));
+      const ring = (t * 11) % 1;
+      return body * flare * (0.94 + 0.1 * ring);
+    },
+    new Vector3(side, 0, 0),
+  );
+}
+
+/** Overlapping scales across the tread, joining the two faces. */
+function saddle(
+  h: Hide,
+  w: number,
+  top: number,
+  half: number,
+  color: Color,
+  bend: (z: number) => number,
+  seed: number,
+  under = false,
+) {
+  const n = under ? 2 : 3;
+  const sg = under ? -1 : 1;
+  const rand = random(seed * 17 + 5);
+  for (let i = 0; i < n; i++) {
+    const z0 = mix(-half, half, i / n) - 2,
+      z1 = mix(-half, half, (i + 1) / n) + 1.5;
+    const skew = (rand() - 0.5) * 5,
+      off = (rand() - 0.5) * 0.6,
+      ph = rand() * 20;
+    const prof = (u: number, v: number, extra: number, out: Vector3) => {
+      // Across: up one flank, over the top, down the other.
+      const c = u * 2 - 1;
+      const ac = Math.abs(c);
+      const over = clamp((ac - 0.72) / 0.28);
+      const x =
+        Math.sign(c) *
+        (ac < 0.72
+          ? (ac / 0.72) * (w - 1.5)
+          : w - 1.5 + 1.5 * Math.sin(over * 1.57) + extra * over);
+      const point =
+        3 * Math.max(0, 1 - Math.abs(c - off) * 1.3) + 1.2 * noise(c * 3, ph) + skew * c * 0.5;
+      const z = mix(z0, z1 + point, v);
+      const keel = 0.7 * Math.exp(-(((c - off) * 5) ** 2)) * v;
+      const lift = mix(-0.7, 0.6, ease(0, 0.8, v)) + keel + extra * (1 - over);
+      const y = top + lift - over * over * (4 + 2 * noise(i, ph)) - 0.8 * ac * ac;
+      return out.set(x, sg * y + bend(z), z);
+    };
+    h.sheet(
+      18,
+      6,
+      (u, v, d) => {
+        prof(u, v < 1 ? v * 0.96 : 1, 0, d.p);
+        d.kind = SHELL;
+        d.c.copy(color).lerp(deep, 0.6 * (1 - v));
+        d.wear = v === 1 ? 0.9 : 0;
+        d.open = mix(0.45, 1, ease(0, 0.5, v));
+        d.uv(u * 30 + i * 5, v * 8 - Math.abs(u - 0.5) * 6);
+      },
+      (p, out) => out.set(p.x, p.y * 2, 0),
+    );
+    h.sheet(
+      18,
+      1,
+      (u, v, d) => {
+        prof(u, 1 - v * 0.08, -v * 1.6, d.p);
+        d.kind = SHELL;
+        d.c.copy(color);
+        d.wear = 1 - v * 0.5;
+        d.open = 1 - v * 0.5;
+        d.uv(u * 30, 6 + v);
+      },
+      (_p, out) => out.set(0, 0, 1),
+    );
+  }
+}
+
+/** Roots of shell that creep out over the timber. */
+function roots(
+  h: Hide,
+  side: number,
+  x: number,
+  rz: number,
+  ry: number,
+  color: Color,
+  rand: () => number,
+  bend: (z: number) => number,
+) {
+  for (let i = 0; i < 6; i++) {
+    const dir = i % 2 ? 1 : -1;
+    const y = mix(-ry * 0.8, ry * 0.7, (i + rand()) / 6);
+    const z0 = dir * rz * 0.7,
+      z1 = dir * (rz + 2 + rand() * 2);
+    const dy = (rand() - 0.5) * 4;
+    const g = 1 + rand() * 0.8;
+    h.tube(
+      [
+        [side * (x + 0.6), y + bend(z0), z0, g * 1.3],
+        [side * (x + 0.5), y + dy * 0.4 + bend(dir * rz), dir * rz, g],
+        [side * (x - 0.2), y + dy + bend(z1), z1, 0.1],
+      ],
+      5,
+      4,
+      (d, t) => {
+        d.kind = SHELL;
+        d.c.copy(color).lerp(deep, 0.4);
+        d.wear = 0.25 * t;
+        d.open = 0.8;
+      },
+      (_t, a) => 0.6 + 0.6 * Math.abs(Math.sin(a)),
+      new Vector3(side, 0, 0),
+    );
+  }
+}
+
+/** A bed of overlapping fans that fills one face. */
+function fans(
+  h: Hide,
+  side: number,
+  w: number,
+  half: Vector3,
+  color: Color,
+  bend: Bend,
+  seed: number,
+  f: number,
+  count = 4,
+) {
+  const kz = half.z / 11,
+    ky = half.y / 8.8;
+  // z, y, direction, length, fan, width, rise, dome, lip, wear
+  const spec = [
+    [-9.5, -3, 0.25, 21, 1.25, 0.62, -0.6, 1.0, 1.1, 1],
+    [6, -7.5, 2.1, 17, 1.2, 0.95, -0.9, 0.8, 1.0, 0.9],
+    [-9, -4.5, 0.5, 16.5, 1.2, 0.68, 0.2, 0.9, 1.0, 0.9],
+    [-9, -5, 0.3, 11.5, 1.25, 0.72, 0.9, 0.7, 0.9, 0.8],
+  ];
+  for (let i = 0; i < count; i++) {
+    const [z, y, dir, len, fan, wide, up, dome, lip, wear] = spec[i];
+    lobe(
+      h,
+      side,
+      {
+        z: z * f * kz,
+        y: y * ky,
+        dir: f > 0 ? dir : Math.PI - dir,
+        len: len * kz,
+        fan,
+        wide,
+        base: w + up,
+        dome,
+        lip,
+        seed: seed + i * 1.7,
+        color: i === 1 ? deep : color,
+        wear,
+        ribs: 7 - (i >> 1),
+      },
+      bend,
+    );
+  }
+}
+
+/** A plate of grown shell around the rim. `half` is the half size of its box. */
+export function shield(half: Vector3, variant = 0) {
+  const h = new Hide();
+  const rand = random(122 + variant * 31);
+  const bend = (z: number) => -(z * z) / 74;
+  const w = half.x - 2;
+  const f = variant % 2 ? -1 : 1;
+  saddle(h, w + 1.2, half.y - 0.9, half.z - 1, bronze, bend, variant);
+  saddle(h, w + 1, half.y - 1.2, half.z - 2, deep, bend, variant + 3, true);
   for (const side of [-1, 1]) {
-    // Each flange grows from the timber in concentric, chipped layers.
-    // Leave the very centre of the hub open to the light underneath.
-    const rings = [
-      [1, w - 0.92, root],
-      [1.02, w - 0.32, bronze],
-      [0.98, w + 0.15, edge],
-      [0.92, w + 0.28, field],
-      [0.78, w, field],
-      [0.74, w + 0.32, edge],
-      [0.69, w + 0.32, field],
-      [0.57, w, field],
-      [0.5, w - 0.17, root],
-      [0.36, w - 0.31, root],
-      [hub ? 0.31 : 0, w - 0.42, root],
-    ] as const;
-    function layer(a: number, j: number): Point {
-      const [r, x] = rings[j];
-      if (j === 0) return at(side * x, a, rim(a, side));
-      const groove = 0.034 * Math.sin(5 * a) + 0.027 * Math.cos(9 * a) + 0.021 * Math.sin(a * 17);
-      return at(side * (x + r * 0.21 * Math.sin(a * 5 + j * 0.29)), a, r * (1 + groove));
-    }
-    s.grid(48, rings.length - 1, (u, _v, i, j) => [
-      layer(u * tau, j),
-      rings[j][2],
-      0.84 + 0.34 * rand() + (i % 4 === 0 ? 0.12 : 0),
-    ]);
-    // The open centre needs a return, visible inside the tumbling shell.
-    if (hub) {
-      s.grid(48, 1, (u, v) => {
-        const [x, y, z] = layer(u * tau, rings.length - 1);
-        return [[x * v, y, z], root];
+    roots(h, side, w, half.z - 1.5, half.y, bronze, rand, bend);
+    fans(h, side, w, half, bronze, bend, variant * 5 + side * 1.3, f);
+    hold(h, side, w + 1.1, 1.05, bronze, variant ? -0.2 : 0.12, f);
+  }
+  return h.geometry();
+}
+
+/** A plate made again from freshly eaten pier: pale split timber in young shell. */
+export function patch(half: Vector3) {
+  const h = new Hide();
+  const rand = random(907);
+  const rr = (a: number, b: number) => a + (b - a) * rand();
+  const bend = (z: number) => -(z * z) / 74;
+  const w = half.x - 2.6;
+  const pick = () => woods.fresh[Math.floor(rand() * 4)];
+  for (let i = 0; i < 11; i++) {
+    const z = mix(-half.z + 2, half.z - 2, (i * 0.618) % 1);
+    const y = half.y - 2 + bend(z) + rr(-0.2, 0.6);
+    const sk = rr(-6, 6),
+      x0 = -w + rr(-0.5, 8),
+      x1 = w - rr(-0.5, 8);
+    const z0 = clamp(z - sk, -half.z, half.z),
+      z1 = clamp(z + sk, -half.z, half.z);
+    timber(h, {
+      pts: [
+        [x0, y + bend(z0) - bend(z), z0],
+        [x1, y + bend(z1) - bend(z) + rr(-0.3, 0.3), z1],
+      ],
+      w: rr(1.4, 2.2),
+      t: rr(0.7, 1.1),
+      up: new Vector3(0, 1, 0),
+      color: pick(),
+      rand,
+      tar: 0,
+      round: i % 4 === 0,
+      steps: 1,
+      ends: [1, 1],
+    });
+  }
+  for (const side of [-1, 1]) {
+    const out = new Vector3(side, 0, 0);
+    fans(h, side, w - 0.4, half, young, bend, 40 + side, 1, 2);
+    // Split planks and posts jammed in every which way.
+    for (let i = 0; i < 14; i++) {
+      const ang = rr(-1.4, 1.4);
+      const cz = rr(-5, 5),
+        cy = rr(-3.5, 3.5);
+      const L = rr(5, 9);
+      const ca = Math.cos(ang),
+        sa = Math.sin(ang);
+      const x = side * (w + 1.2 + (i / 14) * 1.1);
+      const tilt = rr(-0.5, 0.5);
+      const pt = (s: number) => {
+        const z = clamp(cz + ca * s, -half.z - 0.5, half.z + 0.5),
+          y = clamp(cy + sa * s, -half.y + 0.5, half.y - 0.5);
+        return [x + side * tilt * (s / L), y + bend(z), z];
+      };
+      const round = i % 4 === 1;
+      const g = rr(1.1, 1.5);
+      timber(h, {
+        pts: [pt(-L), pt(0), pt(L)],
+        w: round ? g : rr(1.1, 2),
+        t: round ? g * 0.8 : rr(0.4, 0.7),
+        up: out,
+        color: pick(),
+        rand,
+        tar: rand() < 0.2 ? 0.4 : 0,
+        round,
+        steps: 2,
+        ends: [rr(1, 2.5), rr(1, 2.5)],
       });
     }
-    if (wood) {
-      // Fresh pale fibres from the last pier run straight across the
-      // growth lines of the replacement, under the returning hook.
-      for (let j = -3; j <= 3; j++) {
-        const z = j * 2.35,
-          len = 8.12 - 0.32 * Math.abs(j);
-        s.grid(6, 5, (u, v, i, k) => {
-          const height = k === 0 || k === 5 ? -0.73 : i === 0 || i === 6 ? -0.24 : 0.43;
-          return [
-            [
-              side * (w + height),
-              len * (2 * v - 1) + 0.39 * rand(),
-              z + (u - 0.5) * 2.46 + 0.76 * v,
-            ],
-            k === 5 ? edge : j % 2 ? "#dc984e" : "#a76438",
-            0.64 + rand() * 0.63,
-          ];
-        });
-      }
+    // Young shell creeps in from the rim and binds the wood.
+    for (let i = 0; i < 6; i++) {
+      const b = (i / 6) * tau + rr(0, 0.7);
+      const tw = rr(-0.5, 0.5),
+        reachK = rr(0.45, 0.7);
+      const at = (k: number, lift: number, g: number, q = 0) => {
+        const z = Math.cos(b + tw * q) * half.z * k;
+        return [side * (w + lift), Math.sin(b + tw * q) * half.y * k + bend(z), z, g];
+      };
+      h.tube(
+        [
+          at(1.05, -0.6, 2.2),
+          at(0.92, 2.4, 1.8, 0.3),
+          at(mix(0.92, reachK, 0.5), 3.1, 1.2, 0.7),
+          at(reachK, 3, 0.1, 1),
+        ],
+        7,
+        8,
+        (d, t, a) => {
+          d.kind = SHELL;
+          d.c.copy(young);
+          d.wear = ease(0.75, 1, Math.cos(a)) * 0.8 * ease(0.2, 0.6, t);
+        },
+        (_t, a) => 0.4 + 1.1 * Math.abs(Math.sin(a)) ** 1.5,
+        out,
+      );
     }
-    // A recurved spur grows from the lower rear corner. Its free end
-    // leaves room to catch a cable just above the darker hollow.
-    const spur = [
-      [w - 1.6, -4.6, -6.4, 2.7],
-      [w - 0.45, -2, -5.7, 2.05],
-      [w, 2.2, -4.1, 1.71],
-      [w + 0.57, 4.2, -0.84, 1.52],
-      [w + 0.75, 3.8, 2.57, 1.12],
-      [w + 1.1, 1.4, 4.08, 0.82],
-      [w + 1.37, -1.23, 3.4, 0.51],
-      [w + 1.45, -2.3, 1.89, 0],
-    ];
-    s.grid(12, spur.length - 1, (u, _v, _i, j) => {
-      const [x, y, z, r] = spur[j],
-        a = tau * u;
-      const front = spur[Math.min(j + 1, spur.length - 1)],
-        back = spur[Math.max(0, j - 1)];
-      const angle = Math.atan2(front[2] - back[2], front[1] - back[1]);
-      const b = r * Math.sin(a);
-      return [
-        [side * (x + r * 0.75 * Math.cos(a)), y - b * Math.sin(angle), z + b * Math.cos(angle)],
-        j < 2 ? field : j < 4 ? bronze : edge,
-        1 + 0.32 * Math.cos(a),
-      ];
-    });
+    hold(h, side, w + 2.3, 0.85, young, 0.1);
   }
-  const metal = paint().clone();
-  metal.color.setScalar(2.7);
-  metal.roughness = wood ? 0.74 : 0.39;
-  metal.metalness = wood ? 0 : 0.18;
-  metal.bumpMap = metal.map;
-  metal.bumpScale = 0.19;
-  const mesh = s.mesh(metal);
-  mesh.castShadow = false;
-  return mesh;
+  return h.geometry();
 }
 
-/** The wound stays on the animal's axis as the wreckage turns past it. */
-export function wound() {
-  const group = new Group(),
-    s = new Sculpt(),
-    fire = new Sculpt();
-  s.loft(
-    "#86695d",
-    [
-      [-11, 0, 0],
-      [-8.8, 10, 9],
-      [-6, 11.8, 11],
-      [1, 11.6, 10.7],
-      [5, 11, 10],
-      [7.7, 8, 7],
-      [8, 0, 0],
-    ],
-    20,
+/** The plate over the hub. Gold shows through the cleft between its two lids. */
+export function seal(half: Vector3) {
+  const h = new Hide();
+  const flat = () => 0;
+  const w = half.x - 1.6;
+  saddle(h, w + 0.8, half.y - 1, half.z - 2, bronze, flat, 7);
+  saddle(h, w + 0.8, half.y - 1, half.z - 2, bronze, flat, 8, true);
+  const tilt = 0.45,
+    ct = Math.cos(tilt),
+    st = Math.sin(tilt);
+  for (const side of [-1, 1]) {
+    // Cleft space: `a` along the cleft, `b` across it, both about -1..1.
+    const put = (a: number, b: number, lift: number, out: Vector3) => {
+      const z = a * ct - b * st,
+        y = a * st + b * ct;
+      return out.set(side * (w + lift), y * half.y, z * half.z);
+    };
+    const seam = (a: number) => 0.07 * noise(a * 4 + side, 3.3) + 0.05 * Math.sin(a * 3);
+    const gap = (a: number) => 0.24 * Math.max(0, 1 - (a / 0.72) ** 2) ** 0.8;
+    // The light behind the cleft.
+    h.sheet(
+      24,
+      4,
+      (u, v, d) => {
+        const a = mix(-0.85, 0.85, u),
+          c = v * 2 - 1;
+        put(a, seam(a) + c * (gap(a) + 0.12), -0.4, d.p);
+        d.kind = GLOW;
+        const core = (1 - Math.abs(c)) * (1 - ease(0.3, 0.8, Math.abs(a)));
+        d.c.set("#ff8a1e").lerp(rgb("#fff0c0"), ease(0.3, 1, core));
+        d.glow = mix(0.8, 2.4, core);
+      },
+      (_p, o) => o.set(side, 0, 0),
+    );
+    for (const lid of [-1, 1]) {
+      // Layers of each lid, the innermost on top.
+      for (let l = 2; l >= 0; l--) {
+        const ph = l * 3.1 + lid + side * 5;
+        const inner = [0, 0.3, 0.58][l],
+          span = [1.0, 1.03, 1.05][l];
+        const at = (u: number, v: number, extra: number, out: Vector3) => {
+          const c = u * 2 - 1;
+          // Outer boundary on the ellipse.
+          const ang = Math.PI * (0.5 - c * 0.5);
+          const oa = Math.cos(ang) * span,
+            ob = Math.sin(ang) * span * (1 + 0.06 * noise(c * 3, ph));
+          const ia = c * mix(1, 0.85, l / 2);
+          const rag = l ? 0.08 * noise(c * 3.5, ph) + 0.1 * c * c : 0;
+          const ib = seam(ia) * lid + gap(ia) + inner + rag;
+          const a = mix(ia, oa, v),
+            b = mix(
+              Math.min(ib, Math.max(0, ob) * 0.9 + (l ? 0 : 1)),
+              Math.max(ob, l ? 0 : ib + 0.02),
+              v,
+            );
+          const dome = 1.6 * Math.sin(Math.PI * clamp(v * 0.8 + 0.2)) * (1 - 0.6 * c * c);
+          const rib = 0.35 * Math.sin(c * 14 + ph) * v;
+          return put(a, b * lid, (2 - l) * 0.7 + dome + rib + extra - 1.2 * ease(0.7, 1, v), out);
+        };
+        const paint = (d: Dot, u: number, v: number) => {
+          d.kind = SHELL;
+          d.c.copy(bronze).lerp(deep, clamp(0.6 * v + 0.2 * noise(u * 4, v * 2, ph)));
+          d.uv(u * 26 + ph * 3, v * 9);
+          d.open = mix(1, 0.5, ease(0.3, 1, v));
+        };
+        h.sheet(
+          24,
+          6,
+          (u, v, d) => {
+            const q = v === 0 ? 0 : mix(0.07, 1, (v - 1 / 6) / (5 / 6));
+            at(u, q, 0, d.p);
+            paint(d, u, q);
+            d.wear = v === 0 ? 1 : 0;
+            if (!l) d.glow = 0.35 * (1 - ease(0, 0.25, q)) * gap(u * 2 - 1) * 5;
+          },
+          (_p, o) => o.set(side, 0, 0),
+        );
+        h.sheet(
+          24,
+          1,
+          (u, v, d) => {
+            at(u, 0, -v * 2.2, d.p);
+            paint(d, u, 0);
+            d.wear = 0.8 - v * 0.4;
+            if (!l) d.glow = 0.9 * gap(u * 2 - 1) * 5;
+          },
+          (_p, o) => o.set(side, -ct * lid, st * lid),
+        );
+      }
+      // A thick curled lip along the upper lid is the hold.
+      if (lid > 0) {
+        const pts: number[][] = [];
+        const q = new Vector3();
+        for (let i = 0; i <= 8; i++) {
+          const t = i / 8;
+          const a = mix(-0.85, 0.55, t);
+          const curl = ease(0.7, 1, t);
+          put(
+            a + 0.08 * Math.sin(curl * 3),
+            seam(a) + gap(a) + 0.16 + 0.25 * curl * curl,
+            mix(0.6, 2.6, ease(0, 0.35, t)),
+            q,
+          );
+          pts.push([q.x, q.y, q.z, mix(2.3, 0.3, t ** 1.5)]);
+        }
+        h.tube(
+          pts,
+          10,
+          24,
+          (d, t, a) => {
+            d.kind = SHELL;
+            d.c.copy(bronze).multiplyScalar(1.2);
+            d.wear = clamp(ease(0.85, 1, Math.cos(a)) + ease(0.85, 1, t) * 0.5);
+            d.open = mix(0.4, 1, 0.5 + 0.5 * Math.cos(a));
+          },
+          (t, a) => (Math.cos(a) > 0 ? 0.7 : 1) * (0.95 + 0.1 * ((t * 10) % 1)),
+          new Vector3(side, 0, 0),
+        );
+      }
+    }
+  }
+  return h.geometry();
+}
+
+/** The wound stays still in the eye of the wheel while the wreckage turns past it. */
+export function wound(half: Vector3) {
+  const h = new Hide();
+  // A knot of flesh and horn, rooted in the rim below.
+  h.sheet(
+    32,
+    16,
+    (u, v, d) => {
+      const b = u * tau;
+      const c = v * 2 - 1;
+      const k = Math.sqrt(Math.max(0, 1 - Math.abs(c) ** 4 * 0.75));
+      const fold =
+        1 + 0.06 * Math.sin(b * 9 + c * 3) + 0.05 * noise(c * 3, Math.cos(b) * 2, Math.sin(b) * 2);
+      const y = Math.sin(b) * half.y * 1.05 * k * fold,
+        z = Math.cos(b) * half.z * 1.02 * k * fold;
+      d.set(c * (half.x - 0.5), y - (y < 0 ? 3 * (1 - Math.abs(c)) * -Math.sin(b) : 0), z);
+      d.kind = mix(HIDE, HORN, 0.6 + 0.4 * Math.sin(b * 9));
+      d.c.copy(tones.shell).lerp(tones.hide, 0.5);
+      d.wear = 0.2;
+      d.open = 0.8;
+      d.uv(u * 50, v * 24);
+    },
+    new Vector3(),
+    true,
   );
   for (const side of [-1, 1]) {
-    s.grid(36, 5, (u, _v, _i, j) => {
-      const a = tau * u,
-        r = [1.6, 1.3, 1.13, 1.04, 0.97, 0.89][j] * (1 + 0.055 * Math.cos(7 * a));
-      return [
-        [side * [8, 11.5, 12, 12.6, 12.5, 11.6][j], 5.14 * r * Math.cos(a), 7.37 * r * Math.sin(a)],
-        [root, "#79594c", bronze, bone, "#be5932", root][j],
-      ];
-    });
-    fire.grid(42, 8, (u, v) => {
-      const a = tau * u,
-        r = v * (1 + 0.05 * Math.sin(7 * a));
-      return [
-        [side * (12.1 - 0.22 * v), r * 5.31 * Math.cos(a), r * 7.42 * Math.sin(a)],
-        v < 0.35 ? "#fff1c4" : v < 0.68 ? "#ffb634" : "#e35419",
-        0.97 + 0.19 * Math.cos(a * 13),
-      ];
-    });
+    const x = half.x - 0.5;
+    // Torn lips of flesh around the opening.
+    h.sheet(
+      40,
+      5,
+      (u, v, d, _i, j) => {
+        const b = u * tau;
+        const rag =
+          (1 +
+            0.2 * noise(Math.cos(b) * 1.6 + 4, Math.sin(b) * 1.6, side + 2) +
+            0.1 * noise(Math.cos(b) * 5, Math.sin(b) * 5, side)) *
+          (1 - 0.18 * Math.abs(Math.sin(b - 0.45)));
+        const r = j ? [0, 0.98, 0.88, 0.78, 0.72, 0.7][j] * rag : 0.6;
+        d.set(
+          side * (x + [-1, 0.4, 1.5, 1.5, 0.8, -1][j]),
+          Math.sin(b) * r * half.y * 1.2,
+          Math.cos(b) * r * half.z * 1.12,
+        );
+        d.kind = HIDE;
+        d.c.copy(tones.hide).lerp(rgb("#6a2c22"), ease(0.3, 0.9, v));
+        d.glow = ease(0.6, 1, v) * 0.5;
+        d.open = 0.9;
+      },
+      (_p, o) => o.set(side, 0, 0),
+      true,
+    );
+    h.sheet(
+      40,
+      6,
+      (u, v, d) => {
+        const b = u * tau;
+        const rag =
+          (1 +
+            0.2 * noise(Math.cos(b) * 1.6 + 4, Math.sin(b) * 1.6, side + 2) +
+            0.1 * noise(Math.cos(b) * 5, Math.sin(b) * 5, side)) *
+          (1 - 0.18 * Math.abs(Math.sin(b - 0.45)));
+        const r = v * 0.72 * rag;
+        d.set(
+          side * (x - 0.6 - 1.5 * (1 - v * v) + 1.2),
+          Math.sin(b) * r * half.y * 1.2,
+          Math.cos(b) * r * half.z * 1.12,
+        );
+        d.kind = GLOW;
+        d.c
+          .set("#fff1c4")
+          .lerp(rgb("#ffae2e"), ease(0.2, 0.6, v))
+          .lerp(rgb("#e3541a"), ease(0.65, 1, v));
+        d.glow =
+          mix(1.5, 0.6, v) * (0.85 + 0.35 * noise(Math.cos(b) * 6, Math.sin(b) * 6, v * 1.5));
+      },
+      (_p, o) => o.set(side, 0, 0),
+      true,
+    );
   }
-  const light = fire.mesh(new MeshBasicMaterial({ side: DoubleSide, vertexColors: true }));
-  light.castShadow = false;
-  group.add(s.mesh(paint()), light);
-  return { group, light };
+  return h.geometry();
 }

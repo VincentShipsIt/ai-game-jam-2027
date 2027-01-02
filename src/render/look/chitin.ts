@@ -1,704 +1,826 @@
-import {
-  CanvasTexture,
-  DoubleSide,
-  Group,
-  type Material,
-  MeshBasicMaterial,
-  RepeatWrapping,
-} from "three";
+import { Matrix4, Vector3 } from "three";
 import { random } from "../../sim/boxes";
-import { smooth } from "../../sim/giant";
-import type { Keelpicker } from "../../sim/keelpicker";
-import { T } from "../../sim/tuning";
-import { type Point, paint, Sculpt, tau } from "./sculpt";
+import { head, strand } from "./keelpicker-head";
+import {
+  bump,
+  clamp,
+  curve,
+  type Dot,
+  ease,
+  HIDE,
+  Hide,
+  HORN,
+  mix,
+  noise,
+  softly,
+  sq,
+  tau,
+  withShadow,
+} from "./keelpicker-mesh";
+import { B, rest } from "./keelpicker-rig";
+import { band, bedOn, type Coat, coat, type Slab, slab, tones } from "./keelpicker-scute";
 
-const hide = "#91a3a4",
-  black = "#17141a",
-  worn = "#ffe3b4",
-  plum = "#59656b";
-type Section = [z: number, width: number, height: number, y: number];
+const row = [0, 0, 0, 0, 0, 0];
+const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
-/** Fine, flaking scales under the much larger overlapping plates. Project in local
- * metres so the chips keep their size across the bill, its teeth and the knuckles. */
-export function chitin() {
-  const skin = paint().clone(),
-    rand = random(259);
-  const tile = document.createElement("canvas");
-  tile.width = tile.height = 512;
-  const c = tile.getContext("2d")!;
-  c.drawImage(skin.map!.image as HTMLCanvasElement, 0, 0);
-  for (let i = 0; i < 2200; i++) {
-    const x = rand() * 512,
-      y = rand() * 512,
-      r = 3 + rand() ** 3 * 25;
-    const shade = ["#6f596c", "#544158", "#faf4ff", "#ffcb92"][i % 4];
-    const edge = rand() > 0.88;
-    for (const dx of [0, x < 256 ? 512 : -512])
-      for (const dy of [0, y < 256 ? 512 : -512]) {
-        c.setTransform(r, 0.22 * r, -0.32 * r, r, x + dx, y + dy);
-        c.beginPath();
-        c.moveTo(-0.8, -0.81);
-        c.lineTo(0.11, -1);
-        c.lineTo(1, -0.38);
-        c.lineTo(0.78, 0.28);
-        c.lineTo(0.26, 0.64);
-        c.lineTo(0.14, 0.46);
-        c.lineTo(0.11, 0.78);
-        c.lineTo(-0.44, 1);
-        c.lineTo(-0.98, 0.27);
-        c.fillStyle = shade;
-        c.globalAlpha = 0.39;
-        c.fill();
-        if (edge) {
-          c.lineWidth = 0.14;
-          c.strokeStyle = "#ffe5c0";
-          c.globalAlpha = 0.89;
-          c.stroke();
-        }
-      }
-  }
-  // Salt pits have a polished lower lip. Run old fractures through several scales
-  // at once, with a second, paler edge where the shell has worn away.
-  c.setTransform(1, 0, 0, 1, 0, 0);
-  c.globalAlpha = 0.89;
-  for (let i = 0; i < 38; i++) {
-    const x = rand() * 512,
-      y = rand() * 512;
-    for (let k = 0; k < 12; k++) {
-      const tx = (x + rand() * 39) % 512,
-        ty = (y + rand() * 22) % 512,
-        r = rand() ** 3 * 5 + 0.7;
-      c.beginPath();
-      c.ellipse(tx, ty + r * 0.44, r * 1.25, r, 0.4, 0, tau);
-      c.fillStyle = "#f1c79a";
-      c.fill();
-      c.beginPath();
-      c.ellipse(tx, ty, r * 1.3, r, 0.4, 0, tau);
-      c.fillStyle = "#291c1f";
-      c.fill();
-    }
-  }
-  for (let i = 0; i < 11; i++) {
-    const x = 70 + rand() * 372,
-      y = 65 + rand() * 365;
-    c.beginPath();
-    c.moveTo(x, y);
-    let dx = 0,
-      dy = 0;
-    for (let k = 0; k < 13; k++) {
-      dx += rand() * 7 - 1;
-      dy += rand() * 9 - 2;
-      c.lineTo(x + dx, y + dy);
-      if (k === 6) {
-        c.lineTo(x + dx - 12, y + dy + 19);
-        c.moveTo(x + dx, y + dy);
-      }
-    }
-    c.strokeStyle = "#f7ce96";
-    c.lineWidth = 6.1;
-    c.stroke();
-    c.strokeStyle = "#1a1517";
-    c.lineWidth = 3.4;
-    c.stroke();
-  }
-  // Overlapping growth lines pick up salt on one edge and shade the other.
-  // Leave quieter patches between clusters so the large shell plates still read.
-  const relief = document.createElement("canvas");
-  relief.width = relief.height = 1024;
-  const g = relief.getContext("2d")!;
-  g.drawImage(tile, 0, 0, 1024, 1024);
-  g.globalCompositeOperation = "multiply";
-  g.globalAlpha = 0.68;
-  g.drawImage(tile, 0, 0, 1024, 1024);
-  g.globalCompositeOperation = "source-over";
-  for (let i = 0; i < 175; i++) {
-    const x = 75 + rand() * 874,
-      y = 75 + rand() * 874;
-    const r = 10 + rand() ** 2 * 53;
-    g.save();
-    g.translate(x, y);
-    g.rotate(rand() * 0.7 - 0.83);
-    for (let n = 0; n < 6; n++) {
-      const d = (n - 3) * r * 0.23;
-      g.beginPath();
-      g.moveTo(-r * 0.76, d);
-      g.lineTo(-r * 0.29, d + r * 0.16);
-      g.lineTo(-r * 0.26, d + r * 0.23);
-      g.lineTo(r * 0.21, d + r * 0.28);
-      g.lineTo(r * 0.8, d - r * 0.11);
-      g.strokeStyle = "#20141a";
-      g.lineWidth = 2 + rand() * 4;
-      g.globalAlpha = 0.14 + rand() * 0.36;
-      g.stroke();
-      g.translate(0, 2);
-      g.strokeStyle = "#fdb971";
-      g.lineWidth = 1 + rand() * 1.7;
-      g.stroke();
-    }
-    g.restore();
-  }
-  g.globalAlpha = 0.45;
-  for (let i = 0; i < 32000; i++) {
-    const w = rand() ** 3 * 3 + 0.4;
-    g.fillStyle = i % 3 ? "#130e19" : "#ffdcac";
-    g.fillRect(rand() * 1024, rand() * 1024, w, w * (0.5 + rand()));
-  }
-  const map = new CanvasTexture(relief);
-  map.anisotropy = 4;
-
-  map.wrapS = map.wrapT = RepeatWrapping;
-  skin.map = skin.bumpMap = map;
-  skin.bumpScale = 0.46;
-  skin.color.setScalar(2.6);
-  skin.roughness = 0.39;
-  return skin;
+function flesh(d: Dot, u: number, v: number, under = 0) {
+  d.kind = HIDE;
+  const n = noise(d.p.x * 0.15 + 5, d.p.y * 0.15, d.p.z * 0.15);
+  d.c
+    .copy(tones.hide)
+    .lerp(tones.belly, under)
+    .multiplyScalar(1 + 0.2 * n);
+  d.uv(u, v);
 }
 
-function shellMesh(s: Sculpt, material: Material) {
-  const mesh = s.mesh(material);
-  const flat = mesh.geometry.toNonIndexed();
-  mesh.geometry.dispose();
-  mesh.geometry = flat;
-  flat.computeVertexNormals();
-  const { position: p, normal: n, uv } = flat.attributes;
-  for (let i = 0; i < p.count; i++) {
-    const x = Math.abs(n.getX(i)),
-      y = Math.abs(n.getY(i)),
-      z = Math.abs(n.getZ(i));
-    uv.setXY(
-      i,
-      (x > y && x > z ? p.getZ(i) : p.getX(i)) / 14,
-      (y >= x && y > z ? p.getZ(i) : p.getY(i)) / 14,
-    );
-  }
-  return mesh;
+/** Heavy rolls of skin with sharp creases between them. */
+function roll(t: number) {
+  const f = t - Math.floor(t);
+  // Each roll sags toward its lower crease.
+  return Math.sin(Math.PI * f ** 0.75) ** 0.7;
 }
 
-// The plates telescope toward the bill. A dark return under each chipped, sun-bleached edge
-// keeps the overlaps legible even on the side in shadow.
-function scute(
-  s: Sculpt,
-  sections: Section[],
-  seed: number,
-  sweep = 0,
-  sides = 28,
-  x = 0,
-  bone = false,
-) {
-  const rand = random(seed);
-  const lip = sections.length - 3;
-  const chips = Array.from({ length: sides }, () => rand() ** 4);
-  s.grid(
+function spur(h: Hide, pts: number[][], wear = 0.7, sides = 8) {
+  h.tube(
+    pts,
     sides,
-    sections.length - 1,
-    (u, v, i, j) => {
-      const a = tau * u,
-        c = Math.cos(a),
-        b = Math.sin(a);
-      const [z, w, h, y] = sections[j];
-      const cut = chips[i % sides];
-      // The lapped rim is raised between splits and cut back at chips. Offset
-      // adjacent courses so the breaks do not form straight lines along the leg.
-      const lobe = 3 * a + seed * 2.39;
-      const wave = Math.cos(lobe) + 0.39 * Math.sin(5 * a + seed);
-      const ridge = 1 + 0.028 * wave + 0.024 * Math.cos(9 * a + v) - 0.038 * cut;
-      const edge = Math.max(0, 1 - Math.abs(j - lip) * 0.42);
-      const light = (0.62 + rand() * 0.62) * (0.9 + 0.21 * c) * (j <= 1 ? 0.54 : 1);
-      const flare = 1 + edge * (0.037 * wave - 0.095 * cut);
-      const px = x + b * w * ridge * flare,
-        py = y + c * h * ridge * flare;
-      const offset = bone ? wave * 0.91 + c * 0.58 : c - 0.58 * Math.cos(3 * a) + wave * 0.28;
-      const pz = z + edge * (sweep * offset - cut * 1.22);
-      let tint = c < -0.25 ? plum : hide;
-      if (j > lip) tint = black;
-      else if (j === lip) tint = cut > 0.57 ? "#ffe9c3" : "#ddbe98";
-      else if (cut > 0.52 && j === lip - 1) tint = "#866450";
-      return [bone ? [px, -pz, py] : [px, py, pz], tint, light];
+    6,
+    (d, t) => {
+      d.kind = HORN;
+      d.c.copy(tones.shell).lerp(tones.worn, ease(0.3, 1, t) * wear);
+      d.wear = ease(0.4, 1, t) * wear;
+      d.open = mix(0.5, 1, ease(0, 0.4, t));
     },
-    Math.max(1, sections[1][1] / 3),
+    (_t, a) => 1 + 0.18 * Math.cos(3 * a),
   );
 }
 
-export function shoulders(material: Material) {
-  const s = new Sculpt();
-  // The scapulae sit either side of the wheel. The high ridges are outside
-  // the strip of back that carries hunters after the fall.
-  for (const side of [-1, 1]) {
-    const x = side * 21;
-    s.oval(plum, [x, 2, 6], 11, 12, 15, 16);
-    // The rear edge cups the wheel, leaving a channel for its tread.
-    s.sweep(
-      plum,
-      [
-        [side * 14, -6, -19, 3],
-        [side * 17, 4, -12, 6],
-        [x, 9, 0, 9],
-        [x, 4, 12, 8],
-        [side * 15, -2, 18, 3],
-      ],
-      14,
-    );
-    for (let i = 0; i < 3; i++) {
-      const z = 5 + i * 6,
-        top = 23 - i * 4;
-      const rows = [
-        [-4, 0, 0, x, z],
-        [0, 10, 8, x, z],
-        [7, 12, 8, x, z - 1],
-        [top - 5, 10, 7, x + side * 2, z - 3],
-        [top, 6, 4, x + side * 2, z - 8],
-        [top + 1, 0, 0, x + side * 2, z - 13],
-      ];
-      // Each plate catches the light along its worn leading edge.
-      s.sweep(
-        worn,
-        [
-          [x - side * 9, 8, z + 1, 0],
-          [x - side * 6, 10, z + 5.25, 0.5],
-          [x, 11, z + 5.62, 0.7],
-          [x + side * 7.5, 9, z + 5, 0.53],
-          [x + side * 11, 5, z + 2, 0],
-        ],
-        7,
-      );
-      s.grid(24, rows.length - 1, (u, _v, k, j) => {
-        const [y, w, h, cx, cz] = rows[j],
-          a = u * tau;
-        const flute = 1 + 0.065 * Math.cos(a * 6 + i);
-        const height = y + (w > 0 ? 0.72 * Math.sin(a * 4 + i) : 0);
-        return [
-          [
-            side * Math.max(height > 13 ? 17.7 : 0, side * (cx + w * Math.sin(a) * flute)),
-            height,
-            cz + h * Math.cos(a) * flute,
-          ],
-          [black, plum, hide, "#bbbeae", worn, plum][j],
-          k % 3 === 0 ? 0.73 : 1,
-        ];
-      });
-    }
-  }
-  return shellMesh(s, material);
-}
-
-export function mantle(material: Material) {
-  const s = new Sculpt();
-  for (let n = 0; n < 4; n++) {
-    const z = -20 + n * 9.8,
-      w = [15, 17, 17, 15][n];
-    scute(
-      s,
-      [
-        [z - 3, 0, 0, 0],
-        [z, w * 0.86, 10, 0],
-        [z + 4, w, 11.4, 0],
-        [z + 9, w, 12, 0],
-        [z + 11, w, 12, 0],
-        [z + 11.4, w, 11.7, 0],
-        [z + 10, w * 0.84, 9, 0],
-        [z + 10, 0, 0, 0],
-      ],
-      90 + n,
-      1.35,
-    );
-  }
-  // The end bands slide under their neighbours as the belly curls
-  // inward. Keep the standing surface flat until the roll starts.
-  const back = shellMesh(s, material);
-  const folded = back.geometry.attributes.position.clone();
-  for (let i = 0; i < folded.count; i++) {
-    const z = folded.getZ(i);
-    const section = Math.sqrt(Math.max(0, 1 - (z / 23) ** 2));
-    folded.setXYZ(i, folded.getX(i) * 0.67 * section, folded.getY(i) * 1.24 * section, z * 0.72);
-  }
-  back.geometry.morphAttributes.position = [folded];
-  back.updateMorphTargets();
-  return back;
-}
-
-export function leg(material: Material, fore: boolean, side: number) {
-  const s = new Sculpt(),
-    w = fore ? 8.5 : 9.5;
-  s.oval(black, [0, 0, 0], w * 0.83, 16, w * 0.83, 14);
-  for (const sign of [-1, 1]) s.oval(plum, [0, sign * 10, 0], w * 0.82, 6, w * 0.82, 14);
-  // Long shoulder lames give way to narrower, more mobile plates at the wrist.
-  const stops = fore ? [-11, -3.2, 2.1, 6.6, 10.7] : [-11, -1.8, 5.2, 11];
-  for (let i = 1; i < stops.length; i++) {
-    const z = stops[i - 1],
-      end = stops[i],
-      f = i / stops.length;
-    const r = w * (1.05 + 0.11 * Math.sin(5 * f) - (fore ? 0.29 : 0.16) * f);
-    scute(
-      s,
-      [
-        [z - 2, r * 0.76, r * 0.76, 0],
-        [z - 0.5, r * 0.93, r * 0.93, 0],
-        [end - 1.94, r, r, 0],
-        [end - 0.26, r * 1.05, r * 1.05, 0],
-        [end + 0.1, r * 1.04, r * 1.04, 0],
-        [end - 0.08, r * 0.93, r * 0.93, 0],
-        [end - 1.2, 0, 0, 0],
-      ],
-      167 + i + side * 13,
-      1.05,
-      20,
-      0,
-      true,
-    );
-  }
-  return shellMesh(s, material);
-}
-
-// Clusters on the sides of the heel have fluted walls, a dark opening and streaming kelp.
-function fouling(s: Sculpt, side: number, rand: () => number) {
-  for (const z of [-8, -4, 0.2]) {
-    for (let i = 0; i < 7; i++) {
-      const y = rand() * 3.2 - 1.3,
-        b = z + rand() * 2.9 - 1.45;
-      const x = 11.49 - 0.24 * y * y - 0.43 * Math.max(0, -b - 8),
-        size = 0.26 + rand() ** 2 * 0.63;
-      s.grid(5, 3, (u, _v, k, j) => {
-        const r = size * [1.2, 0.73, 0.47, 0.29][j];
-        return [
-          [
-            side * (x + [-1.4, 0.86 * size, 0.96 * size, 0.56 * size][j]),
-            y + r * Math.sin(tau * u),
-            b + r * Math.cos(tau * u),
-          ],
-          j === 3 ? black : j === 0 ? "#57493b" : k % 2 ? "#bea482" : "#928573",
-        ];
-      });
-      if (i % 2) continue;
-      const length = 2.3 + rand() * 3;
-      s.grid(1, 5, (u, v) => [
-        [
-          side * (x - 1.18 + Math.sin(v * Math.PI * 0.72) * 1.12 + 0.35 * Math.sin(v * 9)),
-          y - v * length,
-          b + v * 0.78 + 0.35 * Math.sin(v * 6) + u * 0.85 * (1 - v),
-        ],
-        v < 0.5 ? "#796537" : "#464626",
-      ]);
-    }
-  }
-}
-
-export function claw(material: Material, side: number) {
-  const s = new Sculpt(),
-    tips = new Sculpt(),
-    rand = random(515 + side);
-  scute(
-    s,
-    [
-      [-15, 0, 0, 0],
-      [-13, 9, 4.12, -0.46],
-      [-9, 11.8, 4.88, -0.34],
-      [-2, 12, 4.86, -0.24],
-      [2, 11.6, 4.5, 0],
-      [3, 11.9, 4.5, 0],
-      [3.22, 11.7, 4.4, 0],
-      [2.8, 11, 3.7, 0],
-      [2, 0, 0, 0],
-    ],
-    61,
-    1.3,
-  );
-  fouling(s, side, rand);
-  // Pivot the blades four metres ahead of the wrist. The roots stay inside
-  // the knuckles even when the tips point down.
-  const pivot = 4;
-  for (let i = 0; i < 4; i++) {
-    const x = side * [-8.23, -2.61, 3.12, 8.74][i],
-      end = [13.5, 16.4, 15.8, 12.8][i];
-    const radius = [3.03, 3.48, 3.16, 2.63][i],
-      root = end * 0.47;
-    scute(
-      s,
-      [
-        [-4, 0, 0, 0],
-        [-2, radius * 1.14, 4, 0],
-        [root * 0.52, radius, 4.57, 0],
-        [root - 0.42, radius, 4.3, 0],
-        [root, radius * 0.98, 4.14, 0],
-        [root - 0.2, radius * 0.86, 3.7, 0],
-        [root - 1, 0, 0, 0],
-      ],
-      41 + i,
-      0.79,
-      14,
-      x,
-    );
-    const crack = [1, 12, 2, 13][i];
-    const sections: Section[] = [
-      [root - 3, 0.9, 3.7, 0],
-      [root, 0.92, 3.89, -0.15],
-      [end * 0.7, 0.77, 3.35, 0.44],
-      [end * 0.9, 0.58, 2.58, -0.48],
-      [end, 0.39, 1.75, -1.93],
-      [end + 0.09, 0.26, 1.05, -3.24],
-      [end - 0.83, 0.15, 0.52, -4.18],
-      [end - 1, 0, 0, -4.95],
-    ];
-    tips.grid(14, sections.length - 1, (u, v, k, j) => {
-      const [z, w, h, y] = sections[j];
-      const cut = k === crack && j >= 2 && j < 6;
-      const a = tau * u,
-        c = Math.cos(a),
-        tip = v * v;
-      const chip = cut ? 0.92 : k === 0 || k === 14 || w === 0 ? 0 : rand() * 0.28;
-      return [
-        [
-          x + w * radius * Math.sin(a) - side * tip * (i === 0 ? 1.54 : 0.7),
-          y + h * c - chip,
-          z - pivot - chip * tip + side * Math.sin(a) * 0.56 * tip * w,
-        ],
-        cut ? black : j >= 4 ? worn : j === 3 ? "#eed1a5" : j === 2 ? "#c59b7b" : plum,
-        0.68 + 0.23 * c + 0.29 * rand(),
-      ];
+/** A row of slabs across a skin, rooted at `s` and growing toward `s + dir`. */
+function rowOf(
+  h: Hide,
+  on: Coat,
+  s: number,
+  dir: number,
+  arcs: number[],
+  girth: number,
+  o: Slab,
+  splay = 0,
+  stiff = 0.45,
+) {
+  for (const [i, a] of arcs.entries()) {
+    const j = noise(o.seed + i * 3.1, s) * 0.7;
+    slab(h, bedOn(on, s + j, a, s + dir * o.len, a + Math.sign(a) * splay, girth, stiff), {
+      ...o,
+      len: o.len * (1 + 0.12 * j),
+      seed: o.seed + i * 13,
     });
   }
-  const heel = shellMesh(s, material),
-    blades = shellMesh(tips, material);
-  blades.position.z = pivot;
-  heel.add(blades);
-  return { heel, blades };
 }
 
-// Cross sections from the nape to the tip. A flat cutting edge on the upper
-// jaw meets a deep, broad lower jaw, with clearance for the hooked tip.
-function jawbone(s: Sculpt, rows: Section[], lower = false) {
-  s.grid(32, rows.length - 1, (u, _v, _i, j) => {
-    const [z, w, h, y] = rows[j],
-      a = u * tau,
-      c = Math.cos(a),
-      b = Math.sin(a);
-    const top = lower ? -c : c;
-    const horn = z >= (lower ? 10 : 13);
-    const edge = top >= -0.01 && top < 0.21;
-    let color = lower ? "#b89c83" : hide;
-    if (horn) color = "#bfad90";
-    if (edge) color = worn;
-    if (top < -0.01) color = "#59282d";
-    if (z > 20) color = "#243f56";
-    return [
-      [
-        w * Math.sign(b) * Math.abs(b) ** 0.78,
-        y + h * (top > 0 ? top ** 0.76 : top * 0.08) * (lower ? -1 : 1),
-        z,
-      ],
-      color,
-      0.96 + 0.13 * Math.sin(13 * a + j * 0.36),
-    ];
-  });
+// ---------------------------------------------------------------- trunk and neck
+
+// z, half width, top, bottom, widest
+const trunkRows = curve([
+  [-23, 2, 25, 21, 23],
+  [-20, 11, 31.5, 15, 23],
+  [-14, 15.5, 34.5, 12.5, 23.5],
+  [-4, 17, 35.3, 12, 24],
+  [5, 17.5, 35.6, 11.5, 24],
+  [12, 18, 35.5, 11, 23.5],
+  [18, 18.2, 34.8, 10.5, 22.5],
+  [23, 17.2, 32.2, 9.5, 21],
+  [28, 15.4, 29.6, 8.5, 19.5],
+  [34, 14.4, 28.6, 7.6, 18.5],
+  [39, 13.4, 27.6, 8, 17.5],
+  [42, 11.5, 26, 10, 17.5],
+  [44.5, 6, 23, 13, 18],
+]);
+
+function folds(z: number, m: number, side: number) {
+  const k = ease(15, 23, z) * (1 - ease(33, 41, z));
+  if (k <= 0) return 0;
+  // Folds lean back as they fall from the nape to the throat, and break up.
+  const warp = 7 * (m / 3) ** 1.4 + 2 * noise(m * 1.1 + side * 3, z * 0.07);
+  const t = (z + warp) / 6.4;
+  const part = 0.6 + 0.4 * noise(Math.floor(t) * 1.7, m * 1.1 + side);
+  const low = ease(0.7, 1.5, m) * (0.75 + 0.45 * ease(1.6, 2.6, m));
+  return k * low * part * (roll(t) * 2.6 - 1.5);
 }
 
-// The eyelids and iris share an oblique plane so the eyes are visible
-// looking into the beak as well as running alongside it.
-function eye(face: Sculpt, eyes: Sculpt, side: number) {
-  function socket(x: number, y: number, d: number): Point {
-    return [
-      side * (11.35 - 0.62 * x + 0.785 * d),
-      4.25 + 0.79 * y - 0.27 * x,
-      9 + 0.785 * x + 0.62 * d,
-    ];
+function trunk(z: number, a: number, out: Vector3) {
+  trunkRows(z, row);
+  const [, w, top, bottom, mid] = row;
+  const c = Math.cos(a),
+    s = Math.sin(a),
+    m = Math.abs(wrap(a));
+  let x = w * sq(s, c > 0 ? 0.7 : 0.85);
+  let y = c > 0 ? mid + (top - mid) * c ** 0.7 : mid - (mid - bottom) * (-c) ** 0.8;
+  let push = folds(z, m, Math.sign(s));
+  // Two long muscles beside the spine carry the head.
+  const nape = ease(-4, 8, z) * (1 - ease(32, 42, z));
+  push += 1.3 * bump(m - 0.45, 0.28) * nape * ease(14, 24, z);
+  push -= 0.8 * bump(m, 0.1) * ease(16, 24, z);
+  // The trapezius spreads from the neck to the shoulders.
+  push += 2.6 * bump(m - 1.0, 0.45) * bump(z - 17, 9);
+  // The cord from behind the jaw down to the breastbone.
+  const cord = mix(2.3, 1.45, ease(14, 38, z));
+  push += 1.8 * bump(m - cord, 0.16) * ease(14, 22, z);
+  push -= 0.8 * bump(m - cord + 0.25, 0.12) * ease(14, 22, z);
+  // Chest.
+  push += 3 * bump(m - 2.0, 0.5) * bump(z - 14, 9);
+  const lap = bump(m - Math.PI, 0.45) * ease(16, 28, z) * (1 - ease(34, 42, z));
+  x += Math.sign(s) * push * Math.abs(s);
+  y += push * c - 1.2 * lap;
+  return out.set(x, y, z);
+}
+
+function trunkBind(p: Vector3, o: number[]) {
+  const z = p.z;
+  if (z < 0) {
+    o[0] = B.torso;
+    o[1] = B.rump;
+    o[2] = 1 - ease(0, -14, z);
+  } else if (z < 14) {
+    o[0] = B.torso;
+    o[1] = B.chest;
+    o[2] = 1 - ease(2, 14, z);
+  } else if (z < 26) {
+    o[0] = B.chest;
+    o[1] = B.neck;
+    o[2] = 1 - ease(14, 26, z);
+  } else {
+    o[0] = B.neck;
+    o[1] = B.head;
+    o[2] = 1 - ease(26, 38, z);
   }
-  face.grid(24, 5, (u, _v, _i, j) => {
-    const a = tau * u,
-      r = [0, 1, 1.08, 1.29, 1.46, 2][j];
-    return [
-      socket(2.31 * r * Math.cos(a), 1.35 * r * Math.sin(a), [0, 0.21, 0.56, 0.58, 0.41, -1.7][j]),
-      [black, black, black, worn, hide, plum][j],
-    ];
-  });
-  eyes.grid(32, 7, (u, _v, _i, j) => {
-    const a = tau * u,
-      w = [0, 0.37, 0.48, 1, 1.34, 1.69, 1.79, 2.4][j],
-      h = [0, 1, 1.1, 1.22, 1.3, 1.3, 1.28, 1.35][j];
-    return [
-      socket(w * Math.cos(a), h * Math.sin(a), 1.05 - 0.11 * j),
-      [black, black, "#efffe6", "#a4e7d4", "#60bdb8", "#357877", "#152228", black][j],
-      0.71 - 0.32 * Math.sin(a) + 0.11 * Math.cos(12 * a),
-    ];
-  });
-  eyes.oval("#ffffff", socket(0.44, 0.67, 1), 0.23, 0.23, 0.23);
-  // High breathing slits and worn ridges above the cutting edge.
-  face.sweep(
-    worn,
-    [
-      [side * 2.7, 6, 16, 0.5],
-      [side * 4.2, 5.9, 18, 1.3],
-      [side * 4.9, 4.7, 20.2, 1.24],
-      [side * 5, 2.4, 22, 0],
-    ],
-    9,
-  );
-  face.oval(black, [side * 4.63, 5.75, 20.36], 0.92, 0.79, 1.4, 12);
-  face.sweep(
-    worn,
-    [
-      [side * 13, 8, -9, 0],
-      [side * 14.15, 7.65, 1, 0.62],
-      [side * 13.4, 6.6, 7.3, 0.57],
-      [side * 11, 5.3, 12, 0.45],
-      [side * 7.8, 4.8, 16, 0],
-    ],
-    8,
-  );
 }
 
-export function beak(material: Material) {
-  const group = new Group(),
-    face = new Sculpt(),
-    jaw = new Sculpt(),
-    eyes = new Sculpt(),
-    throat = new Sculpt();
-  jawbone(face, [
-    [-25, 0, 0, -1],
-    [-21, 12, 10, -1],
-    [-14, 13, 11, -1],
-    [-6, 13, 11, -1],
-    [1, 12, 11, -1],
-    [7, 10.5, 10, -0.5],
-    [13, 9, 8, 0.1],
-    [18, 8, 7, 0.4],
-    [21, 6.6, 6, 0.1],
-    [23, 5.1, 5.8, -1],
-    [24.6, 3.8, 5.4, -3.6],
-    [25, 2, 3.4, -6],
-    [23.6, 0, 0, -8.6],
-  ]);
-  jawbone(
-    jaw,
-    [
-      [-23, 0, 0, -1],
-      [-17, 11, 7, -1],
-      [-9, 12.5, 9, -1],
-      [1, 12, 8.8, -1.7],
-      [10, 10, 7.6, -2],
-      [17, 8, 5.85, -2],
-      [20, 5, 4, -1],
-      [21.5, 0, 0, -0.8],
-    ],
+function body(h: Hide) {
+  h.bind = trunkBind;
+  const skin = coat(trunk, 10, 0.7, new Vector3(0, 24, 10));
+  h.sheet(
+    44,
+    64,
+    (u, v, d) => {
+      const a = (u - 0.5) * tau,
+        m = Math.abs(a);
+      const z = v < 0.25 ? mix(-23, 12, v / 0.25) : mix(12, 44.5, (v - 0.25) / 0.75);
+      trunk(z, a, d.p);
+      flesh(d, a * 15, z, ease(1.7, 2.8, m));
+      const f = folds(z, m, Math.sign(a));
+      d.open = clamp(1 + Math.min(0, f) * 0.6, 0.3, 1) * mix(1, 0.7, ease(2, 3.1, m));
+      d.open *= 1 - 0.5 * ease(36, 43, z);
+    },
+    (p, o) => o.set(p.x, p.y - 22, 0),
     true,
   );
-  for (const side of [-1, 1]) {
-    face.oval(plum, [side * 9.5, 0, -6], 4.6, 7.8, 13, 16);
-    face.sweep(
-      hide,
-      [
-        [side * 9, 6, -17, 0],
-        [side * 10, 7.9, -9, 3.85],
-        [side * 10.4, 7.85, 1, 3.72],
-        [side * 10.8, 8.12, 7, 3.08],
-        [side * 9, 6.3, 13, 2.3],
-        [side * 5, 5, 18, 0],
-      ],
-      12,
+  // Dark skin shows deep between the slabs.
+  for (let k = 0; k < h.count; k++) {
+    const x = h.pos[k * 3],
+      y = h.pos[k * 3 + 1],
+      z = h.pos[k * 3 + 2];
+    trunkRows(z, row);
+    const m = Math.abs(Math.atan2(x, y - row[4]));
+    const under = (1 - ease(1.0, 1.5, m)) * (1 - ease(40, 46, z));
+    h.surf[k * 4 + 2] *= 1 - 0.6 * under;
+  }
+  // Flat bands over the back, where hunters stand.
+  for (const [i, z] of [3, -6, -14].entries())
+    band(h, skin, {
+      from: z + 8,
+      to: z - 5,
+      a0: -1.45,
+      a1: 1.45,
+      lift: 0.8,
+      thick: 1.2,
+      bow: 3.5,
+      lobes: 3,
+      lobe: 1.6,
+      keel: 0.6,
+      seed: 20 + i,
+      cols: 30,
+      rows: 4,
+      girth: 15,
+      round: 0.8,
+      wear: 0.75,
+      color: tones.slate,
+      edge: tones.slateEdge,
+    });
+  // Layered slabs over the hump and down the neck.
+  const base = {
+    len: 17,
+    wide: 8,
+    thick: 2.8,
+    lift: 2.4,
+    keel: 2.2,
+    point: 0.75,
+    seed: 0,
+    wear: 0.85,
+    root: 0.7,
+    sink: 1.2,
+    skew: 0,
+  };
+  const rows: [number, number[], number, number][] = [
+    [43, [0, -0.7, 0.7], 0.8, 0.6],
+    [36, [-0.36, 0.36, -1.05, 1.05], 0.92, 0.7],
+    [29, [0, -0.7, 0.7], 1.05, 0.8],
+    [20, [-0.36, 0.36, -1.05, 1.05], 1.05, 0.6],
+  ];
+  for (const [i, [z, arcs, k, up]] of rows.entries())
+    rowOf(
+      h,
+      skin,
+      z,
+      -1,
+      arcs,
+      17,
+      { ...base, len: base.len * k, wide: base.wide * k, lift: base.lift * up, seed: 100 + i * 50 },
+      0.08,
+      0.3,
     );
-    face.sweep(
-      plum,
+
+  // A crest of taller slabs rides the spine over the hump.
+  for (let i = 0; i < 3; i++) {
+    const z = 40 - i * 7.5;
+    slab(h, bedOn(skin, z, 0, z - 10, 0, 17, 0.8), {
+      len: 13,
+      wide: 3.6,
+      thick: 2.6,
+      lift: 1.8 + i * 0.3,
+      keel: 2.2,
+      point: 1,
+      seed: 350 + i,
+      wear: 1,
+      root: 0.6,
+      skew: 0,
+      sink: 0,
+    });
+  }
+
+  // Kelp caught on the neck.
+  const rand = random(91);
+  const p = new Vector3();
+  for (let i = 0; i < 8; i++) {
+    const s = i % 2 ? 1 : -1;
+    const z = mix(20, 38, rand());
+    trunk(z, s * mix(1.1, 1.5, rand()), p);
+    const L = 8 + rand() * 8;
+    strand(
+      h,
       [
-        [side * 11, -2, -14, 2],
-        [side * 12, 0, -4, 2.6],
-        [side * 11, 1, 7, 1.8],
-        [side * 8, 2, 14, 0],
+        [p.x * 0.95, p.y + 1, p.z],
+        [p.x + s * 1.5, p.y - 2, p.z - 0.5],
+        [p.x + s * 2.2, p.y - L * 0.55, p.z - 2 - rand() * 2],
+        [p.x + s * 1.5, p.y - L, p.z - 4 - rand() * 3],
+      ],
+      0.9 + rand() * 0.7,
+      rand,
+    );
+  }
+  trunk(27, -1.2, p);
+  strand(
+    h,
+    [
+      [p.x * 0.9, p.y + 2, p.z + 2],
+      [p.x - 1.8, p.y - 1, p.z + 1],
+      [p.x - 2.6, p.y - 7, p.z - 1],
+      [p.x - 2.2, p.y - 12, p.z - 5],
+      [p.x - 1, p.y - 15, p.z - 10],
+    ],
+    0.7,
+    rand,
+    true,
+  );
+}
+
+// ---------------------------------------------------------------- shoulders
+
+/**
+ * The mass over one shoulder. `l` runs from inside the flank (-16) out over the joint (14).
+ * `a` is 0 on top and positive in front.
+ */
+const girdleRows = curve([
+  [-18, 2, 2, 1.5],
+  [-14, 8, 10, 1.5],
+  [-8, 10.2, 12, 1.2],
+  [-2, 10.6, 12, 0.8],
+  [4, 10.4, 11.2, 0.5],
+  [9, 9.6, 10.2, 0.3],
+  [13, 6, 6.5, -0.3],
+  [15, 0.5, 0.5, -0.8],
+]);
+function girdle(l: number, a: number, out: Vector3) {
+  girdleRows(l, row);
+  const [, hh, dd, lift] = row;
+  const c = Math.cos(a),
+    s = Math.sin(a),
+    w = wrap(a);
+  let push = 0;
+  // The blade lies on the upper flank; its spine runs down to the point of the shoulder.
+  const blade = ease(-15, -8, l) * (1 - ease(6, 11, l));
+  const spine = mix(-0.55, 0.35, ease(-12, 8, l));
+  push +=
+    blade *
+    (2.0 * bump(w - spine, 0.2) -
+      1.3 * bump(w - spine - 0.55, 0.3) -
+      1.3 * bump(w - spine + 0.55, 0.3));
+  // The rear corner of the blade stands up.
+  push += 1.2 * bump(l + 7, 5) * bump(w + 0.5, 0.5);
+  // Deltoid: front, side and rear heads.
+  const d = bump(l - 5, 6);
+  push += d * (2.0 * bump(w - 1.35, 0.45) + 1.2 * bump(w - 0.2, 0.5) + 1.6 * bump(w + 1.3, 0.45));
+  push -= d * 0.8 * bump(w - 0.8, 0.15);
+  // Chest muscle in front and below.
+  push += 2 * bump(l + 8, 6) * bump(w - 2.1, 0.5);
+  const y = lift + (hh + push) * (c > 0 ? c : c * 0.85);
+  const z = (dd + push) * s + l * 0.35;
+  return out.set(l, y, z);
+}
+
+function shoulder(h: Hide, i: number) {
+  const s = i ? 1 : -1;
+  const first = h.count;
+  h.bind = (p, o) => {
+    if (p.x < 2) {
+      o[0] = B.girdle + i;
+      o[1] = B.torso;
+      o[2] = 1 - 0.7 * ease(0, -14, p.x);
+    } else {
+      o[0] = B.girdle + i;
+      o[1] = B.upper + i;
+      o[2] = 1 - 0.6 * ease(3, 14, p.x);
+    }
+  };
+  const skin = coat(girdle, 0, 0, new Vector3(0, 3, 0));
+  h.sheet(
+    30,
+    18,
+    (u, v, d) => {
+      const a = (u - 0.5) * tau,
+        l = mix(-18, 15, v);
+      girdle(l, a, d.p);
+      flesh(d, a * 12, l, 0.5 * ease(1.6, 2.8, Math.abs(a)));
+      d.open = mix(1, 0.55, ease(1.5, 2.8, Math.abs(a))) * mix(0.7, 1, ease(-14, -6, l));
+      d.open *= 1 - 0.5 * (1 - ease(1.1, 1.6, Math.abs(a))) * (1 - ease(8, 13, l));
+    },
+    (p, o) => o.set(p.x * 0.5, p.y - 3, p.z),
+    true,
+  );
+  const base = {
+    len: 14,
+    wide: 7,
+    thick: 2.4,
+    lift: 1.8,
+    keel: 1.6,
+    point: 0.75,
+    seed: 0,
+    wear: 0.85,
+    root: 0.7,
+    sink: 1.4,
+    skew: 0,
+  };
+  rowOf(h, skin, -13, 1, [-0.55, 0.55], 12, { ...base, seed: 400 + i * 90 }, 0.05, 0.2);
+  rowOf(h, skin, -6, 1, [-1.05, 0, 1.05], 12, { ...base, seed: 430 + i * 90 }, 0.05, 0.2);
+  rowOf(h, skin, 1, 1, [-0.55, 0.55], 11, { ...base, len: 11, seed: 460 + i * 90 }, 0.05, 0.15);
+  h.move(first, new Matrix4().makeScale(s, 1, 1).premultiply(rest[B.girdle + i]));
+}
+
+// ---------------------------------------------------------------- arms
+
+// Along the arm from shoulder (0) past elbow (21) to wrist (42): radius out, radius across.
+const armRows = curve([
+  [-8, 1, 1],
+  [-5, 7.5, 7.5],
+  [0, 9.8, 9.8],
+  [6, 9.6, 9.4],
+  [12, 8.8, 8.8],
+  [17, 8, 8.4],
+  [21, 8, 8.6],
+  [26, 8.8, 8.8],
+  [31, 8, 8.3],
+  [36, 6.8, 7.8],
+  [40, 7, 8.6],
+  [44, 6.6, 8.6],
+  [47, 1, 1],
+]);
+
+function armFolds(l: number, m: number) {
+  const inner = ease(1.3, 2.4, m);
+  const k = bump(l - 21, 6) * inner * 0.8 + bump(l - 38.5, 3.2) * (0.4 + 0.6 * inner);
+  return k * (roll((l + 1.0 * Math.sin(m * 1.5)) / 3.4) * 1.6 - 0.8);
+}
+
+/** `a` is 0 on the outside of the bend and positive toward the front. */
+function arm(l: number, a: number, out: Vector3) {
+  armRows(l, row);
+  const c = Math.cos(a),
+    s = Math.sin(a),
+    w = wrap(a),
+    m = Math.abs(w);
+  let push = armFolds(l, m);
+  // Give the crook of the elbow room to bend.
+  push -= 2.6 * bump(l - 21, 6) * ease(1.4, 3.1, m);
+  // Deltoid, ending in a point down the arm.
+  const tip = 12 - 5 * Math.abs(w - 0.3);
+  push += 1.6 * ease(tip + 2.5, tip - 4, l) * ease(-6, 1, l) * bump(w - 0.3, 1.4);
+  // Biceps in front, triceps behind.
+  push += 2.4 * bump(l - 13, 5.5) * bump(w - 1.75, 0.55);
+  push += 2.0 * bump(l - 11, 6.5) * bump(w + 1.35, 0.65);
+  push -= 1.4 * bump(l - 14, 5) * bump(w - 1.0, 0.22);
+  // The point of the elbow and the knuckles either side.
+  push += 1.8 * bump(l - 22, 4.2) * bump(w + 0.25, 0.55);
+  push -= 2.4 * bump(l - 21, 5) * (1 - ease(0.5, 1.5, m));
+  push += 1.5 * bump(l - 21, 3) * bump(m - 1.5, 0.35);
+  // Forearm muscles twist from the elbow to the wrist.
+  const tw = (l - 24) * 0.06;
+  push += 2.3 * bump(l - 28, 5.5) * bump(w - 0.9 - tw, 0.6);
+  push += 2.0 * bump(l - 29, 6) * bump(w + 1.8 + tw, 0.6);
+  push -= 1.4 * bump(l - 32, 5.5) * bump(w - 1.75 - tw, 0.22);
+  push -= 1.2 * bump(l - 30, 6) * bump(w + 0.9 + tw, 0.22);
+  // Wrist bones.
+  push += 1.4 * bump(l - 39.5, 2.2) * bump(m - 1.55, 0.4);
+  return out.set(c * (row[1] + push), l, s * (row[2] + push));
+}
+
+const q0 = new Vector3(),
+  q1 = new Vector3();
+function armWeights(l: number, i: number, o: number[]) {
+  if (l < 21) {
+    o[0] = B.upper + i;
+    o[1] = B.elbow + i;
+    o[2] = 1 - ease(11, 21, l);
+  } else if (l < 33) {
+    o[0] = B.elbow + i;
+    o[1] = B.fore + i;
+    o[2] = 1 - ease(21, 31, l);
+  } else {
+    o[0] = B.fore + i;
+    o[1] = B.foot + i;
+    o[2] = 1 - 0.75 * ease(37, 46, l);
+  }
+}
+const wts = [0, 0, 0];
+/** From the straight arm into the pose it is built in. */
+function onArm(i: number, p: Vector3, out: Vector3) {
+  const f = i ? 1 : -1;
+  const put = (bone: number, v: Vector3) => {
+    if (bone === B.upper + i) return v.set(p.x, 10.5 - p.y, f * p.z).applyMatrix4(rest[bone]);
+    if (bone === B.elbow + i) return v.set(p.x, 21 - p.y, f * p.z).applyMatrix4(rest[bone]);
+    return v.set(p.x, 31.5 - p.y, f * p.z).applyMatrix4(rest[B.fore + i]);
+  };
+  armWeights(p.y, i, wts);
+  put(wts[0], q0);
+  put(wts[1], q1);
+  return out.lerpVectors(q1, q0, wts[2]);
+}
+
+function limbOf(h: Hide, i: number) {
+  const first = h.count;
+  const skin = coat(arm, 10, 0, new Vector3(0, 10, 0));
+  h.on(B.upper + i);
+  h.sheet(
+    32,
+    48,
+    (u, v, d) => {
+      const a = (u - 0.5) * tau,
+        l = mix(-8, 47, v);
+      arm(l, a, d.p);
+      flesh(d, a * 9 + i * 20, l, ease(1.6, 2.8, Math.abs(a)) * 0.7);
+      d.open = clamp(1 + Math.min(0, armFolds(l, Math.abs(a))) * 0.6, 0.35, 1);
+      d.open *= 1 - 0.4 * bump(l - 21, 5) * ease(1.8, 3, Math.abs(a));
+      // Shade the grooves between the muscles and light their bellies.
+      const tip = 12 - 5 * Math.abs(a - 0.3);
+      const tw = (l - 24) * 0.06;
+      const groove = Math.max(
+        bump(l - tip - 1.5, 1.6) * bump(a - 0.3, 1.4),
+        bump(l - 14, 5) * bump(a - 1.0, 0.2),
+        bump(l - 32, 6) * bump(a - 1.75 - tw, 0.2),
+        bump(l - 30, 6) * bump(a + 0.9 + tw, 0.2),
+      );
+      const swell = Math.max(
+        bump(l - 13, 4) * bump(a - 1.75, 0.4),
+        bump(l - 11, 5) * bump(a + 1.35, 0.45),
+        bump(l - 28, 4) * bump(a - 0.9 - tw, 0.4),
+        bump(l - 29, 4.5) * bump(a + 1.8 + tw, 0.4),
+      );
+      d.open *= 1 - 0.45 * groove;
+      d.c.multiplyScalar(1 + 0.25 * swell);
+      d.open *= mix(0.55, 1, ease(-4, 6, l));
+    },
+    (p, o) => o.set(p.x, 0, p.z),
+    true,
+  );
+  const base = {
+    len: 12,
+    wide: 6.5,
+    thick: 2.2,
+    lift: 2,
+    keel: 1.6,
+    point: 0.75,
+    seed: 0,
+    wear: 0.85,
+    root: 0.7,
+    sink: 0.8,
+    skew: 0,
+  };
+  const sd = 600 + i * 100;
+  rowOf(h, skin, 4, 1, [-0.55, 0.55], 10, { ...base, seed: sd }, 0.05, 0.25);
+  rowOf(h, skin, 10, 1, [0], 10, { ...base, len: 10, wide: 6, seed: sd + 20 }, 0, 0.25);
+  rowOf(
+    h,
+    skin,
+    25,
+    1,
+    [-0.5, 0.6],
+    9.5,
+    { ...base, len: 10, wide: 5.5, lift: 1.6, seed: sd + 30 },
+    0.05,
+    0.25,
+  );
+  rowOf(
+    h,
+    skin,
+    31,
+    1,
+    [0.05],
+    9,
+    { ...base, len: 9, wide: 5.5, lift: 1.5, seed: sd + 60 },
+    0,
+    0.25,
+  );
+  // The cap of the elbow.
+  slab(h, bedOn(skin, 27, -0.2, 17, -0.2, 9.5, 0.2), {
+    ...base,
+    len: 10,
+    wide: 5.5,
+    thick: 2.2,
+    lift: 1.2,
+    keel: 1.4,
+    point: 0.95,
+    seed: sd + 80,
+    wear: 1,
+  });
+  const p = new Vector3(),
+    n = new Vector3(),
+    e = new Vector3();
+  for (let k = first; k < h.count; k++) {
+    p.fromArray(h.pos, k * 3);
+    n.fromArray(h.nor, k * 3);
+    const rad = Math.hypot(p.x, p.z) || 1,
+      held = softly(rad, mix(11, 10, ease(15, 27, p.y))) / rad;
+    p.x *= held;
+    p.z *= held;
+    armWeights(p.y, i, wts);
+    h.bone[k * 4] = wts[0];
+    h.bone[k * 4 + 1] = wts[1];
+    h.weight[k * 4] = wts[2];
+    h.weight[k * 4 + 1] = 1 - wts[2];
+    e.copy(p).addScaledVector(n, 0.2);
+    onArm(i, p, p);
+    onArm(i, e, e);
+    p.toArray(h.pos, k * 3);
+    e.sub(p)
+      .normalize()
+      .toArray(h.nor, k * 3);
+  }
+  if (i === 1) h.turn(first);
+}
+
+// ---------------------------------------------------------------- feet
+
+const toes = [
+  [-8.6, 13, 2.7],
+  [-3, 16.8, 3.1],
+  [3, 15.6, 2.9],
+  [8.6, 12, 2.5],
+];
+
+function paw(z: number, a: number, out: Vector3) {
+  const c = Math.cos(a),
+    s = Math.sin(a);
+  const t = clamp((z + 15) / 21);
+  const end = z > 2 ? Math.max(0, 1 - ((z - 2) / 4.5) ** 2) ** 0.5 : 1;
+  const w = mix(9, 12, ease(0.1, 0.7, t)) * Math.min(1, (t / 0.3) ** 0.5) * end;
+  const hh = 4.5 * Math.min(1, (t / 0.25) ** 0.5) * Math.max(0.05, end);
+  const x = w * sq(s, 0.65);
+  let y = c > 0 ? hh * c ** 0.5 : -hh * (-c) ** 0.6;
+  if (c > 0) y += 0.7 * (Math.cos(((x + 8.6) / 5.8) * tau) - 0.3) * ease(-8, 1, z) * c;
+  return out.set(x, y - 0.2, z);
+}
+
+function foot(h: Hide, i: number) {
+  const s = i ? 1 : -1;
+  const first = h.count;
+  const rand = random(300 + i);
+  h.on(B.foot + i);
+  const skin = coat(paw, -4, 0.3, new Vector3(0, 0, -4));
+  h.sheet(
+    28,
+    14,
+    (u, v, d) => {
+      const a = (u - 0.5) * tau,
+        z = mix(-15, 6.5, v);
+      paw(z, a, d.p);
+      flesh(d, a * 10, z, 0.1);
+      d.open = mix(1, 0.5, ease(1.4, 2.6, Math.abs(a)));
+    },
+    (p, o) => o.set(p.x, p.y, (p.z + 4) * 0.3),
+    true,
+  );
+  for (let k = 0; k < 2; k++)
+    band(h, skin, {
+      from: -12 + k * 6,
+      to: -4 + k * 6,
+      a0: -1.45,
+      a1: 1.45,
+      lift: 0.8,
+      thick: 0.7,
+      bow: 1.5,
+      lobes: 4,
+      lobe: 1.8,
+      keel: 0.5,
+      seed: 200 + k + i * 5,
+      cols: 20,
+      rows: 3,
+      girth: 10,
+      round: 0.7,
+      wear: 0.7,
+    });
+  for (const [k, [x, len, w]] of toes.entries()) {
+    const root = 4.5 + (len - 12) * 0.4;
+    const splay = x * 0.1;
+    const cx = x + splay * 0.5;
+    h.on(B.foot + i);
+    h.tube(
+      [
+        [x * 0.85, -0.4, -5, w * 1.05],
+        [x, 0, 0.5, w * 1.08],
+        [cx, 0.3, root - 2, w * 1.1],
+        [cx, 0, root, w * 1.02],
+        [cx, -0.3, root + 1, w * 0.7],
       ],
       10,
+      8,
+      (d, t, a) => {
+        d.c.copy(tones.hide);
+        d.open = (0.65 + 0.35 * roll(t * 4)) * mix(0.6, 1, 0.5 + 0.5 * Math.cos(a));
+      },
+      (t, a) => (1 + 0.4 * Math.abs(Math.cos(a))) * (0.94 + 0.1 * roll(t * 4)),
     );
-    eye(face, eyes, side);
-    for (let i = 0; i < 4; i++) {
-      const z = -17 + 4 * i;
-      face.sweep(
-        i % 2 ? hide : "#b2b6a4",
-        [
-          [side * 8, 6, z + 5, 3],
-          [side * 12, 4, z + 3, 2.3],
-          [side * 13.36, 1, z, 1.65],
-          [side * 14, -2, z - 3, 0],
-        ],
-        9,
-      );
-    }
-    // Opposed cutting ridges shred the softer wood behind the hook.
-    for (let i = 0; i < 9; i++) {
-      const z = 1 + 2 * i,
-        x = side * (11.1 - 0.21 * z);
-      face.sweep(
-        worn,
-        [
-          [x, -0.55 + z * 0.066, z, 0.98],
-          [x, -1.55 + z * 0.056 - (i % 3) * 0.35, z - 0.55, 0],
-        ],
-        6,
-      );
-    }
-    // The folded corner of the mouth extends behind the tongue as the
-    // lower jaw drops. Its top edge remains buried in the cheek.
-    jaw.grid(8, 4, (u, v) => [
+    // A scale over each knuckle.
+    h.tube(
       [
-        side * (9.4 - 3.1 * u + 0.58 * Math.sin(5 * Math.PI * u)),
-        -3 + v * (4.4 + 3.45 * u),
-        -3 + 16 * u,
-      ],
-      v === 0 || v === 1 ? "#48222c" : "#984238",
-      0.76 + 0.22 * Math.cos(21 * u),
-    ]);
-    jaw.sweep(
-      worn,
-      [
-        [side * 9, -3, -12, 0],
-        [side * 12, -3, -5, 0.9],
-        [side * 11.7, -3.12, 2, 0.81],
-        [side * 9.5, -3.8, 11, 0.48],
-        [side * 7, -3.1, 17, 0],
+        [cx, 2.2, root - 6, w * 0.7],
+        [cx, 3.3, root - 2.5, w * 0.95],
+        [cx, 3.2, root + 0.5, w * 0.8],
+        [cx, 2.6, root + 1.6, w * 0.2],
       ],
       8,
+      5,
+      (d, t) => {
+        d.kind = HORN;
+        d.c.copy(tones.shell).lerp(tones.worn, ease(0.6, 1, t) * 0.5);
+        d.wear = ease(0.6, 1, t) * 0.6;
+      },
+      (_t, a) => 1 - 0.6 * Math.abs(Math.cos(a)),
+    );
+    h.on(B.claws + i);
+    const L = len - root;
+    const chip = rand() * 6;
+    h.tube(
+      [
+        [cx, 0, root - 2.5, w * 0.95],
+        [cx, 0.6, root + L * 0.15, w],
+        [cx + splay * 0.2, 0.7, root + L * 0.45, w * 0.9],
+        [cx + splay * 0.3 - 0.2, -0.3, root + L * 0.75, w * 0.68],
+        [cx + splay * 0.3 - 0.5, -2.3, root + L * 0.97, w * 0.38],
+        [cx + splay * 0.3 - 0.7, -4.4, root + L * 1.03, 0.08],
+      ],
+      10,
+      10,
+      (d, t, a) => {
+        d.kind = HORN;
+        d.c.copy(tones.shell).lerp(tones.hornTip, ease(0.55, 1.1, t) * 0.6);
+        d.wear = ease(0.5, 1, t) * 0.6 + 0.15 * Math.max(0, Math.cos(a));
+        d.open = mix(0.5, 1, ease(0.1, 0.4, t)) * mix(0.7, 1, 0.5 + 0.5 * Math.cos(a));
+      },
+      (t, a) => {
+        const c = Math.cos(a),
+          sn = Math.abs(Math.sin(a));
+        return (
+          (c > 0 ? 1 + 0.5 * c ** 3 : 1 + 0.15 * c * c) * (1 - 0.3 * sn) +
+          0.03 * noise(t * 8 + chip, a * 2 + k)
+        );
+      },
     );
   }
-  jaw.oval("#9c4740", [0, -2.36, 5], 7, 1.3, 12, 16);
-  for (let i = 0; i < 4; i++) {
-    const z = -19 + i * 5.7;
-    face.oval(i % 2 ? hide : "#bec4b5", [0, 9 - i * 0.21, z], 8 - i, 2.4, 6, 12);
-  }
-  throat.grid(28, 6, (u, v) => {
-    const a = tau * u;
-    return [
-      [8.2 * v * Math.cos(a), -1 + 3.1 * v * Math.sin(a), 10 - 6 * v * v],
-      v < 0.3 ? "#ffefd2" : v < 0.55 ? "#ffae43" : v < 0.8 ? "#be4213" : "#421918",
-      1 + 0.18 * Math.cos(11 * a),
-    ];
-  });
-  const lens = eyes.mesh(new MeshBasicMaterial({ side: DoubleSide, vertexColors: true }));
-  const fire = throat.mesh(new MeshBasicMaterial({ side: DoubleSide, vertexColors: true }));
-  lens.castShadow = fire.castShadow = false;
-  const upper = new Group(),
-    lower = new Group();
-  upper.add(shellMesh(face, material), lens);
-  lower.add(shellMesh(jaw, material));
-  for (const hinge of [upper, lower]) {
-    hinge.position.z = -3;
-    for (const part of hinge.children) part.position.z = 3;
-  }
-  group.add(upper, lower, fire);
-  return {
-    group,
-    draw(g: Keelpicker, time: number) {
-      const t = g.clock,
-        impact = g.mood === "eat" ? 2 : 1.6;
-      const bite = g.mood === "bite" || g.mood === "eat";
-      const k = T.keelpicker,
-        release = k.warn + 2 * (k.pull + k.breath);
-      const open = bite
-        ? smooth(t / 0.9) * (1 - smooth((t - impact + 0.28) / 0.28))
-        : g.mood === "brace"
-          ? smooth(t / 0.7) * (1 - smooth((t - release + 1) / 1))
-          : 0;
-      lens.visible = !g.lying;
-      upper.rotation.x = -0.084 * open;
-      lower.rotation.x = g.lying ? 0 : 0.035 + 0.017 * Math.sin(time * 1.9) + open * 0.154;
-      fire.visible = !g.lying;
-      fire.scale.y = 0.5 + open * 0.92;
-      fire.position.y = -0.81 + 0.36 * open;
-      fire.material.color.setScalar(0.46 + open * 0.82);
+  h.move(first, new Matrix4().makeScale(s, 1, 1).premultiply(rest[B.foot + i]));
+}
+
+// ---------------------------------------------------------------- curled up
+
+// Along the coiled spine from the tail (0) to the snout (100): half width, half depth, radius.
+const coilRows = curve([
+  [0, 0.5, 0.5, 12.5],
+  [8, 4, 2.2, 13],
+  [22, 9, 4.5, 11.5],
+  [40, 12, 7.5, 8.5],
+  [58, 12.5, 8, 8],
+  [72, 10.5, 7, 8.5],
+  [82, 9, 6.5, 8.5],
+  [92, 7, 5.5, 8],
+  [100, 3.5, 3, 6.5],
+  [104, 0.3, 0.3, 5.5],
+]);
+function coil(l: number, a: number, out: Vector3) {
+  coilRows(l, row);
+  const [, w, d, r] = row;
+  const th = (l / 100) * 6.6;
+  const q = r + d * Math.cos(a);
+  return out.set(w * Math.sin(a), q * Math.cos(th), q * Math.sin(th));
+}
+
+/** The same animal rolled tight, tail over snout. */
+function coiled(h: Hide) {
+  h.on(B.coil);
+  const skin = coat(coil, 50, 0, new Vector3(0, 0, 0));
+  h.sheet(
+    24,
+    40,
+    (u, v, d) => {
+      const a = (u - 0.5) * tau,
+        l = v * 104;
+      coil(l, a, d.p);
+      flesh(d, a * 10, l, ease(1.2, 2.4, Math.abs(a)));
+      if (l > 90) {
+        d.kind = HORN;
+        d.c.copy(tones.horn);
+      }
+      d.open = l > 90 ? 1 : mix(0.5, 0.35, ease(1.3, 2.6, Math.abs(a)));
     },
-  };
+    (p, o) => o.copy(p).setX(p.x * 2),
+    true,
+  );
+  for (let i = 0; i < 8; i++) {
+    const l = 90 - i * 10;
+    const arcs = i % 2 ? [-0.6, 0.6, -1.6, 1.6] : [0, -1.15, 1.15];
+    for (const [k, a] of arcs.entries())
+      slab(h, bedOn(skin, l, a, l - 12, a, 11, 0.1), {
+        len: 11,
+        wide: 6.5,
+        thick: 2,
+        lift: 1.8,
+        keel: 1.4,
+        point: 0.8,
+        seed: 800 + i * 7 + k,
+        wear: 0.9,
+        root: 0.7,
+      });
+  }
+  // Folded forearms on either flank.
+  for (const s of [-1, 1]) {
+    h.tube(
+      [
+        [s * 6, 4, 6, 5],
+        [s * 10.5, 0, 3, 5],
+        [s * 11, -4, -2, 4],
+        [s * 9.5, -5, -6, 2.5],
+      ],
+      10,
+      8,
+      (d, t) => {
+        d.c.copy(tones.hide);
+        d.open = 0.8 - 0.2 * t;
+      },
+    );
+    for (let k = 0; k < 3; k++)
+      spur(
+        h,
+        [
+          [s * (8 + k * 1.6), -5, -5, 1.2],
+          [s * (8 + k * 1.6), -5.5, -8.5, 0.9],
+          [s * (7.5 + k * 1.6), -4, -11, 0.1],
+        ],
+        0.6,
+        6,
+      );
+  }
+}
+
+function grow(detail: number) {
+  const h = new Hide(detail);
+  body(h);
+  head(h);
+  for (const i of [0, 1]) {
+    shoulder(h, i);
+    limbOf(h, i);
+    foot(h, i);
+  }
+  coiled(h);
+  return h;
+}
+
+/** The whole animal in one skin, and a coarse copy of it for shadows and reflections. */
+export function chitin() {
+  return { full: withShadow(grow(1), grow(0.3)), coarse: grow(0.3).geometry() };
 }
