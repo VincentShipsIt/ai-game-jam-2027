@@ -5,8 +5,11 @@ import { BUILDING_IDS, BUILDINGS, type BuildingId, planned, refusal, type Town }
 /** Buildings that help in the very next hunt, the best first. */
 const FIRST: readonly BuildingId[] = ["longhouse", "forge", "bell", "sawmill", "quarry", "store"];
 
-/** The one thing to do next, with the reason, and what the button to the game says. */
-export function nextStep(t: Town): { text: string; go: string } {
+/**
+ * The one thing to do next, with the reason, and what the button to the game says. `build` is the
+ * building that the text asks for.
+ */
+export function nextStep(t: Town): { text: string; go: string; build?: BuildingId } {
   const { round } = t;
   if (isDone(round)) return { text: DONE, go: "Go to the hunt" };
   const giant = LANDS[round.map];
@@ -30,6 +33,7 @@ export function nextStep(t: Town): { text: string; go: string } {
       ? `Build the ${name.toLowerCase()} first: ${gives(1).toLowerCase()}. Then hunt ${giant}.`
       : `${giant} walks toward your town. Bring it down.`,
     go: "Go to the hunt",
+    build: first || undefined,
   };
 }
 

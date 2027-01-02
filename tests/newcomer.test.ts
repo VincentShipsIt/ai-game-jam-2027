@@ -155,9 +155,11 @@ test("the village always names one next thing, and never one you cannot pay for"
   // A lost hunt with two plates.
   town.goods.bronze = 60;
   expect(nextStep(town).text).toStartWith("Build the longhouse first");
+  expect(nextStep(town).build).toBe("longhouse");
   expect(refusal(town, "longhouse")).toBe("");
   town.goods = { ...town.goods, timber: 0, stone: 0, bronze: 0 };
   expect(nextStep(town).text).toContain("Bring it down");
+  expect(nextStep(town).build).toBeUndefined();
   town.round.phase = "gather";
   expect(nextStep(town)).toMatchObject({ go: "Go to the shore" });
   expect(nextStep(town).text).toContain("portal to Keelpicker");

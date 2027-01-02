@@ -68,10 +68,22 @@ $("give").onclick = async () => {
   write($("status"), await store.give());
   draw();
 };
+/** The building that the next step asks for, ordered without looking for its card. */
+const next = $<HTMLButtonElement>("next");
+let asked: BuildingId | undefined;
+next.onclick = () => {
+  if (asked) void order(asked, next);
+};
 function drawWay(town: Town) {
   const { phase, map, given } = town.round;
   const step = nextStep(town);
   write(document.querySelector<HTMLElement>("#bar .button")!, step.go);
+  asked = step.build;
+  next.hidden = !asked;
+  if (asked) {
+    next.disabled = waiting.has(asked);
+    write(next, `Build the ${BUILDINGS[asked].name.toLowerCase()}`);
+  }
   const done = isDone(town.round);
   write($("way-title"), done ? "Every land is free" : `Map ${map + 1}`);
   // It may have gone down before giants gave anything in bulk, so this does not say that it did.
