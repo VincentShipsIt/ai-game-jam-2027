@@ -23,7 +23,12 @@ interface Played {
 }
 type Watched = typeof globalThis & {
   hunt: Hunt;
-  shaders: { play(limit: number, blows?: number): Played; onward(): void; portal(): Played };
+  shaders: {
+    play(limit: number, blows?: number): Played;
+    onward(): void;
+    portal(): Played;
+    lighten(level: number): void;
+  };
 };
 
 /** Runs in the page before the game. It notes every shader program and what asked for it. */
@@ -254,7 +259,13 @@ function watch() {
     run(40, "the portal is open");
     return result(hunt.hall ? "portal: missed" : "portal: open");
   }
-  page.shaders = { play, portal, onward: () => page.hunt.onward() };
+  /** A slow computer gets a lighter picture. That one picture may build, the next ones may not. */
+  function lighten(level: number) {
+    Object.assign(page.hunt.view.quality, { level });
+    draw(0);
+    late.length = 0;
+  }
+  page.shaders = { play, portal, lighten, onward: () => page.hunt.onward() };
 }
 
 const LIMIT = 60 * 600;
@@ -319,4 +330,14 @@ test("no shader is built after a hunt that starts from the menu", async ({ page 
   await onward(page);
   const all = [first, await play(page, 60 * 60, 60 * 3)];
   check(all, ["hunt: fighting", "hunt: first blows"], errors);
+});
+
+test("no shader is built after the picture became lighter", async ({ page }) => {
+  const errors = await open(page, "bot&seed=1&map=0");
+  const all = [await play(page, 0)];
+  for (const level of [2, 3]) {
+    await page.evaluate((l) => (globalThis as Watched).shaders.lighten(l), level);
+    all.push(await play(page, level === 2 ? 60 * 5 : 60 * 60, level === 2 ? 0 : 60 * 3));
+  }
+  check(all, ["hunt: fighting", "hunt: fighting", "hunt: first blows"], errors);
 });

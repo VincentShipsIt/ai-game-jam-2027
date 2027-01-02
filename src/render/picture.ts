@@ -172,7 +172,7 @@ class Picture {
   private readonly quad = new FullScreenQuad();
   private readonly supported: boolean;
   private readonly samples: number;
-  private readonly prepared = new WeakSet<Scene>();
+  private readonly prepared = new WeakMap<Scene, string>();
   constructor(
     private readonly renderer: WebGLRenderer,
     private readonly quality: Quality,
@@ -204,10 +204,14 @@ class Picture {
     this.quad.render(this.renderer);
   }
 
-  /** Builds every shader this scene can need, so that none stops the game later. */
+  /**
+   * Builds every shader this scene can need, so that none stops the game later. A picture that
+   * has become lighter needs others, so it prepares once more.
+   */
   prepare(scene: Scene, camera: PerspectiveCamera) {
-    if (this.prepared.has(scene)) return;
-    this.prepared.add(scene);
+    const kind = `${this.quality.shadows} ${this.quality.hdr}`;
+    if (this.prepared.get(scene) === kind) return;
+    this.prepared.set(scene, kind);
     const { info } = this.renderer;
     const reset = info.autoReset;
     try {
