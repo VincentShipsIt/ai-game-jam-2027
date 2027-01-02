@@ -8,6 +8,7 @@ import {
   Matrix4,
   type Mesh,
   MeshBasicMaterial,
+  MeshDepthMaterial,
   MeshStandardMaterial,
   type Object3D,
   RepeatWrapping,
@@ -585,7 +586,15 @@ function depthOnly(head: string, move: string, state?: { value: Vector4 }) {
   }
   return m;
 }
+// Switching a material between rigid, skinned and morphing geometry forces
+// Three to select a program again under the lights of the current scene.
+// Keep each vertex layout on its own material in both depth passes.
 const plainDepth = depthOnly("", "");
+const bodyDepth = depthOnly("", "");
+const headDepth = depthOnly("", "");
+const bodyShadow = new MeshDepthMaterial();
+const headShadow = new MeshDepthMaterial();
+
 /** The meshes of each scene whose depth is laid ahead, and the picture it was last laid for. */
 const layered = new WeakMap<object, { frame: number; all: Map<Mesh, MeshBasicMaterial> }>();
 const frustum = new Frustum();
@@ -606,7 +615,12 @@ function shows(o: Object3D | null, scene: Object3D) {
  * drawn straight to the screen, goes without.
  */
 export function layDepth(mesh: Mesh, head = "", move = "", state?: { value: Vector4 }) {
-  const depth = move ? depthOnly(head, move, state) : plainDepth;
+  let depth = move ? depthOnly(head, move, state) : plainDepth;
+  if (mesh.geometry.hasAttribute("skinIndex")) {
+    const morph = !!mesh.geometry.morphAttributes.position;
+    depth = morph ? headDepth : bodyDepth;
+    mesh.customDepthMaterial = morph ? headShadow : bodyShadow;
+  }
   mesh.renderOrder = -1;
   mesh.onBeforeRender = (renderer, scene, camera) => {
     if (camera.layers.mask !== 1 || !renderer.getRenderTarget() || scene.overrideMaterial) return;
