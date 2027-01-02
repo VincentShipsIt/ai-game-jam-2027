@@ -65,10 +65,10 @@ test("first hunt, name, town, hunt, reward and a stronger town", { tag: "@journe
   // A name is there for whoever wants one.
   await page.getByRole("link", { name: "Hunter", exact: true }).click();
   await join(page, "Ren", "Save and go back");
-  // The rest begins with a hunter who has not hunted yet.
+  // The rest begins before the second hunt, in a town without any goods from the first.
   await page.evaluate(() => {
     const town = JSON.parse(localStorage.getItem("town")!);
-    Object.assign(town, { hunts: 0, taken: 0 });
+    Object.assign(town, { hunts: 1, taken: 0 });
     Object.assign(town.round, { phase: "hunt" });
     Object.assign(town.goods, { timber: 120, stone: 90, bronze: 0 });
     localStorage.setItem("town", JSON.stringify(town));

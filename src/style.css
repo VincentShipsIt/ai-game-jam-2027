@@ -239,6 +239,9 @@ body:not(.touched) #pause {
 .touched #wood {
   left: 78px;
 }
+.touched :is(#goal, #where) {
+  padding: 0 72px;
+}
 /* The first seconds of the opening have no words, also not on touch buttons. Any touch ends them. */
 .opening #hud > *,
 .falling #hud > :not(#banner) {

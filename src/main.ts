@@ -802,7 +802,9 @@ function point(at: Mark[], camera: Camera) {
     // Behind you everything is mirrored, and straight behind is neither left nor right.
     let x = isBehind ? -p.x : p.x;
     let y = isBehind ? Math.min(-p.y, -0.3) : p.y;
-    const over = Math.max(Math.abs(x) / 0.9, y / 0.6, -y / 0.45);
+    // The words under it need room too, which counts on an upright phone.
+    const wide = Math.min(0.9, 1 - 110 / innerWidth);
+    const over = Math.max(Math.abs(x) / wide, y / 0.6, -y / 0.45);
     const isAway = isBehind || over > 1;
     if (isAway) {
       x /= over || 1;
