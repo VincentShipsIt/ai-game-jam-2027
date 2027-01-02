@@ -1079,11 +1079,7 @@ function advance(computer: boolean) {
 
 function frame(now: number) {
   numbers.begin(now);
-  if (!manual)
-    load({ query, view, ahead, world, me, controls, hall, hallView, visit: visitTown }, () => {
-      if (!manual) last = performance.now();
-      next = requestAnimationFrame(frame);
-    });
+  if (!manual) next = requestAnimationFrame(frame);
   if (!manual) view.pace((now - last) / 1000);
   // The first picture can carry a time from before the page was ready.
   const dt = Math.min(0.1, Math.max(0, now - last) / 1000);
@@ -1245,4 +1241,7 @@ Object.assign(window, {
 tape.start(controls, look, advance, enter, descend, goOut, (s, fill) => {
   [spared, isFirstTrip, ended] = [s, fill, false];
 });
-next = requestAnimationFrame(frame);
+load({ query, view, ahead, world, me, controls, hall, hallView, visit: visitTown }, () => {
+  if (!manual) last = performance.now();
+  next = requestAnimationFrame(frame);
+});

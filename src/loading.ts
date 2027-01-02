@@ -1,9 +1,10 @@
-import { Vector3, type WebGLRenderer } from "three";
+import { type PerspectiveCamera, type Scene, Vector3, type WebGLRenderer } from "three";
 import type { Ahead } from "./render/ahead";
 import type { InsideView } from "./render/inside";
 import { picture } from "./render/picture";
-import type { Parts, Tally } from "./render/prepare";
+import { type Opened, planFor, type Tally } from "./render/prepare";
 import type { View } from "./render/scene";
+import { askShadows, send } from "./render/send";
 import type { Fighter } from "./sim/fighter";
 import type { Inside } from "./sim/inside";
 import type { World } from "./sim/world";
@@ -176,49 +177,121 @@ function report(error: unknown) {
 /** With the 3D gone, whatever fails after that is no fault of its own. */
 let isLost = () => false;
 
+const tally = (): Tally => ({ done: 0, all: 0 });
+
+function* guarded(progress: Progress, kind: Kind, work: Work, isLast = true): Work {
+  const began = performance.now();
+  try {
+    yield* work;
+  } catch (error) {
+    report(error);
+  } finally {
+    performance.measure(`loading: ${kind}`, { start: began });
+  }
+  if (isLast) progress.end(kind);
+}
+
 /** One scene on its way to the graphics card. A fault in it leaves the rest to its first draw. */
 class Place {
-  parts: (Parts & { done(): void }) | null = null;
   hasFailed = false;
+  private work: Generator<"work" | "wait", void> | null = null;
+  private opened: Opened | null = null;
+  private scene: Scene | null = null;
+  private readonly asked = tally();
+  private readonly sent = tally();
+  private readonly drawn = tally();
 
   constructor(
-    private readonly kinds: Kind[],
     private readonly progress: Progress,
+    private readonly kinds: { ask: Kind; send: Kind; draw: Kind; more?: Kind[] },
     private readonly giveUp = () => {},
   ) {}
 
-  *guard(kind: Kind, work: () => Work, tally?: () => Tally | undefined): Work {
+  get isOpen() {
+    return !!this.work;
+  }
+
+  *guard(kind: Kind, work: () => Work, count?: () => Tally): Work {
     if (this.hasFailed) return;
     const began = performance.now();
     try {
       for (const turn of work()) {
-        const t = tally?.();
-        if (t) this.progress.tell(kind, t);
+        if (count) this.progress.tell(kind, count());
         yield turn;
       }
     } catch (error) {
-      this.fail(error);
+      this.hasFailed = true;
+      this.close();
+      const { ask, send, draw, more = [] } = this.kinds;
+      for (const k of [ask, send, draw, ...more]) this.progress.end(k);
+      try {
+        this.giveUp();
+      } catch (other) {
+        report(other);
+      }
+      report(error);
     } finally {
       performance.measure(`loading: ${kind}`, { start: began });
     }
     this.progress.end(kind);
   }
-  fail(error: unknown) {
-    this.hasFailed = true;
-    this.close();
-    for (const kind of this.kinds) this.progress.end(kind);
-    try {
-      this.giveUp();
-    } catch (other) {
-      report(other);
-    }
-    report(error);
+
+  /** Asks for every shader of the scene and stops before anything is drawn. */
+  ask(of: { scene: Scene; camera: PerspectiveCamera }, ahead: Prepares) {
+    const place = this;
+    return this.guard(
+      this.kinds.ask,
+      function* () {
+        place.scene = of.scene;
+        planFor(of.scene, {
+          asked: place.asked,
+          drawn: place.drawn,
+          *between(opened) {
+            place.opened = opened;
+            yield "wait";
+          },
+        });
+        place.work = ahead(of.scene, of.camera);
+        while (!place.opened) {
+          const { done, value } = place.work.next();
+          if (done) {
+            place.work = null;
+            return;
+          }
+          if (!place.opened) yield value;
+        }
+        yield* askShadows(place.opened);
+      },
+      () => this.asked,
+    );
+  }
+  send(follow: (work: Work) => Work) {
+    return this.guard(
+      this.kinds.send,
+      () => follow(send(this.opened!, this.sent)),
+      () => this.sent,
+    );
+  }
+  draw() {
+    const place = this;
+    return this.guard(
+      this.kinds.draw,
+      function* () {
+        yield* place.work!;
+        place.work = null;
+        place.close();
+      },
+      () => this.drawn,
+    );
   }
   close() {
-    this.parts?.close();
-    this.parts = null;
+    const work = this.work;
+    this.work = this.opened = null;
+    if (this.scene) planFor(this.scene, null);
+    work?.return();
   }
 }
+type Prepares = (scene: Scene, camera: PerspectiveCamera) => Generator<"work" | "wait", void>;
 
 /** What the loading needs of the game. */
 export interface Game {
@@ -239,21 +312,6 @@ function* once(work: () => void): Work {
   work();
   yield "rest";
 }
-function* wait(): Work {
-  yield "wait";
-}
-/** Work that belongs to no scene. A fault in it ends only this work. */
-function* guarded(progress: Progress, kind: Kind, work: Work, isLast = true): Work {
-  const began = performance.now();
-  try {
-    yield* work;
-  } catch (error) {
-    report(error);
-  } finally {
-    performance.measure(`loading: ${kind}`, { start: began });
-  }
-  if (isLast) progress.end(kind);
-}
 
 /** Waits until the graphics card has done all it was given, without stopping the page. */
 function* settled(gl: WebGL2RenderingContext): Work {
@@ -272,48 +330,29 @@ function* prepare(game: Game, progress: Progress, isWatched: boolean): Work {
   const { renderer } = view;
   const gl = renderer.getContext() as WebGL2RenderingContext;
   const frame = picture(renderer, view.quality);
-  const shore = new Place(["askShore", "sendShore", "drawShore"], progress);
-  const hall = new Place(["forge", "build", "askHall", "sendHall", "drawHall"], progress, () =>
-    ahead.giveUp(),
+  const prepares: Prepares = (scene, camera) => frame.ahead(scene, camera);
+  const shore = new Place(progress, { ask: "askShore", send: "sendShore", draw: "drawShore" });
+  const hall = new Place(
+    progress,
+    { ask: "askHall", send: "sendHall", draw: "drawHall", more: ["forge", "build"] },
+    () => ahead.giveUp(),
   );
   const shaders = new Shaders(renderer, renderer.extensions.has("KHR_parallel_shader_compile"));
+  const count = () => {
+    shaders.look();
+    progress.tell("shaders", shaders.tally);
+  };
   let looked = 0;
   const follow = function* (work: Work): Work {
     for (const turn of work) {
       const now = performance.now();
       if (now - looked >= PATIENCE) {
         looked = now;
-        shaders.look();
-        progress.tell("shaders", shaders.tally);
+        count();
       }
       yield turn;
     }
   };
-  const ask = (place: Place, kind: Kind, of: { scene: View["scene"]; camera: View["camera"] }) =>
-    place.guard(
-      kind,
-      () => {
-        place.parts = frame.parts(of.scene, of.camera);
-        return place.parts.ask(true);
-      },
-      () => place.parts?.asked,
-    );
-  const send = (place: Place, kind: Kind) =>
-    place.guard(
-      kind,
-      () => follow(place.parts!.send()),
-      () => place.parts?.sent,
-    );
-  const draw = (place: Place, kind: Kind) =>
-    place.guard(
-      kind,
-      function* () {
-        yield* place.parts!.draw();
-        place.parts!.done();
-        place.close();
-      },
-      () => place.parts?.drawn,
-    );
 
   try {
     yield* guarded(
@@ -323,10 +362,11 @@ function* prepare(game: Game, progress: Progress, isWatched: boolean): Work {
     );
     // First every shader is asked for. The driver builds them while the rest goes on here.
     yield* guarded(progress, "askShore", frame.passes(), false);
-    yield* ask(shore, "askShore", view);
+    yield* shore.ask(view, prepares);
+    count();
 
-    const sending = send(shore, "sendShore");
-    let isSent = false;
+    const sending = shore.isOpen ? shore.send(follow) : null;
+    let isSent = !sending;
     let inside = game.hallView;
     if (!inside && ahead.isComing) {
       yield* hall.guard(
@@ -339,8 +379,10 @@ function* prepare(game: Game, progress: Progress, isWatched: boolean): Work {
             else if (now !== "wait") {
               inside = now;
               return;
-            } else if (isSent) yield* follow(wait());
-            else {
+            } else if (isSent || !sending) {
+              count();
+              yield "wait";
+            } else {
               // Meanwhile the shapes of the shore go to the graphics card.
               const next = sending.next();
               if (next.done) isSent = true;
@@ -352,12 +394,11 @@ function* prepare(game: Game, progress: Progress, isWatched: boolean): Work {
       );
       progress.end("forge");
     }
-    if (inside) yield* ask(hall, "askHall", inside);
-    shaders.look();
-    progress.tell("shaders", shaders.tally);
+    if (inside) yield* hall.ask(inside, prepares);
+    count();
 
-    if (!isSent) yield* sending;
-    if (hall.parts) yield* send(hall, "sendHall");
+    if (sending && !isSent) yield* sending;
+    if (hall.isOpen) yield* hall.send(follow);
 
     yield* guarded(
       progress,
@@ -370,9 +411,9 @@ function* prepare(game: Game, progress: Progress, isWatched: boolean): Work {
       })(),
     );
 
-    yield* draw(shore, "drawShore");
-    if (hall.parts) {
-      yield* draw(hall, "drawHall");
+    if (shore.isOpen) yield* shore.draw();
+    if (hall.isOpen) {
+      yield* hall.draw();
       if (!hall.hasFailed) ahead.settle();
     }
   } finally {

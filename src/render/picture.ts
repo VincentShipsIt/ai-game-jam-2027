@@ -14,7 +14,7 @@ import {
   WebGLRenderTarget,
 } from "three";
 import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";
-import { drawAll, drawInPieces, inParts } from "./prepare";
+import { drawAll, drawInPieces } from "./prepare";
 import type { Quality } from "./quality";
 import { breakLight } from "./storm";
 
@@ -245,14 +245,6 @@ class Picture {
     const target = this.isDirect ? null : this.frame;
     yield* drawInPieces(this.renderer, scene, camera, target, this.quality.hdr, 1);
     this.prepared.set(scene, kind);
-  }
-
-  /** The same in parts, for the time before the first picture. `done` says that all parts ran. */
-  parts(scene: Scene, camera: PerspectiveCamera) {
-    const kind = this.kind;
-    const target = this.isDirect ? null : this.frame;
-    const parts = inParts(this.renderer, scene, camera, target, this.quality.hdr, 1);
-    return { ...parts, done: () => this.prepared.set(scene, kind) };
   }
 
   /** Asks for the shaders of the passes over the scene, and makes their buffers. */
