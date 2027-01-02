@@ -102,6 +102,7 @@ export function head(half: Vector3) {
   group.add(mesh);
   const kelp = new SkinnedMesh(s.kelp, material);
   kelp.name = "kelp";
+  kelp.customDepthMaterial = mesh.customDepthMaterial;
   kelp.userData.soft = true;
   kelp.castShadow = kelp.receiveShadow = true;
   kelp.frustumCulled = false;

@@ -123,6 +123,7 @@ export class Breakpalm {
     const whole = rig(grown.body, grown.order, "body");
     const soft = new SkinnedMesh(grown.soft, material);
     soft.name = "kelp";
+    soft.customDepthMaterial = whole.customDepthMaterial;
     soft.userData.soft = true;
     soft.bind(whole.skeleton, new Matrix4());
     soft.frustumCulled = false;
