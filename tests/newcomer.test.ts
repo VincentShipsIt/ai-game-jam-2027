@@ -3,7 +3,7 @@ import { Vector3 } from "three";
 import { guardLesson, huntGuide, type Lessons, openingGuide, wayOf } from "../src/guide";
 import { Bare } from "../src/replay";
 import { type Input, idle } from "../src/sim/fighter";
-import type { Giant } from "../src/sim/giant";
+import type { Giant, Plate } from "../src/sim/giant";
 import { newTown, refusal } from "../src/sim/town";
 import { T } from "../src/sim/tuning";
 import { eye } from "../src/sim/world";
@@ -230,7 +230,8 @@ test("without the opening the first hints say where to look and how to get off, 
   world.startAtCamp();
   const giant = world.giant as Giant;
   const sight = { aimed: null, isBehind: false, isLost: false, hasSlipped: false };
-  const hint = (done: Lessons, now = {}) => huntGuide(giant, me, null, done, { ...sight, ...now });
+  const hint = (done: Lessons, now = {}, near: Plate | null = null) =>
+    huntGuide(giant, me, near, done, { ...sight, ...now });
   const look = "Move the mouse to look around";
   expect(hint({}, { isLost: true })).toBe(look);
   expect(hint({}, { isLost: true, isBehind: true })).toBe(look);
@@ -245,6 +246,14 @@ test("without the opening the first hints say where to look and how to get off, 
   expect(hint({ quick: 2, arrive: 1 })).toBe(off);
   expect(hint({ quick: 3, off: 1 })).not.toBe(off);
   expect(hint({ quick: 9 })).not.toBe(off);
+  // An open seam or a loose plate is worth more than the way off.
+  const plate = giant.plates[0];
+  expect(hint({ quick: 3 }, {}, plate)).toBe(off);
+  plate.seam = true;
+  expect(hint({ quick: 3 }, {}, plate)).toStartWith("Seam open!");
+  plate.seam = false;
+  plate.tear = plate.toughness * 0.8;
+  expect(hint({ quick: 3 }, {}, plate)).toStartWith("Loose!");
 });
 
 test("inside, each thing about the guards stays until it was done, one at a time", () => {
