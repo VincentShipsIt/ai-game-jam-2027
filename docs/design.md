@@ -247,6 +247,28 @@ Built on January 1, 2027. The hunt for Hushbill is the last battle, and each gia
 
 Nothing comes back to life. The same steps work alone and online, and the entry must work offline, so the version for one person comes first: one full round with the first giant, then maps two and three.
 
+## Small monsters
+
+Added on January 2, 2027, in plain shapes. `src/sim/pack.ts` holds them. They wait, circle, warn, rush and stagger by the same rules as the defenders inside the giants (`src/sim/brawl.ts`).
+
+- The first kind is low and wide and gives timber. It comes in groups of 8 to 12 and hops at you in short rushes. Each rush is announced for 0.8 seconds, and at most two attack at once.
+- In every hunt one group waits beside the straight way to the giant. A second comes out of the water twelve seconds after the first is gone, further toward the town and out to the side. No more than 40 come in one hunt.
+- Nobody has to fight them. They wake for whoever walks up to them, stops beside them, strikes or hooks one. Whoever runs past is left alone, and they give up when you leave. The company does not fight them.
+- When the giant steps near they flee. Those pay nothing.
+- A rush takes 3 health, knocks you back and keeps you from striking for a second. Their rushes never take you below 10 health, so a careless player loses time and not the hunt.
+- Three light blows fell one. Two are enough on one that lies open: after a rush that missed, a hook, a heavy blow, an answer or a dive.
+
+| Move        | On small monsters                                                         |
+| ----------- | ------------------------------------------------------------------------- |
+| Quick chain | A sweep that hits up to three. It does not stop one that is about to rush |
+| Heavy blow  | Throws one into the others and knocks them over                           |
+| Strike back | Carries you to the one whose rush you dodged and knocks it over           |
+| Dive        | Scatters all around where you land                                        |
+| Hook        | Pulls one to you                                                          |
+
+- These moves work against them on every shore, also where the giant itself is fought with the cable.
+- The game sends how many fell, and a lost hunt pays for them too. `world.pack.place({ at, time })` puts a group at a given spot and time.
+
 ## The town
 
 Asked for on January 1, 2027: an online part where you gather and build in a web page, and the buildings then stand in the game.
@@ -265,7 +287,7 @@ Asked for on January 1, 2027: an online part where you gather and build in a web
 | A heart you take         | 150 bronze                          |
 | A heart you leave        | 250 timber and 250 stone            |
 
-- The small kinds are not in the hunt yet, so hide cannot be had yet. Nothing in the game speaks of them before they are.
+- The first small kind lives on the shore, see "Small monsters". The second is not in the hunt yet, so hide cannot be had yet.
 - Why 400: it pays the stone of the first portal, or the bronze of a forge up to its third level, and is worth about as much as the best plates and heart together (420).
 - A trip into the body brings mostly the good of its giant: about three fifths, with one fifth lamp oil and one fifth of something else. Hushbill's body is four fifths lamp oil. A giant you spared keeps a quarter of its own good. _Changed on January 2, 2027: every body held the same timber, stone and bronze. The sum is the same as before._
 - Timber and stone also come in by themselves, also while you are away.

@@ -183,7 +183,7 @@ export const T = {
     /** It digs in, then pulls twice. Each pull moves it back and turns the wheel further. */
     warn: 2.2,
     pull: 1.5,
-    breath: 0.8,
+    breath: 0.5,
     back: 4,
     slip: 1.15,
     /** How often it rolls although nobody tore anything. */
@@ -416,6 +416,81 @@ export const T = {
      */
     hang: { length: 7, lift: 16, calm: 2, steer: 0.3 },
     salt: { run: 0.12, land: 0.35, thrown: 0.55, give: 0.6, back: 14, heal: 0.015 },
+  },
+  /** The small monsters on the shore. They fight by the rules of the defenders inside. */
+  pack: {
+    /** How many come in a group, and how wide they stand. */
+    size: [8, 12],
+    spread: 5,
+    /** The first group: this far along the way to the giant, beside it, and clear of the giant. */
+    ahead: 32,
+    beside: 22,
+    clear: 112,
+    /** The second: seconds after the first is gone, and how far toward the town and out to the side. */
+    later: 12,
+    shore: 60,
+    out: 85,
+    /** They wake for whoever comes this close to their middle, and give up this far from it. */
+    wake: 12,
+    leash: 30,
+    /** A limb of the giant this near sends them off. */
+    shy: 12,
+    /** Seconds of fleeing, and of lying there once felled. */
+    flee: 1.6,
+    lie: 0.9,
+    /**
+     * Their rushes never take a hunter below this health. They knock back, and it takes `reels`
+     * seconds to strike again.
+     */
+    spare: 10,
+    push: 14,
+    reels: 1,
+    /** How fast one hops back after its rush hit. */
+    bounce: 30,
+    /** How far a blow reaches them, and how wide the sweep is. */
+    reach: 4.6,
+    width: 0.1,
+    /** What blows take: three light ones fell one, or two on one that lies open. */
+    light: 3.5,
+    strong: 5,
+    /** A thrown one bowls over whoever it meets this near. */
+    bowl: 2.2,
+    /** A dive scatters everyone this near. */
+    scatter: 11,
+    /** Striking back carries you this far to one of them, and nothing hits you meanwhile. */
+    answer: 16,
+    shield: 0.7,
+    /** Seconds between the warnings of two of them, and after one was dodged. */
+    between: 0.45,
+    breath: 0.5,
+    /** The hook catches them from this far, and this far beside the crosshair. */
+    hook: 34,
+    assist: 0.16,
+    /** One entry for each small kind that walks, by its id in `monsters.ts`. */
+    kinds: {
+      "small-timber": {
+        health: 10,
+        speed: 10,
+        near: 6.5,
+        backs: 1.5,
+        shove: 12,
+        windup: 0.8,
+        damage: 3,
+        recover: 0.9,
+        dash: 20,
+        rush: 0.34,
+        reach: 2,
+        stagger: 1.5,
+        rest: 0.2,
+        rise: 0.6,
+        room: 2.4,
+        far: 3,
+        flinches: false,
+        throw: 20,
+        tough: true,
+        pull: 4.1,
+      },
+    },
   },
   /**
    * Seconds to watch the giant go down, before you are inside. Its name comes after `name`, once

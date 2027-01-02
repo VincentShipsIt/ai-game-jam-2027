@@ -13,7 +13,7 @@ interface Giant {
   /** In bulk, once, when it goes down. Plates and the heart pay on top of it. */
   gives: Partial<Goods>;
 }
-/** A small kind. None walks in the hunt yet, and until then nothing may mention them to a player. */
+/** A small kind. Those with numbers in `T.pack.kinds` walk on the shore (`pack.ts`). */
 export interface SmallKind {
   id: string;
   isGiant: false;

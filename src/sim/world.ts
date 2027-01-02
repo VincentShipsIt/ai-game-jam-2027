@@ -10,6 +10,7 @@ import { Giant, type GiantEvent, type Plate } from "./giant";
 import { Hushbill } from "./hushbill";
 import { Keelpicker } from "./keelpicker";
 import type { Act, Footing } from "./moves";
+import { Pack } from "./pack";
 import { addArmour, faceOf, findWay, type Hold, type Route, routeOf, sideOf } from "./route";
 import { bite, canWrench, type Feel, feelOf, hangOff, mark, type Stage, stageOf } from "./stages";
 import { NO_PERKS, type Perks } from "./town";
@@ -113,6 +114,8 @@ export class World {
   readonly fighters: Fighter[] = [];
   /** The giants you spared. Each answers the horn once, and only in the last hunt. */
   readonly friends: Friend[] = [];
+  /** The small monsters on the shore. */
+  readonly pack: Pack;
   rings: Ring[] = [];
   events: WorldEvent[] = [];
   time = 0;
@@ -149,6 +152,7 @@ export class World {
     this.side = seed % 2 ? 1 : -1;
     this.giant = map === 2 ? new Hushbill() : map === 1 ? new Keelpicker() : new Giant();
     this.rand = random(seed);
+    this.pack = new Pack(this, seed, (...hit) => this.hurt(...hit));
     // In a fight built around cutting the whole body stays in the open, where the camera finds it.
     const { off, tall } = this.giant.isDirect ? T.cut : T.fighter.hug;
     this.solids = new Solids(off, tall);
@@ -262,6 +266,9 @@ export class World {
     range: number = T.hook.range,
     assist: number = T.hook.assist,
   ): Aim | null {
+    return this.pack.aimAt(from, dir, range, assist, this.stoneAt(from, dir, range, assist));
+  }
+  private stoneAt(from: Vector3, dir: Vector3, range: number, assist: number = T.hook.assist) {
     let best: Aim | null = null;
     const face: Face = { axis: 0, sign: 1 };
     const test = (box: Box, plate: Plate | null) => {
@@ -466,6 +473,7 @@ export class World {
     }
     if (this.outcome !== "fighting") {
       this.giant.step(dt);
+      this.pack.end(dt);
       // Nobody moves any more, so nobody hangs on a cable either.
       for (const f of this.fighters) {
         if (f.hook) f.letGo();
@@ -480,6 +488,7 @@ export class World {
     this.stepFriends(dt);
     this.hearGiant();
     this.stepRings(dt);
+    this.pack.step(dt);
     for (const f of this.fighters) {
       if (f.state === "down") this.stepDown(f, dt);
       else if (f.driver === "person") this.stepPerson(f, this.inputs.get(f.id) ?? idle(), dt);
@@ -882,6 +891,7 @@ export class World {
     const cuts = this.cuts;
     if (
       !cuts &&
+      !this.pack.owns(f) &&
       press.strike &&
       f.strike <= 0 &&
       f.state !== "zip" &&
@@ -891,10 +901,11 @@ export class World {
       this.hit(f, input);
     fwd.copy(input.look).setY(0).normalize();
     right.copy(fwd).cross(UP);
+    if (!cuts && this.pack.steer(f, input, false, press.dodge, dt)) return;
     if (cuts) {
       if (this.cutting(f, input, press.strike, press.dodge, dt)) press.dodge = false;
       f.strike = f.moves.busy;
-      if (this.travel(f, input, dt)) {
+      if (this.pack.steer(f, input, true, press.dodge, dt) || this.travel(f, input, dt)) {
         const w = T.field.halfWidth;
         f.pos.x = Math.min(w, Math.max(-w, f.pos.x));
         return;
@@ -1035,6 +1046,7 @@ export class World {
     const from = eye(f, new Vector3());
     f.course = null;
     f.route = null;
+    if (this.pack.begins(f, act, input.look)) return;
     const toward = (plate: Plate, to = from) => {
       const at = this.seat(plate, to, new Vector3());
       f.course = {
@@ -1547,7 +1559,8 @@ export class World {
       const at = this.edge(aimed, from, new Vector3());
       if (move === "wrench" || at.distanceTo(from) <= reach + 4) near = { plate: aimed, at };
     }
-    const aim = near ? null : this.aimAt(from, input.look, w.reach);
+    if (!near && this.pack.lands(f, act, input.look)) return;
+    const aim = near ? null : this.stoneAt(from, input.look, w.reach);
     // A rise runs up the stone beside it, wherever you look.
     const wall = move === "rise" ? f.course?.box : null;
     const along = !near && !aim && wall ? this.edgeOf(wall, from, new Vector3()) : null;
@@ -1712,6 +1725,7 @@ export class World {
     }
     const at = h.box.toWorld(h.local, new Vector3());
     this.events.push({ type: "hook", at, plate: !!h.plate });
+    if (this.pack.caught(f)) return;
     if (link(f)) this.flow(f, "chain");
     if (h.plate) {
       if (this.cuts) f.bitten = h.plate;
@@ -1913,7 +1927,7 @@ export class World {
 
   private hit(f: Fighter, input: Input) {
     f.strike = T.fighter.strikeTime;
-    const aim = this.aimAt(eye(f, a), input.look, T.fighter.strikeReach);
+    const aim = this.stoneAt(eye(f, a), input.look, T.fighter.strikeReach);
     const at = aim?.point ?? eye(f, new Vector3()).addScaledVector(input.look, 3);
     this.events.push({ type: "strike", who: f.id, at, hit: !!aim });
     if (aim) this.noise(f.pos, T.noise.strike, f.id);

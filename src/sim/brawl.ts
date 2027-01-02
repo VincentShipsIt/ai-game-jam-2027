@@ -17,6 +17,9 @@ export type Mood =
   | "recover"
   | "stagger"
   | "kneel"
+  /** Knocked down for good, and on the way off. */
+  | "fall"
+  | "flee"
   | "gone";
 export type Move = "lunge" | "shot" | "sweep" | "leap";
 
@@ -40,6 +43,25 @@ export interface Build {
   readonly stagger: number;
   /** The least seconds of rest after an attack. */
   readonly rest: number;
+  /** Seconds it takes to come up. */
+  readonly rise?: number;
+  /** How much room each keeps from the others. */
+  readonly room?: number;
+  /** How far beyond `near` it begins an attack. */
+  readonly far?: number;
+  /** A light blow stops its warning. */
+  readonly flinches?: boolean;
+  /** The most one blow takes. */
+  readonly most?: number;
+  /** How fast a heavy blow throws it, and a light one. */
+  readonly throw?: number;
+  readonly shove?: number;
+  /** How hard it backs off from someone who comes too close. */
+  readonly backs?: number;
+  /** How hard a hook pulls it in. At 4 it comes all the way. */
+  readonly pull?: number;
+  /** Only a heavy blow or a hook lays it open. */
+  readonly tough?: boolean;
 }
 
 export class Brawler {
@@ -51,6 +73,10 @@ export class Brawler {
   mood: Mood = "wait";
   move: Move = "lunge";
   clock = 0;
+  /** Seconds in this mood, or since the last blow that shook it. */
+  age = 0;
+  /** Knocked over, so that blows hurt more. */
+  isOpen = false;
   readonly aim = new Vector3();
   readonly from = new Vector3();
   hasHit = false;
@@ -69,11 +95,13 @@ export class Brawler {
     this.full = this.health = build.health;
   }
   get alive() {
-    return this.mood !== "gone" && this.mood !== "kneel" && this.mood !== "asleep";
+    const m = this.mood;
+    return m !== "gone" && m !== "kneel" && m !== "asleep" && m !== "fall" && m !== "flee";
   }
   set(mood: Mood) {
     this.mood = mood;
-    this.clock = 0;
+    this.clock = this.age = 0;
+    this.isOpen = false;
     this.hasHit = false;
   }
 }
@@ -88,21 +116,31 @@ export function haul(s: Brawler, to: Vector3) {
   a.copy(to).sub(s.pos).setY(0);
   const d = a.length();
   s.set("stagger");
+  s.isOpen = true;
   s.vel
     .copy(a.divideScalar(d || 1))
-    .multiplyScalar(Math.max(0, d - 2.4) * 3.4)
+    .multiplyScalar(Math.max(0, d - 2.4) * (s.build.pull ?? 3.4))
     .setY(0);
 }
 
 /** What a blow takes. Off balance it hurts more. */
-export const taken = (s: Brawler, damage: number) => damage * (s.mood === "stagger" ? 1.5 : 1);
+export const isOpen = (s: Brawler) => s.mood === "stagger" && (s.isOpen || !s.build.tough);
+export function taken(s: Brawler, damage: number) {
+  const all = damage * (isOpen(s) ? 1.5 : 1);
+  return s.build.most === undefined ? all : Math.min(s.build.most, all);
+}
 
 /** A blow that did not end it. Only a heavy one stops a rush. `away` is a level unit vector. */
 export function reel(s: Brawler, away: Vector3, heavy: boolean) {
-  if (s.mood === "attack" && !heavy) return;
+  if (!heavy && (s.mood === "attack" || (s.mood === "windup" && s.build.flinches === false)))
+    return;
   if (s.mood !== "stagger") s.set("stagger");
+  s.age = 0;
+  s.isOpen ||= heavy;
   s.clock = Math.max(s.clock, s.build.stagger - (heavy ? 1.1 : 0.55));
-  s.vel.copy(away).multiplyScalar(heavy ? T.inside.strike.throw : 3);
+  s.vel
+    .copy(away)
+    .multiplyScalar(heavy ? (s.build.throw ?? T.inside.strike.throw) : (s.build.shove ?? 3));
   if (heavy) s.vel.y = 5;
 }
 
@@ -138,17 +176,8 @@ export abstract class Brawl<B extends Brawler> {
   }
   /** Came down on the ground. */
   protected landed(_s: B, _ground: number) {}
-  /** After every step it moved. */
-  protected moved(_s: B, _ground: number) {}
-
-  think(s: B, dt: number) {
-    if (!s.alive) return;
-    const K = s.build;
-    s.clock += dt;
-    if (s.mood === "rise") {
-      if (s.clock > 1.2) s.set("drift");
-      return;
-    }
+  /** The hunter it goes for. */
+  protected target(s: B): Fighter | null {
     let target: Fighter | null = null;
     let d = Number.POSITIVE_INFINITY;
     for (const f of this.hunters) {
@@ -159,31 +188,67 @@ export abstract class Brawl<B extends Brawler> {
         target = f;
       }
     }
+    return target;
+  }
+  /** It lets you come close before it moves. It was here first. */
+  protected wakes(s: B, _target: Fighter | null, far: number) {
+    return far < s.build.wake;
+  }
+  /** Whether it may begin an attack now. */
+  protected mayAttack(_s: B) {
+    return true;
+  }
+  /** Nobody to fight: where it drifts instead. False leaves it circling on the spot. */
+  protected idle(_s: B, _dt: number) {
+    return false;
+  }
+  /** After every step it moved. */
+  protected moved(_s: B, _ground: number) {}
+
+  think(s: B, dt: number) {
+    if (!s.alive) return;
+    const K = s.build;
+    s.clock += dt;
+    s.age += dt;
+    if (s.mood === "rise") {
+      if (s.clock > (K.rise ?? 1.2)) s.set("drift");
+      return;
+    }
+    const target = this.target(s);
+    const d = target ? flat(target.pos, s.pos) : Number.POSITIVE_INFINITY;
     if (s.mood === "wait") {
-      // It lets you come close before it moves. It was here first.
-      if (d < K.wake) s.set("drift");
+      if (this.wakes(s, target, d)) s.set("drift");
       else return;
     }
     a.set(0, 0, 0);
     if (target) a.copy(target.pos).sub(s.pos).setY(0).normalize();
     switch (s.mood) {
       case "drift": {
+        if (!target && this.idle(s, dt)) break;
         turnTo(s, 8, dt);
         s.patience -= dt;
         // Circle, keeping its own distance.
         const gap = d - K.near;
-        b.copy(a).multiplyScalar(Math.max(-1, Math.min(1, gap * 0.5)));
+        b.copy(a).multiplyScalar(
+          Math.max(-1, Math.min(1, gap * (gap < 0 ? (K.backs ?? 0.5) : 0.5))),
+        );
         b.addScaledVector(c.set(a.z, 0, -a.x), s.turn * (Math.abs(gap) < 4 ? 0.75 : 0.25));
         // Do not crowd each other.
         for (const o of this.all)
           if (o !== s && o.alive && o.area === s.area) {
             const e = flat(o.pos, s.pos);
-            if (e < 3.5 && e > 0.01)
+            if (e < (K.room ?? 3.5) && e > 0.01)
               b.addScaledVector(c.copy(s.pos).sub(o.pos).setY(0).divideScalar(e), 0.9);
           }
         if (b.lengthSq() > 1) b.normalize();
         s.vel.lerp(b.multiplyScalar(K.speed), 1 - Math.exp(-6 * dt));
-        if (target && s.patience <= 0 && d < K.near + 7 && this.busy(s) < T.inside.attackers) {
+        if (
+          target &&
+          s.patience <= 0 &&
+          d < K.near + (K.far ?? 7) &&
+          this.busy(s) < T.inside.attackers &&
+          this.mayAttack(s)
+        ) {
           this.choose(s, d);
           s.set("windup");
           this.warn(s);
@@ -290,7 +355,7 @@ export abstract class Brawl<B extends Brawler> {
   }
 }
 
-function turnTo(s: Brawler, rate: number, dt: number) {
-  const want = Math.atan2(a.x, a.z) - s.facing;
+export function turnTo(s: Brawler, rate: number, dt: number, to: Vector3 = a) {
+  const want = Math.atan2(to.x, to.z) - s.facing;
   s.facing += Math.atan2(Math.sin(want), Math.cos(want)) * (1 - Math.exp(-rate * dt));
 }
