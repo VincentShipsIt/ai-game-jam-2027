@@ -42,6 +42,7 @@ import { fallingSlate } from "./look/shale";
 import { spillways } from "./look/spindrift";
 import { Squall } from "./look/squall";
 import { STROKES } from "./look/strokes";
+import { surround } from "./look/surroundings";
 import { weightOf } from "./look/weight";
 import { picture } from "./picture";
 import { Quality } from "./quality";
@@ -115,6 +116,7 @@ export class View {
     s.background = SKY;
     s.fog = new FogExp2("#607a96", 0.00135);
     this.rim.position.set(-1, 0.41, -0.54);
+    surround(s, this.renderer, this.quality, "storm");
     s.add(this.fill, this.bounce, this.rim, this.sun, this.sun.target);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
@@ -441,7 +443,9 @@ export class View {
     const calm = world.outcome === "calm";
     this.bounce.intensity = 1.2;
     this.bounce.position.copy(me.pos).setY(-5);
-    this.fill.intensity = calm ? 2 : this.quality.hdr ? 0.78 : 0.91;
+    // The reflected sky lights every surface too, and brings in most of the fill.
+    const open = this.scene.environment ? 0.58 : 1;
+    this.fill.intensity = open * (calm ? 2 : this.quality.hdr ? 0.78 : 0.91);
     this.clouds.material.uniforms.time.value = time;
     this.clouds.material.uniforms.calm.value = calm ? 1 : 0;
     const lamp = this.sea.uniforms.lamp.value;

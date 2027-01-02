@@ -37,6 +37,7 @@ import { flower, heart } from "./look/heart";
 import { deposit, shaft } from "./look/hollow";
 import { paint } from "./look/sculpt";
 import { SpiritLook } from "./look/spirits";
+import { surround } from "./look/surroundings";
 import { LungLook } from "./lung";
 import { picture } from "./picture";
 import type { Quality } from "./quality";
@@ -96,6 +97,7 @@ export class InsideView {
       this.sun.target,
       this.heartLight,
     );
+    surround(s, renderer, quality, dead ? "drowned" : "hollow");
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
     const cam = this.sun.shadow.camera;
