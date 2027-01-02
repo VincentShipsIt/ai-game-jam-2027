@@ -330,8 +330,17 @@ function react() {
         break;
       }
       case "warn":
-        // A shudder has its roar.
-        if (e.who === me.id && e.kind !== "shudder") sound.warn(e.kind !== "set");
+        if (e.who === me.id) sound.warn(e.kind !== "set");
+        if (e.kind === "wipe") isWipedAt = e.who === me.id;
+        break;
+      case "bared":
+        learn("hand");
+        break;
+      case "wiped":
+        sound.impact(view.wipe(e.at));
+        // It came for you, and you got over it or round it.
+        if (isWipedAt && me.sinceHurt > T.wipe.slide) learn("over");
+        isWipedAt = false;
         break;
       case "seam":
         if (e.who === me.id) {
@@ -947,19 +956,23 @@ function hud() {
   const loose = g.plates.find((p) => p.kind === "leg" && stageOf(p) === "loose");
   $("goal").textContent = g.chest.broken
     ? "The chest is open. Hook into the light"
-    : g.shaken !== null && me.onGiant
-      ? "It is shaking you off!"
+    : g.wipeIn !== null && g.threatens(me)
+      ? "Its hand comes to wipe you off!"
       : g.low
         ? "It is down! Cut the chest plate"
-        : g.crippled > 0
-          ? "Cut off the chest plate, or break the other leg"
-          : loose
-            ? "That plate is loose. Cut it off!"
-            : "Cut both plates off one leg";
+        : g.bareFor > 0
+          ? "Its chest is bare. Cut the plate now!"
+          : g.guarding !== null
+            ? "Get that hand off, or cut the open half"
+            : g.crippled > 0
+              ? "Cut off the chest plate, or break the other leg"
+              : loose
+                ? "That plate is loose. Cut it off!"
+                : "Cut both plates off one leg";
   // Always something to fly to.
   const target = g.chest.broken
     ? null
-    : g.low || g.crippled > 0
+    : g.low || g.crippled > 0 || g.guarding !== null || g.bareFor > 0
       ? g.chest
       : g.plates
           .filter((p) => p.kind === "leg" && !p.broken)
@@ -972,13 +985,13 @@ function hud() {
   $("wood").hidden = !logs;
   $("wood").lastElementChild!.textContent =
     logs < CAMP.needs ? `${logs}/${CAMP.needs}` : String(logs);
-  if (target && !isNear && !first) point([{ at: target.box.pos, label: "Plate" }], view.camera);
+  if (g.bareFor > 0 && near === g.chest && !wasBare) learn("bare");
+  wasBare = g.bareFor > 0 && (wasBare || near === g.chest);
+  if (target && !isNear && !first)
+    point([{ at: target.middle(new Vector3()), label: "Plate" }], view.camera);
   const hasArrived = isNear && me.state === "climb";
   if (hasArrived && !wasThere) learn("stick");
   wasThere = hasArrived;
-  const isBraced = g.heaves && me.state === "climb";
-  if (isBraced && !wasBraced) learn("brace");
-  wasBraced = isBraced;
   let hint = g.chest.broken ? "" : fightGuide(g, me, near, lessons);
   if (!hint && me.state === "ground") {
     if (lostSight(g)) hint = "It is behind you. Turn around";
@@ -997,7 +1010,9 @@ function hud() {
   $("hint").textContent = document.body.classList.contains("touched") ? forThumbs(words) : words;
 }
 let wasThere = false;
-let wasBraced = false;
+let wasBare = false;
+/** The wipe that is coming was meant for you. */
+let isWipedAt = false;
 
 /** How far the plate in reach is, the one on the cable, or the one cut last. */
 function plateBar(g: Giant, near: Plate | null) {

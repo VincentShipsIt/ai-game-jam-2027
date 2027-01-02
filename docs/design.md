@@ -79,9 +79,17 @@ Breakpalm answers whoever clings to it, without stopping its walk. Each answer i
 
 - It stomps with the leg you hold. Leap off, hold on, or get to the other leg.
 - Its hand comes for the place where you cling. A red ring follows you and turns white when the hand has chosen its spot. Gone in time, the hand breaks the armour there.
-- Now and then it shudders and throws off everybody who does not hold on.
-- What is cut off changes the fight. One bare leg brings it to its knees. A bare hand can neither sweep nor slap. An arm without its shoulder plate moves slowly.
-- The chest plate can be cut at any time, at half strength while the giant stands and fully while it kneels or shudders. When you come near it, the giant lifts its head.
+- Its hand wipes along its own body, over the place where you cling. The arm comes up beside that place and draws back while golden marks on the armour show the way it will take. Then it comes, and whoever it meets is thrown off ahead of it. Get round it, or climb at it and over its fingertips onto its back. On a leg this is every fourth answer. _Changed: it used to shudder, which any giant could do. Nobody is thrown off any more who is not in the way of the hand, and Shift no longer helps against it. The time in which the shudder laid the chest open is now earned at its guarding hand, see below._
+- What is cut off changes the fight. One bare leg brings it to its knees. A bare hand can neither sweep, slap nor wipe. An arm without its shoulder plate moves slowly.
+- The chest plate can be cut at any time, at three eighths of the strength while the giant stands and fully while it kneels or its wound lies bare. When you come near it, the giant lifts its head.
+
+Once its chest plate is cracked, the fight turns. The giant roars, lays one hand over half of the plate and limps on with the other. The open half can always be cut, which is the slowest way. There are three ways to get the hand off. The first two also lay the whole wound bare for some seconds, in which the chest gives fully:
+
+- **Cut the hand.** It is a ledge to land and cling on. With its plate gone it drops for good.
+- **Trick it.** Stay on the hand and the other one comes to strike you. Leave in time and it strikes its own hand. The giant reels. Striking back takes you straight to the chest.
+- **Draw the other hand over.** Work at the open half for a while and the other hand wipes over it, to lie there instead. The first half comes free: fly round and strike there.
+
+With one good hand left, that hand draws back off the wound and wipes across the whole chest before it lies down again. With both hands bare it beats its chest with its head, the bell. Get off in time and it breaks its own armour. Whoever then clings to its back or its arms is left alone: it has nothing to reach them with. Falling to its knees, or the horn, takes the hand off the wound too. A hunt saved before this change still opens, but plays differently from the first wipe or the first cut at the chest on, and the game says which version it was saved with.
 
 ### How Breakpalm hears
 
@@ -206,7 +214,7 @@ Built on January 2, 2027. Whoever comes for the first time starts in the hunt, i
 2. Its steps and blows send out rings on the ground. Dodge through a ring to avoid it.
 3. Fly to a plate on the cable, cling to it and cut it off. Each state of the armour asks for another move. On Keelpicker and Hushbill, for now, you hold the cable and the plate tears as the giant moves away; between its movements you haul, and a haul just as the cable pulls tight tears much more. A cable held too tight snaps.
 4. What you cut off changes the fight. Two plates gone from one leg: it falls to its knees and its hands become ramps.
-5. On its body, it strikes at you, stomps and shudders. Each comes with a warning. Leap clear in time, or hold on.
+5. On its body, it strikes at you, stomps and wipes its hand over you. Each comes with a warning. Leap clear in time.
 6. Get the chest plate off and go in.
 7. Inside, the fallen giant lies still and the floor does not tilt. _Changed on January 2, 2027: the hall used to lean left and right, and nobody could see why._ Only two rooms move, each for a reason you can see and with a warning every time: Keelpicker's street turns with its great wheel, and Hushbill's lung breathes.
 8. Each stretch ends at a closed bud. It opens when its guards are gone, and the hook carries you on.
