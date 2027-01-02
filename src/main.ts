@@ -235,15 +235,19 @@ const scale = (id: string, k: number) => {
 
 /** The crosshair stays on what is aimed at while the lens turns toward the hook. */
 let shifted = "";
+/** As far down and to the sides, in pixels, as the goal and the plate's bar reach. */
+const GOAL = { down: 90, wide: 320 };
 function placeCross() {
   const s = hall ? null : view.shift;
-  const at =
-    s && (s.x || s.y)
-      ? `${((s.x * innerWidth) / 2).toFixed(1)}px ${((-s.y * innerHeight) / 2).toFixed(1)}px`
-      : "";
+  const x = s ? (s.x * innerWidth) / 2 : 0;
+  const y = s ? (-s.y * innerHeight) / 2 : 0;
+  const at = x || y ? `${x.toFixed(1)}px ${y.toFixed(1)}px` : "";
   if (at === shifted) return;
   shifted = at;
   $("cross").style.translate = at;
+  // The circle has to stay on what it aims at, so the words step back instead.
+  const isOver = innerHeight / 2 + y < GOAL.down && Math.abs(x) < GOAL.wide;
+  $("goal").classList.toggle("behind", isOver);
 }
 
 /** Where the crosshair points. */
