@@ -301,7 +301,6 @@ export class Player {
       anchor.copy(this.center.destination).sub(chest);
     } else {
       this.center.release();
-      for (const pin of this.feet) pin.release();
     }
     const rush = clamp((speed - T.swing.flow) / (T.swing.fast - T.swing.flow));
     const edge = this.skin.userData.rush;
@@ -375,7 +374,7 @@ export class Player {
       body.position.addScaledVector(this.depart, 1 - smooth(this.transition / 0.137));
       if (this.transition >= 0.137) this.leftPlate = false;
     }
-    const braced = this.brace.draw(me, body, dt);
+    const braced = this.brace.draw(me, body, dt, this.feet);
     if (braced) {
       const { weight, lean } = this.brace;
       j.spine_01.rotateX(-weight * (0.22 + 0.43 * lean));
@@ -417,6 +416,8 @@ export class Player {
     if (mounting) this.liftFrom.copy(this.lastHip).sub(world(j.pelvis));
     const caught = wall ? smooth(this.catching / 0.084) : 1;
     if (wall) body.position.addScaledVector(this.liftFrom, 1 - caught);
+    if (planted && soles && !braced) this.brace.stand(planted.box, body, soles, wall);
+    if (!soles) for (const pin of this.feet) pin.release();
     const climbing = name === "Climb" || name === "Shake";
     const haul = line && this.gear.sheathed && !wall && hook?.flight === 0 && me.alive;
     if (haul) this.gear.guide(me, this.cable);
@@ -561,7 +562,12 @@ export class Player {
           foot,
           body.quaternion
             .clone()
-            .multiply(new Quaternion().setFromAxisAngle(v(1, 0, 0), wall || braced ? 1.81 : 2.107)),
+            .multiply(
+              new Quaternion().setFromAxisAngle(
+                v(1, 0, 0),
+                wall || (braced && !this.brace.upright) ? 1.81 : 2.107,
+              ),
+            ),
           1,
         );
       } else if (pull || leap || letGo) {

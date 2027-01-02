@@ -1,5 +1,5 @@
 import { Matrix4, type Object3D, Quaternion, Vector3 } from "three";
-import { faceNormal, nearestFace } from "../../../sim/boxes";
+import { type Box, faceNormal, nearestFace } from "../../../sim/boxes";
 import type { Fighter } from "../../../sim/fighter";
 import { T } from "../../../sim/tuning";
 import { Pin } from "./contact";
@@ -15,13 +15,32 @@ export class Brace {
   private start = new Quaternion();
   private from = new Vector3();
   private returning = 1;
+  private support?: Box;
+  private stance = new Quaternion();
+  private offset = new Vector3();
+  upright = false;
   age = 0;
   weight = 0;
   lean = 0;
-  draw(me: Fighter, body: Object3D, dt: number) {
+  // Capture the stance relative to both boots before the rules kick us away.
+  stand(box: Box, body: Object3D, soles: Vector3[], wall: boolean) {
+    this.support = box;
+    this.upright = !wall;
+    this.stance.copy(box.quat).invert().multiply(body.quaternion);
+    this.offset
+      .copy(body.position)
+      .addScaledVector(soles[0], -0.5)
+      .addScaledVector(soles[1], -0.5)
+      .applyQuaternion(body.quaternion.clone().invert());
+  }
+  draw(me: Fighter, body: Object3D, dt: number, feet: Pin[]) {
     const { moves, hook } = me;
     const plate = hook?.plate;
     const wrench = moves.act?.move === "wrench" && !moves.act.hasLanded;
+    if (!wrench || this.support !== plate?.part) {
+      this.support = undefined;
+      this.upright = false;
+    }
     const previous = this.weight;
     this.weight = 0;
     if (hook && plate && !plate.broken && (moves.isFetching || wrench)) {
@@ -36,6 +55,22 @@ export class Brace {
         this.age = previous === 1 ? this.age + dt : 0;
         this.lean = smooth((this.age + dt) / duration);
         this.returning = 1;
+        // A direct wrench is already planted. The hook can be on another
+        // face, so finding new footholds there could put us through stone.
+        if (this.support) {
+          const points = feet.map((foot) => foot.follow());
+          this.lean = smooth((this.age + dt) / me.cutter.wrench.lands);
+          body.quaternion.copy(this.support.quat).multiply(this.stance);
+          body.position.copy(this.offset);
+          body.position.z -= (this.upright ? 0.1 : 0.22) * this.lean;
+          body.position
+            .applyQuaternion(body.quaternion)
+            .addScaledVector(points[0], 0.5)
+            .addScaledVector(points[1], 0.5);
+          this.from.copy(body.position);
+          this.start.copy(body.quaternion);
+          return points;
+        }
         const face = nearestFace(hook.local, hook.box.half);
         const normal = faceNormal(face, hook.box, new Vector3());
         const z = normal.clone().negate();

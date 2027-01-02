@@ -67,6 +67,14 @@ export class Pin {
     }
     return this.point;
   }
+  // A kick can outlast the climbing state. Follow the same planted point
+  // until the boots leave it, including any movement of the plate hinge.
+  follow() {
+    if (this.part) this.part.mesh.localToWorld(this.point.copy(this.local));
+    else this.box?.toWorld(this.local, this.point);
+    this.destination.copy(this.point);
+    return this.point;
+  }
   release() {
     this.box = undefined;
     this.part = undefined;
@@ -90,8 +98,7 @@ export class Pin {
       !this.part?.plate?.broken &&
       this.step.distanceToSquared(local) < stride * stride
     ) {
-      if (this.part) this.part.mesh.localToWorld(this.point.copy(this.local));
-      else box.toWorld(this.local, this.point);
+      this.follow();
       return this.travel(on, normal, dt);
     }
     this.elapsed = dt && this.box === box ? 0 : 1;
