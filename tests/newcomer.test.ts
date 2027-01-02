@@ -140,12 +140,16 @@ for (const who of NEWCOMERS)
   });
 
 test("inside, each thing about the guards stays until it was done, one at a time", () => {
-  const first = guardLesson({ hits: 2, dodges: 0, hooks: 0 }, 0);
-  const second = guardLesson({ hits: 3, dodges: 0, hooks: 0 }, 0);
-  const third = guardLesson({ hits: 3, dodges: 1, hooks: 0 }, 0);
+  const none = { hits: 0, hurts: 0, dodges: 0, hooks: 0 };
+  const first = guardLesson({ ...none, hits: 2 }, 0);
+  const second = guardLesson({ ...none, hits: 3 }, 0);
+  const third = guardLesson({ ...none, hits: 3, dodges: 1 }, 0);
+  // Who is struck before they hit anything learns to dodge first.
+  expect(guardLesson({ ...none, hurts: 1 }, 0)).toBe(second);
+  expect(guardLesson({ ...none, hurts: 1, dodges: 1 }, 0)).toBe(first);
   expect(new Set([first, second, third, ""]).size).toBe(4);
-  expect(guardLesson({ hits: 3, dodges: 1, hooks: 1 }, 0)).toBe("");
-  expect(guardLesson({ hits: 0, dodges: 0, hooks: 0 }, 1)).toBe("");
+  expect(guardLesson({ ...none, hits: 3, dodges: 1, hooks: 1 }, 0)).toBe("");
+  expect(guardLesson(none, 1)).toBe("");
 });
 
 test("the village always names one next thing, and never one you cannot pay for", () => {

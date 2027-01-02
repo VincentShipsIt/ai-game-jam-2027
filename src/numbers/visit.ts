@@ -6,6 +6,7 @@ import {
   ERROR,
   type HuntReport,
   KILLERS,
+  LONGEST_START,
   MOST_ERRORS,
   MOST_HUNTS,
   MOVES,
@@ -48,6 +49,10 @@ interface Stored {
   refused: number;
   isNew: boolean;
   isShown: boolean;
+  /** Not there in a tab from before the start was timed. */
+  hasStarted?: boolean;
+  ready?: number;
+  entering?: number;
   origin: Origin;
   card: Card;
   screen: number;
@@ -65,6 +70,7 @@ export function newVisit() {
 }
 
 const whole = Math.round;
+const startOf = (ms: number) => (ms > LONGEST_START ? 0 : whole(ms));
 const rounded = (h: HuntReport): HuntReport => ({
   n: h.n,
   map: h.map,
@@ -106,6 +112,10 @@ export class Visit {
   pixels = 0;
   steps = bit("opened");
   seconds = 0;
+  /** A page with the game was ready in this visit. Later ones load faster and do not count. */
+  hasStarted = false;
+  ready = 0;
+  entering = 0;
   errors: string[] = [];
   readonly hunts: Kept<Hunt>[] = [];
   readonly places: Kept<Place>[] = [];
@@ -147,6 +157,18 @@ export class Visit {
     this.pixels = p;
     this.changes++;
   }
+  /** `ms` is 0 when the page was out of sight meanwhile. */
+  start(ms: number) {
+    if (this.hasStarted) return;
+    this.hasStarted = true;
+    this.ready = startOf(ms);
+    this.changes++;
+  }
+  enter(ms: number) {
+    if (this.entering) return;
+    this.entering = startOf(ms);
+    this.changes++;
+  }
   fail(error: string) {
     if (!error || this.errors.length >= MOST_ERRORS || this.errors.includes(error)) return;
     this.errors.push(error);
@@ -178,6 +200,8 @@ export class Visit {
       pixels: this.pixels,
       steps: this.steps,
       seconds: this.seconds,
+      ready: this.ready,
+      entering: this.entering,
       hunts: [],
       places: [],
       errors: this.errors.slice(),
@@ -233,6 +257,9 @@ export class Visit {
       refused: this.refused,
       isNew: this.changes !== this.sent,
       isShown: this.isShown,
+      hasStarted: this.hasStarted,
+      ready: this.ready,
+      entering: this.entering,
       origin: { player, device, site, tag },
       card: this.card,
       screen: this.screen,
@@ -274,6 +301,9 @@ export class Visit {
     });
     if (v.isOver(now)) return null;
     v.isShown = s.isShown === true;
+    v.hasStarted = s.hasStarted === true;
+    v.ready = isNumber(s.ready) ? startOf(s.ready) : 0;
+    v.entering = isNumber(s.entering) ? startOf(s.entering) : 0;
     if (!s.isNew) v.sent = v.changes;
     for (const { report, isSent } of s.hunts) {
       const what = new Hunt(report.n, report.map, report.weapon);

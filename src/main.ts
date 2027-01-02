@@ -244,7 +244,8 @@ const mapIsDown = () => !isTool && home.round.phase !== "hunt" && !isDone(home.r
 function drawWay() {
   const { round, goods } = town.read();
   $("opening").hidden = begun || isTool || round.phase !== "hunt" || !world.giant.isDirect;
-  $("give").hidden = !canGive(round, goods);
+  // After the first hunt there is one way on: the village.
+  $("give").hidden = onward === meet || !canGive(round, goods);
   // Thumbs need no list of keys, so for them the panel may have nothing in it.
   const isPhone = document.body.classList.contains("touched");
   $("controls").hidden = isPhone && !website && $("opening").hidden;
@@ -622,6 +623,7 @@ function reactInside(hall: Inside, view: InsideView) {
         sound.snap();
         break;
       case "hurt":
+        drilled.hurts++;
         flash = Math.min(0.8, 0.3 + e.damage / 70);
         sound.hurt();
         break;
@@ -770,7 +772,7 @@ function hudInside(hall: Inside, view: InsideView) {
 }
 
 /** What was done inside so far, for the hints about it. */
-const drilled = { hits: 0, dodges: 0, hooks: 0 };
+const drilled = { hits: 0, hurts: 0, dodges: 0, hooks: 0 };
 let wasDodging = false;
 
 /** Puts a step on the screen: where you are, what to do, and a pointer to it. */
@@ -800,7 +802,9 @@ function point(at: Mark[], camera: Camera) {
     // Behind you everything is mirrored, and straight behind is neither left nor right.
     let x = isBehind ? -p.x : p.x;
     let y = isBehind ? Math.min(-p.y, -0.3) : p.y;
-    const over = Math.max(Math.abs(x) / 0.9, y / 0.6, -y / 0.45);
+    // The words under it need room too, which counts on an upright phone.
+    const wide = Math.min(0.9, 1 - 110 / innerWidth);
+    const over = Math.max(Math.abs(x) / wide, y / 0.6, -y / 0.45);
     const isAway = isBehind || over > 1;
     if (isAway) {
       x /= over || 1;
