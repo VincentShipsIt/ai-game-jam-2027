@@ -121,7 +121,7 @@ export function maw(f: Form, m: MawSpec) {
     p[2] += front * 0.18 * noise(p[0] * 1.3, 1.3);
     p[1] +=
       front * ss(0.15, -2, y) * (0.4 * noise(x * 1.1, 1.3) - 0.44 * bell(x - 3.5, 1.35) - 0.31);
-    p[1] -= ss(5, 6.65, x) * bell(z - 13.8, 2.6) * ss(0.1, -1.7, y) * 1.12;
+    p[1] -= ss(4.3, 5.85, x) * bell(z - 13.8, 2.6) * ss(0.1, -1.7, y) * 1.12;
     return p;
   };
   const outside = (isUp: boolean) => {
@@ -143,8 +143,8 @@ export function maw(f: Form, m: MawSpec) {
           const x = Math.abs(p[0]),
             y = p[1];
           const front = ss(z1 - 2, z1 - 0.5, z);
-          const nostril = Math.hypot((x - 4.33 + 0.25 * y) / 0.78, (y - 1.36) / 2.16);
-          const hole = ss(1, 0.38, nostril) * front;
+          const nostril = Math.hypot((x - 3.68 + 0.21 * y) / 0.91, (y - 1.08) / 2.52);
+          const hole = ss(1, 0.46, nostril) * front;
           const ridge = bell(nostril - 1.14, 0.32) * front;
           p[2] += 0.4 * ridge - 1.18 * hole;
           lip(p);
@@ -180,7 +180,7 @@ export function maw(f: Form, m: MawSpec) {
       const t = isUp ? 1 : -1;
       tooth(
         f,
-        [x, -2 + t * 0.35, z1 - 1],
+        [x, -2.52 + t * 0.35, z1 - 1],
         [0.04, -t, 0.14],
         [0, 0, -1],
         1.7 + 0.32 * Math.sin(x * 4),
