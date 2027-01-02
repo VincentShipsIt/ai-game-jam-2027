@@ -21,7 +21,7 @@ interface Hunt {
 const online = `http://localhost:${TOWNS}`;
 const slow = { timeout: 60_000 };
 const ABOUT =
-  "We count how you play, your kind of device and the site you came from. No name and no address, only a code made from your town. After 90 days only daily totals stay.";
+  "We count how you play, how well it runs, your kind of device and the site you came from. It stays on our own server without your name or address, only with a code made from your town. After 90 days only daily totals stay.";
 
 const stepsOf = (r: Report) => STEPS.filter((_, i) => r.steps & (1 << i));
 const sum = (list: number[]) => list.reduce((a, b) => a + b, 0);
@@ -43,7 +43,7 @@ const kept = (page: Page) => page.evaluate(() => Object.values({ ...sessionStora
 const ready = (page: Page) =>
   expect.poll(() => page.evaluate(() => localStorage.getItem("town")), slow).toBeTruthy();
 
-/** The switch stands behind one small word on the first screen. */
+/** The switch stands behind one small word. */
 const open = (page: Page) => page.locator("#numbers summary").click(slow);
 /** After a click or a redirect. A slow computer starts the new page's program late. */
 async function arrive(page: Page, at: RegExp) {
@@ -301,18 +301,20 @@ test("a first visitor who comes by a marked link still makes a hunter", async ({
   expect((await reportWith(page, got, "opened")).tag).toBe("trailer");
 });
 
-test("nothing is sent from a page that leads on, and one choice holds everywhere", async ({
+test("a first visitor sees the switch before anything is sent, and one choice holds everywhere", async ({
   page,
 }) => {
   await drawSeldom(page);
   const got = await listen(page);
-  // Remembers from which page each report left, also while that page goes away.
+  // Remembers from which page each report left, also while that page goes away, and whether the word
+  // was there.
   await page.addInitScript(() => {
     const send = window.fetch.bind(window);
     const noting = (url: RequestInfo | URL, init?: RequestInit) => {
       if (String(url).endsWith("/api/numbers")) {
         const from = localStorage.getItem("sent-from") ?? "";
-        localStorage.setItem("sent-from", `${from} ${location.pathname}`);
+        const has = document.querySelector("#numbers summary")?.getClientRects().length;
+        localStorage.setItem("sent-from", `${from} ${has ? "" : "unseen:"}${location.pathname}`);
       }
       return send(url, init);
     };
@@ -332,18 +334,23 @@ test("nothing is sent from a page that leads on, and one choice holds everywhere
   await page.waitForTimeout(1000);
   release();
   await arrive(page, /hunter\.html/);
-  await expect(page.locator("#numbers")).toHaveCount(0);
+  await expect(page.getByText("Privacy", { exact: true })).toBeInViewport();
   await reportWith(page, got, "opened");
-  expect(await sentFrom()).not.toMatch(/ \/( |$)/);
+  expect(await sentFrom()).toMatch(/^( \/hunter\.html)+$/);
 
-  await page.getByLabel("Name").fill("Ren");
-  await page.getByRole("button", { name: "Join the company" }).click();
-  await arrive(page, /index\.html/);
   await open(page);
+  await expect(page.getByText(ABOUT, { exact: true })).toBeInViewport({ ratio: 1 });
   await expect(toggle(page)).toBeChecked();
   await toggle(page).click();
   await expect(toggle(page)).not.toBeChecked();
   const sent = await sentFrom();
+  await page.getByLabel("Name").fill("Ren");
+  await page.getByRole("button", { name: "Join the company" }).click();
+  await arrive(page, /index\.html/);
+  await open(page);
+  await expect(toggle(page)).not.toBeChecked();
+  const seen = () => page.evaluate(() => localStorage.getItem("numbers-seen"));
+  await expect.poll(seen, slow).toBe("yes");
   await leave(page);
 
   await page.getByRole("link", { name: "Your town" }).click();
@@ -370,6 +377,29 @@ test("nothing is sent from a page that leads on, and one choice holds everywhere
     }, slow)
     .toMatch(/index\.html$/);
 });
+
+for (const [width, height] of [
+  [1280, 720],
+  [844, 390],
+  [390, 844],
+])
+  for (const path of ["hunter.html", "town.html"])
+    test(`who begins on ${path} finds the word at ${width} by ${height}`, async ({ page }) => {
+      await drawSeldom(page);
+      await page.setViewportSize({ width, height });
+      const got = await listen(page);
+      await page.goto(`${online}/${path}`);
+      await expect(page.getByText("Privacy", { exact: true })).toBeInViewport({ ratio: 1 });
+      await open(page);
+      await expect(page.getByText(ABOUT, { exact: true })).toBeInViewport({ ratio: 1 });
+      await toggle(page).click();
+      await expect(toggle(page)).not.toBeChecked();
+      const sent = got.length;
+      await ready(page);
+      await page.waitForTimeout(1500);
+      await leave(page);
+      expect(got).toHaveLength(sent);
+    });
 
 test("when the server has closed a visit, a new one begins", async ({ page }) => {
   await drawSeldom(page);

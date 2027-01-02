@@ -49,8 +49,10 @@ const NOTHING: Numbers = {
 
 const CHOICE = "numbers";
 const KEPT = "numbers-visit";
+/** This browser has shown the first screen, where the switch always is. */
+const SEEN = "numbers-seen";
 const ABOUT =
-  "We count how you play, your kind of device and the site you came from. No name and no address, only a code made from your town. After 90 days only daily totals stay.";
+  "We count how you play, how well it runs, your kind of device and the site you came from. It stays on our own server without your name or address, only with a code made from your town. After 90 days only daily totals stay.";
 const REFUSED = "Your browser asks not to be counted, so you are not.";
 
 const built: unknown = import.meta.env.VITE_GAME_VERSION;
@@ -103,11 +105,14 @@ function count(server: string, home: Home, isTown: boolean): Numbers {
       }
     };
 
-  // Only the first screen has the switch. The hunter and the town follow what was chosen there.
+  // The switch is on the first screen. Whoever has not been there yet finds it on the page they are
+  // on, because nothing may be sent before it was in sight.
   const actions = document.querySelector("#menu .actions");
-  const show = actions
+  const isNew = !isRefused && load(SEEN) === null;
+  const place = actions ?? (isNew ? document.querySelector("form#menu, main > #device") : null);
+  const show = place
     ? addSwitch(
-        actions,
+        place,
         isRefused,
         safe((isOn: boolean) => {
           save(CHOICE, isOn ? "on" : "off");
@@ -135,13 +140,14 @@ function count(server: string, home: Home, isTown: boolean): Numbers {
   let stays = hasTools(query) || !actions;
   let isShown = false;
   const reveal = safe(() => {
-    if (!stays || isShown || document.hidden) return;
+    if (!stays || isShown || document.hidden || (isNew && !place)) return;
     // The second picture comes after the first one was on the screen.
     requestAnimationFrame(() =>
       requestAnimationFrame(
         safe(() => {
           if (isShown || document.hidden) return;
           isShown = true;
+          if (actions?.getClientRects().length) save(SEEN, "yes");
           counter.shown();
         }),
       ),
@@ -280,7 +286,7 @@ function around(server: string): Around {
   };
 }
 
-/** One small word on the first screen, with the switch behind it. Returns how to show its state. */
+/** One small word with the switch behind it. Returns how to show its state. */
 function addSwitch(after: Element, isRefused: boolean, choose: (isOn: boolean) => void) {
   const box = make("details");
   box.id = "numbers";
