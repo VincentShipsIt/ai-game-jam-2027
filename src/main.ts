@@ -4,12 +4,14 @@ import {
   farewell,
   fightGuide,
   friendGuide,
+  guardLesson,
   hearing,
   keelGuide,
-  knows,
   type Lessons,
   openingGuide,
   STAGE_NAMES,
+  wayGuide,
+  wayOf,
 } from "./guide";
 import { Controls } from "./input";
 import { openNumbers } from "./numbers/open";
@@ -47,7 +49,7 @@ import { eye, World } from "./sim/world";
 import { canGive, gainText, goodsText } from "./town/goods";
 import { openTown } from "./town/store";
 import { hollowStep, insideStep, type Mark, type Step, shoreStep } from "./way";
-import { forThumbs, INTRO_TIME, INTROS } from "./words";
+import { INTRO_TIME, INTROS, pressTo, sayFor } from "./words";
 
 const $ = <E extends HTMLElement>(id: string) => document.getElementById(id) as E;
 /** Only the online version is built with the address of its website. The ZIP has no outside links. */
@@ -126,8 +128,23 @@ const hollowBot = createHollowBot();
 let asked = "hunt";
 function ask(what = asked) {
   asked = what;
-  const isPhone = document.body.classList.contains("touched");
-  $("play").textContent = `${isPhone ? "Tap" : "Click"} to ${what}`;
+  $("play").textContent = pressTo(controls.hands, what, controls.padName);
+}
+/** A text in the words of what the player holds. */
+const say = (text: string) => sayFor(controls.hands, text, controls.padName);
+/** The keys that stand in the page itself. */
+const caps = [...document.querySelectorAll<HTMLElement>("#hud kbd:not(.thumbs)")].map((cap) => ({
+  cap,
+  text: cap.textContent ?? "",
+}));
+let held = "";
+/** Somebody put the mouse down and took a controller, or the other way round. */
+function nameKeys() {
+  const now = `${controls.hands} ${controls.padName}`;
+  if (now === held) return;
+  held = now;
+  ask();
+  for (const { cap, text } of caps) cap.textContent = say(text);
 }
 /** One line under the title, or none. */
 function lead(text: string) {
@@ -157,6 +174,8 @@ const learn = (what: keyof Lessons) => {
   lessons[what] = (lessons[what] ?? 0) + 1;
 };
 let ended = false;
+/** Nobody has hunted for this town before. */
+let isFirstHunt = false;
 /** Seconds left to watch the giant go down before you are inside it. */
 let falling = 0;
 /** The town is looked at once a second, so a building finished during the hunt appears in it. */
@@ -205,7 +224,11 @@ function visitTown(now: number) {
     tape.equip(state.gear);
     if (!begun && isDone(state.round)) ask("begin again");
     else if (!begun && state.round.phase !== "hunt") {
-      lead(state.round.phase === "portal" ? "The portal is open." : "");
+      lead(
+        state.round.phase === "portal"
+          ? "The portal is open."
+          : `The way on lies in the body of ${LANDS[state.round.map]}.`,
+      );
       ask("go to the shore");
     }
     drawWay();
@@ -224,7 +247,8 @@ function drawWay() {
   const { round, goods } = town.read();
   $("opening").hidden =
     !hasOpening || begun || isTool || round.phase !== "hunt" || !world.giant.isDirect;
-  $("give").hidden = !canGive(round, goods);
+  // After the first hunt there is one way on: the village.
+  $("give").hidden = onward === meet || !canGive(round, goods);
   // Thumbs need no list of keys, so for them the panel may have nothing in it.
   const isPhone = document.body.classList.contains("touched");
   $("controls").hidden = isPhone && !website && $("opening").hidden;
@@ -555,6 +579,7 @@ function reactInside(hall: Inside, view: InsideView) {
     if ("who" in e && e.who !== me.id) continue;
     switch (e.type) {
       case "strike":
+        if (e.hit) drilled.hits++;
         view.strike(e.at, e.hit, e.heavy);
         sound.strike(e.hit);
         if (e.hit) freeze = e.heavy ? 0.07 : 0.03;
@@ -565,6 +590,7 @@ function reactInside(hall: Inside, view: InsideView) {
         if (e.caught) freeze = 0.05;
         break;
       case "hook":
+        drilled.hooks++;
         sound.hook(e.plate);
         break;
       case "miss":
@@ -600,6 +626,7 @@ function reactInside(hall: Inside, view: InsideView) {
         sound.snap();
         break;
       case "hurt":
+        drilled.hurts++;
         flash = Math.min(0.8, 0.3 + e.damage / 70);
         sound.hurt();
         break;
@@ -739,22 +766,31 @@ function hudInside(hall: Inside, view: InsideView) {
           : hall.area === 1 && hall.lung?.isIn && hall.lung.clock < 1.6
             ? "It breathes in! The wind blows toward the edge"
             : "";
+  if (me.dodge > 0 && !wasDodging) drilled.dodges++;
+  wasDodging = me.dodge > 0;
   const lesson =
-    hall.area === 0 && hall.time < 9
-      ? "Left mouse to strike. Hook a guard to pull it close"
-      : hall.area === 0 && hall.time < 18
-        ? "When a mask glows, dodge with Space"
-        : streetHint(hall) || lungHint(hall) || saltHint(hall);
+    guardLesson(drilled, hall.area) || streetHint(hall) || lungHint(hall) || saltHint(hall);
   step.hint = urgent || step.hint || lesson;
   show(step, view.camera);
 }
 
+/** What was done inside so far, for the hints about it. */
+const drilled = { hits: 0, hurts: 0, dodges: 0, hooks: 0 };
+let wasDodging = false;
+
 /** Puts a step on the screen: where you are, what to do, and a pointer to it. */
 function show(step: Step, camera: Camera) {
   $("where").textContent = step.where;
-  $("goal").textContent = step.goal;
-  $("hint").textContent = step.hint;
+  $("goal").textContent = say(step.goal);
+  $("hint").textContent = say(step.hint);
   point(step.marks, camera);
+}
+/** Whether a place can be seen, a little away from the edge. */
+function isInPicture(at: Vector3, camera: Camera) {
+  const p = from.copy(at).applyMatrix4(camera.matrixWorldInverse);
+  if (p.z > 0) return false;
+  p.applyMatrix4(camera.projectionMatrix);
+  return Math.abs(p.x) < 0.9 && Math.abs(p.y) < 0.9;
 }
 const marks = [...document.querySelectorAll<HTMLElement>(".mark")];
 function point(at: Mark[], camera: Camera) {
@@ -769,7 +805,9 @@ function point(at: Mark[], camera: Camera) {
     // Behind you everything is mirrored, and straight behind is neither left nor right.
     let x = isBehind ? -p.x : p.x;
     let y = isBehind ? Math.min(-p.y, -0.3) : p.y;
-    const over = Math.max(Math.abs(x) / 0.9, y / 0.6, -y / 0.45);
+    // The words under it need room too, which counts on an upright phone.
+    const wide = Math.min(0.9, 1 - 110 / innerWidth);
+    const over = Math.max(Math.abs(x) / wide, y / 0.6, -y / 0.45);
     const isAway = isBehind || over > 1;
     if (isAway) {
       x /= over || 1;
@@ -817,7 +855,7 @@ function cable(torn: number, tearing: string, useless = "") {
   $("cable-text").textContent =
     me.strain > 0.72
       ? "Too tight: move toward it or let go"
-      : useless || (now ? "Now! Left mouse" : me.taut > 0 ? tearing : "Haul with left mouse");
+      : useless || say(now ? "Now! Left mouse" : me.taut > 0 ? tearing : "Haul with left mouse");
   $("cable").className = now ? "now" : "";
   scale("tear", torn);
   scale("strain", me.strain);
@@ -826,9 +864,8 @@ function cable(torn: number, tearing: string, useless = "") {
 const again = () => location.reload();
 function end(title: string, todo: string, next: () => void, tip = "") {
   ended = true;
-  // The village meets its hunter after the first hunt, won or lost. Until then nobody asks a name.
-  const isStranger = !isTool && !town.read().hunter;
-  onward = isStranger ? meet : next;
+  // After the first hunt, won or lost, the village shows what it was for. Nobody has to fill in a name.
+  onward = isFirstHunt ? meet : next;
   const isWon = hall instanceof Inside && hall.outcome !== "lost";
   const total = Math.floor(world.time + (hall?.time ?? 0));
   took = isWon ? `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}` : "";
@@ -836,10 +873,10 @@ function end(title: string, todo: string, next: () => void, tip = "") {
   setTimeout(() => {
     if (tape.isReplay) return;
     started = false;
-    document.exitPointerLock?.();
+    controls.rest();
     $("title").textContent = title;
     lead(tip);
-    ask(isStranger ? "meet the village" : todo);
+    ask(isFirstHunt ? "meet the village" : todo);
     showMenu();
     $("hud").hidden = true;
   }, 2600);
@@ -859,12 +896,12 @@ function drawGain(gains: readonly string[]) {
   $("spoils").hidden = !all.length;
 }
 
-/** To the page for name and coat, once the town has what the hunt earned. */
+/** To the village, once it has what the hunt earned. */
 async function meet() {
   showMenu();
   $<HTMLButtonElement>("play").disabled = true;
   await paid;
-  location.href = "./hunter.html";
+  location.href = "./town.html";
 }
 /** The menu holds the switch for counting, so a page that hides it has not shown that yet. */
 function showMenu() {
@@ -966,7 +1003,7 @@ function hud() {
         ? keelGuide(g, me)
         : (friendGuide(world.friends, g, me) ?? breathGuide(g, me));
     $("goal").textContent = words.goal;
-    $("hint").textContent = swing || words.hint;
+    $("hint").textContent = say(swing || words.hint);
     return;
   }
   if (!(g instanceof Giant)) return;
@@ -1009,27 +1046,28 @@ function hud() {
   wasBare = g.bareFor > 0 && (wasBare || near === g.chest);
   if (target && !isNear && !first)
     point([{ at: target.middle(new Vector3()), label: "Plate" }], view.camera);
+  const lit = first && !view.isAway ? wayOf(first, me) : null;
+  const isLost = !!lit && !isInPicture(lit, view.camera);
+  if (isLost && lit) point([{ at: lit, label: first?.isPrelude ? "Camp" : "Light" }], view.camera);
+  hasSlipped ||= wasTethered && me.state === "ground";
+  wasTethered = me.state === "tether";
   const hasArrived = isNear && me.state === "climb";
   if (hasArrived && !wasThere) learn("stick");
   wasThere = hasArrived;
-  let hint = g.chest.broken ? "" : fightGuide(g, me, near, lessons);
-  if (!hint && me.state === "ground") {
-    if (lostSight(g)) hint = "It is behind you. Turn around";
-    else if (!knows(lessons, "stick"))
-      hint = aim?.plate
-        ? "Tap right mouse to fly to the plate"
-        : me.pos.distanceTo(g.body) > 95
-          ? "Run with the company. W to move"
-          : "Aim at a green plate";
-  }
+  const hint =
+    (g.chest.broken ? "" : fightGuide(g, me, near, lessons)) ||
+    wayGuide(g, me, aim?.plate, lessons, me.state === "ground" && lostSight(g), hasSlipped);
   const pace = Math.hypot(me.vel.x, me.vel.z);
   if (me.state === "ground" && pace > 2 && pace < T.fighter.quiet + 1) crept++;
   const words = first
-    ? openingGuide(first, me, near, aim?.plate, lessons)
+    ? openingGuide(first, me, near, aim?.plate, isLost, hasSlipped)
     : hint || swing || hearing(g, me, crept > 90);
-  $("hint").textContent = document.body.classList.contains("touched") ? forThumbs(words) : words;
+  $("hint").textContent = say(words);
 }
 let wasThere = false;
+/** Pressed the hook too long for a tap, and let go again without a flight. */
+let hasSlipped = false;
+let wasTethered = false;
 let wasBare = false;
 /** The wipe that is coming was meant for you. */
 let isWipedAt = false;
@@ -1072,10 +1110,10 @@ function swingHint() {
     (g instanceof Hushbill && ["hush", "stab"].includes(g.breath));
   if (me.hook?.plate && (me.airTime > 6 || isBusy)) return "";
   const at = me.airTime % 9;
-  const isPhone = document.body.classList.contains("touched");
+  const isPhone = controls.hands === "thumbs";
   if (at < 3)
     return isPhone
-      ? "Push left or right to swing. Let go of the stick and you hang still"
+      ? "Push left or right to swing. Let go and you hang still"
       : "Hold A or D to swing. Hands off, and you hang still";
   if (at < 6)
     return isPhone
@@ -1138,6 +1176,7 @@ function advance(computer: boolean) {
 
 function frame(now: number) {
   numbers.begin(now);
+  readPad();
   if (!manual) next = requestAnimationFrame(frame);
   if (!manual) view.pace((now - last) / 1000);
   // The first picture can carry a time from before the page was ready.
@@ -1197,6 +1236,7 @@ function frame(now: number) {
     !!hall || !!world.opening || world.outcome !== "fighting" || world.time > INTRO_TIME;
   document.body.classList.toggle("opening", !hall && view.isAway);
   document.body.classList.toggle("learning", !hall && !!world.opening && !world.opening.isOver);
+  $("pause").hidden = !live || watching || ended || falling > 0;
   $("skip").hidden = !live || watching || !world.opening?.isPrelude;
   light = Math.max(0, light - dt * 0.55);
   $("light").style.opacity = String(light);
@@ -1259,7 +1299,8 @@ window.addEventListener("keydown", (e) => {
 /** Into the hunt. */
 function setOut() {
   if (!begun) {
-    const { round } = town.read();
+    const { round, hunts } = town.read();
+    isFirstHunt = !isTool && hunts === 0;
     if (round.phase === "hunt") {
       // Who knows the hunt sets out from the camp. Links with a tool keep their own start.
       if (!isTool && !world.opening) world.startAtCamp();
@@ -1304,12 +1345,34 @@ window.addEventListener("keydown", (e) => {
   drawMusic();
 });
 document.addEventListener("pointerlockchange", () => {
-  if (controls.locked || ended || watching) return;
+  if (!controls.locked) pause();
+});
+/** Also without a captured mouse: on a phone, with a controller, or where the browser refuses it. */
+function pause() {
+  if (ended || watching || !started || !$("menu").hidden) return;
+  controls.rest();
   $("title").textContent = "Paused";
   lead("");
   ask("go on");
   showMenu();
+}
+$("pause").onclick = pause;
+window.addEventListener("keydown", (e) => {
+  if (e.code === "Escape") pause();
 });
+// Somebody looked at another app or tab. The giant must not walk on the moment they are back.
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) pause();
+});
+/** The controller in the menu: one button for the gold one, and one to stop and go on. */
+function readPad() {
+  const pressed = controls.padPress();
+  nameKeys();
+  if (!pressed || watching) return;
+  if ($("menu").hidden) {
+    if (pressed === "menu") pause();
+  } else if (!$("play").hidden && performance.now() - shownAt > REST) $("play").click();
+}
 // A first visit begins in the game. Links with a seed or a computer player wait for a click.
 $("menu").hidden = watching || query.has("opening") || (!isTool && town.isNew);
 $("hud").hidden = !watching;
@@ -1320,8 +1383,6 @@ else if (!isTool)
     if (started) return;
     const state = town.read();
     if (isUntried(state)) start();
-    // Left before the village could ask.
-    else if (!state.hunter) location.replace("./hunter.html");
     // Another device walked through the portal since this page last saw the town.
     else if (mapOf() !== world.map) location.reload();
     else numbers.stay();

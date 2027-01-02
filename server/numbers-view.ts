@@ -365,7 +365,7 @@ function chooser(c: Choice, versions: string[]) {
 <label>Days<select name="days">${RANGES.map(([v, l]) => option(v, l, c.range))}</select></label>
 <label>Version<select name="v">${option("", "All versions", c.version)}${pick(c.version)}</select></label>
 <label>Compare with<select name="vs">${option("", "Nothing", c.versus)}${pick(c.versus)}</select></label>
-<label>Players<select name="who">${option("person", "People", c.kind)}${option("computer", "Computer players", c.kind)}</select></label>
+<label>Players<select name="who">${option("person", "People", c.kind)}${option("computer", "Computer players and our own tests", c.kind)}</select></label>
 <button>Show</button></form>`;
 }
 
@@ -382,7 +382,7 @@ export function view({ choice, versions, playing, sides, state }: View) {
     )}</div></section>`;
   const first = sides[0];
   return html`<header><h1>Goliath Falls in numbers</h1><form method="post" action="/numbers/out"><button class="plain">Sign out</button></form></header>
-${choice.kind === "computer" && html`<p class="banner">TEST DATA: computer players, not people</p>`}
+${choice.kind === "computer" && html`<p class="banner">TEST DATA: computer players and our own hunts, not players</p>`}
 ${faults(state)}
 ${chooser(choice, versions)}
 ${
