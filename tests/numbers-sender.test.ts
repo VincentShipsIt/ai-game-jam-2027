@@ -975,6 +975,8 @@ async function inBrowser(
   const kept = new Map<string, string>();
   const listeners: [string, (e: object) => void][] = [];
   const timers: (() => void)[] = [];
+  const { performance } = globalThis;
+  let passed = 0;
   const paints: (() => void)[] = [];
   const storage = (map: Map<string, string>) => ({
     getItem: (k: string) => map.get(k) ?? null,
@@ -1024,6 +1026,7 @@ async function inBrowser(
     location: { search: "?from=trailer", pathname: "/", hash: "", hostname: "play.example.com" },
     history: { state: null, replaceState: () => calls.push("address") },
     matchMedia: () => ({ matches: true }),
+    performance: { now: () => performance.now() + passed },
     setInterval: timer,
     setTimeout: timer,
     clearTimeout: () => {},
@@ -1043,6 +1046,12 @@ async function inBrowser(
   fire = (type) => {
     for (const [name, run] of listeners) if (name === type) run({ type });
     if (type === "tick") for (const run of timers) run();
+    // Three seconds in front of the same page.
+    if (type === "read")
+      for (let i = 0; i < 3; i++) {
+        fire("tick");
+        passed += 1000;
+      }
     if (type === "paint") while (paints.length) paints.shift()!();
   };
   try {
@@ -1099,6 +1108,7 @@ const use = async (isTown = false) => {
   numbers.step(world, me);
   numbers.begin(0);
   numbers.end(true);
+  fire("read");
   fire("paint");
   fire("keydown");
   fire("tick");
@@ -1139,6 +1149,7 @@ test("a hunt page that leads on at once sends nothing when it is left", async ()
     fire("pagehide");
     expect(sent()).toBe(0);
     numbers.stay();
+    fire("read");
     fire("pagehide");
     expect(sent()).toBe(0);
     fire("paint");
@@ -1153,8 +1164,21 @@ test("a first visit that plays before it sees the menu sends nothing until the m
     actions.rects = [];
     const numbers = await use();
     expect(sent()).toBe(0);
+    // A loading screen that flashes by has shown nothing to anyone.
+    actions.rects = [{}];
+    fire("tick");
+    fire("paint");
+    fire("pagehide");
+    actions.rects = [];
+    fire("read");
+    fire("paint");
+    fire("pagehide");
+    expect(sent()).toBe(0);
     actions.rects = [{}];
     numbers.stay();
+    fire("read");
+    // The menu may be gone again by now. It was there to be read.
+    actions.rects = [];
     fire("paint");
     fire("pagehide");
     expect(sent()).toBe(1);
@@ -1229,6 +1253,7 @@ test("the switch keeps its choice and works at once", async () => {
     {},
     async ({ calls, made, kept }) => {
       openNumbers(home).stay();
+      fire("read");
       fire("paint");
       await Promise.resolve();
       const input = made.find((m) => m.tag === "input")!;

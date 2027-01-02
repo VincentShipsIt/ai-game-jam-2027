@@ -51,6 +51,8 @@ const CHOICE = "numbers";
 const KEPT = "numbers-visit";
 /** This browser has shown the first screen, where the switch always is. */
 const SEEN = "numbers-seen";
+/** Milliseconds that the switch has to stand on the screen without a break. */
+const READ = 2000;
 const ABOUT =
   "We count how you play, how well it runs, your kind of device and the site you came from. It stays on our own server without your name or address, only with a code made from your town. After 90 days only daily totals stay.";
 const REFUSED = "Your browser asks not to be counted, so you are not.";
@@ -130,7 +132,10 @@ function count(server: string, home: Home, isTown: boolean): Numbers {
     show(counter.isOn);
   };
   setInterval(
-    safe(() => counter.tick()),
+    safe(() => {
+      look();
+      counter.tick();
+    }),
     1000,
   );
   const touch = safe(() => counter.touch());
@@ -146,9 +151,23 @@ function count(server: string, home: Home, isTown: boolean): Numbers {
   const isHunt = !isTool && !!actions;
   let stays = !isHunt;
   if (stays) counter.stay();
-  // A first visit sees the menu while the game loads, or not before its hunt is over. Nothing is sent
-  // before the switch was in sight, and once is enough.
-  let isSeen = false;
+  // A first visit meets the menu while the game loads, on a pause, or after its hunt. Nothing is sent
+  // before the switch stood there long enough to be read and pressed. Once is enough.
+  let isSeen = !isNew;
+  let since = -1;
+  const look = () => {
+    if (isSeen) return;
+    if (document.hidden || !actions?.getClientRects().length) {
+      since = -1;
+      return;
+    }
+    const now = performance.now();
+    if (since < 0) since = now;
+    if (now - since < READ) return;
+    isSeen = true;
+    remember();
+    reveal();
+  };
   let isShown = false;
   // A page that leads on at once shows the switch too briefly for anyone to find it there.
   const remember = () => {
@@ -168,23 +187,13 @@ function count(server: string, home: Home, isTown: boolean): Numbers {
       ),
     );
   });
-  const box = actions && document.querySelector("#numbers");
-  if (box) {
-    const eye = new IntersectionObserver(
-      safe((sights: IntersectionObserverEntry[]) => {
-        if (!sights.some((sight) => sight.isIntersecting)) return;
-        eye.disconnect();
-        isSeen = true;
-        remember();
-        reveal();
-      }),
-    );
-    eye.observe(box);
-  }
   const stay = () => {
     if (isShown) return;
     stays = true;
-    safe(() => counter.stay())();
+    safe(() => {
+      counter.stay();
+      look();
+    })();
     reveal();
   };
   reveal();
