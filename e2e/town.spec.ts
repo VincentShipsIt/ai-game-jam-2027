@@ -59,7 +59,7 @@ test("first hunt, name, town, hunt, reward and a stronger town", { tag: "@journe
   await page.getByRole("button", { name: "Click to meet the village" }).click(slow);
   // No form stands in the way. The village says what comes next: the giant still lies on the shore.
   await expect(page.locator("#title")).toHaveText("Your town", slow);
-  await expect(page.locator("#next")).toContainText("Go into its body once", slow);
+  await expect(page.locator("#way-text")).toContainText("Go into its body once", slow);
   await page.getByRole("link", { name: "Go to the shore" }).click();
   await expect(page.getByRole("button", { name: "Click to go to the shore" })).toBeVisible(slow);
   // A name is there for whoever wants one.

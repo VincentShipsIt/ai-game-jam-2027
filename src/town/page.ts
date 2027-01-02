@@ -77,11 +77,7 @@ function drawWay(town: Town) {
   // It may have gone down before giants gave anything in bulk, so this does not say that it did.
   const giant = phase === "hunt" ? LANDS[map] : `A fallen ${LANDS[map]}`;
   const bulk = `${giant} gives ${bulkText(map)}${phase === "hunt" ? " when it goes down" : ""}.`;
-  write($("next"), step.text);
-  write(
-    $("way-text"),
-    done ? "" : phase === "gather" ? "Or give these goods to open the portal at once." : bulk,
-  );
+  write($("way-text"), done || town.hunts < 2 ? step.text : `${step.text} ${bulk}`);
   const mates = phase === "gather" ? store.mates() : [];
   $("mates").hidden = !mates.length;
   write($("mates"), together(mates));
