@@ -1,3 +1,4 @@
+# Quick checks for every change. The big ones run once, in Release.
 name: Check
 on:
   pull_request:
@@ -7,8 +8,7 @@ permissions:
   contents: read
 concurrency:
   group: check-${{ github.ref }}
-  # On main every check finishes, because only a finished one puts the game online.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 jobs:
   rules:
     name: Rules, types and style
@@ -22,45 +22,27 @@ jobs:
       - run: bun run lint
       - run: bun run typecheck
       - run: bun run test
-  windows:
-    name: Plays on Windows
-    runs-on: windows-latest
-    timeout-minutes: 20
+  quick:
+    name: Starts and fights in a browser
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
         with: { bun-version: 1.4.5 }
       - run: bun install --frozen-lockfile
       - run: bun run build
-      - run: bunx playwright install chromium
-      - run: bun run e2e
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: windows-build
-          path: dist
-  zip:
-    name: The ZIP plays on Windows in ${{ matrix.browser }}
-    runs-on: windows-latest
-    timeout-minutes: 20
-    # The ZIP holds our private sounds, and GitHub gives a fork no login to read them.
-    if: github.event.pull_request.head.repo.fork != true
-    permissions:
-      contents: read
-      id-token: write # the short-lived login that reads the sounds
-    strategy:
-      fail-fast: false
-      matrix: { browser: [chromium, firefox] }
+      - run: bunx playwright install --with-deps --only-shell chromium
+      - run: bun run e2e --grep @quick
+  cost:
+    name: Cost of a frame
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
         with: { bun-version: 1.4.5 }
       - run: bun install --frozen-lockfile
-      - uses: aws-actions/configure-aws-credentials@v6
-        with:
-          role-to-assume: ${{ secrets.SOUNDS_ROLE }}
-          aws-region: us-east-1
-          mask-aws-account-id: true
-      - run: bunx playwright install ${{ matrix.browser }}
-      - run: bun run zip:play
-        env: { GAME_BROWSER: "${{ matrix.browser }}" }
+      - run: bun run build
+      - run: bunx playwright install --with-deps --only-shell chromium
+      - run: bun run perf:guard

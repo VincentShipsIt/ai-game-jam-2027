@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
-# Runs on the town server: host.sh <commit> <link to the packed town> <its sha256> <gateway container> <public name>
+# Runs on the town server:
+# host.sh <commit> <link to the packed town> <its sha256> <gateway container> <public name> [sha256 of the key to the numbers]
 # The gateway is a Caddy container that ends TLS. The town joins its network and its Caddyfile.
 set -euo pipefail
 sha="$1" link="$2" sum="$3" gateway="$4" site="$5"
+# Only the hash of the key comes here. Without it nobody can open the page with the player numbers.
+numbers="${6:-}"
 name=goliath-falls-town
 caddyfile=/etc/caddy/Caddyfile
 
@@ -33,6 +36,7 @@ if docker inspect "$name" >/dev/null 2>&1; then
   docker rename "$name" "$name-old"
 fi
 docker run -d --init --name "$name" --network "$network" --restart unless-stopped \
+  ${numbers:+--env "NUMBERS_KEY_HASH=$numbers"} \
   --volume "$name:/data" --memory 256m --cpus 0.5 --pids-limit 128 \
   --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true \
   --log-opt max-size=10m --log-opt max-file=3 "$name:$sha" >/dev/null || true

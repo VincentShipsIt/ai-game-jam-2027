@@ -52,6 +52,18 @@ test("an average player can win the third hunt", () => {
   }
 });
 
+test("the computer walks around the lying giant when it is in the way", () => {
+  // In this hunt the giant comes down between the hunter and its open chest.
+  const { world, me, play } = hunt(167948178);
+  world.invite([0, 1]);
+  const mind = createHushbillBot();
+  play(
+    () => world.outcome === "fighting" && world.time < 400,
+    () => mind(world, me),
+  );
+  expect(world.outcome).toBe("won");
+});
+
 test("a player who does nothing loses the town to it", () => {
   const { world, play } = hunt(4);
   play(() => world.outcome === "fighting" && world.time < 900);

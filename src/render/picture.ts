@@ -12,6 +12,7 @@ import {
   WebGLRenderTarget,
 } from "three";
 import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";
+import { drawAll } from "./prepare";
 import type { Quality } from "./quality";
 import { breakLight } from "./storm";
 
@@ -59,7 +60,8 @@ class Picture {
     vertexShader,
     fragmentShader: `varying vec2 st; uniform sampler2D source; uniform vec2 pixel; uniform bool shore;
     vec3 glint(vec2 offset){
-      vec3 c=texture2D(source,st+pixel*offset).rgb;
+      vec4 s=texture2D(source,st+pixel*offset);
+      vec3 c=s.rgb*clamp(s.a,0.,1.);
       float gold=smoothstep(.22,.62,c.r-c.b);
       float peak=max(c.r,max(c.g,c.b));
       if(shore){
@@ -132,13 +134,17 @@ class Picture {
       return vec3(1.,.79,.49)*rim;
     }
     void main(){
-      vec3 c=texture2D(source,st).rgb;
+      vec4 s=texture2D(source,st);
+      vec3 c=s.rgb;
+      // What is drawn over the picture, as the cable is, takes its share out of the alpha. No glow
+      // from around it washes over it.
+      float under=clamp(s.a,0.,1.);
       if(contact){
         float z=texture2D(depth,st).r;
         // The scene is already fogged. Keep contact within the foreground
         // instead of tracing distant branches and ribs over the mist.
         float distanceZ=clipPlanes.x*clipPlanes.y/mix(clipPlanes.y,clipPlanes.x,z);
-        float weight=1.-smoothstep(7.,20.,distanceZ);
+        float weight=(1.-smoothstep(7.,20.,distanceZ))*under;
         if(weight>0.){
           vec2 r=pixel*min(6.,62./distanceZ);
           c*=1.-.072*weight*(crease(z,vec2(r.x,0))+crease(z,vec2(0,r.y))
@@ -147,8 +153,8 @@ class Picture {
       }
       vec2 q=st-.5;
       if(shore){
-        c+=backlight(q);
-        if(glow>0.) c+=glow*(texture2D(bloom,st).rgb+.93*texture2D(wide,st).rgb);
+        c+=backlight(q)*under;
+        if(glow>0.) c+=glow*under*(texture2D(bloom,st).rgb+.93*texture2D(wide,st).rgb);
         c*=exposure*(1.-.41*smoothstep(.027,.43,dot(q,q)));
         float luma=dot(c,vec3(.2126,.7152,.0722));
         c=mix(vec3(luma),c,1.12);
@@ -158,7 +164,7 @@ class Picture {
         c=ACESFilmicToneMapping(max(vec3(.0),c));
         c+=vec3(.0015,.003,.006)*(1.-c);
       }else{
-        if(glow>0.) c+=texture2D(bloom,st).rgb*glow;
+        if(glow>0.) c+=texture2D(bloom,st).rgb*glow*under;
         c*=exposure*(1.-.22*smoothstep(.08,.51,dot(q,q)));
         c*=mix(vec3(.94,.99,1.065),vec3(1.04,1.,.98),warmth);
         c=ACESFilmicToneMapping(c);
@@ -171,6 +177,7 @@ class Picture {
   private readonly quad = new FullScreenQuad();
   private readonly supported: boolean;
   private readonly samples: number;
+  private readonly prepared = new WeakMap<Scene, string>();
   constructor(
     private readonly renderer: WebGLRenderer,
     private readonly quality: Quality,
@@ -202,10 +209,30 @@ class Picture {
     this.quad.render(this.renderer);
   }
 
+  /**
+   * Builds every shader this scene can need, so that none stops the game later. A picture that
+   * has become lighter needs others, so it prepares once more.
+   */
+  prepare(scene: Scene, camera: PerspectiveCamera) {
+    const kind = `${this.quality.shadows} ${this.quality.hdr}`;
+    if (this.prepared.get(scene) === kind) return;
+    this.prepared.set(scene, kind);
+    const { info } = this.renderer;
+    const reset = info.autoReset;
+    try {
+      drawAll(this.renderer, scene, camera, this.quality.hdr);
+    } finally {
+      info.autoReset = reset;
+      info.reset();
+    }
+  }
+
   render(scene: Scene, camera: PerspectiveCamera, mood: keyof typeof grades) {
     const { renderer, quality } = this;
-    if (!this.supported || !quality.hdr || (quality.smooth && !this.samples))
+    if (!this.supported || !quality.hdr || (quality.smooth && !this.samples)) {
+      this.prepare(scene, camera);
       return renderer.render(scene, camera);
+    }
     if (this.size.x !== renderer.domElement.width || this.size.y !== renderer.domElement.height)
       this.resize();
     const reset = renderer.info.autoReset;
@@ -215,6 +242,7 @@ class Picture {
       // All scene shaders (including their colorspace chunks) output linear light here.
       // Only the last pass maps to the display. Direct draws keep the renderer defaults.
       renderer.setRenderTarget(this.frame);
+      this.prepare(scene, camera);
       renderer.render(scene, camera);
       const grade = grades[mood],
         u = this.finish.uniforms;
