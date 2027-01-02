@@ -27,6 +27,9 @@ export class Plate {
   tear = 0;
   broken = false;
   seam = false;
+  /** How hard a hand presses it back onto its seat, 0 to 1, now and one step ago. */
+  pressed = 0;
+  wasPressed = 0;
   readonly toughness: number;
   /** The half under a hand that guards it, by the sign of its own x. 0 when all of it is open. */
   covered: -1 | 0 | 1 = 0;
@@ -134,7 +137,11 @@ const PALM = 5;
 /** The middle of the hand lies this far in front of the wrist. */
 const FINGERS = 9;
 /** Where the middle of a guarding hand lies on the torso: fingertips at the middle of the chest plate. */
-const GUARD = new Vector3(16.5, -5, 24.5);
+const GUARD = new Vector3(16.5, -7.5, 24.5);
+/** While a hand lies on its chest the head is up, ahead of it, and turns hardly toward that hand. */
+const CLEAR = { up: 2, ahead: 1.5, lift: 1.3, turn: 0.05 };
+/** How far it turns its head to either side. */
+const TURN = 1.1;
 /** Half the length and half the thickness of a hand. */
 const LONG = 16.5;
 const THICK = 5;
@@ -1045,7 +1052,12 @@ export class Giant extends Colossus {
     const { at, loud } = this.heard;
     const side =
       loud > 0.02 && !this.lying ? Math.atan2(at.x - this.body.x, at.z - this.body.z) : 0;
-    this.turn += (Math.min(1.1, Math.max(-1.1, side)) - this.turn) * (1 - Math.exp(-4 * dt));
+    this.turn += (Math.min(TURN, Math.max(-TURN, side)) - this.turn) * (1 - Math.exp(-4 * dt));
+    // A hand on the chest is in the way of the jaw: on its own side, or on both while it crosses.
+    const [a, b] = this.arms;
+    const room = (hold: number) => TURN + (CLEAR.turn - TURN) * hold;
+    this.turn = Math.max(-room(Math.max(a.hold, b.crosses)), this.turn);
+    this.turn = Math.min(room(Math.max(b.hold, a.crosses)), this.turn);
     const bodyK = this.lying ? 0 : 1 - Math.exp(-2.2 * dt);
     this.body.x += ((this.feet[0].x + this.feet[1].x) / 2 - this.body.x) * bodyK;
     this.body.z += ((this.feet[0].z + this.feet[1].z) / 2 - this.body.z) * bodyK;
@@ -1077,10 +1089,12 @@ export class Giant extends Colossus {
     place(this.ridge, 0, 31, -1, 0.06);
     place(this.back, 0, 7, -50, -0.61);
     // The head hangs from the end of the neck and swings up there.
-    place(this.head, 0, 28, 34);
+    const clear = Math.max(this.arms[0].hold, this.arms[1].hold);
+    const lift = this.lift + Math.max(0, CLEAR.lift - this.lift) * clear;
+    place(this.head, 0, 28 + CLEAR.up * clear, 34 + CLEAR.ahead * clear);
     this.head.quat
       .multiply(tiltQ.setFromAxisAngle(UP, this.turn))
-      .multiply(tiltQ.setFromAxisAngle(X, -this.lift));
+      .multiply(tiltQ.setFromAxisAngle(X, -lift));
     this.head.pos.add(v.set(0, -12, 5).applyQuaternion(this.head.quat));
     for (const i of [0, 1] as const) {
       const sx = i ? 1 : -1;
@@ -1144,6 +1158,7 @@ export class Giant extends Colossus {
         .copy(wrist)
         .addScaledVector(reach.set(0, 0, 1).applyQuaternion(turned), FINGERS);
     }
+    this.chest.pressed = Math.max(this.arms[0].press, this.arms[1].press);
     for (const p of this.plates) p.follow();
   }
 }
