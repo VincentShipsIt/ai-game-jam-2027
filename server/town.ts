@@ -272,7 +272,13 @@ export function serveTowns({
     if (!file.startsWith(root + sep)) return new Response("Not found", { status: 404 });
     const found = Bun.file(file);
     if (!(await found.exists())) return new Response("Not found", { status: 404 });
-    if (!file.endsWith(".html")) return new Response(found);
+    if (!file.endsWith(".html")) {
+      // The name of a built file changes with what is in it, so a browser never has to ask again.
+      const isBuilt = path.startsWith("/assets/");
+      return new Response(found, {
+        headers: { "cache-control": isBuilt ? "public, max-age=31536000, immutable" : "no-cache" },
+      });
+    }
     // This mark is what tells the pages that their town lives here and not in the browser.
     const html = (await found.text()).replace(
       "<head>",

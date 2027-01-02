@@ -1,4 +1,3 @@
-import { type BufferGeometry, Float32BufferAttribute } from "three";
 import { random } from "../../sim/boxes";
 import { Sculpt } from "./sculpt";
 
@@ -74,9 +73,9 @@ export function fracture(pattern: number, detail: boolean) {
       ];
     });
   }
-  const geometry = shape.geometry();
-  geometry.setAttribute("pivot", new Float32BufferAttribute(pivots, 3));
-  return { geometry, phasing };
+  const cut = shape.cast();
+  cut.attributes.pivot = new Float32Array(pivots);
+  return { shape: cut, phasing };
 }
 
 /** Intact salt has no interior cuts. Adjacent tiles share the same displaced boundary samples. */
@@ -90,10 +89,7 @@ export function pan(detail: boolean) {
       return [[[t, 1, -t, -1][i], -1.1 * (1 - v), [1, -t, -1, t][i]], "#fff", 1, [0, 0]];
     });
   }
-  const geometry: BufferGeometry = shape.geometry();
-  geometry.setAttribute(
-    "pivot",
-    new Float32BufferAttribute(new Float32Array(shape.vertexCount * 3), 3),
-  );
-  return geometry;
+  const whole = shape.cast();
+  whole.attributes.pivot = new Float32Array(shape.vertexCount * 3);
+  return whole;
 }

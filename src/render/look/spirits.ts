@@ -1,9 +1,10 @@
-import { Group, Mesh, MeshBasicMaterial, RingGeometry, Vector3 } from "three";
+import { type BufferGeometry, Group, Mesh, MeshBasicMaterial, RingGeometry, Vector3 } from "three";
 import { joint } from "../../sim/boxes";
 import { CHAMBER, type Spirit } from "../../sim/inside";
 import { T } from "../../sim/tuning";
 import { UP } from "../shapes";
-import { paint, Sculpt, tau } from "./sculpt";
+import type { Made } from "../steps";
+import { type Cast, geometryOf, paint, Sculpt, solid, tau } from "./sculpt";
 import { reflect } from "./tide";
 
 const bark = "#342c32",
@@ -63,7 +64,7 @@ function body() {
       4,
     );
   }
-  return s;
+  return s.cast();
 }
 
 function head(singer: boolean, big: boolean) {
@@ -158,7 +159,7 @@ function head(singer: boolean, big: boolean) {
         [0.21 * d, 0.37, 0.14, 0.037],
         [0.19 * d, 0.65, 0.023, 0],
       ]);
-  return s;
+  return s.cast();
 }
 
 function skirt(big: boolean) {
@@ -199,7 +200,7 @@ function skirt(big: boolean) {
       });
     }
   }
-  return s;
+  return s.cast();
 }
 function shoulder() {
   const s = new Sculpt();
@@ -217,7 +218,7 @@ function shoulder() {
         0.84 + 0.24 * Math.cos(a * 4),
       ];
     });
-  return s;
+  return s.cast();
 }
 function blade() {
   const s = new Sculpt();
@@ -241,7 +242,7 @@ function blade() {
         1.12,
       ];
     });
-  return s;
+  return s.cast();
 }
 
 function segment(leg: boolean, lower: boolean) {
@@ -298,13 +299,46 @@ function segment(leg: boolean, lower: boolean) {
           4,
         );
   }
-  return s;
+  return s.cast();
 }
 
+/** Every piece a defender is made of. Only the big halls have a guardian. */
+export function* spiritShapes(hollow: boolean) {
+  const common = {
+    body: body(),
+    skirt: skirt(false),
+    dancer: head(false, false),
+    singer: head(true, false),
+    upperArm: segment(false, false),
+    lowerArm: segment(false, true),
+    upperLeg: segment(true, false),
+    lowerLeg: segment(true, true),
+  };
+  yield;
+  if (hollow) return { common, guardian: null };
+  const guardian = {
+    skirt: skirt(true),
+    head: head(false, true),
+    blade: blade(),
+    shoulder: shoulder(),
+  };
+  return { common, guardian };
+}
+
+/** All defenders of a hall share these. Nothing changes them later. */
+export function spiritPieces({ common, guardian }: Made<typeof spiritShapes>) {
+  const geometries = <N extends string>(casts: Record<N, Cast>) =>
+    Object.fromEntries(
+      Object.entries<Cast>(casts).map(([name, cast]) => [name, geometryOf(cast)]),
+    ) as Record<N, BufferGeometry>;
+  return { common: geometries(common), guardian: guardian && geometries(guardian) };
+}
+type Pieces = ReturnType<typeof spiritPieces>;
+
 // Poses use targets in the figure's own space. The feet stay planted as the torso coils.
-function limb(root: Group, leg: boolean) {
-  const upper = segment(leg, false).mesh(paint()),
-    lower = segment(leg, true).mesh(paint());
+function limb(root: Group, leg: boolean, { common }: Pieces) {
+  const upper = solid(leg ? common.upperLeg : common.upperArm, paint()),
+    lower = solid(leg ? common.lowerLeg : common.lowerArm, paint());
   upper.castShadow = lower.castShadow = false;
   root.add(upper, lower);
   function place(m: Mesh, start: Vector3, end: Vector3) {
@@ -324,24 +358,31 @@ function limb(root: Group, leg: boolean) {
 
 export class SpiritLook {
   readonly root = new Group();
-  private readonly torso = body().mesh(paint());
+  private readonly torso;
   private readonly shells;
   readonly warning;
   private readonly mask;
   private readonly sword;
-  private readonly limbs = [-1, 1].map((side) => ({
-    side,
-    arm: limb(this.root, false),
-    leg: limb(this.root, true),
-  }));
+  private readonly limbs;
   private readonly plates: Mesh[] = [];
   private gone = 0;
   private emerged = false;
 
-  constructor(readonly spirit: Spirit) {
-    const big = spirit.kind === "guardian";
-    this.shells = skirt(big).mesh(paint());
-    this.mask = head(spirit.kind === "singer", big).mesh(paint().clone());
+  constructor(
+    readonly spirit: Spirit,
+    pieces: Pieces,
+  ) {
+    const { common } = pieces;
+    const big = spirit.kind === "guardian" ? pieces.guardian : null;
+    this.torso = solid(common.body, paint());
+    this.limbs = [-1, 1].map((side) => ({
+      side,
+      arm: limb(this.root, false, pieces),
+      leg: limb(this.root, true, pieces),
+    }));
+    this.shells = solid(big?.skirt ?? common.skirt, paint());
+    const face = spirit.kind === "singer" ? common.singer : common.dancer;
+    this.mask = solid(big?.head ?? face, paint().clone());
     this.mask.material.emissive.set("#ff963e");
     this.mask.position.set(0, 1.24, 0.215);
     this.torso.add(this.mask);
@@ -356,7 +397,7 @@ export class SpiritLook {
       const bronze = paint().clone();
       bronze.metalness = 0.19;
       bronze.roughness = 0.38;
-      this.sword = blade().mesh(paint().clone());
+      this.sword = solid(big.blade, paint().clone());
       this.sword.material.emissive.set("#ffc478");
       this.sword.scale.y = 1.32;
       this.warning = new Mesh(
@@ -367,7 +408,7 @@ export class SpiritLook {
       reflect(this.sword);
       this.root.add(this.sword);
       for (const side of [-1, 1]) {
-        const plate = shoulder().mesh(bronze);
+        const plate = solid(big.shoulder, bronze);
         plate.scale.x = side;
         this.plates.push(plate);
         this.root.add(plate);

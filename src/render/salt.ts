@@ -12,18 +12,34 @@ import {
 } from "three";
 import { random } from "../sim/boxes";
 import type { Fighter } from "../sim/fighter";
-import type { Floor } from "../sim/inside";
+import type { Inside } from "../sim/inside";
 import { type Salt, TILE, type Tile } from "../sim/salt";
 import { T } from "../sim/tuning";
 import { halite } from "./look/halite";
+import { saltRelief } from "./look/saltBed";
 import { saltBloom } from "./look/saltBloom";
 import { fracture, pan } from "./look/saltCuts";
 import { SaltDust } from "./look/saltDust";
-import { saltworks } from "./look/saltworks";
+import { saltworks, saltworksShapes } from "./look/saltworks";
+import { geometryOf } from "./look/sculpt";
+import type { Made } from "./steps";
 
 const at = new Vector3();
 const m = new Matrix4();
 const CRUST = 1.94;
+
+/** `detail` is off in the light picture, which gets a coarser floor. */
+export function* saltShapes({ salt, floors }: Inside, detail: boolean) {
+  const works = yield* saltworksShapes(salt!, detail);
+  const relief = yield* saltRelief(floors, detail);
+  const whole = pan(detail);
+  const cuts = [];
+  for (let i = 0; i < 4; i++) {
+    yield;
+    cuts.push(fracture(i, detail));
+  }
+  return { works, relief, whole, cuts };
+}
 
 /** Draw only the populated batches. The intact surface needs neither fragments nor joints. */
 class Batch {
@@ -67,16 +83,16 @@ export class SaltFloor {
     private readonly salt: Salt,
     detail: boolean,
     private readonly waterY: number,
-    floors: Floor[],
+    shapes: Made<typeof saltShapes>,
     water: ShaderMaterial,
   ) {
-    this.drips = saltworks(scene, salt, detail);
+    this.drips = saltworks(scene, shapes.works);
     this.tiles = salt.tiles.filter((t): t is Tile => !!t);
     this.dust = new SaltDust(scene, detail);
     this.previous = this.tiles.map(() => ({ wear: -1, gone: 0 }));
     const count = this.tiles.length;
     this.turns = Array.from({ length: count }, random(31)).map((t) => Math.floor(t * 32));
-    this.stone = halite(detail, floors, water);
+    this.stone = halite(detail, shapes.relief, water);
     // Bound the whole flight once, including the lowest visible splash.
     const box = new Box3();
     for (const tile of this.tiles) {
@@ -84,13 +100,11 @@ export class SaltFloor {
       box.expandByPoint(at.set(tile.x, waterY, tile.z));
     }
     const bounds = box.expandByScalar(TILE.hx + 1).getBoundingSphere(new Sphere());
-    this.whole = new Batch(scene, bounds, count, pan(detail), this.stone.material);
-    for (let i = 0; i < 4; i++) {
-      const cut = fracture(i, detail);
+    this.whole = new Batch(scene, bounds, count, geometryOf(shapes.whole), this.stone.material);
+    for (const { shape, phasing } of shapes.cuts)
       this.cracks.push(
-        new Batch(scene, bounds, count, cut.geometry, this.stone.material, cut.phasing),
+        new Batch(scene, bounds, count, geometryOf(shape), this.stone.material, phasing),
       );
-    }
     const film = saltBloom(this.stone.falling);
     this.bloom = new Batch(scene, bounds, count, film.geometry, film.material);
     this.batches = [this.whole, ...this.cracks, this.bloom];

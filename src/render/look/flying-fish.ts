@@ -1,13 +1,12 @@
 import { Group } from "three";
-import { paint, Sculpt, tau } from "./sculpt";
+import { paint, Sculpt, solid, tau } from "./sculpt";
 
 const pearl = "#fff6da";
 const gold = "#ffb644";
 const deep = "#173653";
 const blue = "#35899a";
 
-/** The hook lands in the silver barrel. Only the thin fins and fork move around it. */
-export function flyingFish() {
+export function fishShapes() {
   const body = new Sculpt();
   const wing = new Sculpt();
   const tail = new Sculpt();
@@ -93,16 +92,21 @@ export function flyingFish() {
     const c = i === 0 ? deep : i === 1 ? gold : i === 2 ? pearl : i % 2 ? "#91d4dc" : "#e7fbff";
     return [[span, y, z], v === 1 ? deep : v === 0.875 ? gold : c, 0.83 + 0.51 * v];
   });
+  return { body: body.cast(), wing: wing.cast(), tail: tail.cast() };
+}
+
+/** The hook lands in the silver barrel. Only the thin fins and fork move around it. */
+export function flyingFish(shapes: ReturnType<typeof fishShapes>) {
   const silver = paint().clone();
   silver.roughness = 0.36;
   silver.emissive.set("#2b4353");
-  const barrel = body.mesh(silver);
-  const left = wing.mesh(silver);
+  const barrel = solid(shapes.body, silver);
+  const left = solid(shapes.wing, silver);
   left.position.set(0.54, 0.04, 0);
   const right = left.clone();
   right.position.x *= -1;
   right.scale.x = -1;
-  const fork = tail.mesh(silver);
+  const fork = solid(shapes.tail, silver);
   fork.position.set(0, 0.07, 1.34);
   return () => {
     const body = new Group();

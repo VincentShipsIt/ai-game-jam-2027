@@ -4,14 +4,14 @@ import { type Street, TUBE } from "../../sim/street";
 import { glow } from "../shapes";
 import { halo } from "./coast";
 import { block } from "./masonry";
-import { paint, Sculpt, tau } from "./sculpt";
+import { paint, Sculpt, solid, tau } from "./sculpt";
 
 const brass = "#dba75e",
   iron = "#2b3441",
   copper = "#548179";
 const axle = TUBE.y + 1.4;
 
-export function lanterns(scene: Scene, street: Street) {
+export function lanternShapes(street: Street) {
   const metal = new Sculpt(),
     fire = new Sculpt(),
     gate = new Sculpt();
@@ -117,27 +117,7 @@ export function lanterns(scene: Scene, street: Street) {
       block(gate, brass, post + (side * length) / 2, y + 0.21, front, length, 0.085, 0.59);
     }
   }
-  // The lens can back through the grille. Cut away only bars between the lens and the hunter.
-  const hunter = new Vector3();
-  const grille = paint().clone();
-  grille.onBeforeCompile = (shader) => {
-    shader.uniforms.streetHunter = { value: hunter };
-    shader.fragmentShader =
-      "uniform vec3 streetHunter;\n" +
-      shader.fragmentShader.replace(
-        "#include <clipping_planes_fragment>",
-        `#include <clipping_planes_fragment>
-       vec3 target = (viewMatrix * vec4(streetHunter, 1.)).xyz;
-       float t = -dot(vViewPosition, target) / max(.01, dot(target,target));
-       if (t > 0. && t < 1. && length(vViewPosition + t * target) < 1.9) discard;`,
-      );
-  };
-  const screen = gate.mesh(grille);
-  screen.castShadow = false;
-  scene.add(screen);
 
-  const plume = glow();
-  const haloes: Sprite[] = [];
   for (const {
     pos: { y, z },
   } of street.lamps) {
@@ -204,6 +184,35 @@ export function lanterns(scene: Scene, street: Street) {
         v === 0.5 ? 4 : 1.75,
       ];
     });
+  }
+  return { metal: metal.cast(), fire: fire.cast(), gate: gate.cast() };
+}
+
+export function lanterns(scene: Scene, street: Street, shapes: ReturnType<typeof lanternShapes>) {
+  // The lens can back through the grille. Cut away only bars between the lens and the hunter.
+  const hunter = new Vector3();
+  const grille = paint().clone();
+  grille.onBeforeCompile = (shader) => {
+    shader.uniforms.streetHunter = { value: hunter };
+    shader.fragmentShader =
+      "uniform vec3 streetHunter;\n" +
+      shader.fragmentShader.replace(
+        "#include <clipping_planes_fragment>",
+        `#include <clipping_planes_fragment>
+       vec3 target = (viewMatrix * vec4(streetHunter, 1.)).xyz;
+       float t = -dot(vViewPosition, target) / max(.01, dot(target,target));
+       if (t > 0. && t < 1. && length(vViewPosition + t * target) < 1.9) discard;`,
+      );
+  };
+  const screen = solid(shapes.gate, grille);
+  screen.castShadow = false;
+  scene.add(screen);
+
+  const plume = glow();
+  const haloes: Sprite[] = [];
+  for (const {
+    pos: { y, z },
+  } of street.lamps) {
     const light = new PointLight("#ffca87", 52, 23, 1.8);
     light.position.set(0, y - 2.1, z);
     const bloom = halo(plume, 6.6, "#ff9b37");
@@ -212,8 +221,8 @@ export function lanterns(scene: Scene, street: Street) {
     scene.add(light, bloom);
     haloes.push(bloom);
   }
-  const cage = metal.mesh(paint()),
-    glass = fire.mesh(new MeshBasicMaterial({ vertexColors: true, side: DoubleSide }));
+  const cage = solid(shapes.metal, paint()),
+    glass = solid(shapes.fire, new MeshBasicMaterial({ vertexColors: true, side: DoubleSide }));
   cage.castShadow = glass.castShadow = false;
   scene.add(cage, glass);
   return { hunter, haloes };

@@ -1,33 +1,149 @@
-import {
-  CircleGeometry,
-  Color,
-  DoubleSide,
-  Mesh,
-  PlaneGeometry,
-  type Scene,
-  ShaderMaterial,
-  Vector3,
-  Vector4,
-} from "three";
+import { CircleGeometry, Color, Mesh, PlaneGeometry, type Scene, Vector3, Vector4 } from "three";
 import { random } from "../../sim/boxes";
-import { HEART, type Inside } from "../../sim/inside";
+import { Hollow } from "../../sim/hollow";
+import { type Floor, HEART, type Inside } from "../../sim/inside";
 import { LANDING } from "../../sim/salt";
 import { TUBE } from "../../sim/street";
-import { mist } from "./banks";
-import { Sculpt, tau } from "./sculpt";
-import { island, terraces } from "./terraces";
+import type { Made } from "../steps";
+import { mist, mistShape } from "./banks";
+import { cascade } from "./falls";
+import { Sculpt, solid, tau } from "./sculpt";
+import { type Island, island, islandShape, rock, terraceShapes } from "./terraces";
 import { noise, reflect, tide } from "./tide";
-import { undergrowth } from "./undergrowth";
-import { vault } from "./vault";
+import { Plants, undergrowth, undergrowthShapes } from "./undergrowth";
+import { vault, vaultShapes } from "./vault";
 
 export const dusk = new Color("#988596");
 /** The air in a dead body: cold, and green from the sea. */
 export const drowned = new Color("#587079");
 
-/** `tideAt` gives the height of the rising sea in a small dungeon. */
-export function country(scene: Scene, hall: Inside, living: boolean, tideAt?: () => number) {
-  const air = living ? dusk : drowned;
+/**
+ * Everything that stands in the country. `hall` belongs to this recipe alone. One stream of random
+ * numbers runs through all of it, so the order matters.
+ */
+export function* countryShapes(hall: Inside) {
   const rand = random(57);
+  const hollow = hall instanceof Hollow;
+  const falls = new Sculpt(),
+    trees = new Plants(),
+    lilies = new Plants();
+  const roof = yield* vaultShapes(rand, falls, !!hall.street);
+  const fog = mistShape(rand, true);
+  yield;
+  // Each hunt throws the steps of a small dungeon to the left or to the right. Both are made, with
+  // the same random numbers, and the hunt picks one.
+  const tapes: number[][] = [];
+  const islands: Island[][] = [];
+  for (const [i, f] of hall.floors.entries()) {
+    islands[i] = [];
+    if (f.moves) continue;
+    // Overflow at the exposed lip of a high, dry terrace. Leave its centre clear for the zip.
+    if (!f.wet && f.hx > 12) {
+      for (const [x, width] of [
+        [-0.53, 0.21],
+        [-0.31, 0.058],
+        [0.33, 0.2],
+        [0.87, 0.082],
+      ]) {
+        falls.grid(6, 9, (u, v) => [
+          [
+            (x + width * u) * f.hx,
+            f.top + 0.095 - (f.top + 11) * v,
+            f.z + f.hz - 0.34 + Math.sqrt(v) * 2.6,
+          ],
+          "#fff",
+        ]);
+      }
+    }
+    if (f.round)
+      for (const angle of [-1.32, -0.81, -0.73, 0.27, 0.39, 0.98, 1.69, 2.38]) {
+        falls.grid(6, 9, (u, v) => {
+          const a = angle + 0.13 * u,
+            r = f.hx - 0.16 + 2.42 * Math.sqrt(v);
+          return [
+            [f.x + Math.sin(a) * r, f.top + 0.13 - v * (f.top + 11), f.z + Math.cos(a) * r],
+            "#fff",
+          ];
+        });
+      }
+    const tape: number[] = [];
+    tapes[i] = tape;
+    const write = () => {
+      const x = rand();
+      tape.push(x);
+      return x;
+    };
+    const land = yield* islandShape(f, hollow ? write : rand, trees, hall);
+    // Plane off the landing's loose stones where the moving floor passes its edge.
+    if (hall.street && f.z === LANDING.z) {
+      const p = land.shape.attributes.position;
+      for (let k = 2; k < p.length; k += 3) p[k] = Math.max(TUBE.front, p[k]);
+    }
+    islands[i].push(land);
+    if (!f.wet) continue;
+    if (f.round) {
+      const sprout = random(364);
+      for (let i = 0; i < 26; i++) {
+        const angle = (i * tau) / 26 + sprout() * 0.09;
+        const radius = f.hx - 2 - sprout() * 8;
+        for (let j = 0; j < 7; j++) {
+          const a = angle + 0.13 * sprout(),
+            r = radius + sprout() * 2;
+          lilies.add(
+            f.x + r * Math.sin(a),
+            f.top + 0.041,
+            f.z + r * Math.cos(a),
+            0.68 + sprout() * 0.98,
+            sprout() * tau,
+          );
+        }
+      }
+    }
+  }
+  if (hollow) {
+    for (const f of hall.floors) f.x = -f.x;
+    for (const [i, f] of hall.floors.entries()) {
+      if (!f.x) continue;
+      let k = 0;
+      islands[i].push(yield* islandShape(f, () => tapes[i][k++], trees, hall));
+    }
+  }
+  const { banks, fringe } = yield* terraceShapes(rand, trees, falls, hollow);
+  return {
+    vault: roof,
+    mist: fog,
+    islands,
+    banks,
+    fringe,
+    falls: falls.cast(),
+    trees: trees.places(),
+    lilies: lilies.places(),
+    plants: yield* undergrowthShapes(hollow),
+  };
+}
+
+/** The island of a floor, on the side where this hunt has it. */
+const sideOf = (islands: Island[], f: Floor) => islands.find((i) => i.x === f.x)!;
+
+function joined(lists: Float64Array[]) {
+  const all = new Float64Array(lists.reduce((sum, list) => sum + list.length, 0));
+  let at = 0;
+  for (const list of lists) {
+    all.set(list, at);
+    at += list.length;
+  }
+  return all;
+}
+
+/** `tideAt` gives the height of the rising sea in a small dungeon. */
+export function* country(
+  scene: Scene,
+  hall: Inside,
+  living: boolean,
+  shapes: Made<typeof countryShapes>,
+  tideAt?: () => number,
+) {
+  const air = living ? dusk : drowned;
   const { material: water, pool } = tide(air, true);
   // Keep the shared tide camera and quality switch. Sheltered pools have much shorter ripples.
   water.uniforms.heart = { value: HEART };
@@ -97,10 +213,8 @@ export function country(scene: Scene, hall: Inside, living: boolean, tideAt?: ()
   }`;
   const time = water.uniforms.time;
   const falling = new Vector4(0, 0, 0, 0);
-  const garden = undergrowth(scene, time);
-  const falls = new Sculpt();
-  const rays = vault(scene, air, living, time, rand, falls, !!hall.street);
-  scene.add(mist(rand, true, time));
+  const rays = yield* vault(scene, air, living, time, shapes.vault);
+  scene.add(mist(shapes.mist, true, time));
   const deep = new Mesh(new PlaneGeometry(160, 400).rotateX(-Math.PI / 2), water);
   deep.position.set(0, -10, -110);
   deep.frustumCulled = false;
@@ -110,63 +224,14 @@ export function country(scene: Scene, hall: Inside, living: boolean, tideAt?: ()
       tideAt?.() ?? hall.floors.find((f) => f.wet && Math.abs(eye.z - f.z) < f.hz + 16)?.top ?? -10,
   );
   scene.add(deep);
-  for (const f of hall.floors) {
+  const ferns: Float64Array[] = [];
+  for (const [i, f] of hall.floors.entries()) {
     if (f.moves) continue;
-    // Overflow at the exposed lip of a high, dry terrace. Leave its centre clear for the zip.
-    if (!f.wet && f.hx > 12) {
-      for (const [x, width] of [
-        [-0.53, 0.21],
-        [-0.31, 0.058],
-        [0.33, 0.2],
-        [0.87, 0.082],
-      ]) {
-        falls.grid(6, 9, (u, v) => [
-          [
-            (x + width * u) * f.hx,
-            f.top + 0.095 - (f.top + 11) * v,
-            f.z + f.hz - 0.34 + Math.sqrt(v) * 2.6,
-          ],
-          "#fff",
-        ]);
-      }
-    }
-    if (f.round)
-      for (const angle of [-1.32, -0.81, -0.73, 0.27, 0.39, 0.98, 1.69, 2.38]) {
-        falls.grid(6, 9, (u, v) => {
-          const a = angle + 0.13 * u,
-            r = f.hx - 0.16 + 2.42 * Math.sqrt(v);
-          return [
-            [f.x + Math.sin(a) * r, f.top + 0.13 - v * (f.top + 11), f.z + Math.cos(a) * r],
-            "#fff",
-          ];
-        });
-      }
-    const terrace = island(f, rand, garden, hall, falling);
-    // Plane off the landing's loose stones where the moving floor passes its edge.
-    if (hall.street && f.z === LANDING.z) {
-      const p = terrace.geometry.attributes.position;
-      for (let i = 0; i < p.count; i++) p.setZ(i, Math.max(TUBE.front, p.getZ(i)));
-    }
-    scene.add(terrace);
+    yield;
+    const own = sideOf(shapes.islands[i], f);
+    ferns.push(own.ferns);
+    scene.add(island(f, own, falling));
     if (!f.wet) continue;
-    if (f.round) {
-      const sprout = random(364);
-      for (let i = 0; i < 26; i++) {
-        const angle = (i * tau) / 26 + sprout() * 0.09;
-        const radius = f.hx - 2 - sprout() * 8;
-        for (let j = 0; j < 7; j++) {
-          const a = angle + 0.13 * sprout(),
-            r = radius + sprout() * 2;
-          garden.lily(
-            f.x + r * Math.sin(a),
-            f.top + 0.041,
-            f.z + r * Math.cos(a),
-            0.68 + sprout() * 0.98,
-            sprout() * tau,
-          );
-        }
-      }
-    }
     const wet = new Mesh(
       (f.round ? new CircleGeometry(f.hx, 96) : new PlaneGeometry(f.hx * 2, f.hz * 2)).rotateX(
         -Math.PI / 2,
@@ -176,29 +241,20 @@ export function country(scene: Scene, hall: Inside, living: boolean, tideAt?: ()
     wet.position.set(f.x, f.top + 0.014, f.z);
     scene.add(wet);
   }
-  const { banks, fringe } = terraces(rand, garden, falls, !!tideAt);
+  yield;
+  const banks = rock(shapes.banks),
+    fringe = rock(shapes.fringe);
   scene.add(banks, fringe);
   reflect(banks);
-  if (!tideAt) garden.bough();
-  const sway = garden.finish();
-  const stream = falls.mesh(
-    new ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
-      side: DoubleSide,
-      forceSinglePass: true,
-      uniforms: { time },
-      vertexShader: `varying vec2 q;void main(){q=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-      fragmentShader: `varying vec2 q; uniform float time;${noise}
-    void main(){float a=n(vec2(q.x*34.,sqrt(q.y)*10.-time*2.3));
-      a*=.47+.83*n(vec2(q.x*17.,q.y-time*.43));
-      float fringe=.092*n(vec2(31.*q.x,sqrt(q.y)*6.-time*1.3));
-      float edge=smoothstep(.0,.19,min(q.x,1.-q.x)-fringe)*(1.-smoothstep(.61,1.,q.y));
-      gl_FragColor=vec4(vec3(.67,.74,.85),edge*(.12+1.01*a));
-      #include <colorspace_fragment>
-    }`,
-    }),
+  const sway = yield* undergrowth(
+    scene,
+    time,
+    shapes.plants,
+    shapes.trees,
+    shapes.lilies,
+    joined(ferns),
   );
+  const stream = solid(shapes.falls, cascade(time));
   stream.castShadow = false;
   scene.add(stream);
   return {
