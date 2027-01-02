@@ -27,6 +27,7 @@ const sq = (x: number, e: number) => Math.sign(x) * Math.abs(x) ** e;
 export interface Hold {
   shut: number;
   slack: number;
+  guard?: boolean;
 }
 
 export interface Built {

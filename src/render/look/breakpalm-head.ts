@@ -25,9 +25,11 @@ function shape(): Shape {
   if (made) return made;
   const open = buildHead({ shut: 0, slack: 0 });
   const rest = open.form.sift();
-  const others = [buildHead({ shut: 1, slack: 0 }), buildHead({ shut: 0, slack: 1 })].map((b) =>
-    b.form.sift(),
-  );
+  const others = [
+    buildHead({ shut: 1, slack: 0 }),
+    buildHead({ shut: 0, slack: 1 }),
+    buildHead({ shut: 1, slack: 0, guard: true }),
+  ].map((b) => b.form.sift());
   const morphing = (k: "hard" | "soft") => {
     const geo = rest[k].geometry(true);
     const to = others.map((o) => o[k].geometry());
@@ -163,8 +165,9 @@ export function head(half: Vector3) {
     for (const m of [mesh, kelp]) {
       const inf = m.morphTargetInfluences!;
       // The ear folds against the cheek while the arm passes it.
-      inf[0] = Math.max(guard, now[0] + breath + doze);
-      inf[1] = now[1];
+      inf[0] = (1 - guard) * (now[0] + breath + doze);
+      inf[1] = (1 - guard) * now[1];
+      inf[2] = guard;
     }
     light.value.x =
       (1 - guard) * now[2] * (awake ? 0.92 + 0.08 * Math.sin(time * 3) : 1 + doze * 3);

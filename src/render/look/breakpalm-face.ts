@@ -19,7 +19,7 @@ import {
 } from "./breakpalm-maw";
 
 /** A heavy, low, armoured head with enormous jaws and deep pits for ears. */
-export function buildHead({ shut, slack }: Hold): Built {
+export function buildHead({ shut, slack, guard = false }: Hold): Built {
   const f = new Form();
   const rand = random(515);
   const EARZ = -4.6,
@@ -121,7 +121,7 @@ export function buildHead({ shut, slack }: Hold): Built {
       const joint = 2.1 * bell(z + 4.4, 4.2) * bell(aa - 1.23, 0.54);
       const mass = 1.6 * bell(z - 9, 8) * bell(aa - 0.85, 0.52);
       const soft = ss(0.8, 0.5, aa) * ss(8, 3, z);
-      const pleat = folds(aa * 7, 2) * 0.5 * soft;
+      const pleat = folds(aa * 7 + (guard ? z * 0.94 : 0), 2) * (guard ? 1.24 : 0.5) * soft;
       const gumK = ss(1.42, 1.56, aa);
       const bed = beds(z, p[1], n);
       const stone = (1 - soft) * ss(1.48, 1.13, aa);
@@ -359,7 +359,11 @@ export function buildHead({ shut, slack }: Hold): Built {
               v * 0.7 * close;
             const rib = Math.sin(u * 28 + layer) * 0.12;
             return [
-              ear(t + rib + slack * v, w * H + slack * v * 1.5, d + rib),
+              ear(
+                t + rib + slack * v - (guard ? 1.2 * v : 0),
+                w * H + slack * v * 1.5,
+                d + rib - (guard ? 0.48 * v : 0),
+              ),
               {
                 c: outer
                   ? blend(HIDE, GAP, ss(0.7, 1, v))
@@ -422,7 +426,10 @@ export function buildHead({ shut, slack }: Hold): Built {
   }
   f.bone = ROOT;
 
-  const frame = frameFor(0.15, 1.0, [0, -3.5, -1.5]);
+  // Tuck the chin into the throat without moving the neck attachment.
+  const frame = guard
+    ? frameFor(1.34, [1, 0.96, 0.94], [0, 0.2, -2.4])
+    : frameFor(0.15, 1, [0, -3.5, -1.5]);
   const out = moved(f, frame);
   nape(out, through(frame, [0, 6, -12.5]), 7.5, rand);
   mane(out, rand, { y: 10, z: -7.5, w: 9.5, len: 17, n: 40, slack });

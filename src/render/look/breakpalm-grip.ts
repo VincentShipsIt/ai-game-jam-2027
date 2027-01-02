@@ -42,12 +42,14 @@ export function grip(mesh: SkinnedMesh, rest: BufferGeometry, hands: Box[]) {
   const ranges = hands.map((hand) =>
     rest.userData.parts.find((part: { name: string }) => part.name === hand.name),
   );
-  const last = [0, 0];
+  const last = [0, 0],
+    braced = [0, 0];
   const p = rest.attributes.position,
     n = rest.attributes.normal;
-  return (side: 0 | 1, curl: number) => {
+  return (side: 0 | 1, curl: number, brace = 0) => {
     const t = clamp(curl);
-    if (last[side] === t) return;
+    if (last[side] === t && braced[side] === brace) return;
+    braced[side] = brace;
     last[side] = t;
     if (mesh.geometry === rest) mesh.geometry = rest.clone();
     const { position, normal } = mesh.geometry.attributes;
@@ -74,7 +76,18 @@ export function grip(mesh: SkinnedMesh, rest: BufferGeometry, hands: Box[]) {
       // turning down with the finger. Keep the pad and nail free to curl.
       const tuck = ss(0, 4.7, y) * ss(13.9, 10.3, z);
       const drop = y - (cy + y * co - tip * si);
-      position.setXYZ(i, p.getX(i), t ? y - drop * (1 - tuck) : y, t ? cz + y * si + tip * co : z);
+      // Spread the knuckles of the weight-bearing hand, leaving the
+      // ground contact, outer silhouette and the plate seat in place.
+      const x = p.getX(i),
+        span = Math.abs(x);
+      const spread = brace * ss(6, 16, z) * ss(2, 7, span) * ss(11, 9, span);
+      const press = brace * ss(10, 17, z) * ss(-5, -3, y);
+      position.setXYZ(
+        i,
+        x + Math.sign(x) * 0.42 * spread,
+        t ? y - drop * (1 - tuck) : y - 0.42 * press,
+        t ? cz + y * si + tip * co : z,
+      );
       const ny = n.getY(i),
         nz = n.getZ(i);
       const bend = angle * (1 - tuck);

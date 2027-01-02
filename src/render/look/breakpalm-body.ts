@@ -68,6 +68,15 @@ function grow(g: Giant) {
     low.add(g.foot[i], foot(g.foot[i].half, side));
     low.add(g.hand[i], hand(g.hand[i].half, side));
   }
+  // A second weight on the neck gathers the hide behind the ears. Keep
+  // the shoulders clear of the wound and the walkable ledges.
+  const neck = body.all.parts.find((p) => p.name === g.torso.name)!;
+  for (let i = neck.from; i < neck.to; i++) {
+    const y = body.all.pos[i * 3 + 1],
+      z = body.all.pos[i * 3 + 2];
+    body.all.bones[i * 3 + 1] = body.order.length;
+    body.all.bones[i * 3 + 2] = ss(4, 12, y) * ss(-4, 6, z) * ss(34, 24, z);
+  }
   const { hard, soft } = body.all.sift();
   return {
     body: hard.geometry(true),
@@ -89,6 +98,7 @@ export class Breakpalm {
   private readonly bones: [Box, Bone][] = [];
   private readonly streams: ReturnType<typeof falls>[] = [];
   private readonly wrists: (() => void)[] = [];
+  private readonly shrug = new Bone();
   private readonly flexing = [false, false];
   private readonly rills = rills();
   readonly head: ReturnType<typeof head>;
@@ -113,6 +123,10 @@ export class Breakpalm {
         this.bones.push([g.parts.find((p) => p.name === part)!, b]);
         return b;
       });
+      if (geo === grown?.body) {
+        bones[0].add(this.shrug);
+        bones.push(this.shrug);
+      }
       mesh.bind(
         new Skeleton(
           bones,
@@ -198,16 +212,17 @@ export class Breakpalm {
     this.rills.mesh.visible = !g.lying;
     // Both arms can be up during a handover. The departing arm still
     // protects the chin until it has pulled clear of the wound.
-    let guard = 0;
+    const guard = Math.max(g.arms[0].hold, g.arms[1].hold);
+    this.shrug.position.set(0, 0.78 * guard, 0.49 * guard);
     for (const side of [0, 1] as const) {
       const arm = g.arms[side];
-      const raised = arm.stroke?.stays ? ss(0.3, 0.95, arm.up) : 0;
-      guard = Math.max(guard, raised);
-      if (!raised && !this.flexing[side]) continue;
+      const raised = arm.hold;
+      const brace = arm.stroke ? 0 : guard;
+      if (!raised && !brace && !this.flexing[side]) continue;
       // Seat the tips as the wipe ends. A full grip would pierce the plate.
       const curl = raised * ss(10, 0, Math.abs(arm.along));
-      this.setHandCurl(side, 0.04 * curl);
-      this.flexing[side] = curl > 0;
+      this.setHandCurl(side, 0.04 * curl, brace);
+      this.flexing[side] = curl > 0 || brace > 0;
     }
     const angry = g.shaken !== null || g.slapIn !== null || g.stompIn !== null;
     this.head.draw(g.mood, dt, time, angry, this.jaw, guard);
