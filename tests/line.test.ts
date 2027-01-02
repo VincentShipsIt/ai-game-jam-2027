@@ -104,25 +104,29 @@ test("the cable is slack, tight or reeled in as the rules have it, and keeps the
 });
 
 test("in a hunt, moves that carry the hunter against gravity show a cable that pulls that way", () => {
-  const world = new World(3);
-  const me = world.join()!;
-  const bot = createBot();
-  const line = new Line();
   const count: Record<string, { all: number; pulled: number; along: number }> = {};
   const way = new Vector3();
-  while (world.outcome === "fighting" && world.time < 60) {
-    world.send(me.id, bot(world, me));
-    world.step();
-    line.step(me, me.pos, T.step);
-    const act = me.moves.act;
-    if (!act || !me.course || me.state !== "air") continue;
-    if (!(act.isCarried || act.move === "rise") || (act.move === "pass" && act.hasLanded)) continue;
-    count[act.move] ??= { all: 0, pulled: 0, along: 0 };
-    const c = count[act.move];
-    c.all++;
-    if (!line.isCarrying) continue;
-    c.pulled++;
-    if (way.copy(me.vel).normalize().dot(line.way) > 0) c.along++;
+  // One hunt has only a handful of rises, and a single one round an overhang would decide.
+  for (const seed of [1, 2, 3, 4, 5, 6]) {
+    const world = new World(seed);
+    const me = world.join()!;
+    const bot = createBot();
+    const line = new Line();
+    while (world.outcome === "fighting" && world.time < 60) {
+      world.send(me.id, bot(world, me));
+      world.step();
+      line.step(me, me.pos, T.step);
+      const act = me.moves.act;
+      if (!act || !me.course || me.state !== "air") continue;
+      if (!(act.isCarried || act.move === "rise") || (act.move === "pass" && act.hasLanded))
+        continue;
+      count[act.move] ??= { all: 0, pulled: 0, along: 0 };
+      const c = count[act.move];
+      c.all++;
+      if (!line.isCarrying) continue;
+      c.pulled++;
+      if (way.copy(me.vel).normalize().dot(line.way) > 0) c.along++;
+    }
   }
   for (const move of ["pass", "rise"]) {
     const c = count[move];
