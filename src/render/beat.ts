@@ -5,56 +5,96 @@ import type { Giant } from "../sim/giant";
 import { UP } from "./shapes";
 
 const c = new Vector3();
+const lens = new Vector3();
+const hunter = new Vector3();
 const right = new Vector3();
 const up = new Vector3();
-const spot = new Vector3();
+const way = new Vector3();
+const arm = new Vector3();
 
-/** Half of a hand, as much of it as has to be in the picture. */
-const HALF = 12;
-/** The furthest it draws back. Beyond this the hunter is too small to steer. */
-const MOST = 32;
 /** Whoever is further from the blow than this has no part in it. */
 const CLOSE = 45;
-/** How much of the picture the hands and the hunter fill, and how far out the hunter may be. */
-const FILL = 0.88;
-const KEEP = 0.66;
-/** It reckons this far ahead with the way the hunter leaps off, in seconds. */
-const SOON = 0.25;
 /** Seconds it stays after the blow, until the fingers have let go. */
 const HOLD = 0.6;
+/** It reckons this far ahead with the way the hunter leaps off, in seconds. */
+const SOON = 0.25;
+/** Seconds between two looks for a better place. */
+const AGAIN = 0.1;
+/** Half of the hand that strikes. It comes level, fingertips first along +Z. */
+const HAND = new Vector3(12, 5, 16.5);
+/** The places it tries: the arm of the lens turned, lifted, and how long. */
+const TURNS = [0, 0.2, -0.2, 0.4, -0.4, 0.6, -0.6];
+const LIFTS = [0, 0.2, 0.4, -0.2];
+const FARS = [16, 20, 25, 30];
+
+/** How much of the way from `a` to `b` lies inside a level box of half `h` around `at`. */
+function inside(a: Vector3, b: Vector3, at: Vector3, h: Vector3) {
+  let from = 0,
+    to = 1;
+  for (const axis of ["x", "y", "z"] as const) {
+    const d = b[axis] - a[axis] || 1e-6;
+    const t0 = (at[axis] - h[axis] - a[axis]) / d,
+      t1 = (at[axis] + h[axis] - a[axis]) / d;
+    from = Math.max(from, Math.min(t0, t1));
+    to = Math.min(to, Math.max(t0, t1));
+  }
+  return Math.max(0, to - from);
+}
+
+/** What the lens shows of the moment: everything the choice of its place needs. */
+export interface Shot {
+  me: Fighter;
+  look: Vector3;
+  /** Half the height of the picture at a distance of one, and its width by its height. */
+  tall: number;
+  aspect: number;
+  isClear: (at: Vector3) => boolean;
+  /** How far it is free from here this way, up to `far`. */
+  free: (from: Vector3, way: Vector3, far: number) => number;
+}
 
 /**
- * The moment the giant strikes its own hand off its wound. Both hands belong in the picture, so the
- * lens draws back and over for it. It never turns: where you look and steer stays yours.
+ * The moment the giant strikes its own hand off its wound. Both hands belong in the picture, and
+ * the one that strikes comes from where the lens usually is. So the lens draws back and aside for
+ * it. It never turns for that: where you look and steer stays yours.
  */
 export class Beat {
+  /** How long the arm of the lens should be, and how far it is swung around the hunter. */
+  far = 0;
+  turn = 0;
+  lift = 0;
   private after = HOLD;
+  private wait = 0;
   private was = false;
   private struck: Box | null = null;
-  private x = 0;
-  private y = 0;
-  /** The middle of the hand that lies on the chest, and of the one that strikes. */
+  private shoulder: Box | null = null;
+  /** The middle of the hand that lies on the chest, and of the other one as it strikes. */
   private readonly lies = new Vector3();
   private readonly strikes = new Vector3();
+  /** Where that one waits beside the spot until it comes down. */
+  private readonly waits = new Vector3();
 
-  /** Notes whether the blow is coming, or the fingers are still letting go. */
+  /** Is the blow coming, or are the fingers still letting go? */
   private isOn(g: Giant, me: Fighter, dt: number) {
     const { resting } = g;
     if (resting && g.slapIn !== null && g.isSet) {
       const at = g.slapAt;
-      const local = resting.toLocal(at, spot);
+      const local = resting.toLocal(at, c);
       const { half } = resting;
       const isOnHand =
         Math.abs(local.x) < half.x + 2 &&
         Math.abs(local.y) < half.y + 4 &&
         Math.abs(local.z) < half.z + 2;
-      const hand = g.hand.find((h) => g.strikes(h));
-      this.was = isOnHand && !!hand && at.distanceTo(me.pos) < CLOSE;
-      if (!this.was || !hand) return false;
+      const side = g.hand.findIndex((h) => g.strikes(h));
+      this.was = isOnHand && side >= 0 && at.distanceTo(me.pos) < CLOSE;
+      if (!this.was) return false;
       this.struck = resting;
+      this.shoulder = g.shoulders[side];
       this.lies.copy(resting.pos);
-      // Where it will strike, rather than where it is: the lens is there before it.
-      this.strikes.copy(at).addScaledVector(g.slapOut, 18);
+      this.strikes.copy(at).addScaledVector(g.slapOut, HAND.z + 1);
+      this.waits.copy(this.strikes).addScaledVector(g.slapOut, 4);
+      this.waits.x += side ? 20 : -20;
+      this.waits.y += 4;
       this.after = 0;
       return true;
     }
@@ -62,77 +102,77 @@ export class Beat {
     this.after += dt;
     // The hand that lets go is what there is to see now.
     if (this.struck) this.lies.copy(this.struck.pos);
-    // It missed the hand, or hit whoever was still there: nothing to see.
+    // It hit whoever was still there: nothing to see.
     if (this.after > HOLD || g.bareFor <= 0) this.was = false;
     return this.was;
   }
 
-  /**
-   * The distance from which the hunter and both hands are seen, or `far` when there is nothing to
-   * show. It also works out `slide`: how far the lens moves over, so that it needs to draw back less.
-   */
-  reach(
-    g: Giant,
-    me: Fighter,
-    look: Vector3,
-    tall: number,
-    aspect: number,
-    far: number,
-    dt: number,
-  ) {
-    let x = 0,
-      y = 0;
-    // Looking away from it, no distance would bring it into the picture.
-    if (this.isOn(g, me, dt) && c.copy(this.lies).sub(me.pos).dot(look) > -0.3 * c.length()) {
-      const soon = Math.min(SOON, g.slapIn ?? 0);
-      right.crossVectors(look, UP).normalize();
-      up.crossVectors(right, look);
-      let left = 0,
-        most = 0,
-        low = 0,
-        high = 0,
-        near = 0;
-      for (const hand of [this.lies, this.strikes]) {
-        // From where the hunter is when it lands.
-        c.copy(hand).sub(me.pos).addScaledVector(me.vel, -soon);
-        const beside = c.dot(right),
-          above = c.dot(up);
-        left = Math.min(left, beside - HALF);
-        most = Math.max(most, beside + HALF);
-        low = Math.min(low, above - HALF * 0.6);
-        high = Math.max(high, above + HALF * 0.6);
-        near = Math.min(near, c.dot(look));
-      }
-      const wide = tall * aspect;
-      far = Math.max(
-        far,
-        Math.min(MOST, Math.max((most - left) / wide, (high - low) / tall) / (2 * FILL) - near),
-      );
-      // No further than the hunter stays well inside the picture.
-      const clamp = (n: number, by: number) => Math.max(-by, Math.min(by, n));
-      x = clamp((left + most) / 2, KEEP * wide * far);
-      y = clamp((low + high) / 2, KEEP * tall * far);
-    }
-    const k = 1 - Math.exp(-5 * dt);
-    this.x += (x - this.x) * k;
-    this.y += (y - this.y) * k;
-    return far;
+  /** How far this point lies outside the share `most` of the picture. */
+  private beyond(at: Vector3, { look, tall, aspect }: Shot, most: number) {
+    c.copy(at).sub(lens);
+    const deep = Math.max(0.5, c.dot(look)) * tall;
+    const out = Math.max(Math.abs(c.dot(right)) / (deep * aspect), Math.abs(c.dot(up)) / deep);
+    return Math.min(2, Math.max(0, out - most));
   }
 
-  /** Moves the lens over, where there is air for it. It looks the same way as before. */
-  slide(lens: Vector3, look: Vector3, isClear: (at: Vector3) => boolean) {
-    if (Math.abs(this.x) + Math.abs(this.y) < 0.01) return;
+  /** What speaks against the place where `lens` is now. */
+  private cost(shot: Shot) {
+    let cost = 8 * this.beyond(hunter, shot, 0.72);
+    cost += 3 * this.beyond(this.lies, shot, 0.8) + 3.5 * this.beyond(this.strikes, shot, 0.85);
+    // The way of the hand and of its arm is no place to be, nor behind it.
+    for (const hand of [this.strikes, this.waits]) {
+      if (inside(hunter, lens, hand, HAND) > 0.02) cost += 4;
+      if (inside(this.lies, lens, hand, HAND) > 0.15) cost += 2;
+      const { x, y, z } = c.copy(lens).sub(hand);
+      if (Math.abs(x) < HAND.x + 4 && Math.abs(y) < HAND.y + 4 && z > -HAND.z - 4) cost += 8;
+      if (!this.shoulder) continue;
+      way.copy(this.shoulder.pos).sub(hand);
+      const k = Math.max(0, Math.min(1, c.dot(way) / way.lengthSq()));
+      if (way.multiplyScalar(k).distanceTo(c) < 13) cost += 6;
+    }
+    if (!shot.isClear(lens)) cost += 6;
+    return cost;
+  }
+
+  /** Looks for the best place. False when there is nothing to show. */
+  watch(g: Giant, shot: Shot, dt: number) {
+    const { me, look } = shot;
+    const wasOn = this.was;
+    if (!this.isOn(g, me, dt)) return false;
+    // Looking away from it, no place would bring it into the picture.
+    if (c.copy(this.lies).sub(me.pos).dot(look) < -0.3 * c.length()) return false;
+    this.wait -= dt;
+    if (wasOn && this.wait > 0) return true;
+    this.wait = AGAIN;
     right.crossVectors(look, UP).normalize();
     up.crossVectors(right, look);
-    c.copy(right).multiplyScalar(this.x).addScaledVector(up, this.y);
-    for (const share of [1, 0.75, 0.5, 0.25]) {
-      if (!isClear(spot.copy(lens).addScaledVector(c, share))) continue;
-      lens.copy(spot);
-      // From here it goes on, so that it does not jump when the air is free again.
-      this.x *= share;
-      this.y *= share;
-      return;
-    }
-    this.x = this.y = 0;
+    hunter.copy(me.pos).addScaledVector(me.vel, Math.min(SOON, g.slapIn ?? 0));
+    hunter.y += 1;
+    const level = Math.hypot(look.x, look.z),
+      yaw = Math.atan2(-look.x, -look.z),
+      pitch = Math.atan2(-look.y, level);
+    let best = Number.POSITIVE_INFINITY;
+    const { far, turn, lift } = this;
+    for (const t of TURNS)
+      for (const l of LIFTS) {
+        const a = yaw + t,
+          b = Math.max(-1.2, Math.min(1.25, pitch + l));
+        arm.set(Math.sin(a) * Math.cos(b), Math.sin(b), Math.cos(a) * Math.cos(b));
+        const free = shot.free(hunter, arm, FARS[FARS.length - 1]);
+        for (const f of FARS) {
+          lens.copy(hunter).addScaledVector(arm, f);
+          let cost = this.cost(shot) + Math.abs(t) + Math.abs(l) + f * 0.04;
+          // With stone in between the arm would not get there.
+          if (f > free) cost += 5;
+          // Changing its mind would swing the picture about.
+          if (wasOn) cost += Math.abs(t - turn) + Math.abs(l - lift) + Math.abs(f - far) / 20;
+          if (cost >= best) continue;
+          best = cost;
+          this.far = f;
+          this.turn = t;
+          this.lift = l;
+        }
+      }
+    return true;
   }
 }

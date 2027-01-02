@@ -294,7 +294,8 @@ export class Boom {
 
   /**
    * `want` is the distance it likes, `least` the nearest it chooses to come while there is air
-   * further out. `clings` lets it take the open side of a wall the hunter holds.
+   * further out. `clings` lets it take the open side of a wall the hunter holds. `aside` swings it
+   * around the hunter for a moment, without turning the look.
    */
   follow(
     world: Stony,
@@ -304,6 +305,7 @@ export class Boom {
     least: number,
     clings: boolean,
     dt: number,
+    aside: { turn: number; lift: number } | null = null,
   ) {
     const { at, stones, yaw, pitch, far } = this;
     const chest = q.copy(me.pos).setY(me.pos.y + 1.3);
@@ -333,7 +335,9 @@ export class Boom {
 
     // The best way: behind the hunter, a little above. Beside a wall, on its open side.
     dirOf(lookYaw + Math.PI, -lookPitch, best);
-    if (on) {
+    // A moment that has its own best place does not ask for the open side of the wall.
+    if (aside) dirOf(lookYaw + Math.PI + aside.turn, -lookPitch + aside.lift, best);
+    else if (on) {
       const isTop = this.wall.y > 0.55;
       const into = best.dot(this.wall);
       const open = isTop ? 0.45 : 0.55;
@@ -342,7 +346,7 @@ export class Boom {
       best.normalize();
     }
     let bp = pitchOf(best);
-    if (!on) bp += Math.atan2(1 + (me.on?.face.axis === 1 && me.on.face.sign > 0 ? 3.6 : 0), want);
+    if (!on && !aside) bp += Math.atan2(1 + (me.on?.face.axis === 1 && me.on.face.sign > 0 ? 3.6 : 0), want);
     const hurry = this.choose(yawOf(best), clamp(bp, -1.2, 1.25), want, least, !!on);
 
     if (this.isNew) {

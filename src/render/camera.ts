@@ -393,15 +393,17 @@ export class ChaseCamera {
     far = Math.min(far, sized(0.125));
     // Except while the giant strikes its own hand away: then both hands are in the picture.
     const g = world.giant;
-    if (fights && g instanceof Giant)
-      far = this.beat.reach(g, me, look, tall, lens.aspect, far, dt);
+    const isClear = (at: Vector3) => at.y > LOW && !near(world, at, LENS);
+    const free = (from: Vector3, way: Vector3, most: number) =>
+      world.aimAt(from, way, most, 0)?.distance ?? most;
+    const shot = { me, look, tall, aspect: lens.aspect, isClear, free };
+    const aside = fights && g instanceof Giant && this.beat.watch(g, shot, dt) ? this.beat : null;
+    if (aside) far = aside.far;
     const asked = look;
-    boom.follow(world, me, look, far, Math.min(far, sized(0.24)), fights, dt);
+    boom.follow(world, me, look, far, Math.min(far, sized(0.24)), fights, dt, aside);
     this.cling = boom.cling;
     chest.copy(boom.at);
     lens.position.copy(boom.lens);
-    if (g instanceof Giant)
-      this.beat.slide(lens.position, look, (at) => at.y > LOW && !near(world, at, LENS));
 
     // Turn toward the hunter only as far as needed to keep them inside the frame.
     body.copy(chest).setY(me.pos.y + WAIST);

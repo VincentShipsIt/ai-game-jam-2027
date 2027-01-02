@@ -95,9 +95,9 @@ export class Swath {
             * smoothstep(.12, .35, abs(facing.y) / max(1e-9, length(facing)))
             * smoothstep(-15., -12., swathAt.y) * step(swathAt.y, -2.5);
           float soft = max(.02, fwidth(swathAt.z) + fwidth(side));
-          float edge = smoothstep(wide - .55 - soft, wide - .55, side);
+          float edge = smoothstep(wide - .4 - soft, wide - .4, side);
           float turn = abs(mod(swathAt.z + side * .5 - swathRun, ${CHEVRON.toFixed(1)}) - ${(CHEVRON / 2).toFixed(2)});
-          float mark = on * swathInk.w * max(.1, max(edge, 1. - smoothstep(.6, .6 + soft, turn)));
+          float mark = on * swathInk.w * max(.06, max(edge, 1. - smoothstep(.42, .42 + soft, turn)));
           diffuseColor.rgb *= 1. - mark;
           totalEmissiveRadiance = mix(totalEmissiveRadiance, swathInk.rgb, mark);
         }`,

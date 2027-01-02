@@ -92,10 +92,7 @@ export class Firelight {
     this.age += dt;
     const g = this.world.giant;
     const p = this.source;
-    // Torn off right beside the hunter it must not cover them.
-    const close = this.torn ? Math.min(1, this.torn.box.pos.distanceTo(me.pos) / 30) ** 2 : 1;
     const flash = Math.max(0, 1 - this.age / 0.86) ** 2;
-    const shine = flash * Math.max(0.15, close);
     const target =
       flash > 0 ? this.torn : me.hook && me.hook.flight <= 0 ? me.hook.plate : undefined;
     this.light.intensity = 0;
@@ -121,8 +118,11 @@ export class Firelight {
         box.toLocal(this.local.copy(box.pos).add(this.out), this.local);
         const radius = this.local.multiply(box.half).length();
         p.addScaledVector(this.out, 1 + radius);
-        const burst = plate === this.torn ? shine : 0;
-        this.glow(p, 7 + 7 * burst, (detail ? 0.27 : 0.49) * pull + 1.24 * burst);
+        // A wound that opens right beside the hunter must not cover them.
+        const clear =
+          plate === this.torn ? Math.max(0.1, Math.min(1, p.distanceTo(me.pos) / 30) ** 2) : 1;
+        const burst = plate === this.torn ? flash * clear : 0;
+        this.glow(p, 7 + 7 * burst, (detail ? 0.27 : 0.49) * pull * clear + 1.24 * burst);
         if (plate === target) {
           this.light.position.copy(p).addScaledVector(this.out, 6 + 4 * burst);
           this.light.intensity = 14 + 83 * pull + 510 * burst;
