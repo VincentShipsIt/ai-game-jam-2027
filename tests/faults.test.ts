@@ -3,13 +3,21 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  Bone,
   BoxGeometry,
+  BufferAttribute,
   type BufferGeometry,
   CylinderGeometry,
   LatheGeometry,
+  Matrix4,
+  Mesh,
+  MeshStandardMaterial,
+  Skeleton,
+  SkinnedMesh,
   Vector2,
   Vector3,
 } from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { drawCustom, loadLook } from "../e2e/faults/custom";
 import { Detector, seeded } from "../e2e/faults/detect";
 import { Drawn, hit, makeLook } from "../e2e/faults/drawn";
@@ -132,6 +140,39 @@ test("known points on Breakpalm", () => {
   d.rip(plate);
   d.pose(1 / 60, 1);
   expect(mine.some((p) => p.isShown)).toBe(false);
+});
+
+test("each piece of a jointed mesh follows its own joint", () => {
+  const geo = mergeGeometries([new BoxGeometry(4, 4, 4), new BoxGeometry(4, 4, 4)])!;
+  const half = geo.attributes.position.count / 2;
+  const joints = new Uint16Array(half * 8);
+  const pull = new Float32Array(half * 8);
+  for (let i = 0; i < half * 2; i++) {
+    joints[i * 4] = i < half ? 0 : 1;
+    pull[i * 4] = 1;
+  }
+  geo.setAttribute("skinIndex", new BufferAttribute(joints, 4));
+  geo.setAttribute("skinWeight", new BufferAttribute(pull, 4));
+  const mesh = new SkinnedMesh(geo, new MeshStandardMaterial());
+  const bones = [new Bone(), new Bone()];
+  mesh.add(...bones);
+  mesh.bind(new Skeleton(bones, [new Matrix4(), new Matrix4()]), new Matrix4());
+  const kelp = new Mesh(new BoxGeometry(4, 4, 4), new MeshStandardMaterial());
+  kelp.position.set(0, 40, 0);
+  kelp.userData.soft = true;
+  bones[1].position.set(20, 0, 0);
+  const d = new Drawn({ parts: [] }, (scene) => {
+    scene.add(mesh, kelp);
+    return { draw: () => {} };
+  });
+  const isIn = (x: number, y: number) => !!d.holder(new Vector3(x, y, 0));
+  expect(d.pieces.length).toBe(2);
+  expect([isIn(0, 0), isIn(20, 0), isIn(10, 0)]).toEqual([true, true, false]);
+  // Kelp hides nobody.
+  expect(isIn(0, 40)).toBe(false);
+  bones[1].position.set(0, 30, 0);
+  d.pose(1 / 60, 1);
+  expect([isIn(0, 0), isIn(20, 0), isIn(0, 30)]).toEqual([true, false, true]);
 });
 
 test("a replay gives the same position at every step", () => {
