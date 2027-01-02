@@ -451,6 +451,8 @@ test("there is always something to strike within three seconds, and the first ho
 
 test("nobody is sent to the light while small ones attack", () => {
   const { world, me, until } = visit();
+  until(1);
+  expect(openingGuide(world.opening!, me, null, null, {} as Lessons)).toBe("W to move");
   const bot = createOpeningBot();
   const sent = { attacked: 0, free: 0 };
   let times = 0;
