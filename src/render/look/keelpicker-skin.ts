@@ -11,7 +11,6 @@ import {
 } from "three";
 import { random } from "../../sim/boxes";
 
-
 const N = 512;
 
 /** Value noise that tiles. */
@@ -147,7 +146,8 @@ function grains() {
   const height = new Uint8Array(N * N * 4),
     slopeA = new Uint8Array(N * N * 4),
     slopeB = new Uint8Array(N * N * 4);
-  const code = (s: number, c: number) => Math.round(128 + 127 * Math.max(-1, Math.min(1, s / STEEP[c])));
+  const code = (s: number, c: number) =>
+    Math.round(128 + 127 * Math.max(-1, Math.min(1, s / STEEP[c])));
   for (let c = 0; c < 4; c++) {
     const f = field[c],
       out = c < 2 ? slopeA : slopeB,

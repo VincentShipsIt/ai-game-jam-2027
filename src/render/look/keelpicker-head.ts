@@ -185,7 +185,8 @@ function skull(s: number, a: number, out: Vector3, bare = false) {
   }
   return out.set(Math.sign(a || 1) * Math.max(0, x), y, z);
 }
-const nostril = (s: number, t: number) => bump(s - 9.6, 0.55) * bump(t - 0.36 - (s - 9.6) * 0.06, 0.04);
+const nostril = (s: number, t: number) =>
+  bump(s - 9.6, 0.55) * bump(t - 0.36 - (s - 9.6) * 0.06, 0.04);
 
 /** `t` runs from the chin (0) to the cutting edge (1). */
 function jaw(s: number, a: number, out: Vector3) {
@@ -213,7 +214,13 @@ function jaw(s: number, a: number, out: Vector3) {
 }
 
 /** The same skin measured in metres along the head, carried on straight behind its end. */
-function along(skin: (s: number, a: number, o: Vector3) => Vector3, st: number[][], z: number, a: number, out: Vector3) {
+function along(
+  skin: (s: number, a: number, o: Vector3) => Vector3,
+  st: number[][],
+  z: number,
+  a: number,
+  out: Vector3,
+) {
   if (z < st[0][0]) {
     skin(0, a, out);
     out.z = z;
@@ -317,10 +324,7 @@ function beam(
     const a = along(Math.max(0, t - 0.03)),
       b = along(Math.min(1, t + 0.03));
     const dir = V(b[0] - a[0], b[1] - a[1], b[2] - a[2]).normalize();
-    const y = up
-      .clone()
-      .addScaledVector(dir, -up.dot(dir))
-      .normalize();
+    const y = up.clone().addScaledVector(dir, -up.dot(dir)).normalize();
     const x = new Vector3().crossVectors(dir, y);
     if (x.dot(out) < 0) x.negate();
     if (prev) run += c.distanceTo(prev);
@@ -328,7 +332,8 @@ function beam(
     runs.push(run);
     frames.push({ x, y });
     let bite = 0;
-    for (const [at, w, d] of chips) bite = Math.max(bite, d * Math.max(0, 1 - Math.abs(t - at) / w));
+    for (const [at, w, d] of chips)
+      bite = Math.max(bite, d * Math.max(0, 1 - Math.abs(t - at) / w));
     worn.push(1 - clamp(bite * 2.5) * 0.8);
     grid.push(
       prof.map(([px, py]) => {
@@ -433,7 +438,9 @@ function scale(
     const u = i / cols;
     const s = mix(s0, s1, v * reach[i]);
     const a = mix(t0, t1, u);
-    const rise = mix(-0.5, o.lift, 1 - Math.max(0, 1 - v) ** 1.6) * (0.35 + 0.65 * Math.max(0, Math.sin(Math.PI * u)) ** 0.5);
+    const rise =
+      mix(-0.5, o.lift, 1 - Math.max(0, 1 - v) ** 1.6) *
+      (0.35 + 0.65 * Math.max(0, Math.sin(Math.PI * u)) ** 0.5);
     return on.at(s, a, new Vector3()).addScaledVector(outward(on, s, a, n), rise + off);
   };
   const grid = Array.from({ length: rows + 1 }, (_, j) => reach.map((_, i) => at(i, j / rows, 0)));
@@ -464,13 +471,24 @@ function scale(
       up,
       (d, u, v) => {
         const U = mix(a, b, u) / cols;
-        paint(d, U, v, v === 1 ? 0.6 : 0, mix(0.7, 1.3, v) * (a ? 0.92 : 1.08), mix(0.35, 1, ease(0.1, 0.6, v)));
+        paint(
+          d,
+          U,
+          v,
+          v === 1 ? 0.6 : 0,
+          mix(0.7, 1.3, v) * (a ? 0.92 : 1.08),
+          mix(0.35, 1, ease(0.1, 0.6, v)),
+        );
       },
     );
   const lip = reach.map((_, i) => at(i, 1.03, -0.35));
   const under = reach.map((_, i) => at(i, 0.9, -o.lift - 0.8));
-  h.facet([grid[rows], lip], back.clone().add(up), (d, u, v) => paint(d, u, 1 + v * 0.05, 1.1, 1.2, 1));
-  h.facet([lip, under], back, (d, u, v) => paint(d, u, 1.05 + v * 0.2, 0.3 * (1 - v), 0.7, mix(0.8, 0.3, v)));
+  h.facet([grid[rows], lip], back.clone().add(up), (d, u, v) =>
+    paint(d, u, 1 + v * 0.05, 1.1, 1.2, 1),
+  );
+  h.facet([lip, under], back, (d, u, v) =>
+    paint(d, u, 1.05 + v * 0.2, 0.3 * (1 - v), 0.7, mix(0.8, 0.3, v)),
+  );
   for (const i of [0, cols]) {
     const side = grid[3][i].clone().sub(grid[3][cols - i]);
     h.facet(
@@ -503,7 +521,9 @@ export function head(h: Hide, strands: Strand[]) {
     d.c.lerp(mask, clamp(sock * 1.3) * 0.85);
     // Each plane of the beak takes its own tone, and the tip and edge are worn to horn.
     if (s >= split)
-      d.c.multiplyScalar(t < 0.17 ? 1.35 : t < 0.5 ? 1.15 : t < 0.67 ? 0.75 : mix(0.85, 1.3, (t - 0.67) * 3));
+      d.c.multiplyScalar(
+        t < 0.17 ? 1.35 : t < 0.5 ? 1.15 : t < 0.67 ? 0.75 : mix(0.85, 1.3, (t - 0.67) * 3),
+      );
     const worn = clamp(
       ease(12.5, 17, s) * 0.9 +
         ease(0.86, 1, t) * hard * 0.85 +
@@ -543,7 +563,15 @@ export function head(h: Hide, strands: Strand[]) {
     const level = (r[4] - tmp.y) * ease(0.85, 0.6, ak);
     return out.set(tmp.x * k, tmp.y + level + (r[2] - r[4]) * f, tmp.z + (r[1] - r[3]) * f);
   };
-  const lining = (s0: number, s1: number, k0: number, k1: number, cols: number, rows: number, hard: boolean) =>
+  const lining = (
+    s0: number,
+    s1: number,
+    k0: number,
+    k1: number,
+    cols: number,
+    rows: number,
+    hard: boolean,
+  ) =>
     h.sheet(
       cols,
       rows,
@@ -574,17 +602,36 @@ export function head(h: Hide, strands: Strand[]) {
   lining(11, S_END - 0.3, -1, 1, 6, 12, true);
 
   // Gums and teeth follow the level line of each jaw.
-  const level = (rows: typeof skullRows, s: number, side: number, inset: number, dy: number, out: Vector3) => {
+  const level = (
+    rows: typeof skullRows,
+    s: number,
+    side: number,
+    inset: number,
+    dy: number,
+    out: Vector3,
+  ) => {
     rows(s, r);
     const w = r[5];
     return out.set(side * (w - Math.min(inset, w * 0.4)), r[4] + dy, r[3]);
   };
-  const gums = (rows: typeof skullRows, s0: number, s1: number, inset: number, dy: number, g: number) => {
+  const gums = (
+    rows: typeof skullRows,
+    s0: number,
+    s1: number,
+    inset: number,
+    dy: number,
+    g: number,
+  ) => {
     for (const side of [-1, 1]) {
       const pts: number[][] = [];
       for (let i = 0; i <= 10; i++) {
         level(rows, mix(s0, s1, i / 10), side, inset, dy, tmp);
-        pts.push([tmp.x, tmp.y, tmp.z, g * (i === 0 || i === 10 ? 0.4 : 1 + 0.1 * Math.sin(i * 2))]);
+        pts.push([
+          tmp.x,
+          tmp.y,
+          tmp.z,
+          g * (i === 0 || i === 10 ? 0.4 : 1 + 0.1 * Math.sin(i * 2)),
+        ]);
       }
       h.tube(
         pts,
@@ -599,7 +646,13 @@ export function head(h: Hide, strands: Strand[]) {
       );
     }
   };
-  const teeth = (rows: typeof skullRows, list: number[][], inset: number, dy: number, way: number) => {
+  const teeth = (
+    rows: typeof skullRows,
+    list: number[][],
+    inset: number,
+    dy: number,
+    way: number,
+  ) => {
     for (const side of [-1, 1])
       for (const [s, len, g] of list)
         tooth(
@@ -724,7 +777,12 @@ export function head(h: Hide, strands: Strand[]) {
   scale(h, beakCoat, 13.5, 10.2, -0.3, 0.3, { lift: 0.8, seed: 201, point: 0.4 });
   scale(h, beakCoat, 11.4, 7.6, -0.36, 0.36, { lift: 1, seed: 202, point: 0.4 });
   for (const s of [-1, 1]) {
-    scale(h, beakCoat, 12.8, 9.6, s * 0.45, s * 0.8, { lift: 0.6, seed: 210 + s, point: 0.4, skew: 0.6 });
+    scale(h, beakCoat, 12.8, 9.6, s * 0.45, s * 0.8, {
+      lift: 0.6,
+      seed: 210 + s,
+      point: 0.4,
+      skew: 0.6,
+    });
     scale(h, beakCoat, 9.2, 6.6, s * 0.1, s * 0.4, { lift: 0.8, seed: 230 + s, point: 0.4 });
   }
 
@@ -738,11 +796,31 @@ export function head(h: Hide, strands: Strand[]) {
     [-3, -0.03, 14, 7, 1.5],
   ];
   for (const [i, [z, a, len, wide, lift]] of crown.entries())
-    grow(skullCoat, z, a, { len, wide, lift, thick: 1.8, seed: 31 + i, keel: 1.3, point: 0.35, skew: 0.15 * (i - 1), slant: 0 }, 0);
+    grow(
+      skullCoat,
+      z,
+      a,
+      {
+        len,
+        wide,
+        lift,
+        thick: 1.8,
+        seed: 31 + i,
+        keel: 1.3,
+        point: 0.35,
+        skew: 0.15 * (i - 1),
+        slant: 0,
+      },
+      0,
+    );
   for (const s of [-1, 1]) {
     const sd = s > 0 ? 50 : 80;
-    const g = (z: number, a: number, o: Omit<Layer, "seed" | "thick"> & { thick?: number }, k: number) =>
-      grow(skullCoat, z, s * a, { thick: 1.7, seed: sd + k, ...o });
+    const g = (
+      z: number,
+      a: number,
+      o: Omit<Layer, "seed" | "thick"> & { thick?: number },
+      k: number,
+    ) => grow(skullCoat, z, s * a, { thick: 1.7, seed: sd + k, ...o });
     g(9, 0.22, { len: 12, wide: 4, lift: 1.2 }, 0);
     g(1, 0.24, { len: 13, wide: 5, lift: 1.4 }, 1);
     g(-8, 0.22, { len: 13, wide: 5.6, lift: 1.5 }, 2);
@@ -861,7 +939,15 @@ export function head(h: Hide, strands: Strand[]) {
   sheath(h, 5, J_END, 40, [0, 0.4, 0.6, 0.8, 1], [4, 2, 2, 2], jawPaint, outJ);
 
   // Floor of the mouth, inside a thick rim of horn.
-  const floor = (s0: number, s1: number, k0: number, k1: number, cols: number, rows: number, hard: boolean) =>
+  const floor = (
+    s0: number,
+    s1: number,
+    k0: number,
+    k1: number,
+    cols: number,
+    rows: number,
+    hard: boolean,
+  ) =>
     h.sheet(
       cols,
       rows,
@@ -942,7 +1028,12 @@ export function head(h: Hide, strands: Strand[]) {
   for (const side of [-1, 1]) {
     const sd = side > 0 ? 120 : 150;
     scale(h, chinCoat, 11, 7.6, side * 0.25, side * 0.7, { lift: 0.7, seed: sd + 10, point: 0.4 });
-    scale(h, chinCoat, 8.6, 5.2, side * 0.2, side * 0.68, { lift: 0.9, seed: sd + 11, point: 0.35, skew: 0.6 });
+    scale(h, chinCoat, 8.6, 5.2, side * 0.2, side * 0.68, {
+      lift: 0.9,
+      seed: sd + 11,
+      point: 0.35,
+      skew: 0.6,
+    });
     grow(jawCoat, 6, side * 0.55, { len: 12, wide: 3.6, lift: 1.1, thick: 1.6, seed: sd + 1 });
     grow(jawCoat, -3, side * 0.5, { len: 12, wide: 4, lift: 1.3, thick: 1.6, seed: sd + 2 });
   }

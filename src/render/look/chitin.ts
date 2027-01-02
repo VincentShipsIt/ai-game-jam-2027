@@ -21,7 +21,17 @@ import {
   withShadow,
 } from "./keelpicker-mesh";
 import { B, rest } from "./keelpicker-rig";
-import { band, bedAt, bedOn, type Coat, coat, type Layer, layer, outward, tones } from "./keelpicker-scute";
+import {
+  band,
+  bedAt,
+  bedOn,
+  type Coat,
+  coat,
+  type Layer,
+  layer,
+  outward,
+  tones,
+} from "./keelpicker-scute";
 
 const row = [0, 0, 0, 0, 0, 0];
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -441,9 +451,7 @@ function armFolds(l: number, m: number) {
 function armCore(l: number, a: number, out: Vector3) {
   armRows(l, row);
   const k =
-    1 +
-    0.8 * bump(l - 28, 6) -
-    1.6 * bump(l - 21, 5) * (1 - ease(0.5, 1.5, Math.abs(wrap(a))));
+    1 + 0.8 * bump(l - 28, 6) - 1.6 * bump(l - 21, 5) * (1 - ease(0.5, 1.5, Math.abs(wrap(a))));
   return out.set(Math.cos(a) * (row[1] + k), l, Math.sin(a) * (row[2] + k));
 }
 
@@ -604,7 +612,8 @@ function limbOf(h: Hide, i: number) {
       d.c.multiplyScalar(1 + 0.3 * swell);
       d.open *= mix(0.55, 1, ease(-4, 6, l));
       // Shade under the armour.
-      d.open *= 1 - 0.5 * (1 - ease(1.5, 2.1, Math.abs(a - 0.4))) * ease(2, 6, l) * (1 - ease(35, 39, l));
+      d.open *=
+        1 - 0.5 * (1 - ease(1.5, 2.1, Math.abs(a - 0.4))) * ease(2, 6, l) * (1 - ease(35, 39, l));
     },
     (p, o) => o.set(p.x, 0, p.z),
     true,
@@ -613,7 +622,13 @@ function limbOf(h: Hide, i: number) {
   const core = coat(armCore, 10, 0, new Vector3(0, 10, 0));
   // Each slab keeps its shape: it rides on the bone under its middle.
   const rigid: [number, number, number][] = [];
-  const grow = (l: number, a: number, o: Partial<Layer> & { len: number; wide: number }, k: number, turn = 0) => {
+  const grow = (
+    l: number,
+    a: number,
+    o: Partial<Layer> & { len: number; wide: number },
+    k: number,
+    turn = 0,
+  ) => {
     const from = h.count;
     layer(h, bedOn(core, l, a, l + o.len, a + turn, 9, 0.05), {
       thick: 2,
@@ -633,9 +648,20 @@ function limbOf(h: Hide, i: number) {
   grow(1.5, -0.8, { len: 11, wide: 6.5 }, 1);
   grow(7, 0.2, { len: 12, wide: 8, point: 0.3, skew: 0.2 }, 2);
   // The cap of the elbow.
-  grow(13.5, 0, { len: 12, wide: 7.5, lift: 2.8, thick: 2.5, keel: 2, point: 0.45, skew: 0, wear: 1 }, 4);
+  grow(
+    13.5,
+    0,
+    { len: 12, wide: 7.5, lift: 2.8, thick: 2.5, keel: 2, point: 0.45, skew: 0, wear: 1 },
+    4,
+  );
   // Big overlapping slabs down the forearm, in courses that wrap its front and outside.
-  grow(19.5, 1.25, { len: 12, wide: 7.5, lift: 2.4, thick: 2.4, point: 0.22, slant: 0.08 }, 5, 0.08);
+  grow(
+    19.5,
+    1.25,
+    { len: 12, wide: 7.5, lift: 2.4, thick: 2.4, point: 0.22, slant: 0.08 },
+    5,
+    0.08,
+  );
   grow(21, -0.9, { len: 11, wide: 7, lift: 2.2, thick: 2.3, point: 0.3 }, 6);
   grow(24.5, 0.35, { len: 11, wide: 8.5, lift: 2.4, thick: 2.4, point: 0.28, skew: -0.25 }, 7);
   grow(26.5, 1.75, { len: 10, wide: 6, lift: 2, thick: 2.1, point: 0.35 }, 8, 0.05);
@@ -645,12 +671,17 @@ function limbOf(h: Hide, i: number) {
 
   // Tendons run out from under the armour to the wrist, and along the inside of the forearm.
   const sinew = (d: Dot, t: number, a: number) => {
-    d.c.copy(tones.hide).lerp(tones.wet, 0.4 * t).multiplyScalar(1.1);
+    d.c
+      .copy(tones.hide)
+      .lerp(tones.wet, 0.4 * t)
+      .multiplyScalar(1.1);
     d.open = mix(0.5, 1, 0.5 + 0.5 * Math.cos(a));
   };
   for (let k = 0; k < 4; k++) cord(h, skin, 35, 0.5 + k * 0.35, 46, 0.5 + k * 0.5, 1.2, sinew, 0.3);
-  for (let k = 0; k < 3; k++) cord(h, skin, 25 + k, 2.1 + k * 0.4, 43, 2.3 + k * 0.3, 1.2, sinew, 0.1);
-  for (let k = 0; k < 2; k++) cord(h, skin, 26, -1.7 - k * 0.45, 43, -1.9 - k * 0.4, 1.2, sinew, 0.1);
+  for (let k = 0; k < 3; k++)
+    cord(h, skin, 25 + k, 2.1 + k * 0.4, 43, 2.3 + k * 0.3, 1.2, sinew, 0.1);
+  for (let k = 0; k < 2; k++)
+    cord(h, skin, 26, -1.7 - k * 0.45, 43, -1.9 - k * 0.4, 1.2, sinew, 0.1);
   // Scars.
   for (let k = 0; k < 3; k++) scar(h, skin, 8 + k * 3 + i, 1.45, 14 + k * 3 + i, 2.4, sd + k);
   scar(h, skin, 23, -2.5, 34, -1.7, sd + 7);
@@ -719,7 +750,13 @@ function claw(h: Hide, pts: number[][], seed: number) {
     [0.35, -1.05],
     [0, -1.1],
   ];
-  const ring = [...prof, ...prof.slice(1, -1).reverse().map(([x, y]) => [-x, y])];
+  const ring = [
+    ...prof,
+    ...prof
+      .slice(1, -1)
+      .reverse()
+      .map(([x, y]) => [-x, y]),
+  ];
   const grid: Vector3[][] = [];
   const frames: { x: Vector3; y: Vector3 }[] = [];
   for (let j = 0; j <= steps; j++) {
@@ -836,16 +873,20 @@ function foot(h: Hide, i: number) {
       (_t, a) => 0.75 + 0.6 * Math.abs(Math.sin(a)),
     );
     // A cuff of armour over the root of the claw.
-    layer(h, bedAt(new Vector3(cx, 3.6, root - 4.5), new Vector3(0, 0.05, 1), new Vector3(0, 1, 0), 0.12), {
-      len: 6,
-      wide: w * 1.05,
-      thick: 1,
-      lift: 0.8,
-      keel: 0.7,
-      seed: 230 + k + i * 9,
-      point: 0.35,
-      cols: 6,
-    });
+    layer(
+      h,
+      bedAt(new Vector3(cx, 3.6, root - 4.5), new Vector3(0, 0.05, 1), new Vector3(0, 1, 0), 0.12),
+      {
+        len: 6,
+        wide: w * 1.05,
+        thick: 1,
+        lift: 0.8,
+        keel: 0.7,
+        seed: 230 + k + i * 9,
+        point: 0.35,
+        cols: 6,
+      },
+    );
     h.on(B.claws + i);
     const L = len - root;
     claw(

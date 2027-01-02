@@ -96,7 +96,8 @@ function lobe(h: Hide, side: number, o: Lobe, bend: Bend) {
         u,
         r,
         wear * Math.max(ease(0.9, 1, r), 0.5 * ease(0.92, 1, side2) * ease(0.4, 0.8, r)),
-        mix(0.35, 1, ease(0, 0.6, r)) * mix(1, 0.75 + 0.25 * Math.abs(Math.cos((u * 2 - 1) * ribs * 1.5708)), ease(0.2, 0.8, r)),
+        mix(0.35, 1, ease(0, 0.6, r)) *
+          mix(1, 0.75 + 0.25 * Math.abs(Math.cos((u * 2 - 1) * ribs * 1.5708)), ease(0.2, 0.8, r)),
       );
     },
     (_p, out) => out.set(side, 0, 0),
@@ -567,7 +568,8 @@ export function seal(half: Vector3) {
             d.wear = clamp(ease(0.85, 1, Math.cos(a)) + ease(0.85, 1, t) * 0.5);
             d.open = mix(0.4, 1, 0.5 + 0.5 * Math.cos(a));
           },
-          (t, a) => (Math.cos(a) > 0 ? 0.7 : 1) * (0.95 + 0.08 * Math.sin(Math.PI * ((t * 10) % 1))),
+          (t, a) =>
+            (Math.cos(a) > 0 ? 0.7 : 1) * (0.95 + 0.08 * Math.sin(Math.PI * ((t * 10) % 1))),
           new Vector3(side, 0, 0),
         );
       }

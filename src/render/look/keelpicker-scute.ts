@@ -230,7 +230,12 @@ export function bedOn(
   const ds = s1 - s,
     dw = (a1 - a) * girth;
   // Metres along the skin per unit of s, over the whole run of the slab.
-  const perS = Math.max(0.05, Math.abs(ds) > on.ds ? q.distanceTo(p) / Math.abs(ds) : on.at(s + on.ds, a, n).distanceTo(p) / on.ds);
+  const perS = Math.max(
+    0.05,
+    Math.abs(ds) > on.ds
+      ? q.distanceTo(p) / Math.abs(ds)
+      : on.at(s + on.ds, a, n).distanceTo(p) / on.ds,
+  );
   const dl = ds * perS;
   const len = Math.hypot(dl, dw) || 1;
   const ul = dl / len,
@@ -538,9 +543,7 @@ export function layer(h: Hide, bed: Bed, o: Layer) {
     const grow = ease(0, 0.55, l);
     const k = kOf(i);
     const rise =
-      mix(-thick * 0.8, lift, 1 - (1 - l) ** 1.7) +
-      keel * k ** 1.5 * grow -
-      curl * (1 - k) ** 3;
+      mix(-thick * 0.8, lift, 1 - (1 - l) ** 1.7) + keel * k ** 1.5 * grow - curl * (1 - k) ** 3;
     return bed(L * len, (c * widthAt(l) + sweep * l * l) * wide, rise + up, new Vector3());
   };
   const mid = bed(len * 0.6, 0, 0, new Vector3());

@@ -1,6 +1,7 @@
 import { Vector3 } from "three";
 import { random } from "../../sim/boxes";
 import { T } from "../../sim/tuning";
+import type { Strand } from "./keelpicker-hang";
 import {
   clamp,
   type Dot,
@@ -14,7 +15,6 @@ import {
   tau,
   withShadow,
 } from "./keelpicker-mesh";
-import type { Strand } from "./keelpicker-hang";
 import { bedAt, layer, tones } from "./keelpicker-scute";
 import { barnacles, timber, woods } from "./keelpicker-timber";
 
