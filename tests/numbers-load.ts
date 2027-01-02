@@ -198,6 +198,7 @@ export function madeUp(
     site: d.often(SITES),
     tag: d.often(TAGS),
     steps,
+    times: STEPS.map((_, i) => (steps & (1 << i) ? Math.min(seconds, 9 * i) : -1)),
     seconds,
     ready: 800 + 10 * rate,
     entering: hunts ? 5 * rate : 0,

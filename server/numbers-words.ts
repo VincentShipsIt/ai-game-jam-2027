@@ -24,6 +24,7 @@ export const STEP_WORDS: Record<StepName, string> = {
   out: "Walked out",
   town: "Saw the town",
   again: "Started a second hunt",
+  hunter: "Named a hunter",
 };
 
 export const MOVE_WORDS: Record<MoveName, string> = {

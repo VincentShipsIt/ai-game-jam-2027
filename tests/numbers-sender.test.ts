@@ -54,6 +54,7 @@ function tab() {
     waiting: null as (() => void)[] | null,
     posts: [] as { report: Report; text: string; stop: AbortSignal }[],
     hunts: 0,
+    hunter: null as unknown,
     timers: [] as { at: number; run: () => void }[],
     around: null as unknown as Around,
   };
@@ -90,7 +91,10 @@ type Tab = ReturnType<typeof tab>;
 async function open(t: Tab, { isTown = false, isOn = true, origin = ORIGIN, isShown = true } = {}) {
   const counter = new Counter(t.around, origin, isOn);
   if (isShown) counter.shown();
-  counter.join({ ready: Promise.resolve(), read: () => ({ hunts: t.hunts }) }, isTown);
+  counter.join(
+    { ready: Promise.resolve(), read: () => ({ hunts: t.hunts, hunter: t.hunter }) },
+    isTown,
+  );
   await settle();
   return counter;
 }
@@ -455,6 +459,33 @@ test("the start counts once in a visit, on a page that stays and was in sight", 
   third.touch();
   third.leave();
   expect(last(t).ready).toBe(800);
+});
+
+test("each step keeps the time when it was first reached, also over pages", async () => {
+  const t = tab();
+  const first = await open(t);
+  wait(t, first, 7);
+  first.visit!.reach(bit("hunt"));
+  wait(t, first, 5);
+  first.visit!.reach(bit("hunt") | bit("hook"));
+  first.leave();
+  const at = (name: StepName) => last(t).times[STEPS.indexOf(name)];
+  expect([at("opened"), at("hunt"), at("hook"), at("cut")]).toEqual([0, 7, 12, -1]);
+
+  // The next page finds the hunter that was made meanwhile.
+  t.hunter = { name: "Ren" };
+  const second = await open(t);
+  wait(t, second, 3);
+  second.leave();
+  expect([at("hunt"), at("hook"), at("hunter")]).toEqual([7, 12, 12]);
+
+  // A tab from before steps were timed does not guess.
+  const { times: _, ...old } = JSON.parse(t.kept!);
+  t.kept = JSON.stringify(old);
+  const third = await open(t);
+  wait(t, third, 31);
+  third.leave();
+  expect([at("opened"), at("hunt"), at("hunter")]).toEqual([-1, -1, -1]);
 });
 
 test("a start out of sight is not timed", async () => {

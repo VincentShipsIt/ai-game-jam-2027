@@ -6,7 +6,10 @@
  * keeps the largest value it has seen. So a report may get lost, come twice or come late.
  */
 
-/** How far a player got, in the order of the game. A visit keeps one bit for each. */
+/**
+ * How far a player got, in the order of the game. A visit keeps one bit for each. From `hunter` on
+ * they can happen at any time, so they say nothing about how far somebody got.
+ */
 export const STEPS = [
   "opened",
   "hunt",
@@ -20,8 +23,11 @@ export const STEPS = [
   "out",
   "town",
   "again",
+  "hunter",
 ] as const;
 export type StepName = (typeof STEPS)[number];
+/** So many steps follow one another. */
+export const ROAD = STEPS.indexOf("hunter");
 
 /**
  * Ways to hurt a giant from outside. `strike` and `haul` belong to the giants whose plates are torn
@@ -142,6 +148,11 @@ export interface Report {
   tag: string;
   /** Bits in the order of `STEPS`. */
   steps: number;
+  /**
+   * In the order of `STEPS`: how many of the `seconds` had passed when each was first reached. -1
+   * for those not reached, and where nobody took the time.
+   */
+  times: number[];
   /** Seconds with the page in sight and somebody at the controls. */
   seconds: number;
   /**

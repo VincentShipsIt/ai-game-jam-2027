@@ -54,6 +54,7 @@ const REPORT_KEYS = [
   "site",
   "tag",
   "steps",
+  "times",
   "seconds",
   "ready",
   "entering",
@@ -135,6 +136,11 @@ function isPlace(p: unknown): p is PlaceReport {
   );
 }
 
+const areTimes = (times: unknown, seconds: number) =>
+  Array.isArray(times) &&
+  times.length <= STEPS.length &&
+  times.every((s) => s === -1 || whole(s, seconds));
+
 const isError = (e: unknown): e is string => fits(ERROR, e);
 
 function isReport(r: unknown): r is Report {
@@ -152,6 +158,7 @@ function isReport(r: unknown): r is Report {
     fitsOrEmpty(TAG, r.tag) &&
     whole(r.steps, 2 ** STEPS.length - 1) &&
     whole(r.seconds, MOST_SECONDS) &&
+    areTimes(r.times, r.seconds) &&
     whole(r.ready, MOST_START) &&
     whole(r.entering, MOST_START) &&
     list(r.hunts, MOST_HUNTS, isHunt) &&
@@ -166,8 +173,8 @@ function isReport(r: unknown): r is Report {
 export function readReport(text: string): Report | undefined {
   if (text.length > REPORT_LIMIT) return undefined;
   try {
-    // A tab from before an update says nothing about its start.
-    const report: unknown = { ready: 0, entering: 0, ...JSON.parse(text) };
+    // A tab from before an update says nothing about its start, nor when it reached its steps.
+    const report: unknown = { ready: 0, entering: 0, times: [], ...JSON.parse(text) };
     if (!isReport(report)) return undefined;
     for (const h of report.hunts) {
       h.moves = filled(h.moves, MOVES.length);
