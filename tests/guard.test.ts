@@ -540,9 +540,11 @@ test("before the giant strikes its own hand the lens draws back, and stays until
     expect(f.away()).toBeGreaterThan(before * 1.4);
     expect(f.inPicture(f.me.pos)).toBe(true);
     expect(f.inPicture(f.struck.pos)).toBe(true);
-    // Of the hand that strikes, the end that meets the other one.
+    // Of the hand that strikes, the half that meets the other one. An upright phone has room for
+    // its fingertips only.
+    const end = new Vector3(0, 0, aspect > 1 ? -8 : -16.5);
     const other = f.g.hand.find((h) => h !== f.struck)!;
-    expect(f.inPicture(other.toWorld(new Vector3(0, 0, -8), new Vector3()))).toBe(true);
+    expect(f.inPicture(other.toWorld(end, new Vector3()))).toBe(true);
     // Its fingers open now.
     f.see(15);
     expect(f.inPicture(f.struck.pos)).toBe(true);
