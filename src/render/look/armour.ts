@@ -12,6 +12,46 @@ const brass = "#ffd07a",
   patina = "#ffffff";
 const ember = new MeshBasicMaterial({ vertexColors: true, side: DoubleSide, fog: false });
 
+/** The curved surface of a plate and of each scale on it. `x` runs across, -1 to 1. */
+export function shapeOf(p: Pick<Plate, "kind" | "side"> & { box: Pick<Plate["box"], "half"> }) {
+  const h = p.box.half,
+    wrap = p.kind === "leg",
+    shoulder = p.kind === "shoulder";
+  const width = shoulder ? h.z : h.x;
+  const depth = shoulder ? h.x : h.z;
+  const count = p.kind === "chest" ? 1 : 2;
+  const span = (h.y * 2) / count;
+  // Leg armour wraps all four faces. The other plates curve back into the cliff.
+  function at(face: number, x: number, y: number, offset: number): Point {
+    if (wrap) {
+      const angle = face * Math.PI * 0.5 + Math.atan(x);
+      const r = coastRadius(angle, 6) * (width + offset);
+      return [r * Math.sin(angle), y, r * Math.cos(angle)];
+    }
+    // The breastplate curves down to a central keel, recessed under the head.
+    if (!shoulder) {
+      const t = y / h.y;
+      const arc = x * x;
+      const taper = 1 - 0.24 * t * t + 0.055 * t;
+      return [
+        x * width * taper,
+        y + arc * (1.16 - 2.1 * t),
+        depth + offset - 1.62 * arc - 0.64 * t * t + 0.41 * (1 - Math.abs(x)),
+      ];
+    }
+    const z = depth + offset - 3.2 * x * x;
+    return [(p.side ? 1 : -1) * z, y, x * width];
+  }
+  function scale(face: number, k: number, x: number, v: number, raise: number): Point {
+    const notch = 1.6 * Math.min(1, Math.abs(x) * 4) - 1.2 * x * x;
+    const crown = wrap ? 0 : (1 - 2 * x * x) * 1.1 * v;
+    const y = -h.y + span * (k + v) + (notch - 0.55) * (1 - v * 0.7) + crown;
+    const swell = 0.38 * Math.sin(v * Math.PI) + 0.24 - v * 0.54;
+    return at(face, x, y, swell + raise);
+  }
+  return { faces: wrap ? 4 : 1, width, depth, count, span, at, scale };
+}
+
 export function armour(p: Plate, metal: Material) {
   const group = new Group(),
     shell = new Sculpt([0.5, 0.035]),
@@ -22,42 +62,15 @@ export function armour(p: Plate, metal: Material) {
     shoulder = p.kind === "shoulder";
   const fractures: ((step: number) => void)[] = [];
   const rand = random(361 + p.side);
-  const width = shoulder ? h.z : h.x;
-  const depth = shoulder ? h.x : h.z;
-  const count = p.kind === "chest" ? 1 : 2;
-  for (let face = 0; face < (wrap ? 4 : 1); face++) {
-    // Leg armour wraps all four faces. The other plates curve back into the cliff.
-    function at(x: number, y: number, offset: number): Point {
-      if (wrap) {
-        const angle = face * Math.PI * 0.5 + Math.atan(x);
-        const r = coastRadius(angle, 6) * (width + offset);
-        return [r * Math.sin(angle), y, r * Math.cos(angle)];
-      }
-      // The breastplate curves down to a central keel, recessed under the head.
-      if (!shoulder) {
-        const t = y / h.y;
-        const arc = x * x;
-        const taper = 1 - 0.24 * t * t + 0.055 * t;
-        return [
-          x * width * taper,
-          y + arc * (1.16 - 2.1 * t),
-          depth + offset - 1.62 * arc - 0.64 * t * t + 0.41 * (1 - Math.abs(x)),
-        ];
-      }
-      const z = depth + offset - 3.2 * x * x;
-      return [(p.side ? 1 : -1) * z, y, x * width];
-    }
+  const shape = shapeOf(p);
+  const { faces, width, depth, count } = shape;
+  for (let face = 0; face < faces; face++) {
+    const at = (x: number, y: number, offset: number) => shape.at(face, x, y, offset);
     if (!wrap || face === 0 || face === (p.side ? 1 : 3))
       tackle(shell, at, width, count === 1 ? 0 : -h.y * 0.29, count === 1 ? 2.45 : 1.53);
     for (let k = 0; k < count; k++) {
-      const span = (h.y * 2) / count;
-      function scale(x: number, v: number, raise: number): Point {
-        const notch = 1.6 * Math.min(1, Math.abs(x) * 4) - 1.2 * x * x;
-        const crown = wrap ? 0 : (1 - 2 * x * x) * 1.1 * v;
-        const y = -h.y + span * (k + v) + (notch - 0.55) * (1 - v * 0.7) + crown;
-        const swell = 0.38 * Math.sin(v * Math.PI) + 0.24 - v * 0.54;
-        return at(x, y, swell + raise);
-      }
+      const { span } = shape;
+      const scale = (x: number, v: number, raise: number) => shape.scale(face, k, x, v, raise);
       // Rolled lip, bright bevel, narrow dark reveal, field and upper return.
       const profile: [number, number, string][] = [
         [0, -0.7, bronze],

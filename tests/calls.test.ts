@@ -37,7 +37,7 @@ for (const [map, make] of BOTS.entries())
       world.step();
       for (const e of world.events) heard.push(e.type === "breath" ? e.part : e.type);
     }
-    for (const what of ["roar", "knees", "whistle", "gulp", "hush", "mend"])
+    for (const what of ["roar", "knees", "whistle", "gulp", "hush", "mend", "warn", "slap"])
       expect([what, count(heard, what)]).toEqual([what, count(called, what)]);
     expect(count(heard, "knees")).toBeGreaterThan(0);
     if (map === 2) expect(count(heard, "whistle")).toBeGreaterThan(3);

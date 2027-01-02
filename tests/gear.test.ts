@@ -15,7 +15,7 @@ const rich = () => {
 };
 const best = () => {
   const gear = newGear();
-  for (const p of PART_IDS) gear.weapons[0].hook[p] = MAX_PART;
+  for (const p of PART_IDS) gear.hook[p] = MAX_PART;
   return rig(gear);
 };
 
@@ -35,7 +35,7 @@ test("a part needs a forge and goods, costs them once and stops at its last leve
     expect(had - t.goods.bronze).toBe(partPrice(i).bronze);
   }
   expect(improve(t, "barbs", 0)).toBe("Fully improved");
-  expect(t.gear.weapons[0].hook).toEqual({ barbs: 3, cable: 0, reel: 0 });
+  expect(t.gear.hook).toEqual({ barbs: 3, cable: 0, reel: 0 });
   t.goods.bronze = 0;
   expect(partRefusal(t, "reel")).toBe("Needs more bronze");
 });
@@ -47,21 +47,42 @@ test("gear survives the save, older saves get a plain hook and broken gear is re
   const { gear: _, ...old } = t;
   expect(readTown(JSON.stringify(old))?.gear).toEqual(newGear());
   const hook = { barbs: 0, cable: 0, reel: 0 };
-  for (const weapons of [
-    [],
-    [null, null],
-    [{ id: "toString", hook }, null],
-    [{ id: "hook-lance" }, null],
-    [{ id: "hook-lance", hook: { ...hook, reel: 99 } }, null],
-    [{ id: "hook-lance", hook: { ...hook, reel: 0.5 } }, null],
-    [{ id: "hook-lance", hook }],
+  const knives = { id: "knives" };
+  for (const gear of [
+    { hook, weapons: [] },
+    { hook, weapons: [null, null] },
+    { hook, weapons: [{ id: "toString" }, null] },
+    { weapons: [knives, null] },
+    { hook: { ...hook, reel: 99 }, weapons: [knives, null] },
+    { hook: { ...hook, reel: 0.5 }, weapons: [knives, null] },
+    { hook, weapons: [knives] },
+    { weapons: [{ id: "hook-lance" }, null] },
+    { weapons: [{ id: "hook-lance", hook: { ...hook, reel: 99 } }, null] },
   ])
-    expect(readTown(JSON.stringify({ ...t, gear: { weapons } }))).toBeNull();
+    expect(readTown(JSON.stringify({ ...t, gear }))).toBeNull();
 });
 
-/** Holds a leg plate on a giant that stands still, and hauls once. */
+test("hook levels paid for on the old lance move to the hook of its own", () => {
+  const t = rich();
+  const hook = { barbs: 2, cable: 1, reel: 3 };
+  const old = { ...t, gear: { weapons: [{ id: "hook-lance", hook }, null] } };
+  const now = readTown(JSON.stringify(old));
+  expect(now?.gear).toEqual({ hook, weapons: [{ id: "knives" }, null] });
+  expect(now?.goods).toEqual(t.goods);
+  // Read a second time nothing moves any more.
+  expect(readTown(JSON.stringify(now))).toEqual(now);
+  // Every level of every part comes across.
+  for (const part of PART_IDS)
+    for (let level = 0; level <= MAX_PART; level++) {
+      const paid = { barbs: 0, cable: 0, reel: 0, [part]: level };
+      const save = { ...t, gear: { weapons: [{ id: "hook-lance", hook: paid }, null] } };
+      expect(readTown(JSON.stringify(save))?.gear.hook).toEqual(paid);
+    }
+});
+
+/** Holds a plate of a giant that is still torn by cable, and hauls once. */
 function haulOnce(better: boolean) {
-  const world = new World(1, 0, 1);
+  const world = new World(1, 2, 1);
   const me = world.join()!;
   if (better) me.rig = best();
   const plate = world.giant.plates[0];
