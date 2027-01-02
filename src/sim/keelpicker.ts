@@ -216,6 +216,12 @@ export class Keelpicker extends Colossus {
     if (mood === "roll") this.braced = this.shook = false;
     if (mood === "kneel" || mood === "rest" || mood === "open") this.events.push({ type: "fall" });
     if (mood === "shake" || mood === "roll" || mood === "brace") this.events.push({ type: "roar" });
+    if (mood === "roll")
+      this.events.push({ type: "warn", kind: "roll", at: this.hub.clone(), who: null });
+    if (mood === "brace") {
+      const between = new Vector3().addVectors(this.foot[0].pos, this.foot[1].pos).divideScalar(2);
+      this.events.push({ type: "warn", kind: "dig", at: between.setY(0), who: null });
+    }
     if (mood === "walk") {
       this.turnsLeft = K.turnsBetweenAttacks;
       this.nextTurn();

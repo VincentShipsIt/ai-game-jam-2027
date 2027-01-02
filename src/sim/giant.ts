@@ -70,8 +70,11 @@ export type Mood =
   | "dead"
   | "asleep";
 
-/** `set` is the moment the hand that followed you stops following. */
-export type Warning = "stomp" | "slam" | "sweep" | "slap" | "set" | "shudder";
+/**
+ * `set` is the moment the hand that followed you stops following. `roll` is Keelpicker curling up,
+ * and `dig` its claws going in before it heaves the wheel back.
+ */
+export type Warning = "stomp" | "slam" | "sweep" | "slap" | "set" | "shudder" | "roll" | "dig";
 
 export type GiantEvent =
   | { type: "impact"; kind: "step" | "knuckle" | "stomp" | "slam" | "stab"; at: Vector3 }
