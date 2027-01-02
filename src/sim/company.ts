@@ -427,7 +427,7 @@ export class Stone {
   /** Where `stands` last found a hold, in the space of that piece. */
   readonly spot = new Float64Array(6);
   /** Whether a body that came down at this place on piece `j` can stay there. */
-  stands(j: number, x: number, y: number, z: number, pad = PAD) {
+  stands(j: number, x: number, y: number, z: number, pad: number = PAD) {
     const nx = this.nx,
       ny = this.ny,
       nz = this.nz;
