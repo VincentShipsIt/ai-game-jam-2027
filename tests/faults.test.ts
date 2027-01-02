@@ -193,11 +193,12 @@ test("the detector counts a hunter put inside a limb", () => {
     for (let i = 0; i < 5; i++) d.advance(idle());
     expect(d.tally.inside.hunter).toBe(0);
     for (let i = 0; i < 10; i++) {
-      me.state = "air";
-      me.airTime = -1;
-      me.vel.set(0, 0, 0);
-      me.pos.copy(g.torso.pos);
-      d.advance(idle());
+      // Only after the step: the rules themselves push a hunter out of the giant.
+      d.run(() => {
+        world.step();
+        me.state = "air";
+        me.pos.copy(g.torso.pos);
+      });
     }
     const found = d.finish().faults.filter((f) => f.kind === "hunter");
     expect(found.length).toBe(1);
