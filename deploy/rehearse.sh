@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Runs host.sh on a throwaway machine with Docker, next to a gateway with one other site:
-# rehearse.sh <packed town> <its commit>
+# rehearse.sh <packed town> <its commit> <folder with released towns, named <version>_<commit>.tar.gz>
 set -euo pipefail
-pack="$(realpath "$1")" commit="$2"
+pack="$(realpath "$1")" commit="$2" released="$(realpath "$3")"
 cd "$(dirname "$0")"
 site=play.goliathfalls.com
 mkdir -p /etc/caddy
@@ -23,7 +23,7 @@ running() { docker inspect -f '{{.Config.Image}} {{.State.Running}}' goliath-fal
 put one "$pack"
 must "the town answers through the gateway" "$(ask $site /api/health)" '"ok":true'
 # The last question of a release, asked here first, so that it is known to say yes and no.
-outside() { bash outside.sh "$site" "$1" "$commit" "$2" -k --resolve "$site:443:127.0.0.1"; }
+outside() { bash outside.sh "$site" "$1" "${3:-$commit}" "$2" -k --resolve "$site:443:127.0.0.1"; }
 must "a release sees its own version" "$(outside rehearsal "$pack")" "runs rehearsal"
 other="$(mktemp -d)"
 tar -xzf "$pack" -C "$other"
@@ -61,6 +61,21 @@ must "the page says what is wrong" \
 must "damaged numbers are kept for a look" "$(docker exec goliath-falls-town cat /data/numbers.sqlite)" damaged
 docker exec goliath-falls-town rm /data/numbers.sqlite
 put two "$pack"
+
+# Going back: a town made by the new version opens in every released one, and again in the new one.
+back=0
+for old in "$released"/*.tar.gz; do
+  IFS=_ read -r version of <<<"$(basename "$old" .tar.gz)"
+  put "$of" "$old"
+  must "$version is back online" "$(outside "$version" "$old" "$of")" "runs $version"
+  must "a town of the new version opens in $version" \
+    "$(ask $site /api/town -X POST -H "authorization: Bearer $key" -d '{}')" '"town"'
+  back=$((back + 1))
+done
+must "two released versions were tried" "$back" 2
+put two "$pack"
+must "the new version is online again" "$(outside rehearsal "$pack")" "runs rehearsal"
+must "and the town opens there" "$(ask $site /api/town -X POST -H "authorization: Bearer $key" -d '{}')" '"town"'
 
 broken="$(mktemp -d)"
 tar -xzf "$pack" -C "$broken"
