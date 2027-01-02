@@ -90,6 +90,10 @@ export class GiantLook {
   rip(plate: Plate, toward?: Vector3) {
     this.armour.rip(plate, toward);
   }
+  /** The drawn armour of a plate. */
+  shell(plate: Plate) {
+    return this.armour.shell(plate);
+  }
   jolt(plate: Plate, amount: number) {
     this.wear?.jolt(plate, amount);
   }
@@ -149,6 +153,10 @@ export class PlateLook {
       this.plates.set(p, piece);
       this.wear?.add(p, piece.group, body);
     }
+  }
+
+  shell(plate: Plate) {
+    return this.plates.get(plate)?.group ?? null;
   }
 
   /** `toward` is the way it was pulled off, when someone did. */

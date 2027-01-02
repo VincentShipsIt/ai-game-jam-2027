@@ -160,6 +160,9 @@ export class View {
     this.hunters = new HunterLook(s, world, (at, speed) =>
       this.spray.burst(at, this.quality.hdr ? 117 : 27, speed, 0.14),
     );
+    const look = this.giant;
+    if (this.hunters.great && look instanceof GiantLook)
+      this.hunters.great.shellFor = (plate) => look.shell(plate);
     this.mouth.group.visible = false;
     this.portal.group.visible = false;
     s.add(this.mouth.group, this.portal.group);
@@ -293,7 +296,7 @@ export class View {
   }
   /** A blow of the great sword. */
   hew(e: Extract<WorldEvent, { type: "blow" }>, me: Fighter) {
-    const felt = this.hunters.great?.hit(e.at, e.move, e.form, !!e.isTrue, e.feel, me);
+    const felt = this.hunters.great?.hit(e.move, e.form, !!e.isTrue, e.feel, me);
     if (!felt) return;
     if (e.move === "wrench") this.pulled = me.vel.clone();
     this.chase.bump(felt.shake, 2.2);

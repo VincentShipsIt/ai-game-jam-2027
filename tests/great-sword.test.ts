@@ -155,7 +155,7 @@ test("through half a minute of a real hunt the blade keeps clear and every hint 
     world.step();
     for (const e of world.events)
       if (e.type === "blow" && e.who === me.id) {
-        great.hit(e.at, e.move, e.form, !!e.isTrue, e.feel, me);
+        great.hit(e.move, e.form, !!e.isTrue, e.feel, me);
         if (e.form) seen.add(e.form);
       }
     const on = me.state === "climb" ? me.on : null;

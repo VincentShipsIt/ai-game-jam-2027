@@ -38,6 +38,7 @@ import type { Move } from "../../sim/weapons";
 import type { World } from "../../sim/world";
 import { near } from "../camera";
 import { weather } from "../storm";
+import { shapeOf } from "./armour";
 import { sword as forged } from "./arms/sword";
 import {
   fitted,
@@ -51,6 +52,7 @@ import {
 import { noOutline } from "./outfit";
 import { paint } from "./sculpt";
 import type { Key } from "./strokes";
+import { FLAT } from "./wear";
 
 // ---------------------------------------------------------------- the model
 
@@ -82,8 +84,65 @@ export interface FittedSword extends SwordModel {
   measures: Measures;
   /** Where the blade begins, in metres from the grip. */
   guard: number;
+  outline: Outline;
 }
-const sizes = new WeakMap<BufferGeometry, ReturnType<typeof fitted> & { guard: number }>();
+
+const SLICES = 16;
+/**
+ * The outline of any blade seen from its flat side, in the units of its shape: where spine and
+ * edge are at even steps from `from` to `to`.
+ */
+export interface Outline {
+  from: number;
+  to: number;
+  spine: Float32Array;
+  edge: Float32Array;
+}
+function outlineOf(shape: BufferGeometry, from: number): Outline {
+  const at = shape.getAttribute("position");
+  const index = shape.index;
+  const count = index ? index.count : at.count;
+  let to = from;
+  for (let i = 0; i < at.count; i++) to = Math.max(to, at.getY(i));
+  const step = (to - from) / (SLICES - 1) || 1;
+  const spine = new Float32Array(SLICES).fill(1e9);
+  const edge = new Float32Array(SLICES).fill(-1e9);
+  const take = (s: number, z: number) => {
+    if (z < spine[s]) spine[s] = z;
+    if (z > edge[s]) edge[s] = z;
+  };
+  for (let i = 0; i < count; i += 3)
+    for (let j = 0; j < 3; j++) {
+      const p = index ? index.getX(i + j) : i + j;
+      const r = index ? index.getX(i + ((j + 1) % 3)) : i + ((j + 1) % 3);
+      const [y0, y1, z0, z1] = [at.getY(p), at.getY(r), at.getZ(p), at.getZ(r)];
+      if (y0 < from && y1 < from) continue;
+      const [f0, f1] = [(y0 - from) / step, (y1 - from) / step];
+      // Every step this side crosses.
+      const last = Math.min(SLICES - 1, Math.floor(Math.max(f0, f1)));
+      for (let s = Math.max(0, Math.ceil(Math.min(f0, f1))); s <= last; s++)
+        take(s, f1 === f0 ? z0 : z0 + ((z1 - z0) * (s - f0)) / (f1 - f0));
+    }
+  for (let s = 0; s < SLICES; s++)
+    if (spine[s] > edge[s]) {
+      spine[s] = s ? spine[s - 1] : 0;
+      edge[s] = s ? edge[s - 1] : 0;
+    }
+  return { from, to, spine, edge };
+}
+/** How far across the blade its spine (-1), middle (0) or edge (1) lies at `share` of its length. */
+function acrossAt(o: Outline, share: number, side: number) {
+  const f = Math.max(0, Math.min(1, share)) * (SLICES - 1);
+  const i = Math.min(SLICES - 2, Math.floor(f));
+  const lo = o.spine[i] + (o.spine[i + 1] - o.spine[i]) * (f - i);
+  const hi = o.edge[i] + (o.edge[i + 1] - o.edge[i]) * (f - i);
+  return lo + (hi - lo) * (side + 1) * 0.5;
+}
+
+const sizes = new WeakMap<
+  BufferGeometry,
+  ReturnType<typeof fitted> & { guard: number; outline: Outline }
+>();
 
 /**
  * The model of one kind at one level, scaled to the size it is held at. A kind nobody knows is
@@ -99,6 +158,7 @@ export function swordModel(kind: string, level: number, material: Material): Fit
   if (!size) {
     const box = new Box3().setFromObject(model.root);
     const from = model.grip.position.y;
+    const outline = outlineOf(shape, model.edgeFrom.position.y);
     // The width of the blade itself, past the guard.
     const at = shape.getAttribute("position");
     const past = model.edgeFrom.position.y + 0.1 * (box.max.y - from);
@@ -115,7 +175,7 @@ export function swordModel(kind: string, level: number, material: Material): Fit
       grip2: model.grip2.position.y - from,
       width: high - low,
     });
-    size = { ...fit, guard: (model.edgeFrom.position.y - from) * fit.scale };
+    size = { ...fit, guard: (model.edgeFrom.position.y - from) * fit.scale, outline };
     sizes.set(shape, size);
   }
   model.root.scale.setScalar(size.scale);
@@ -143,28 +203,132 @@ function metal() {
   const heat = { value: 0 };
   const tint = { value: new Color(1, 0.6, 0.25) };
   const glint = { value: -1 };
+  /** Where the blade begins and how long it is, in the model's own units. */
+  const blade = { value: new Vector2(0.1, 1.5) };
+  const sides = { value: Array.from({ length: SLICES }, () => new Vector2(-0.1, 0.1)) };
+  const lit = { value: new Color(1, 0.95, 0.85) };
   m.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { heat, tint, glint });
+    Object.assign(shader.uniforms, { heat, tint, glint, blade, sides, lit });
     shader.vertexShader = `varying vec3 bladeAt;\n${shader.vertexShader.replace(
       "#include <begin_vertex>",
       "#include <begin_vertex>\nbladeAt=position;",
     )}`;
-    shader.fragmentShader = `uniform float heat,glint;uniform vec3 tint;varying vec3 bladeAt;\n${shader.fragmentShader.replace(
+    shader.fragmentShader = `uniform float heat,glint;uniform vec3 tint,lit;uniform vec2 blade;uniform vec2 sides[${SLICES}];varying vec3 bladeAt;\n${shader.fragmentShader.replace(
       "#include <opaque_fragment>",
       `vec3 n=normalize(cross(dFdx(vViewPosition),dFdy(vViewPosition)));
       float rim=1.-min(1.,abs(dot(n,normalize(vViewPosition))));
       float sky=smoothstep(-.6,.8,n.y);
-      outgoingLight=outgoingLight*.8+diffuseColor.rgb*(.42+.3*sky);
+      float onBlade=smoothstep(blade.x,blade.x+blade.y*.06,bladeAt.y);
+      outgoingLight=outgoingLight*.8+diffuseColor.rgb*(.42+.3*sky+.3*onBlade);
       outgoingLight+=vec3(.6,.75,1.)*pow(rim,3.)*.35;
-      float onBlade=smoothstep(.1,.2,bladeAt.y);
       float hot=smoothstep(.9,2.2,max(diffuseColor.r,diffuseColor.g));
-      float off=(bladeAt.y-glint)*5.;float band=exp(-off*off);
-      outgoingLight+=tint*onBlade*(heat*(.05+.7*hot+.35*rim*rim)+band*1.4);
+      // Light runs along the edge and, thinner, along the spine, whatever the armour behind.
+      float f=clamp((bladeAt.y-blade.x)/blade.y,0.,1.)*${SLICES - 1}.;
+      int i=min(int(f),${SLICES - 2});
+      vec2 sd=mix(sides[i],sides[i+1],f-float(i));
+      float px=max(fwidth(bladeAt.z),1e-5);
+      float fore=max(blade.y*.022,px*1.6),back=max(blade.y*.012,px*1.1);
+      float lip=max(1.-smoothstep(fore*.5,fore,sd.y-bladeAt.z),.7*(1.-smoothstep(back*.5,back,bladeAt.z-sd.x)));
+      outgoingLight=mix(outgoingLight,lit,lip*onBlade*.85);
+      float off=(bladeAt.y-glint)*8./blade.y;float band=exp(-off*off);
+      outgoingLight+=tint*onBlade*(heat*(.02+.3*hot)+band*1.2);
       #include <opaque_fragment>`,
     )}`;
   };
   m.customProgramCacheKey = () => "great-sword";
-  return { m, heat, tint, glint };
+  return { m, heat, tint, glint, blade, sides, lit };
+}
+
+const hulls = new WeakMap<BufferGeometry, BufferGeometry>();
+/**
+ * The shape of a blade once more, welded, with the way out of it at every corner. Grown along
+ * that way it shows as a line of light around any model.
+ */
+function hullOf(shape: BufferGeometry, o: Outline) {
+  const known = hulls.get(shape);
+  if (known) return known;
+  const at = shape.getAttribute("position");
+  const index = shape.index;
+  const count = index ? index.count : at.count;
+  const len = o.to - o.from || 1;
+  const ids = new Map<string, number>();
+  const pos: number[] = [];
+  const tri: number[] = [];
+  const weld = (i: number) => {
+    const [x, y, z] = [at.getX(i), at.getY(i), at.getZ(i)];
+    const g = 800 / len;
+    const key = `${Math.round(x * g)},${Math.round(y * g)},${Math.round(z * g)}`;
+    let id = ids.get(key);
+    if (id === undefined) {
+      id = pos.length / 3;
+      ids.set(key, id);
+      pos.push(x, y, z);
+    }
+    return id;
+  };
+  for (let i = 0; i < count; i += 3) {
+    const c = [0, 1, 2].map((j) => (index ? index.getX(i + j) : i + j));
+    if (c.every((j) => at.getY(j) < o.from)) continue;
+    tri.push(...c.map(weld));
+  }
+  const way = new Float32Array(pos.length);
+  const [p, q, r, n, m] = [0, 1, 2, 3, 4].map(() => new Vector3());
+  const share = (y: number) => Math.max(0, Math.min(1, (y - o.from) / len));
+  for (let i = 0; i < tri.length; i += 3) {
+    p.fromArray(pos, tri[i] * 3);
+    q.fromArray(pos, tri[i + 1] * 3);
+    r.fromArray(pos, tri[i + 2] * 3);
+    m.copy(p).add(q).add(r).divideScalar(3);
+    n.crossVectors(q.sub(p), r.sub(p));
+    // Faces may be wound either way.
+    if (n.x * m.x + n.z * (m.z - acrossAt(o, share(m.y), 0)) < 0) n.negate();
+    for (let j = 0; j < 3; j++) {
+      way[tri[i + j] * 3] += n.x;
+      way[tri[i + j] * 3 + 1] += n.y;
+      way[tri[i + j] * 3 + 2] += n.z;
+    }
+  }
+  for (let i = 0; i < pos.length; i += 3) {
+    p.fromArray(pos, i);
+    n.fromArray(way, i).normalize();
+    // Mostly across the flat, which is what shows.
+    const s = share(p.y);
+    const half = Math.max(len * 0.01, (acrossAt(o, s, 1) - acrossAt(o, s, -1)) / 2);
+    m.set(0, s ** 8, Math.max(-1, Math.min(1, (p.z - acrossAt(o, s, 0)) / half)));
+    n.multiplyScalar(0.5).add(m).normalize().toArray(way, i);
+  }
+  const hull = new BufferGeometry();
+  hull.setAttribute("position", new BufferAttribute(new Float32Array(pos), 3));
+  hull.setAttribute("normal", new BufferAttribute(way, 3));
+  hull.setIndex(tri);
+  hulls.set(shape, hull);
+  return hull;
+}
+
+/** A line of light around the blade, about as wide near and far. */
+function rimOf(model: FittedSword) {
+  const mesh = new Mesh(
+    hullOf(model.mesh.geometry, model.outline),
+    new ShaderMaterial({
+      uniforms: { tint: { value: new Color(1, 0.9, 0.7) }, grow: { value: 1 } },
+      side: DoubleSide,
+      depthWrite: false,
+      transparent: true,
+      ...BEHIND,
+      vertexShader: `uniform float grow;void main(){
+        vec4 v=modelViewMatrix*vec4(position,1.);
+        vec3 n=normalize(normalMatrix*normal);
+        v.xyz+=n*clamp(-v.z*.0022,.008,.04)*grow;
+        gl_Position=projectionMatrix*v;}`,
+      fragmentShader: `uniform vec3 tint;void main(){gl_FragColor=vec4(tint,.9);
+        #include <colorspace_fragment>
+      }`,
+    }),
+  );
+  mesh.renderOrder = 5.5;
+  mesh.frustumCulled = false;
+  model.mesh.add(mesh);
+  return mesh;
 }
 
 // ---------------------------------------------------------------- holding it
@@ -178,7 +342,6 @@ const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 const follow = (rate: number, dt: number) => 1 - Math.exp(-rate * dt);
 const UP = new Vector3(0, 1, 0);
 const X = new Vector3(1, 0, 0);
-const Z = new Vector3(0, 0, 1);
 /** The leading hand is the right one, at -x. */
 const LEAD = -1;
 const ARM = 0.6;
@@ -383,6 +546,11 @@ const BEFORE = 0.8;
 // ---------------------------------------------------------------- what it leaves in the air
 
 const STEPS = 32;
+/** The stretch of a stroke the band knows, a little past its end for what runs on. */
+const REACH = 1.25;
+/** Between which shares of the blade's length it spans. */
+const TIP = 0.96,
+  ROOT = 0.3;
 /** Never over the hunter and the blade, whose pixels are marked. See `noOutline`. */
 const BEHIND = {
   stencilWrite: true,
@@ -391,9 +559,16 @@ const BEHIND = {
   stencilRef: 1,
 };
 
-/** The broad band a cut leaves behind: a white-hot edge, a body of colour and a dark inner rim. */
+const turnTo = new Quaternion();
+/**
+ * The band a cut leaves behind the blade. It spans the blade from its point to partway down, and
+ * its head is always the blade itself: the whole arc is carried along with the blade as it is
+ * held, so that the two never part.
+ */
 class Band {
   private readonly at = new Float32Array((STEPS + 1) * 6);
+  /** Where hands and blade are along the cut, in the frame of the hips. */
+  private readonly path = Array.from({ length: STEPS + 1 }, () => [new Vector3(), new Vector3()]);
   readonly mesh: Mesh<BufferGeometry, ShaderMaterial>;
   constructor(parent: Object3D) {
     const g = new BufferGeometry();
@@ -412,7 +587,6 @@ class Band {
       new ShaderMaterial({
         uniforms: {
           tint: { value: new Color() },
-          head: { value: 0 },
           fade: { value: 0 },
           nearer: { value: 0 },
           grain: { value: weather },
@@ -426,44 +600,84 @@ class Band {
           // Drawn nearer than it lies, in the same place, so that bulging armour leaves it whole.
           v.xyz*=max(.3,1.-nearer/max(length(v.xyz),.1));
           gl_Position=projectionMatrix*v;}`,
-        fragmentShader: `uniform vec3 tint;uniform float head,fade;uniform sampler2D grain;varying vec2 p;
+        fragmentShader: `uniform vec3 tint;uniform float fade;uniform sampler2D grain;varying vec2 p;
         void main(){
-          float behind=head-p.x;
-          if(behind<0.)discard;
           float streak=texture2D(grain,vec2(p.x*.012,p.y*.06)).x;
           float fine=texture2D(grain,vec2(p.x*.03,p.y*.2)).y;
-          // The tail thins toward the outer edge and tears into streaks.
-          float life=clamp(1.-behind*1.3,0.,1.)*fade;
-          float inner=1.-p.y/max(.05,life*1.1);
-          float torn=smoothstep(0.,.3,inner+(streak-.5)*.5);
+          // Whole at the blade, thinning toward the point and tearing into streaks behind.
+          float life=p.x*p.x*(3.-2.*p.x);
+          float inner=1.-p.y/max(.05,life*1.25);
+          float torn=smoothstep(0.,.35,inner+(streak-.5)*.5*(1.-life));
           float edge=1.-smoothstep(.03,.14,p.y);
-          float body=1.-smoothstep(.1,.6,p.y+(fine-.5)*.3);
-          vec3 col=mix(vec3(.04,.03,.05),tint*(.8+.7*fine),body);
-          col=mix(col,mix(tint,vec3(1.),.45)*1.9,edge);
-          float a=torn*smoothstep(0.,.03,p.y)*mix(.6,.92,body)*min(1.,life*2.5);
-          gl_FragColor=vec4(col,a*smoothstep(0.,.08,p.x));
+          float body=1.-smoothstep(.1,.9,p.y+(fine-.5)*.3);
+          vec3 col=mix(tint*.35,tint*(.6+.4*fine),body);
+          col=mix(col,mix(tint,vec3(1.),.3)*1.15,edge);
+          float a=torn*smoothstep(0.,.03,p.y)*mix(.25,.7,max(body,edge))*min(1.,life*2.)*fade;
+          gl_FragColor=vec4(col,a);
           #include <colorspace_fragment>
         }`,
       }),
     );
     this.mesh.frustumCulled = this.mesh.visible = false;
-    this.mesh.renderOrder = 6;
+    this.mesh.renderOrder = 5.2;
     parent.add(this.mesh);
   }
-  lay(path: (t: number, tip: Vector3, root: Vector3) => void, tint: Color, nearer = 0) {
+  lay(path: (t: number, hand: Vector3, to: Vector3) => void, tint: Color, nearer = 0) {
     this.mesh.material.uniforms.nearer.value = nearer;
-    for (let i = 0; i <= STEPS; i++) {
-      path(i / STEPS, a, b);
-      a.toArray(this.at, i * 6);
-      b.toArray(this.at, i * 6 + 3);
-    }
-    this.mesh.geometry.attributes.position.needsUpdate = true;
     this.mesh.material.uniforms.tint.value.copy(tint);
+    for (let i = 0; i <= STEPS; i++) path((i / STEPS) * REACH, this.path[i][0], this.path[i][1]);
   }
-  show(head: number, fade: number) {
-    this.mesh.visible = head > 0 && fade > 0.01;
-    this.mesh.material.uniforms.head.value = head;
+  private sample(t: number, k: number, out: Vector3) {
+    const f = (clamp(t, 0, REACH) / REACH) * STEPS;
+    const i = Math.min(STEPS - 1, Math.floor(f));
+    return out.lerpVectors(this.path[i][k], this.path[i + 1][k], f - i);
+  }
+  /**
+   * Shows the stretch from `tail` to `head`. `hand` and `to` are the blade as held now, and the
+   * band ends on it between `tip` and `root`.
+   */
+  show(
+    tail: number,
+    head: number,
+    hand: Vector3,
+    to: Vector3,
+    tip: Vector3,
+    root: Vector3,
+    fade: number,
+  ) {
+    this.mesh.visible = head - tail > 0.01 && fade > 0.01;
+    if (!this.mesh.visible) return;
     this.mesh.material.uniforms.fade.value = fade;
+    turnTo.setFromUnitVectors(this.sample(head, 1, a).normalize(), to);
+    const shift = c.subVectors(hand, this.sample(head, 0, a));
+    const far = d.subVectors(tip, hand).dot(to);
+    const near = e.subVectors(root, hand).dot(to);
+    for (let i = 0; i < STEPS; i++) {
+      const u = i / STEPS;
+      const t = mix(tail, head, u);
+      this.sample(t, 1, a).applyQuaternion(turnTo).normalize();
+      this.sample(t, 0, b).add(shift);
+      // Onto the very edge of the blade over the last stretch.
+      const k = ease((u - 0.6) / 0.4);
+      for (let j = 0; j < 2; j++) {
+        const off = j ? e : d;
+        const along = j ? near : far;
+        const n = i * 6 + j * 3;
+        this.at[n] = b.x + a.x * along + (off.x - to.x * along) * k;
+        this.at[n + 1] = b.y + a.y * along + (off.y - to.y * along) * k;
+        this.at[n + 2] = b.z + a.z * along + (off.z - to.z * along) * k;
+      }
+    }
+    tip.toArray(this.at, STEPS * 6);
+    root.toArray(this.at, STEPS * 6 + 3);
+    this.mesh.geometry.attributes.position.needsUpdate = true;
+  }
+  hide() {
+    this.mesh.visible = false;
+  }
+  /** Where the head of the band is, in its own frame: 0 at the point, 1 further down. */
+  head(k: number, out: Vector3) {
+    return out.fromArray(this.at, STEPS * 6 + k * 3);
   }
 }
 
@@ -549,7 +763,8 @@ const SPARK = 0,
   SHARD = 1,
   DROP = 2,
   MIST = 3,
-  FLASH = 4;
+  FLASH = 4,
+  SKIM = 4;
 
 /**
  * Sparks, shards of bronze, spray and the flash of an impact, all in one draw. Each is launched
@@ -595,8 +810,8 @@ class Burst {
         void main(){
           float t=time-from.w;life=t/max(kind.z,.001);what=kind.x;seed=kind.w;p=position.xy;
           if(t<0.||life>1.){gl_Position=vec4(2.,2.,2.,1.);return;}
-          float drag=what>2.5?3.:what>1.5?1.6:what>.5?.6:2.2;
-          float fall=what>3.5?0.:what>2.5?1.5:what>1.5?14.:what>.5?22.:12.;
+          float drag=way.w>.5?${SKIM}.:what>2.5?3.:what>1.5?1.6:what>.5?.6:2.2;
+          float fall=(what>3.5||way.w>.5)?0.:what>2.5?1.5:what>1.5?14.:what>.5?22.:12.;
           float k=exp(-drag*t);
           vec3 at=from.xyz+way.xyz*(1.-k)/drag;at.y-=.5*fall*t*t;
           vec3 v=way.xyz*k-vec3(0.,fall*t,0.);
@@ -605,12 +820,14 @@ class Burst {
           float sp=length(vel);
           vec2 ax=sp>.001?vel/sp:vec2(0.,1.);
           float w=kind.y,l=kind.y;
-          if(what<.5){l=w+min(sp*.04,w*28.);w*=1.-life*.6;}
+          if(what<.5){l=w+min(sp*.025,w*14.);w*=1.-life*.6;}
           else if(what<1.5){float r=seed*40.+t*(6.+seed*14.);ax=vec2(cos(r),sin(r));l=w*1.5;w*=.35+.65*abs(sin(t*9.+seed*20.));w*=min(1.,(1.-life)*4.);l*=min(1.,(1.-life)*4.);}
           else if(what<2.5){l=w+min(sp*.035,w*8.);}
           else if(what<3.5){w*=.5+1.6*sqrt(life);l=w;float r=seed*6.3+t*.8;ax=vec2(cos(r),sin(r));}
           else{w*=.6+.6*sqrt(life);l=w;ax=vec2(cos(seed*6.3),sin(seed*6.3));}
-          view.xy+=ax*p.y*l+vec2(ax.y,-ax.x)*p.x*w;
+          // Sparks and drops reach on ahead only.
+          float lead=(what<.5||(what>1.5&&what<2.5))?l*.6:0.;
+          view.xy+=ax*(p.y*l+lead)+vec2(ax.y,-ax.x)*p.x*w;
           clear=smoothstep(3.,7.+w,-view.z);
           gl_Position=projectionMatrix*view;
         }`,
@@ -619,7 +836,7 @@ class Burst {
           float r=length(p);vec4 o;
           if(what<.5){
             float s=(1.-smoothstep(.2,1.,abs(p.x)))*(1.-smoothstep(.3,1.,abs(p.y)));
-            vec3 col=mix(vec3(2.4,1.2,.4),vec3(1.8,.4,.06),life);
+            vec3 col=mix(vec3(2.,1.,.35),vec3(1.6,.4,.06),life);
             o=vec4(col*s*(1.-life*life),0.);
           }else if(what<1.5){
             // A torn flake of plate: patina on one side, bright bronze on the broken edge.
@@ -627,7 +844,7 @@ class Burst {
             if(cut>.8)discard;
             float lit=.5+.5*sin(life*30.+seed*50.);
             vec3 col=mix(vec3(.12,.3,.27),vec3(1.3,.75,.28),step(.15,p.x+p.y*.3));
-            col*=.5+lit;col+=vec3(2.,1.,.3)*(1.-smoothstep(0.,.25,life));
+            col*=.5+lit;col+=vec3(1.,.5,.15)*(1.-smoothstep(0.,.25,life));
             o=vec4(col,1.);
           }else if(what<2.5){
             float s=(1.-smoothstep(.1,1.,r))*(1.-life);
@@ -655,102 +872,66 @@ class Burst {
     scene.add(this.mesh);
   }
 
-  private one(what: number, at: Vector3, v: Vector3, size: number, life: number) {
+  /** `skims` keeps it on a straight way without falling, and it comes to rest after `v / SKIM`. */
+  private one(what: number, at: Vector3, v: Vector3, size: number, life: number, skims = false) {
     const i = this.next++ % this.most;
-    this.from.setXYZW(i, at.x, at.y, at.z, this.clock);
-    this.way.setXYZW(i, v.x, v.y, v.z, 0);
+    // A little under way already, so that the held picture shows them leaving.
+    this.from.setXYZW(i, at.x, at.y, at.z, this.clock - (what === FLASH ? 0 : 0.02));
+    this.way.setXYZW(i, v.x, v.y, v.z, skims ? 1 : 0);
     this.kind.setXYZW(i, what, size, life, this.rand());
     this.until = Math.max(this.until, this.clock + life);
   }
 
-  /** `out` leaves the face that was struck, `cut` runs along the stroke. `k` is about 1 for a blow. */
-  throw(at: Vector3, out: Vector3, cut: Vector3, k: number, isMetal: boolean, isRound = false) {
+  /**
+   * What flies off where the edge bites. `away` leads on along the cut and off the blade, `out`
+   * leaves the face. Everything goes that way in a narrow sheaf. `k` is about 1 for a blow.
+   */
+  throw(at: Vector3, out: Vector3, away: Vector3, k: number, isMetal: boolean) {
     const r = this.rand;
-    const share = this.most / 900;
-    const n = (x: number) => Math.round(x * share);
-    const u = new Vector3().crossVectors(out, Math.abs(out.y) > 0.9 ? X : UP).normalize();
-    const w = new Vector3().crossVectors(out, u);
+    const n = (x: number) => Math.max(1, Math.round((x * this.most) / 900));
+    const side = new Vector3().crossVectors(out, away).normalize();
     const v = new Vector3(),
       p = new Vector3();
-    const fan = (speed: number, lift: number, along: number) => {
-      const turn = r() * Math.PI * 2;
-      v.copy(u)
-        .multiplyScalar(Math.cos(turn))
-        .addScaledVector(w, Math.sin(turn))
-        .addScaledVector(out, lift * (0.4 + r()))
-        .addScaledVector(cut, isRound ? 0 : along * (0.3 + r()));
-      return v.normalize().multiplyScalar(speed * (0.35 + 0.75 * r()));
-    };
-    const near = (s: number) =>
-      p
-        .copy(at)
-        .addScaledVector(cut, (r() - 0.5) * s)
-        .addScaledVector(out, 0.2);
-    const big = Math.sqrt(k);
-    const grow = Math.min(1.7, 0.7 + 0.3 * k);
-    this.one(
-      FLASH,
-      p.copy(at).addScaledVector(out, 0.3),
-      v.set(0, 0, 0),
-      1.1 * grow * (isMetal ? 1 : 0.5),
-      0.14 + 0.03 * k,
-    );
+    const sheaf = (speed: number, wide: number, lift: number) =>
+      v
+        .copy(away)
+        .addScaledVector(side, (r() - 0.5) * 2 * wide)
+        .addScaledVector(out, lift * r())
+        .normalize()
+        .multiplyScalar(speed * (0.4 + 0.7 * r()));
+    const from = () => p.copy(at).addScaledVector(away, 0.12 * r());
+    const big = 0.8 + 0.2 * k;
     if (isMetal) {
-      for (let i = n(20 * k); i > 0; i--)
-        this.one(
-          SPARK,
-          near(1),
-          fan(24 * big, 0.35, 2.2),
-          (0.025 + 0.025 * r()) * grow,
-          0.2 + 0.4 * r(),
-        );
-      for (let i = n(12 * k); i > 0; i--)
-        this.one(
-          SHARD,
-          near(1),
-          fan(12 * big, 0.6, 1.6).setY(v.y + 3),
-          (0.05 + 0.09 * r() ** 2) * grow,
-          0.8 + 0.7 * r(),
-        );
+      this.one(FLASH, p.copy(at).addScaledVector(away, 0.1), v.set(0, 0, 0), 0.4 * big, 0.12);
+      for (let i = n(9 * k); i > 0; i--)
+        this.one(SPARK, from(), sheaf(13 * big, 0.5, 0.3), 0.014 + 0.01 * r(), 0.15 + 0.22 * r());
+      for (let i = n(5 * k); i > 0; i--)
+        this.one(SHARD, from(), sheaf(8 * big, 0.6, 0.5), 0.035 + 0.05 * r() ** 2, 0.6 + 0.4 * r());
     }
-    for (let i = n(28 * k); i > 0; i--)
-      this.one(
-        DROP,
-        near(1.2),
-        fan(16 * big, 0.4, 1.6),
-        (0.02 + 0.03 * r()) * grow,
-        0.4 + 0.5 * r(),
-      );
-    for (let i = n(3 * k); i > 0; i--)
-      this.one(MIST, near(1.5), fan(9 * big, 0.2, 1.4), (0.35 + 0.4 * r()) * grow, 0.5 + 0.5 * r());
+    for (let i = n(10 * k); i > 0; i--)
+      this.one(DROP, from(), sheaf(10 * big, 0.6, 0.4), 0.015 + 0.018 * r(), 0.3 + 0.35 * r());
     this.from.needsUpdate = this.way.needsUpdate = this.kind.needsUpdate = true;
   }
 
-  /** A crown of spray and embers thrown wide around a great fall. */
-  crown(at: Vector3, out: Vector3) {
+  /**
+   * Spray, embers and bronze thrown out low over the face around a great fall. `run(turn, from,
+   * far, a, b)` gives a way over that face, or false where there is none.
+   */
+  crown(run: (turn: number, from: number, far: number, a: Vector3, b: Vector3) => boolean) {
     const r = this.rand;
-    const u = new Vector3().crossVectors(out, Math.abs(out.y) > 0.9 ? X : UP).normalize();
-    const w = new Vector3().crossVectors(out, u);
-    const v = new Vector3(),
-      p = new Vector3();
-    const n = Math.round(this.most / 7);
+    const p = new Vector3(),
+      v = new Vector3();
+    const n = Math.round(this.most / 9);
     for (let i = 0; i < n; i++) {
-      const turn = (i / n) * Math.PI * 2 + r() * 0.1;
-      v.copy(u).multiplyScalar(Math.cos(turn)).addScaledVector(w, Math.sin(turn));
-      p.copy(at)
-        .addScaledVector(v, 2.5 + r() * 3)
-        .addScaledVector(out, 0.6);
-      v.addScaledVector(out, 0.15 + 0.4 * r()).normalize();
-      const what = i % 8 === 0 ? MIST : i % 8 === 1 || i % 8 === 5 ? SHARD : i % 3 ? DROP : SPARK;
-      if (what === MIST)
-        this.one(MIST, p, v.multiplyScalar(22 + 14 * r()), 0.8 + 0.7 * r(), 0.8 + 0.5 * r());
-      else if (what === SHARD)
-        this.one(SHARD, p, v.multiplyScalar(14 + 14 * r()), 0.12 + 0.16 * r(), 1.2 + r());
-      else if (what === SPARK)
-        this.one(SPARK, p, v.multiplyScalar(35 + 25 * r()), 0.05 + 0.03 * r(), 0.4 + 0.4 * r());
-      else this.one(DROP, p, v.multiplyScalar(26 + 20 * r()), 0.06 + 0.06 * r(), 0.8 + 0.6 * r());
+      const what = [SPARK, DROP, SHARD, SPARK, DROP, MIST, SHARD, SPARK][i % 8];
+      const start = 2.6 + r() * 1.2;
+      if (!run(((i + r()) / n) * Math.PI * 2, start, 2 + 6 * r(), p, v)) continue;
+      v.sub(p).multiplyScalar(SKIM);
+      if (what === MIST) this.one(MIST, p, v, 0.45 + 0.35 * r(), 0.7 + 0.4 * r(), true);
+      else if (what === SHARD) this.one(SHARD, p, v, 0.07 + 0.09 * r(), 0.7 + 0.5 * r(), true);
+      else if (what === SPARK) this.one(SPARK, p, v, 0.03 + 0.02 * r(), 0.35 + 0.3 * r(), true);
+      else this.one(DROP, p, v, 0.035 + 0.035 * r(), 0.5 + 0.35 * r(), true);
     }
-    this.one(FLASH, p.copy(at).addScaledVector(out, 0.3), v.set(0, 0, 0), 3.5, 0.25);
     this.from.needsUpdate = this.way.needsUpdate = this.kind.needsUpdate = true;
   }
 
@@ -761,60 +942,194 @@ class Burst {
   }
 }
 
-/** The wave that runs out over the armour from a heavy blow, with cracks of light around it. */
-class Wave {
-  readonly mesh: Mesh<PlaneGeometry, ShaderMaterial>;
+/**
+ * The outside of a drawn plate, laid flat: `s` runs across it and `t` up it, in metres. Around a
+ * leg `s` goes all the way round.
+ */
+export class Skin {
+  readonly shape: ReturnType<typeof shapeOf>;
+  readonly isRound: boolean;
+  /** Metres around, for armour that wraps a limb. */
+  readonly girth: number;
+  readonly half: number;
+  readonly high: number;
+  private readonly isFlat: boolean;
+  private readonly isSide: boolean;
+  private made: BufferGeometry | null = null;
+
+  constructor(plate: Plate) {
+    const { x, y, z } = plate.box.half;
+    this.isFlat = plate.kind === "hand";
+    this.isSide = plate.kind === "shoulder";
+    this.isRound = plate.kind === "leg";
+    this.high = this.isFlat ? z : y;
+    // The plate on a hand is a breastplate laid down.
+    this.shape = shapeOf(
+      this.isFlat
+        ? { kind: "chest", side: plate.side, box: { half: new Vector3(x, z, y) } }
+        : plate,
+    );
+    this.girth = this.isRound ? Math.PI * 2 * this.shape.width : 0;
+    this.half = this.isRound ? this.girth / 2 : this.shape.width;
+  }
+
+  /** The point of the surface at `s`, `t`, in the frame of the drawn plate. */
+  point(s: number, t: number, raise: number, out: Vector3) {
+    const { width, count, span, scale } = this.shape;
+    let face = 0,
+      x = s / width;
+    if (this.isRound) {
+      const turn = s / width;
+      face = Math.round(turn / (Math.PI / 2));
+      x = Math.tan(turn - face * (Math.PI / 2));
+    }
+    const k = clamp(Math.floor((t + this.high) / span), 0, count - 1);
+    const [px, py, pz] = scale(face, k, x, clamp((t + this.high) / span - k), raise);
+    return this.isFlat ? out.set(px, pz, -py) : out.set(px, py, pz);
+  }
+  /** Where on the surface a point in the frame of the drawn plate lies. */
+  find(p: Vector3, out: Vector2) {
+    if (this.isRound) return out.set(Math.atan2(p.x, p.z) * this.shape.width, p.y);
+    if (this.isFlat) return out.set(p.x, -p.z);
+    return out.set(this.isSide ? p.z : p.x, p.y);
+  }
+  /** How many metres of surface lie from `at` along `ds`, `dt`, at most `most`. */
+  room(at: Vector2, ds: number, dt: number, most: number) {
+    let room = most;
+    if (Math.abs(dt) > 1e-3) room = Math.min(room, (Math.sign(dt) * this.high - at.y) / dt);
+    if (!this.isRound && Math.abs(ds) > 1e-3)
+      room = Math.min(room, (Math.sign(ds) * this.half - at.x) / ds);
+    return Math.max(0, room);
+  }
+  /** A sheet just over every scale of the plate, with `s` and `t` for its uv. */
+  get sheet() {
+    if (this.made) return this.made;
+    const { faces, count, span, width, scale } = this.shape;
+    const cols = this.isRound ? 12 : 20,
+      rows = 8;
+    const pos: number[] = [],
+      uv: number[] = [],
+      index: number[] = [];
+    for (let f = 0; f < faces; f++)
+      for (let k = 0; k < count; k++) {
+        const base = pos.length / 3;
+        for (let j = 0; j <= rows; j++)
+          for (let i = 0; i <= cols; i++) {
+            const x = (i / cols) * 2 - 1,
+              v = j / rows;
+            const [px, py, pz] = scale(f, k, x, v, 0.3);
+            if (this.isFlat) pos.push(px, pz, -py);
+            else pos.push(px, py, pz);
+            uv.push(
+              this.isRound ? (f * Math.PI * 0.5 + Math.atan(x)) * width : x * width,
+              -this.high + span * (k + v),
+            );
+            const n = base + j * (cols + 1) + i;
+            if (i < cols && j < rows)
+              index.push(n, n + 1, n + cols + 1, n + 1, n + cols + 2, n + cols + 1);
+          }
+      }
+    const g = new BufferGeometry();
+    g.setAttribute("position", new BufferAttribute(new Float32Array(pos), 3));
+    g.setAttribute("uv", new BufferAttribute(new Float32Array(uv), 2));
+    g.setIndex(index);
+    this.made = g;
+    return g;
+  }
+}
+const skins = new WeakMap<Plate, Skin>();
+export function skinOf(plate: Plate) {
+  let s = skins.get(plate);
+  if (!s) {
+    s = new Skin(plate);
+    skins.set(plate, s);
+  }
+  return s;
+}
+
+/**
+ * The shock of a heavy blow, drawn on the struck armour itself and nowhere else: either the
+ * splits and the wave of a great fall, or the one gash a cut leaves.
+ */
+class Scar {
+  readonly mesh: Mesh<BufferGeometry, ShaderMaterial>;
   private age = 9;
   private lasts = 1;
+  private plate: Plate | null = null;
+  private shell: Object3D | null = null;
   constructor(scene: Scene) {
     this.mesh = new Mesh(
-      new PlaneGeometry(2, 2),
+      new BufferGeometry(),
       new ShaderMaterial({
         uniforms: {
           age: { value: 0 },
           tint: { value: new Color() },
           seed: { value: 0 },
-          cracks: { value: 0 },
+          gash: { value: 0 },
+          centre: { value: new Vector2() },
+          along: { value: new Vector2(1, 0) },
+          size: { value: 1 },
+          girth: { value: 0 },
+          clear: { value: 0 },
           grain: { value: weather },
         },
         transparent: true,
         depthWrite: false,
         side: DoubleSide,
         premultipliedAlpha: true,
-        vertexShader: `varying vec2 p;void main(){p=position.xy;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-        fragmentShader: `uniform float age,seed,cracks;uniform vec3 tint;uniform sampler2D grain;varying vec2 p;
+        ...BEHIND,
+        vertexShader: `varying vec2 st;void main(){st=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+        fragmentShader: `uniform float age,seed,gash,size,girth,clear;uniform vec3 tint;uniform vec2 centre,along;uniform sampler2D grain;varying vec2 st;
         float h(float n){return fract(sin(n*91.7+seed)*4375.85);}
         void main(){
-          float r=length(p);if(r>1.)discard;
-          float ang=atan(p.y,p.x)/6.2832+.5;
-          float front=1.-pow(1.-age,3.);
-          float n=texture2D(grain,vec2(ang*.25,seed)).x;
-          float d=(front*(.92+.08*n)-r);
-          float ring=smoothstep(-.005,.005,d)*exp(-max(d,0.)*(40.+30.*age));
-          float f=(1.-age)*(1.-age);
-          vec3 col=tint*ring*1.2*f;
+          vec2 m=st-centre;
+          if(girth>0.)m.x=mod(m.x+girth*.5,girth)-girth*.5;
+          float far=length(m);
+          float r=far/size;if(r>1.)discard;
+          vec3 hot=mix(vec3(1.7,.85,.3),tint*1.2,min(1.,age*2.));
+          vec3 col=vec3(0.);
           float alpha=0.;
-          if(cracks>0.){
-            // Jagged splits that run out from the middle and cool slowly.
-            float cells=ang*9.;
+          if(gash>0.){
+            // One cut, opening ahead of the blade.
+            float u=dot(m,along)/size,w=abs(dot(m,vec2(-along.y,along.x)))/size;
+            float open=smoothstep(-.35,-.1,u)*(1.-smoothstep(.5,1.,u));
+            float wide=.05*open*(1.-age*.6);
+            float core=(1.-smoothstep(wide*.3,wide+.002,w))*open;
+            col=hot*core*gash*(1.-age)+tint*exp(-w*14.)*open*.35*gash*(1.-age);
+            alpha=(1.-smoothstep(wide,wide*2.+.02,w))*open*.6*(1.-age);
+          }else{
+            float ang=atan(m.y,m.x)/6.2832+.5;
+            float open=smoothstep(clear*.7,clear,far);
+            float edge=1.-smoothstep(.75,1.,r);
+            // The wave over the surface, torn and gone quickly.
+            float t=min(1.,age*3.+.1);
+            float n=texture2D(grain,vec2(ang*.25,seed)).x;
+            float gap=(1.-pow(1.-t,3.))*(.9+.1*n)-r;
+            float wave=smoothstep(-.01,.01,gap)*exp(-max(gap,0.)*28.)*(1.-t);
+            col=tint*wave*1.4;
+            float glow=exp(-r*6.)*(1.-age)*(1.-age);
+            col+=tint*glow*.6;
+            // Splits of light that open outward and cool.
+            float cells=ang*5.;
             float id=floor(cells);
-            float len=(.4+.55*h(id))*min(1.,age*8.);
-            float seg=r*9.;
-            float zig=(mix(h(floor(seg)+id*7.),h(floor(seg)+1.+id*7.),fract(seg))-.5)*.35;
-            // In the same units all the way out.
-            float off=abs(fract(cells)-.5+(h(id+3.)-.5)*.3+zig)*r*.7;
-            float wide=.016*(1.-r/len)+.002;
-            float on=step(r,len)*cracks*(1.-smoothstep(.5,1.,age));
+            float len=(.6+.4*h(id))*min(1.,age*10.+.55);
+            float seg=r*8.;
+            float zig=(mix(h(floor(seg)+id*7.),h(floor(seg)+1.+id*7.),fract(seg))-.5)*.3;
+            float off=abs(fract(cells)-.5+(h(id+3.)-.5)*.3+zig)*r*1.26;
+            float wide=.016*(1.-r/max(len,.01))+.002;
+            float on=step(r,len)*(1.-smoothstep(.5,1.,age));
             float core=(1.-smoothstep(wide*.4,wide,off))*on;
-            float dark=(1.-smoothstep(wide,wide*2.5+.006,off))*on;
-            col+=mix(vec3(1.8,.8,.25),tint,min(1.,age*2.))*core*(1.-age*.6);
-            alpha=dark*.7;
+            alpha=(1.-smoothstep(wide,wide*2.5+.006,off))*on*.7;
+            col+=hot*core*(1.-age*.6);
+            col*=open*edge;alpha*=open*edge;
           }
           gl_FragColor=vec4(col,alpha);
           #include <colorspace_fragment>
         }`,
       }),
     );
+    this.mesh.matrixAutoUpdate = false;
+    this.mesh.matrixWorldAutoUpdate = false;
     this.mesh.visible = this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 3;
     scene.add(this.mesh);
@@ -822,24 +1137,53 @@ class Wave {
   get isFree() {
     return this.age >= 1;
   }
-  start(at: Vector3, out: Vector3, size: number, lasts: number, tint: Color, cracks: number) {
+  /** `along` makes it a gash that way; without it, it is the burst of a great fall. */
+  start(
+    plate: Plate,
+    shell: Object3D | null,
+    at: Vector2,
+    size: number,
+    lasts: number,
+    tint: Color,
+    clear: number,
+    along: Vector2 | null = null,
+    strength = 1,
+  ) {
     const u = this.mesh.material.uniforms;
-    this.mesh.position.copy(at);
-    this.mesh.quaternion.setFromUnitVectors(Z, out);
-    this.mesh.scale.setScalar(size);
+    const skin = skinOf(plate);
+    this.plate = plate;
+    this.shell = shell;
+    this.mesh.geometry = skin.sheet;
+    u.centre.value.copy(at);
+    u.girth.value = skin.girth;
+    u.size.value = size;
+    u.clear.value = clear;
     u.tint.value.copy(tint);
     u.seed.value = Math.random() * 10;
-    u.cracks.value = cracks;
+    u.gash.value = along ? strength : 0;
+    if (along) u.along.value.copy(along);
     this.age = 0;
     this.lasts = lasts;
-    this.mesh.visible = true;
   }
   step(dt: number) {
     this.age += dt / this.lasts;
-    this.mesh.visible = this.age < 1;
-    this.mesh.material.uniforms.age.value = Math.min(1, this.age);
+    this.mesh.visible = this.age < 1 && !!this.plate;
+    if (!this.mesh.visible || !this.plate) return;
+    seatOf(this.plate, this.shell, this.mesh.matrixWorld);
+    this.mesh.material.uniforms.age.value = this.age;
   }
 }
+
+/** Where the drawn plate is, or where it sat once it has come off. */
+function seatOf(plate: Plate, shell: Object3D | null, out: Matrix4) {
+  if (shell && !plate.broken) {
+    shell.updateWorldMatrix(true, false);
+    return out.copy(shell.matrixWorld);
+  }
+  const { pos, quat } = plate.box;
+  return out.compose(pos, quat, seatScale.set(1, plate.kind === "hand" ? FLAT : 1, 1));
+}
+const seatScale = new Vector3();
 
 /**
  * The mark on the plate a fall would go for: a ring with a blade pointing down into it. Drawn
@@ -966,7 +1310,7 @@ class Rush {
           float f=abs(fract(ang*140.)-.5);
           float k=h(cell);
           float run=fract(r*.7-time*(2.5+2.*k)+k*7.);
-          float line=step(.8,k)*(1.-smoothstep(.05,.3,f))*smoothstep(0.,.3,run)*(1.-smoothstep(.5,1.,run));
+          float line=step(.9,k)*(1.-smoothstep(.05,.3,f))*smoothstep(0.,.3,run)*(1.-smoothstep(.5,1.,run));
           float edge=smoothstep(.55,1.3,r);
           vec3 col=vec3(1.,.8,.55)*line*edge*rush*.35;
           // Lines thrown outward from the impact, once.
@@ -974,7 +1318,7 @@ class Rush {
           float k2=h(c2+11.);
           float f2=abs(fract(ang*120.)-.5);
           float from=.8+.6*k2+(1.-hit)*.6;
-          float spike=step(.6,k2)*(1.-smoothstep(0.,.3*clamp((r-from)*2.5,0.,1.)+.001,f2))*step(from,r);
+          float spike=step(.8,k2)*(1.-smoothstep(0.,.3*clamp((r-from)*2.5,0.,1.)+.001,f2))*step(from,r);
           col+=vec3(1.3,.65,.25)*spike*hit*.55;
           float dark=smoothstep(.6,1.6,r)*(.45*rush+.5*hit);
           gl_FragColor=vec4(col,dark);
@@ -1043,6 +1387,31 @@ const DRAG: Partial<Record<SwordForm, readonly [number, number, number]>> = {
 };
 
 const TRUE = new Color(1, 0.62, 0.16);
+const RIM_HOT = new Color(1.5, 0.95, 0.55);
+
+/** Faces steeper than this are cut across, as a wall is, even where the hunter stands on them. */
+const STEEP = 0.85;
+const lieX = new Vector3(),
+  lieY = new Vector3(),
+  lieZ = new Vector3();
+/**
+ * The turn that lays a stroke made for an upright wall onto the face whose outward way is `n`,
+ * both in the frame of the hips. The top of the stroke points uphill.
+ */
+export function lieOn(n: Vector3, out: Quaternion) {
+  lieZ.copy(n).negate();
+  lieY.copy(UP).addScaledVector(lieZ, -lieZ.y);
+  if (lieY.lengthSq() < 1e-4) lieY.set(0, 0, 1);
+  lieY.normalize();
+  lieX.crossVectors(lieY, lieZ);
+  return out.setFromRotationMatrix(basis.makeBasis(lieX, lieY, lieZ));
+}
+/** Lays the pose of a wall stroke onto its face. */
+export function layOn(lie: Quaternion, hand: Vector3, to: Vector3) {
+  to.applyQuaternion(lie);
+  hand.sub(PIVOT).applyQuaternion(q2.identity().slerp(lie, 0.5)).add(PIVOT);
+}
+
 const probeAt = new Vector3();
 const PIVOT = new Vector3(0, 0.45, 0);
 const tmp = new Vector3(),
@@ -1145,12 +1514,15 @@ export class GreatSword {
   private readonly out = new Vector3(0, 1, 0);
   private readonly inverse = new Quaternion();
   private readonly edge = new Vector3(1, 0, 0);
+  private readonly cut = new Vector3();
   private readonly feet = [new Vector3(), new Vector3()];
   private readonly frame = new Group();
   private readonly band = new Band(this.frame);
   private readonly streak: Streak;
   private readonly burst: Burst;
-  private readonly waves: Wave[];
+  private readonly scars: Scar[];
+  private readonly rim: ReturnType<typeof rimOf>;
+  private against: Wall | null = null;
   private readonly mark: Mark;
   private readonly rush: Rush;
   private readonly isCalm =
@@ -1179,6 +1551,7 @@ export class GreatSword {
   private laid = false;
   private bandFade = 0;
   private bandHead = 0;
+  private bandTail = 0;
   private glint = 9;
   private wasCued = false;
   private charge = 0;
@@ -1219,7 +1592,11 @@ export class GreatSword {
     body.hero.add(this.model.root);
     this.streak = new Streak(scene);
     this.burst = new Burst(scene, most);
-    this.waves = [new Wave(scene), new Wave(scene), new Wave(scene)];
+    this.scars = [new Scar(scene), new Scar(scene)];
+    this.rim = rimOf(this.model);
+    const o = this.model.outline;
+    this.glow.blade.value.set(o.from, o.to - o.from || 1);
+    for (let i = 0; i < SLICES; i++) this.glow.sides.value[i].set(o.spine[i], o.edge[i]);
     this.mark = new Mark(scene);
     this.rush = new Rush(scene);
     scene.add(this.frame);
@@ -1238,7 +1615,9 @@ export class GreatSword {
     this.isMiss = this.isTrue = this.isGreat = false;
     this.laid = false;
     this.flown = 0;
-    this.change(`blow${++this.count}`, form === "cleave" ? 0.06 : 0.12);
+    // In place before the cut begins, so that the blade is where its trail says.
+    const lead = lands - SWORD_LOOK[form].sweep * BEFORE;
+    this.change(`blow${++this.count}`, clamp(lead, 0.03, form === "cleave" ? 0.06 : 0.12));
   }
   private count = 0;
   private change(source: string, span: number) {
@@ -1335,7 +1714,7 @@ export class GreatSword {
       pathOf(h, -0.06 * ease((coil - 0.4) / 0.6), want.hand, want.to);
       euler.y *= 1 + 0.2 * wound;
     }
-    if (onWall) this.slope(want);
+    if (onWall) layOn(this.lie, want.hand, want.to);
     if (this.isMiss)
       euler.x +=
         SWORD_MISS.lean *
@@ -1349,6 +1728,7 @@ export class GreatSword {
       if (onWall) {
         tmp.y -= tmp.z * 0.8;
         tmp.z = 0;
+        tmp.applyQuaternion(this.lie);
       }
       // Back against the cut while coiling, then hauled after it.
       const k = t <= 0 ? -0.6 * wound : mix(-0.6, 1, ease(t)) * (this.isMiss ? 1.5 : 1);
@@ -1361,15 +1741,10 @@ export class GreatSword {
     return t;
   }
 
-  /** On a sloping wall the stroke leans with the face. */
-  private slope(p: Pose) {
-    p.to.applyAxisAngle(X, this.lean);
-    p.hand
-      .sub(PIVOT)
-      .applyAxisAngle(X, this.lean * 0.5)
-      .add(PIVOT);
-  }
-  private lean = 0;
+  /** How a wall stroke lies on the face under the hunter. */
+  private readonly lie = new Quaternion();
+  /** How far the body has turned uphill on a slope it stands on. */
+  private uphill = 0;
 
   private rest(key: Key, chest: Quaternion) {
     read(key.hand, this.want.hand);
@@ -1398,10 +1773,23 @@ export class GreatSword {
     const flies = me.state === "air" || me.state === "zip" || me.state === "swing" || hanging;
     if (on) faceNormal(on.face, on.box, this.out);
     else this.out.copy(UP);
-    const onWall = !!on && this.out.y <= 0.55;
+    const onWall = !!on && this.out.y < STEEP;
     if (this.isOn && !this.laid) this.onWall = onWall;
-    // Under an overhang the top of the stroke tips back with the face.
-    if (onWall) this.lean = clamp(Math.asin(clamp(this.out.y, -1, 1)), -0.9, 0.6);
+    // Standing on a steep slope, the body braces against it for a blow as it does on a wall.
+    const slopes = onWall && this.out.y > 0.55;
+    const braces = slopes && (this.isOn || me.moves.charge > 0) ? 1 : 0;
+    this.uphill += (braces - this.uphill) * follow(braces ? 25 : 8, dt);
+    if (this.due.length && braces) this.uphill = 1;
+    if (slopes && this.uphill > 0.01) {
+      const turn = Math.atan2(-this.out.x, -this.out.z) - hero.rotation.y;
+      hero.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * this.uphill;
+      hero.position.y -= 0.19 * this.uphill;
+    }
+    if (onWall)
+      lieOn(
+        tmp.copy(this.out).applyQuaternion(this.inverse.copy(hero.quaternion).invert()),
+        this.lie,
+      );
 
     // The whole body: turned over in a great fall, spun in a wheel.
     const h = SWORD_LOOK[this.form];
@@ -1412,9 +1800,7 @@ export class GreatSword {
       flip = this.isGreat && !this.isCalm ? Math.PI * 2 * ease(k) : 0;
       this.flip += ((k >= 1 || !this.isGreat ? (h.plunge ?? 0) : 0) - this.flip) * follow(10, dt);
     } else this.flip *= Math.exp(-18 * dt);
-    if (this.isOn && h.spin && !this.isCarried && !this.onWall)
-      spun =
-        -LEAD * h.spin * Math.PI * 2 * ease((this.age - this.lands + h.sweep) / (h.sweep * 1.6));
+    if (this.isOn && h.spin && !this.isCarried && !this.onWall) spun = this.spinAt(this.age);
     this.spun = spun;
     if (flip || this.flip > 0.01 || spun) {
       hero.rotation.set(
@@ -1452,7 +1838,7 @@ export class GreatSword {
       const sag = charge >= 1 && !s.isAtPeak ? 1 : 0;
       this.sag += (sag - this.sag) * follow(5, dt);
       pathOf(c, mix(0.12, -0.08, k) + 0.1 * this.sag, want.hand, want.to);
-      if (onWall) this.slope(want);
+      if (onWall) layOn(this.lie, want.hand, want.to);
       chestFor(c, 0, onWall, euler);
       euler.x *= 0.4 + 0.8 * k - 0.5 * this.sag;
       euler.y *= 0.5 + k;
@@ -1477,21 +1863,23 @@ export class GreatSword {
       owns = this.isCarried ? 1 : 1 - ease(over);
       if (owns < 1) {
         this.left2.copy(want);
-        this.idle(onWall, flies, base, time);
+        this.idle(onWall && !slopes, flies, base, time);
         want.blend(this.left2, owns);
       }
     } else {
       this.change(
-        flies ? "fly" : onWall ? "wall" : "stand",
+        flies ? "fly" : onWall && !slopes ? "wall" : "stand",
         this.source.startsWith("blow") || this.source.startsWith("land") ? 0.25 : 0.3,
       );
-      this.idle(onWall, flies, base, time);
+      this.idle(onWall && !slopes, flies, base, time);
     }
     // Trailing in flight, one hand holds it out clear of body, cable and sight.
     if (flies && !this.isOn && charge === 0) both = false;
     this.sag *= charge > 0 ? 1 : 0;
 
     this.since += dt;
+    // By the time a cut is under way the blade follows it exactly.
+    if (this.isOn && !this.isCarried && this.form !== "fall" && t > 0.3) this.since = this.span;
     const k = this.fresh ? 1 : ease(this.since / this.span);
     this.now.copy(this.left).blend(want, k);
     if (this.fresh) this.now.copy(want);
@@ -1499,7 +1887,8 @@ export class GreatSword {
     if (this.fresh) this.owned = owns;
 
     // Braced off the wall, so that the blade has room in front of the chest.
-    this.stand += ((onWall ? 0.12 + 0.22 * this.owned : 0) - this.stand) * follow(12, dt);
+    const braced = onWall ? (slopes ? 0 : 0.12) + 0.22 * this.owned : 0;
+    this.stand += (braced - this.stand) * follow(12, dt);
     if (onWall) hero.position.addScaledVector(this.out, this.stand);
     tmp.copy(this.now.shift).applyQuaternion(hero.quaternion);
     hero.position.add(tmp);
@@ -1523,6 +1912,7 @@ export class GreatSword {
     } else if (giant) wall = this.nearest(giant, hero.position);
 
     if (flies && !this.isOn && !isDown && charge === 0) this.trail(me, eye, dt, k);
+    this.against = wall;
     const hold = this.hold.fit(this.now.hand, this.now.to, torso.quaternion, both, wall);
 
     // The edge leads through a cut. At rest the flat of the blade faces the eye.
@@ -1535,8 +1925,11 @@ export class GreatSword {
       pathOf(st, u + 0.05, tmp, e);
       e.sub(tmp3);
       e.addScaledVector(hold.to, -e.dot(hold.to));
+      if (this.onWall) e.applyQuaternion(this.lie);
+      e.addScaledVector(hold.to, -e.dot(hold.to));
       if (e.lengthSq() > 1e-6) e.normalize();
       else e.set(0, 0, 1);
+      this.cut.copy(e);
     } else {
       // Edge away from the body, a little forward.
       e.set(LEAD, -0.3, 0.5);
@@ -1549,15 +1942,21 @@ export class GreatSword {
     if (tmp3.lengthSq() > 0.05) {
       tmp3.normalize();
       if (tmp3.dot(e) < 0) tmp3.negate();
-      e.lerp(tmp3, 0.7);
+      e.lerp(tmp3, 0.9);
     }
-    this.edge.lerp(e, this.fresh ? 1 : follow(cutting ? 40 : 10, dt));
+    if (cutting && this.edge.dot(e) < 0) this.edge.copy(e);
+    this.edge.lerp(e, this.fresh ? 1 : follow(cutting ? 60 : 10, dt));
     this.edge.addScaledVector(hold.to, -this.edge.dot(hold.to));
     if (this.edge.lengthSq() < 1e-4) this.edge.crossVectors(hold.to, X);
     this.edge.normalize();
+    this.leads = cutting && this.edge.dot(this.cut) < 0 ? -1 : 1;
     basis.makeBasis(tmp.crossVectors(hold.to, this.edge), hold.to, this.edge);
     this.model.root.quaternion.setFromRotationMatrix(basis);
-    this.model.root.position.copy(hold.hand);
+    this.model.root.position
+      .copy(this.model.grip.position)
+      .multiplyScalar(-this.model.scale)
+      .applyQuaternion(this.model.root.quaternion)
+      .add(hold.hand);
 
     // Arms and legs.
     this.both += ((both ? 1 : 0) - this.both) * follow(14, dt);
@@ -1572,11 +1971,12 @@ export class GreatSword {
       // Elbows out and down.
       tmp2.set(side.side * 0.9, -0.8, -0.2).applyQuaternion(torso.quaternion);
       side.arm(from, side.hand, tmp2, 0);
-      this.step(i, side, onWall, flies, dt, isDown);
+      this.step(i, side, onWall && !slopes, flies, dt, isDown);
     }
     this.fresh = false;
     hero.updateMatrixWorld(true);
     this.shine(me, s, t, eye, dt, time);
+    if (this.due.length) this.land(me);
   }
   private sag = 0;
   /** Seconds the fall under way should take, and where it ends. */
@@ -1695,8 +2095,10 @@ export class GreatSword {
     if (cued && !this.wasCued) this.glint = 0;
     this.wasCued = cued;
     this.glint += dt;
-    const len = this.model.measures.tip / this.model.scale;
-    this.glow.glint.value = this.glint < 0.3 ? (this.glint / 0.3) * (len + 0.4) - 0.2 : -9;
+    const { from, to } = this.model.outline;
+    const len = to - from;
+    this.glow.glint.value =
+      this.glint < 0.3 ? from + len * ((this.glint / 0.3) * 1.3 - 0.2) : from - 9 * len;
     const falling = this.isOn && this.form === "fall" && this.isCarried;
     const heat = falling
       ? this.isGreat
@@ -1713,24 +2115,52 @@ export class GreatSword {
     if (s.isOnBeat && s.untilBeat < BEAT.early)
       g.value = Math.max(g.value, 0.5 + 0.2 * Math.sin(time * 30));
 
-    // The band.
+    const rim = this.rim.material.uniforms;
+    rim.tint.value.setRGB(1.15, 1.08, 0.95).lerp(RIM_HOT, clamp(g.value * 0.5));
+    rim.grow.value = 1 + 0.3 * clamp(g.value);
+    this.glow.lit.value.copy(rim.tint.value);
+
+    // The band follows the blade's own path and ends on it.
     const cuts = this.isOn && !this.isCarried && this.form !== "fall" && this.form !== "reap";
     if (cuts && !this.laid && t > 0) {
       this.laid = true;
       this.lay(h);
     }
-    if (cuts && this.laid) {
-      this.bandHead = Math.max(this.bandHead, Math.min(1, t));
-      if (t >= 0.97 || this.age > this.lands + h.sweep * 0.4) {
-        this.bandHead += dt * 2.5;
-        this.bandFade = Math.max(0, this.bandFade - dt * 3);
+    if (cuts && this.laid && this.bandFade > 0) {
+      this.bandHead = Math.max(this.bandHead, Math.min(REACH, t));
+      if (this.age > this.lands + h.sweep * 0.3) {
+        // The tail runs in to the blade, and all of it is gone before the blade is lifted.
+        const left = Math.max(0.05, this.time - 0.3 - this.age);
+        const rate = Math.max(3.5, this.bandFade / left);
+        this.bandTail += dt * rate;
+        this.bandFade = Math.max(0, this.bandFade - dt * rate);
       }
+      this.frame.position.copy(hero.position);
+      this.frame.quaternion.copy(hero.quaternion).multiply(q.setFromAxisAngle(UP, -this.spun));
+      this.inverse.copy(this.frame.quaternion).invert();
+      const hand = this.frame.worldToLocal(hero.localToWorld(this.bandHand.copy(this.hold.hand)));
+      const dir = this.bandTo
+        .copy(this.hold.to)
+        .applyQuaternion(hero.quaternion)
+        .applyQuaternion(this.inverse);
+      this.inverse.copy(hero.quaternion).invert();
+      // From the side of the blade that trails.
+      const back = -this.leads * 0.6;
+      this.frame.worldToLocal(hero.localToWorld(this.bladeAt(TIP, tmp, back * 0.3)));
+      this.frame.worldToLocal(hero.localToWorld(this.bladeAt(ROOT, tmp2, back)));
+      this.band.show(
+        Math.max(this.bandTail, this.bandHead - 0.8),
+        this.bandHead,
+        hand,
+        dir,
+        tmp,
+        tmp2,
+        this.bandFade,
+      );
     } else {
-      this.bandHead += dt * 2.5;
-      this.bandFade = Math.max(0, this.bandFade - dt * 4);
+      this.bandFade = 0;
+      this.band.hide();
     }
-    this.frame.position.copy(hero.position);
-    this.band.show(this.bandHead, this.bandFade);
 
     const streaks =
       falling || (this.isOn && this.form === "reap" && (this.isCarried || this.age < 0.3));
@@ -1745,49 +2175,96 @@ export class GreatSword {
     );
   }
 
+  private readonly bandHand = new Vector3();
+  private readonly bandTo = new Vector3();
+  /** 1 while the edge leads through the cut, -1 while the spine does. */
+  private leads = 1;
+
+  /**
+   * A point along the blade as it is held now, in the frame of the hips. 1 is the point. `side`
+   * runs from the spine at -1 to the edge at 1.
+   */
+  private bladeAt(share: number, out: Vector3, side = 0) {
+    const { guard, measures, outline, scale } = this.model;
+    return out
+      .copy(this.hold.hand)
+      .addScaledVector(this.hold.to, mix(guard, measures.tip, share))
+      .addScaledVector(
+        this.edge,
+        (acrossAt(outline, share, side) - this.model.grip.position.z) * scale,
+      );
+  }
+  /** How far the head of the trail is from the blade, or null while none shows. */
+  trailGap() {
+    if (!this.band.mesh.visible) return null;
+    const { hero } = this.body;
+    let gap = 0;
+    for (const k of [0, 1]) {
+      const at = hero.worldToLocal(this.frame.localToWorld(this.band.head(k, new Vector3())));
+      const on = this.bladeAt(k ? ROOT : TIP, new Vector3(), -this.leads * 0.6 * (k ? 1 : 0.3));
+      gap = Math.max(gap, at.distanceTo(on));
+    }
+    return gap;
+  }
+
   private lay(h: Handling) {
     const st = strokeFor(h, this.onWall);
-    const { hero } = this.body;
-    this.frame.quaternion.setFromAxisAngle(UP, this.body.yaw());
-    if (this.onWall) this.frame.quaternion.multiply(q.setFromAxisAngle(X, this.lean));
-    const len = this.model.measures.tip;
-    const hand = new Vector3(),
-      to = new Vector3(),
-      mid = new Vector3(0, 0.5, 0.1);
-    const reach = len * h.wide * 0.8;
-    const spin = !this.onWall && h.spin ? h.spin : 0;
+    const pose = new Pose();
+    const hold = new Hold(this.model.measures, this.model.guard);
     this.band.lay(
-      (u, tip, root) => {
-        pathOf(st, u, hand, to);
-        if (spin) to.applyAxisAngle(UP, -LEAD * spin * Math.PI * 2 * (u - 0.5) * 0.8);
-        if (this.onWall) {
-          to.z = 0;
-          to.normalize();
-        }
-        const swell = Math.sin(Math.PI * (0.04 + 0.92 * u)) ** 0.8;
-        tip.copy(mid).addScaledVector(to, reach * (0.8 + 0.2 * swell));
-        root.copy(tip).addScaledVector(to, -reach * 0.42 * swell);
-        if (this.onWall) {
-          tip.z = root.z = -0.5;
-        } else if (hero.position.y < 3) {
-          tip.y = Math.max(tip.y, 0.1 - hero.position.y);
-          root.y = Math.max(root.y, 0.1 - hero.position.y);
+      (u, hand, to) => {
+        pathOf(st, u, pose.hand, pose.to);
+        pose.chest.setFromEuler(chestFor(st, u, this.onWall, euler));
+        if (this.onWall) layOn(this.lie, pose.hand, pose.to);
+        hold.fit(pose.hand, pose.to, pose.chest, true, this.against);
+        hand.copy(hold.hand);
+        to.copy(hold.to);
+        if (this.spins) {
+          const turn = this.spinAt(this.ageAt(u));
+          hand.applyAxisAngle(UP, turn);
+          to.applyAxisAngle(UP, turn);
         }
       },
       this.isTrue ? TRUE : h.tint,
-      this.onWall ? 3 : 0,
+      this.onWall ? 1.5 : 0,
     );
-    this.bandHead = 0;
-    this.bandFade = this.isMiss ? 0.4 : 1;
+    this.bandHead = this.bandTail = 0;
+    this.bandFade = this.isMiss ? 0.4 : 0.9;
+  }
+  private get spins() {
+    return !!SWORD_LOOK[this.form].spin && !this.onWall;
+  }
+  private spinAt(age: number) {
+    const h = SWORD_LOOK[this.form];
+    return (
+      -LEAD * (h.spin ?? 0) * Math.PI * 2 * ease((age - this.lands + h.sweep) / (h.sweep * 1.6))
+    );
+  }
+  /** When the cut is `t` through, the other way round from `progress`. */
+  private ageAt(t: number) {
+    const h = SWORD_LOOK[this.form];
+    return this.lands + h.sweep * (Math.min(1, t) ** (1 / (1 + h.heft)) - BEFORE);
   }
 
+  /** Gives the drawn armour of a plate, so that what is drawn on it moves with it. */
+  shellFor: (plate: Plate) => Object3D | null = () => null;
   private taken = 0;
   private impact = 0;
+  /** Blows that landed since the last picture. They are shown once the blade is in place. */
+  private readonly due: {
+    f: SwordForm;
+    k: number;
+    isMetal: boolean;
+    isTrue: boolean;
+    feel: Feel;
+    plate: Plate | null;
+  }[] = [];
+
   /**
    * A blow landed. Returns how hard the camera shakes and the plate jolts. `form` is missing
    * where the blade met stone.
    */
-  hit(at: Vector3, move: Move, form: string | undefined, isTrue: boolean, feel: Feel, me: Fighter) {
+  hit(move: Move, form: string | undefined, isTrue: boolean, feel: Feel, me: Fighter) {
     const s = me.wield!;
     const f = (form as SwordForm | undefined) ?? swordForm(move, me.moves.act?.index ?? 0);
     const h = SWORD_LOOK[f];
@@ -1805,7 +2282,7 @@ export class GreatSword {
       this.begin("reap", 0.1, 0.6);
       this.id = -4;
     }
-    // One swing through several plates is felt once.
+    // One swing through several plates is one cut, felt once.
     const again = this.struck === this.clock && f !== "reap";
     this.struck = this.clock;
     const great = f === "fall" && isTrue;
@@ -1814,87 +2291,119 @@ export class GreatSword {
         (feel === "deep" ? 1.25 : feel === "dull" ? 0.45 : 1) *
         (isTrue && f !== "fall" ? 1.3 : 1) +
       (f === "cleave" ? 0.4 : 0);
-
-    // Where the blade meets the face.
-    const out = new Vector3(0, 1, 0);
-    const spot = new Vector3().copy(me.pos);
-    spot.y += 1.2;
-    const plate = me.cut?.plate;
-    if (me.on) faceNormal(me.on.face, me.on.box, out);
-    else if (plate && isMetal) plate.outward(me.pos, out);
-    // Under an overhang the burst still faces outward, where it is seen.
-    if (great && out.y < 0.55 && Math.hypot(out.x, out.z) > 0.2) {
-      out.y = clamp(out.y, -0.25, 0.3);
-      out.normalize();
-    }
-    const way = new Vector3();
-    if (f === "fall" || f === "reap" || f === "crash") {
-      if (f === "reap") way.copy(me.vel).normalize();
-      else way.set(0, -1, 0);
-    } else {
-      const st = strokeFor(h, !!me.on && out.y <= 0.55);
-      pathOf(st, 0.3, tmp, tmp2);
-      pathOf(st, 0.8, tmp, way);
-      way.sub(tmp2).normalize().applyAxisAngle(UP, this.body.yaw());
-    }
-    way.addScaledVector(out, -way.dot(out));
-    if (way.lengthSq() < 0.01) way.crossVectors(out, X);
-    way.normalize();
-    if (again) {
-      spot.lerp(at, 0.6);
-      this.burst.throw(spot, out, way, k * 0.4, isMetal);
-      return { shake: 0, jolt: 0 };
-    }
-    // On the face, a little along the cut from the hunter.
-    pathOf(strokeFor(h, !!me.on && out.y <= 0.55), 0.75, tmp, tmp2);
-    tmp2.applyAxisAngle(UP, this.body.yaw());
-    tmp2.addScaledVector(out, -tmp2.dot(out));
-    if (f !== "fall") spot.addScaledVector(tmp2, 1.9);
-    else spot.addScaledVector(way, 0.8);
-    if (great && me.on) spot.addScaledVector(out, -1);
-    else if (me.on || me.state === "ground")
-      spot.addScaledVector(out, -tmp.subVectors(spot, me.pos).dot(out) - (me.on ? 0.3 : 0));
-    else spot.lerp(at, 0.5);
-    if (!great) this.burst.throw(spot, out, way, k, isMetal, h.shape === "ring");
-    const tint = isTrue && !great ? TRUE : h.tint;
-    const wave = (size: number, lasts: number, cracks: number, lift: number) =>
-      (this.waves.find((w) => w.isFree) ?? (great ? this.waves[this.taken++ % 3] : null))?.start(
-        tmp.copy(spot).addScaledVector(out, lift),
-        out,
-        size,
-        lasts,
-        tint,
-        cracks,
-      );
-    if (great) {
-      wave(16, 0.7, 0, 1.0);
-      wave(11, 1.8, 1, 0.8);
-      wave(26, 1.1, 0, 1.4);
-      this.burst.crown(spot, out);
-      this.impact = 1;
-    } else if (isMetal && feel !== "dull" && (h.heft >= 0.85 || isTrue))
-      wave(
-        f === "cleave" || f === "fall" ? 7 : 4.5,
-        f === "cleave" ? 0.9 : 0.45,
-        f === "cleave" && isTrue ? 0.8 : 0,
-        0.7,
-      );
-
-    if (!this.isCalm) {
-      const force =
-        h.bump *
-        (great ? 2.2 : f === "fall" ? 0.8 : 1) *
-        (feel === "dull" ? 0.4 : 1) *
-        (isTrue ? 1.25 : 1);
-      this.pushV.addScaledVector(way, 8 * force).addScaledVector(out, (great ? 10 : 6) * force);
-      this.zoomV += (great ? 60 : 60) * force;
-      tmp.crossVectors(out, UP);
-      this.rollV += (way.dot(tmp) || 0.3) * (great ? 0.4 : 0.8) * force;
-    }
+    if (!again)
+      this.due.push({
+        f,
+        k,
+        isMetal,
+        isTrue,
+        feel,
+        plate: isMetal ? (me.cut?.plate ?? null) : null,
+      });
+    if (again) return { shake: 0, jolt: 0 };
     return {
       shake: h.bump * (great ? 1.1 : 0.7) * (feel === "dull" ? 0.3 : 1),
       jolt: Math.min(2, k),
     };
+  }
+
+  /** Shows the blows that landed, from where the blade is now. */
+  private land(me: Fighter) {
+    const { hero } = this.body;
+    for (const { f, k, isMetal, isTrue, feel, plate } of this.due) {
+      const h = SWORD_LOOK[f];
+      const great = f === "fall" && isTrue;
+      const out = new Vector3(0, 1, 0);
+      if (me.on) faceNormal(me.on.face, me.on.box, out);
+      else if (plate) plate.outward(me.pos, out);
+      const flat = (v: Vector3) => v.addScaledVector(out, -v.dot(out));
+      const blade = this.hold.to.clone().applyQuaternion(hero.quaternion);
+      const way = new Vector3();
+      const isStroke = f !== "fall" && f !== "reap";
+      if (isStroke) {
+        const st = strokeFor(h, this.onWall);
+        const u = clamp(this.through(), 0.1, 0.9);
+        pathOf(st, u - 0.1, tmp, tmp2);
+        pathOf(st, u + 0.1, tmp, way);
+        way.sub(tmp2);
+        if (this.onWall) way.applyQuaternion(this.lie);
+        way.applyQuaternion(hero.quaternion);
+      } else if (f === "reap") way.copy(me.vel);
+      else way.set(0, -1, 0);
+      flat(way);
+      if (way.lengthSq() < 1e-3) way.crossVectors(out, Math.abs(out.y) > 0.9 ? X : UP);
+      way.normalize();
+      // On along the cut and outward past the point.
+      const away = flat(blade.clone()).normalize().addScaledVector(way, 0.8);
+      if (flat(away).lengthSq() < 1e-3) away.copy(way);
+      away.normalize();
+      // Where the leading edge bites, near the point.
+      const spot = hero.localToWorld(this.bladeAt(0.88, new Vector3(), this.leads));
+      const tint = isTrue && !great ? TRUE : h.tint;
+      if (great) {
+        if (plate) this.quake(plate, me.on ? me.pos : hero.position, tint);
+        this.impact = 1;
+      } else {
+        this.burst.throw(spot, out, away, k, isMetal);
+        if (plate && !plate.broken && feel !== "dull" && (f === "cleave" || f === "fall")) {
+          const shell = this.shellFor(plate);
+          const skin = skinOf(plate);
+          const inv = seatOf(plate, shell, new Matrix4()).invert();
+          const at = skin.find(tmp.copy(spot).applyMatrix4(inv), new Vector2());
+          const on = skin.find(tmp.copy(spot).add(way).applyMatrix4(inv), new Vector2()).sub(at);
+          if (skin.girth) on.x -= skin.girth * Math.round(on.x / skin.girth);
+          if (on.lengthSq() > 1e-4)
+            this.scar(false)?.start(
+              plate,
+              shell,
+              at,
+              2.6,
+              0.6,
+              tint,
+              0,
+              on.normalize(),
+              isTrue ? 1 : 0.6,
+            );
+        }
+      }
+      if (!this.isCalm) {
+        const force =
+          h.bump *
+          (great ? 2.2 : f === "fall" ? 0.8 : 1) *
+          (feel === "dull" ? 0.4 : 1) *
+          (isTrue ? 1.25 : 1);
+        this.pushV.addScaledVector(way, 8 * force).addScaledVector(out, (great ? 10 : 6) * force);
+        this.zoomV += 60 * force;
+        tmp.crossVectors(out, UP);
+        this.rollV += (way.dot(tmp) || 0.3) * (great ? 0.4 : 0.8) * force;
+      }
+    }
+    this.due.length = 0;
+  }
+  /** The burst of a great fall, all of it on the armour that was struck. */
+  private quake(plate: Plate, where: Vector3, tint: Color) {
+    const shell = plate.broken ? null : this.shellFor(plate);
+    const skin = skinOf(plate);
+    const seat = seatOf(plate, shell, new Matrix4());
+    const at = skin.find(tmp.copy(where).applyMatrix4(basis.copy(seat).invert()), new Vector2());
+    at.y = clamp(at.y, -skin.high, skin.high);
+    if (!skin.isRound) at.x = clamp(at.x, -skin.half, skin.half);
+    this.scar(true).start(plate, shell, at, 12, 1.6, tint, 2.4);
+    this.burst.crown((turn, from, far, a, b) => {
+      const [ds, dt] = [Math.cos(turn), Math.sin(turn)];
+      // Short of the rim, and on a leg short of the next corner.
+      const room = skin.room(at, ds, dt, skin.isRound ? 9 : 12) - 1;
+      if (room < from + 1) return false;
+      const to = Math.min(room, from + far);
+      skin.point(at.x + ds * from, at.y + dt * from, 0.6, a).applyMatrix4(seat);
+      skin.point(at.x + ds * to, at.y + dt * to, 0.9, b).applyMatrix4(seat);
+      return true;
+    });
+  }
+  private scar(must: true): Scar;
+  private scar(must: false): Scar | null;
+  private scar(must: boolean) {
+    return this.scars.find((w) => w.isFree) ?? (must ? this.scars[this.taken++ % 2] : null);
   }
 
   private lens: PerspectiveCamera | null = null;
@@ -1906,7 +2415,7 @@ export class GreatSword {
     const s = me.wield;
     this.lens = lens;
     this.burst.step(dt);
-    for (const w of this.waves) w.step(dt);
+    for (const w of this.scars) w.step(dt);
     if (!this.isCalm && dt > 0) {
       const n = Math.ceil(dt / 0.008);
       const h = dt / n;
