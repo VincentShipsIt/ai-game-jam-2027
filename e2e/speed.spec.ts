@@ -23,6 +23,7 @@ test("?speed measures by itself and gives a result to copy", { tag: "@quick" }, 
 
   const copy = page.getByRole("button", { name: "Copy the result" });
   await expect(copy).toBeVisible({ timeout: 200_000 });
+  await expect(page.locator("#speed p", { hasText: "Run this twice." })).toBeVisible();
   await expect(page.getByText("Opening to first picture")).toBeVisible();
   await expect(page.locator("#speed p", { hasText: "second part was added" })).toBeVisible();
   await copy.click();

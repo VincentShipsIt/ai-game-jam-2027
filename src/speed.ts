@@ -298,6 +298,9 @@ const size = (bytes: number | null) =>
         ? `${bytes} bytes`
         : `${(bytes / 1000).toFixed(1)} kB`;
 
+const TWICE =
+  "Run this twice. After an update, the first run shows what a new player gets. The second shows a returning player, whose browser has kept the game's shaders.";
+
 const COLUMNS = [
   "part",
   "began",
@@ -414,6 +417,7 @@ export function report(facts: Facts, all: Pictures): Report {
 
   const lines = [
     `Goliath Falls speed report, ${facts.version}`,
+    TWICE,
     ...notes,
     "",
     ...start.map(([k, v]) => `${k}: ${v}`),
@@ -903,7 +907,7 @@ function show(r: Report) {
   page.id = "speed";
   const body = element("div");
   page.append(body);
-  body.append(element("h2", "Speed of the game on this computer"));
+  body.append(element("h2", "Speed of the game on this computer"), element("p", TWICE));
   for (const note of r.notes) body.append(element("strong", note));
 
   const button = element("button", "Copy the result");

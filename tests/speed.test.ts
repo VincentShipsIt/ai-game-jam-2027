@@ -130,6 +130,7 @@ test("the text holds the table and one line of data", () => {
     "index.js | 250.0 kB | 120.0 ms",
   ])
     expect(text).toContain(words);
+  expect(text.split("\n")[1]).toStartWith("Run this twice.");
   expect(text).not.toContain("Graphics card: Typical");
   const d = data(text);
   expect(d.slowest).toHaveLength(40);
