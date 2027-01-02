@@ -85,7 +85,9 @@ test("the unpacked ZIP plays from the first page to the end, without internet", 
     await expect(page.locator("#menu"))
       .toBeVisible({ timeout: 60_000 })
       .catch(async (error) => {
-        process.stdout.write(`${told.join("\n")}\nStuck at ${await stand()}\n${wrong.join("\n")}\n`);
+        process.stdout.write(
+          `${told.join("\n")}\nStuck at ${await stand()}\n${wrong.join("\n")}\n`,
+        );
         throw error;
       });
     const now = (await title.textContent())!;
