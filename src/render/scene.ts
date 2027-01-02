@@ -23,6 +23,7 @@ import type { Move } from "../sim/weapons";
 import { eye, type Flow, type World } from "../sim/world";
 import { BreathShore } from "./breath";
 import { ChaseCamera } from "./camera";
+import { CampLook } from "./camp";
 import { Echoes } from "./echoes";
 import { Debris, Spray } from "./effects";
 import { FriendsLook } from "./friends";
@@ -84,6 +85,8 @@ export class View {
   private readonly contacts: Box[];
   readonly town: TownLook;
   private opening?: OpeningLook;
+  /** Where every hunt for Breakpalm begins. */
+  private readonly camp?: CampLook;
   private readonly menuCamera = new PerspectiveCamera(46, 1, 0.5, 2600);
   private readonly mouth = mouth();
   private readonly ground?: KeelShore | BreathShore;
@@ -150,6 +153,7 @@ export class View {
     );
     this.town = new TownLook(s);
     const land = (at: Vector3, size: number) => this.kick(at, size, true);
+    if (g instanceof Giant) this.camp = new CampLook(s);
     if (world.giant instanceof Keelpicker) this.ground = new KeelShore(s, world.giant);
     if (world.giant instanceof Hushbill) this.ground = new BreathShore(s, world.giant);
     if (g instanceof Giant) this.giant = new GiantLook(s, g, land, true);
@@ -398,6 +402,7 @@ export class View {
     this.friends.draw(dt, time);
     this.ground?.draw(time);
     this.town.draw(time);
+    this.camp?.draw(world.opening?.built ?? 1, time, this.camera.position);
     this.mouth.group.visible = world.outcome === "calm";
     if (this.mouth.group.visible) {
       world.mouth(this.mouth.group.position);
@@ -470,6 +475,7 @@ export class View {
     this.clouds.material.uniforms.calm.value = calm ? 1 : 0;
     const lamp = this.sea.uniforms.lamp.value;
     this.hunters.lampPosition(lamp);
+    this.firelight.hearth = this.camp?.hearth ?? null;
     this.firelight.draw(me, lamp, dt, this.quality.hdr);
     this.rain.draw(this.camera.position, lamp, time, dt, this.quality.bloom, calm);
     const g = world.giant;

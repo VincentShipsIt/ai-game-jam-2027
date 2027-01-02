@@ -12,6 +12,7 @@ import {
 import { random } from "../sim/boxes";
 import { OPENING, type Opening } from "../sim/opening";
 import type { World } from "../sim/world";
+import { LogsLook } from "./camp";
 import type { Spray } from "./effects";
 import { halo } from "./look/coast";
 import { paint, Sculpt } from "./look/sculpt";
@@ -107,7 +108,8 @@ export class OpeningLook {
   private readonly quay = new Group();
   private readonly lanterns: Group[] = [];
   private readonly runts: RuntsLook;
-  /** Shows the first plate to fly to, also through the limb it lies on. */
+  private readonly logs: LogsLook;
+  /** Shows where to go: the place of the camp, then the first plate, also through the limb it lies on. */
   private readonly beacon = halo(glow(), 1, "#ff9a2e");
   private readonly isCalm =
     globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
@@ -148,6 +150,7 @@ export class OpeningLook {
     this.beacon.material.depthTest = false;
     this.beacon.visible = false;
     scene.add(this.quay, this.beacon);
+    this.logs = new LogsLook(scene);
     this.runts = new RuntsLook(scene, (at, isBig) =>
       this.spray.burst(at, isBig ? 54 : 9, isBig ? 11 : 6, isBig ? 1.1 : 0.4),
     );
@@ -164,12 +167,13 @@ export class OpeningLook {
   draw(world: World, opening: Opening, lens: PerspectiveCamera, time: number) {
     const t = opening.time;
     this.runts.draw(opening.runts.all);
-    const { plate } = opening;
-    this.beacon.visible = !!plate && !this.isAway;
-    if (plate) {
+    this.logs.draw(opening.logs.all, time);
+    const { light } = opening;
+    this.beacon.visible = !!light && !this.isAway;
+    if (light) {
       const pulse = this.isCalm ? 0.5 : 0.5 + 0.5 * Math.sin(time * 4.2);
-      this.beacon.position.copy(plate.box.pos);
-      this.beacon.scale.setScalar(19 + 4 * pulse);
+      this.beacon.position.copy(light);
+      this.beacon.scale.setScalar(opening.phase === "run" ? 9 + 2 * pulse : 19 + 4 * pulse);
       this.beacon.material.opacity = 0.35 + 0.25 * pulse;
     }
     const fog = this.scene.fog as FogExp2 & { color: Color };

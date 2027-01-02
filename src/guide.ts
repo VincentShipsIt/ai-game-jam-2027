@@ -57,6 +57,8 @@ export function openingGuide(
       ? "Run to the light"
       : "Aim at the light";
   }
+  if (phase !== "run") return "";
+  if (opening.hasWood) return "Run to the light";
   const isNear = runts.standing.some((r) => r.pos.distanceTo(me.pos) < 18);
   if (!isNear) return done.ran ? "" : "W to move";
   if (done.struck < 3) return "Left mouse to hit";

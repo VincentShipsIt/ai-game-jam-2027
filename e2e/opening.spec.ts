@@ -1,7 +1,11 @@
 import { expect, type Page, test } from "@playwright/test";
 
 interface Hunt {
-  world: { time: number; opening: { phase: string; isSteered: boolean } | null };
+  world: {
+    time: number;
+    opening: { phase: string; isSteered: boolean; built: number; logs: { held: number } } | null;
+  };
+  me: { pos: { x: number; z: number } };
   view: { isAway: boolean };
 }
 const hunt = (page: Page) =>
@@ -47,4 +51,37 @@ test("links with a tool leave the opening out", async ({ page }) => {
   await page.goto("/?seed=3");
   await ready(page);
   expect((await hunt(page)).phase).toBeUndefined();
+});
+
+test("Enter skips to the finished camp with its wood", async ({ page }) => {
+  await page.goto("/");
+  await ready(page);
+  const skip = page.getByRole("button", { name: "Skip" });
+  await expect(skip).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(skip).toBeHidden();
+  await expect.poll(async () => (await hunt(page)).phase).toBe("plate");
+  const { built, held } = await page.evaluate(() => {
+    const { opening } = (window as unknown as { hunt: Hunt }).hunt.world;
+    return { built: opening?.built, held: opening?.logs.held };
+  });
+  expect(built).toBe(1);
+  expect(held).toBeGreaterThanOrEqual(5);
+  await expect(page.locator("#hud")).toBeVisible();
+});
+
+test("who has hunted before sets out from the camp", async ({ page }) => {
+  await page.goto("/hunter.html");
+  await page.getByLabel("Name").fill("Rowan");
+  await page.getByRole("button", { name: "Join the company" }).click();
+  await ready(page);
+  await page.locator("#play").click();
+  const { x, z, phase } = await page.evaluate(() => {
+    const { world, me } = (window as unknown as { hunt: Hunt }).hunt;
+    return { x: me.pos.x, z: me.pos.z, phase: world.opening?.phase };
+  });
+  expect(phase).toBeUndefined();
+  expect(Math.abs(x)).toBeLessThan(3);
+  expect(Math.abs(z + 481)).toBeLessThan(5);
+  await expect(page.locator("#skip")).toBeHidden();
 });

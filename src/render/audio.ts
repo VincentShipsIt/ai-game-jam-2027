@@ -231,6 +231,11 @@ export class Sound {
   heard(loud = 1) {
     this.tone(523, 494, 0.7 * loud, 0.035 * loud, "triangle");
   }
+  /** One log knocks against another. */
+  wood() {
+    this.tone(330, 190, 0.11, 0.16, "triangle");
+    this.burst(1500, 0.07, 0.2, "bandpass");
+  }
   /** A defender or a giant is about to attack. */
   warn(big: boolean) {
     this.tone(big ? 330 : 660, big ? 495 : 990, big ? 0.6 : 0.4, big ? 0.2 : 0.07, "triangle");

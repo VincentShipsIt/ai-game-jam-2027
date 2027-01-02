@@ -22,6 +22,8 @@
  *   gear    the `Gear` of the hunter      `rig(gear)` and the weapon `CUTTERS[gear.weapons[0].id]`
  *                                         for the hunter outside and inside
  *   opening null                          `world.playOpening()`, before the first step
+ *   skip    null                          `world.skipOpening()`
+ *   camp    null                          `world.startAtCamp()`, before the first step
  *   portal  true or false                 `world.portalOpen`
  *   inside  null                          `new Inside(seed, 1, company, WAYS[map])`, where company
  *                                         is who stands outside plus the reserves, at least 1
@@ -232,6 +234,16 @@ export class Recorder {
       openUp();
       if (world.opening !== had) this.note("opening");
     };
+    for (const [kind, name] of [
+      ["skip", "skipOpening"],
+      ["camp", "startAtCamp"],
+    ] as const) {
+      const run = world[name].bind(world);
+      world[name] = () => {
+        this.note(kind);
+        run();
+      };
+    }
     this.watch(world);
   }
 
@@ -334,6 +346,8 @@ const CHECKS: Record<string, (data: unknown) => boolean> = {
   perks: (d) => Object.keys(NO_PERKS).every((k) => isNumber(fields(d)[k])),
   gear: (d) => isGear(d as Gear),
   opening: () => true,
+  skip: () => true,
+  camp: () => true,
   portal: (d) => typeof d === "boolean",
   inside: () => true,
   hollow: (d) => typeof fields(d).spared === "boolean",
@@ -547,6 +561,12 @@ export class Player<S extends Stage = Stage> {
       }
       case "opening":
         stage.world.playOpening();
+        break;
+      case "skip":
+        stage.world.skipOpening();
+        break;
+      case "camp":
+        stage.world.startAtCamp();
         break;
       case "portal":
         stage.world.portalOpen = data === true;

@@ -1,6 +1,7 @@
 import { Quaternion, Vector3 } from "three";
 import { type Axis, type Box, type Face, faceNormal, nearestFace, random, rayBox } from "./boxes";
 import { hang, haste, link, tame } from "./cable";
+import { CAMP } from "./camp";
 import { type Contact, contact, Solids } from "./collide";
 import type { Colossus } from "./colossus";
 import { Fighter, type Input, idle } from "./fighter";
@@ -10,7 +11,7 @@ import { Giant, type GiantEvent, type Plate } from "./giant";
 import { Hushbill } from "./hushbill";
 import { Keelpicker } from "./keelpicker";
 import type { Act, Footing } from "./moves";
-import { Opening, type OpeningEvent } from "./opening";
+import { HERE, Opening, type OpeningEvent } from "./opening";
 import { addArmour, faceOf, findWay, type Hold, type Route, routeOf, sideOf } from "./route";
 import { bite, canWrench, type Feel, feelOf, hangOff, mark, type Stage, stageOf } from "./stages";
 import { NO_PERKS, type Perks } from "./town";
@@ -170,6 +171,17 @@ export class World {
     const me = this.fighters.find((f) => f.driver === "person");
     if (this.time === 0 && me && this.giant instanceof Giant)
       this.opening ??= new Opening(this, me);
+  }
+
+  /** Ends the first part of the opening at once. */
+  skipOpening() {
+    this.opening?.skip();
+  }
+  /** Who knows the hunt already begins at the camp, before the first step. */
+  startAtCamp() {
+    const me = this.fighters.find((f) => f.driver === "person");
+    if (this.time === 0 && me && !this.opening && this.giant instanceof Giant)
+      me.pos.copy(CAMP.at).add(HERE);
   }
 
   /** What the town gives. It may grow during the hunt, when a building is finished. */
@@ -497,7 +509,7 @@ export class World {
       else if (f.driver === "person") {
         const input = this.inputs.get(f.id) ?? idle();
         this.stepPerson(f, this.opening?.steer(f, input) ?? input, dt);
-      } else this.stepComputer(f, dt);
+      } else if (!this.opening?.waits(f)) this.stepComputer(f, dt);
     }
     if (this.giant.spills)
       for (const f of this.fighters) if (f.driver === "person" && f.onGiant) this.throwOff(f, 15);

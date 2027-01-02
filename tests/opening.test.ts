@@ -4,10 +4,13 @@ import { FogExp2, PerspectiveCamera, Scene, ShaderMaterial, Vector3, Vector4 } f
 import { Spray } from "../src/render/effects";
 import { OpeningLook } from "../src/render/opening";
 import { Bare, Recorder, readReplay, replayBare } from "../src/replay";
+import { CAMP, woodFor } from "../src/sim/camp";
 import { idle } from "../src/sim/fighter";
+import { fellSeconds, isFelled } from "../src/sim/monsters";
 import { OPENING } from "../src/sim/opening";
 import { createOpeningBot } from "../src/sim/opening-bot";
 import { RUNTS } from "../src/sim/runts";
+import { finishHunt, newTown } from "../src/sim/town";
 import { T } from "../src/sim/tuning";
 import type { World, WorldEvent } from "../src/sim/world";
 
@@ -58,7 +61,7 @@ function picture(world: World) {
   };
 }
 
-test("the giant rises, one knuckle comes down and the bell rings once", () => {
+test("the giant rises, and one knuckle comes down", () => {
   const { world, until, first, heard } = visit();
   // Also in the picture that is drawn before the first step.
   expect(Math.max(...world.giant.plates.map((p) => p.box.pos.y))).toBeLessThan(20);
@@ -68,8 +71,7 @@ test("the giant rises, one knuckle comes down and the bell rings once", () => {
   expect(world.giant.body.y).toBeGreaterThan(50);
   expect(first("surf")!.time).toBeGreaterThan(2.5);
   expect(first("surf")!.time).toBeLessThan(3.5);
-  expect(heard.filter((h) => h.event.type === "bell")).toHaveLength(1);
-  expect(first("bell")!.time).toBeGreaterThan(first("surf")!.time);
+  expect(heard.filter((h) => h.event.type === "surf")).toHaveLength(1);
 });
 
 test("the hunter already runs, and answers long before second 4", () => {
@@ -199,7 +201,7 @@ test("the computer player clears the small ones, and then the hunt goes on", () 
     const fell = heard.filter((h) => h.event.type === "swat" && h.event.fell).length;
     expect(fell).toBeGreaterThan(RUNTS.count / 2);
     expect(world.opening!.isOver).toBe(true);
-    expect(first("hook")!.time).toBeLessThan(40);
+    expect(first("hook")!.time).toBeLessThan(25);
   }
 });
 
@@ -268,8 +270,157 @@ test("who clings and stays is not struck either, until patience ends", () => {
 
 test("a hunt without the opening has nothing of it", () => {
   const { world, me, until, first } = visit(1, false);
-  expect(me.pos.z).toBeLessThan(-470);
+  expect(me.pos.z).toBeLessThan(CAMP.at.z);
   until(20, (i) => (i.y = 1));
   expect(world.opening).toBeNull();
-  for (const type of ["surf", "bell", "swat"] as const) expect(first(type)).toBeUndefined();
+  for (const type of ["surf", "camp", "bell", "swat", "wood"] as const)
+    expect(first(type)).toBeUndefined();
+});
+
+test("each small one that falls leaves a log, and running past it picks it up", () => {
+  const { world, me, until, heard } = visit();
+  const bot = createOpeningBot();
+  until(9, (i) => world.time > 4 && Object.assign(i, bot(world, me)));
+  const { logs } = world.opening!;
+  const count = (type: "swat" | "wood") =>
+    heard.filter((h) => h.event.type === type && (h.event.type !== "swat" || h.event.fell)).length;
+  expect(count("swat")).toBeGreaterThan(2);
+  expect(logs.all).toHaveLength(count("swat"));
+  // Out of reach it floats where it fell.
+  logs.all.length = 0;
+  me.pos.set(0, 0, CAMP.at.z + 90);
+  logs.drop(new Vector3(20, 0, me.pos.z));
+  const { held } = logs;
+  const heardSoFar = count("wood");
+  until(world.time + 1);
+  expect(logs.held).toBe(held);
+  me.pos.x = 17;
+  until(world.time + 1);
+  expect(logs.held).toBe(held + 1);
+  expect(count("wood")).toBe(heardSoFar + 1);
+});
+
+test("five logs brought to the place build the camp in three seconds, and four do not", () => {
+  for (const held of [CAMP.needs - 1, CAMP.needs]) {
+    const { world, me, until, first } = visit();
+    until(7);
+    world.opening!.logs.held = held;
+    world.opening!.logs.all.length = 0;
+    me.pos.set(0, 0, CAMP.at.z + CAMP.near + 6);
+    until(8);
+    expect(first("camp")).toBeUndefined();
+    me.pos.z = CAMP.at.z + CAMP.near - 1;
+    until(8.5);
+    if (held < CAMP.needs) {
+      expect(first("camp")).toBeUndefined();
+      continue;
+    }
+    // The player runs on while it goes up.
+    const { z } = me.pos;
+    until(13, (i) => (i.y = 1));
+    expect(me.pos.z).toBeLessThan(z - 20);
+    expect(first("bell")!.time - first("camp")!.time).toBeCloseTo(CAMP.time, 1);
+    expect(world.opening!.built).toBe(1);
+  }
+});
+
+test("the giant and the company stay away from the camp until the bell rings", () => {
+  const plays: ((i: ReturnType<typeof idle>) => void)[] = [() => {}, (i) => (i.y = 1)];
+  for (const play of plays) {
+    const { world, me, until, first } = visit();
+    const { z } = world.giant.body;
+    while (!first("bell")) {
+      expect(world.opening!.isPrelude).toBe(true);
+      // It sets its feet and then stays there.
+      expect(Math.abs(world.giant.body.z - z)).toBeLessThan(15);
+      for (const p of world.giant.plates) expect(p.box.pos.z).toBeLessThan(CAMP.at.z - 40);
+      for (const f of world.fighters)
+        if (f !== me) expect(f.pos.z).toBeGreaterThan(CAMP.at.z + OPENING.hold - 2);
+      until(world.time + T.step, play);
+      if (world.time > 40) break;
+    }
+    expect(world.opening!.isPrelude).toBe(false);
+    expect(first("bell")!.time).toBeLessThan(OPENING.past + CAMP.time + 0.1);
+    until(world.time + 10, play);
+    expect(world.giant.body.z).toBeGreaterThan(z + 15);
+  }
+});
+
+test("skipping gives the finished camp and the wood at any moment", () => {
+  for (const at of [0, 0.5, 2, 8, 11, 13]) {
+    const { world, me, until, first } = visit();
+    const bot = createOpeningBot();
+    until(at, (i) => world.time > 4 && Object.assign(i, bot(world, me)));
+    world.skipOpening();
+    until(world.time + 0.1);
+    const { opening } = world;
+    expect(first("bell")).toBeDefined();
+    expect(opening!.isPrelude).toBe(false);
+    expect(opening!.built).toBe(1);
+    expect(opening!.logs.held).toBeGreaterThanOrEqual(CAMP.needs);
+    expect(me.pos.distanceTo(CAMP.at)).toBeLessThan(15);
+    expect(world.giant.body.y).toBeGreaterThan(50);
+  }
+});
+
+test("a saved hunt plays the camp, the skip and the start at the camp again", () => {
+  const kinds = ["built", "skip", "camp"] as const;
+  for (const kind of kinds) {
+    const { world, me, tape, until } = visit(5, kind !== "camp");
+    if (kind === "camp") world.startAtCamp();
+    const bot = createOpeningBot();
+    const was: unknown[] = [];
+    const state = (w: World, h: typeof me) => [
+      h.pos.toArray(),
+      w.giant.body.toArray(),
+      w.opening?.built,
+      w.opening?.logs.held,
+      w.fighters.map((f) => f.pos.z),
+    ];
+    const play = (i: ReturnType<typeof idle>) => {
+      was.push(state(world, me));
+      if (world.time > 4) Object.assign(i, kind === "camp" ? { y: 1 } : bot(world, me));
+    };
+    until(kind === "skip" ? 3 : 30, play);
+    if (kind === "skip") {
+      world.skipOpening();
+      until(20, play);
+    } else if (kind === "built") expect(world.opening!.built).toBe(1);
+    const replay = readReplay(tape.save());
+    const player = replayBare(replay);
+    const now: unknown[] = [];
+    while (!player.isOver) {
+      now.push(state(player.stage.world, player.stage.me as typeof me));
+      player.step();
+    }
+    // A note is played before the step it belongs to, so the one step at the skip is left out.
+    const cut = (all: unknown[]) => JSON.stringify(all.filter((_, n) => Math.abs(n - 180) > 1));
+    expect(now.length).toBe(was.length);
+    expect(cut(now)).toBe(cut(was));
+  }
+});
+
+test("who knows the hunt starts at the camp, and nothing else about it changes", () => {
+  const one = visit(3, false);
+  const two = visit(3, false);
+  one.world.startAtCamp();
+  expect(one.world.opening).toBeNull();
+  expect(one.me.pos.distanceTo(CAMP.at)).toBeLessThan(15);
+  expect(one.world.giant.body.z).toBe(two.world.giant.body.z);
+  // Only before the first step, so nobody is carried back to it in the fight.
+  two.until(1);
+  const { x, z } = two.me.pos;
+  two.world.startAtCamp();
+  expect([two.me.pos.x, two.me.pos.z]).toEqual([x, z]);
+});
+
+test("the wood counts once for the town, as goods the server takes", () => {
+  const felled = woodFor(0, RUNTS.count);
+  expect(isFelled(felled)).toBe(true);
+  expect(fellSeconds(felled)).toBeLessThan(5);
+  const town = newTown(0);
+  const won = finishHunt(town, 0, "lost", 1, felled);
+  expect(won.timber).toBe(RUNTS.count * 5);
+  expect(woodFor(town.hunts, RUNTS.count)).toEqual({});
+  expect(woodFor(0, 0)).toEqual({});
 });

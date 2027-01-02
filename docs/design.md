@@ -180,19 +180,24 @@ One button does everything, and what the hook bites decides what it is for.
 
 Built on January 2, 2027. Whoever comes for the first time starts in the hunt, in a plain coat and without a name. The village asks for both after that hunt. Whoever has hunted before starts straight in the hunt, and "Play the opening" in the menu shows it again.
 
-| Second   | What happens                                                                                                                         | What the player can do                     |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------ |
-| 0 to 3   | Low tide at a wooden quay. The water draws back from the posts and Breakpalm rises out of the fog                                     | Any key, click or touch skips the view     |
-| 3 to 6   | One hand comes down in the surf and the bell rings once. The lens comes down behind the hunter, who already runs                      | Run. The first key takes over the hunter   |
-| 6 to 10  | Nine small monsters come out of the water across the way. They fall in two or three blows and hurt nobody yet                         | Strike, quick or heavy                     |
-| After it | The nearest plate on a leg shines. Breakpalm walks with half its stride and strikes at nobody                                         | Aim, hook, cut, leap off                   |
-| The leap | Breakpalm strikes back. Its first blow comes from a hand, which is seen best. From here it is the hunt with all its rules             | Everything                                 |
+| Second   | What happens | What the player can do |
+| -------- | ------------ | ---------------------- |
+| 0 to 3   | Low tide at a wooden quay. The water draws back from the posts and Breakpalm rises out of the fog | Any key, click or touch skips the view. Enter skips to the camp |
+| 3 to 6   | One hand comes down in the surf. The lens comes down behind the hunter, who already runs | Run. The first key takes over the hunter |
+| 6 to 10  | Nine small monsters come out of the water across the way. They fall in two or three blows, hurt nobody yet, and each leaves a log | Strike, quick or heavy. Run past a log to pick it up |
+| 10 to 13 | With five logs the camp builds itself ahead of the hunter, in 3 seconds: a fire, two lean-tos, a rack for blades, a mast with a bell | Run on |
+| 13 to 20 | The bell rings. The company comes, Breakpalm begins to walk and the nearest plate on a leg shines. Three more small monsters cross the way | Strike, aim, hook, cut, leap off |
+| The leap | Breakpalm strikes back. Its first blow comes from a hand, which is seen best. From here it is the hunt with all its rules | Everything |
 
-- It is the same hunt in the same world, with no film and nothing to load afterwards. The rules are in `src/sim/opening.ts`, the small monsters in `src/sim/runts.ts`, and the lens and the quay in `src/render/opening.ts`.
-- Nobody gets stuck. Whoever passes the small ones goes on without them after 28 seconds, and after 75 seconds the giant strikes back in any case.
+- It is the same hunt in the same world, with no film and nothing to load afterwards. The rules are in `src/sim/opening.ts`, the camp and the wood in `src/sim/camp.ts` and `src/render/camp.ts`, and the lens and the quay in `src/render/opening.ts`.
+- The small monsters are stand-ins. How they move is in `src/sim/runts.ts` and how they look in `src/render/runts.ts`, so the real ones only replace those two.
+- The camp is the first thing people own here, smaller and poorer than any village after it. It stands on the shore in every hunt for Breakpalm, and whoever knows the hunt sets out from it.
+- Until the bell rings Breakpalm wades on the spot, far from the camp, and the company waits.
+- The wood goes to the town as the goods of the first small kind, once, with the first hunt that ends, also a lost one.
+- Nobody gets stuck. Without the wood the company has built the camp after 28 seconds, or once the hunter has run past the place. After 75 seconds the giant strikes back in any case.
 - One short line at a time says what to do, and it goes once it is done.
 - With reduced motion the lens starts behind the hunter and nothing shakes.
-- Counting for the player numbers starts after the run, so the opening is never counted as a short or lost hunt.
+- Counting for the player numbers starts when the bell rings, so the opening is never counted as a short or lost hunt.
 - `?opening` plays it. Links with a tool such as `?seed`, `?bot` or `?manual` leave it out.
 
 ## Rules of a hunt
@@ -284,7 +289,7 @@ Asked for on January 1, 2027: an online part where you gather and build in a web
 | A heart you take         | 150 bronze                          |
 | A heart you leave        | 250 timber and 250 stone            |
 
-- The small kinds are not in the hunt yet, so hide cannot be had yet. Nothing in the game speaks of them before they are.
+- Only stand-ins for the first small kind are in the game, in the first minute. The second is not, so hide cannot be had yet. Nothing in the game names them before the real ones are there.
 - Why 400: it pays the stone of the first portal, or the bronze of a forge up to its third level, and is worth about as much as the best plates and heart together (420).
 - A trip into the body brings mostly the good of its giant: about three fifths, with one fifth lamp oil and one fifth of something else. Hushbill's body is four fifths lamp oil. A giant you spared keeps a quarter of its own good. _Changed on January 2, 2027: every body held the same timber, stone and bronze. The sum is the same as before._
 - Timber and stone also come in by themselves, also while you are away.

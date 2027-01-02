@@ -182,6 +182,26 @@ body {
 .learning :is(#goal, #town, #call, #company) {
   visibility: hidden;
 }
+/* The wood of the first minute, as a picture and a number. */
+#wood {
+  position: absolute;
+  left: 28px;
+  top: 26px;
+  font-size: clamp(20px, 1.9vw, 28px);
+}
+#wood svg {
+  width: 1.9em;
+  vertical-align: -0.14em;
+}
+#skip {
+  position: fixed;
+  z-index: 2;
+  right: 20px;
+  top: 16px;
+  min-height: 44px;
+  padding: 6px 12px;
+  font-size: 15px;
+}
 /* The first seconds of the opening have no words, also not on touch buttons. Any touch ends them. */
 .opening #hud > *,
 .falling #hud > :not(#banner) {

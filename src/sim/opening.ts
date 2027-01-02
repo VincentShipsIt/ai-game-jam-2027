@@ -1,26 +1,33 @@
 import { Vector3 } from "three";
+import { CAMP, Logs } from "./camp";
 import type { Fighter, Input } from "./fighter";
 import type { Giant, Plate } from "./giant";
-import { Runts } from "./runts";
+import { RUNTS, Runts } from "./runts";
 import type { Move } from "./weapons";
 import type { World } from "./world";
 
 /** Seconds from the start of the opening, and metres. */
 export const OPENING = {
-  /** Where the hunter sets out, in front of the quay and behind the company. */
-  start: -405,
+  /** Where the hunter sets out, in front of the quay and as far from the camp as the run is long. */
+  start: CAMP.at.z + 110,
+  /** The company waits this far behind its usual place, and before the camp stands it comes no nearer. */
+  company: 198,
+  hold: 45,
   /** Breakpalm comes up from this far under its usual height, in `rise` seconds. */
   under: 74,
   rise: 2.9,
   /** Its first hand leaves the water after this, and comes down 1.6 s later. */
   wait: 1.4,
-  bell: 3.7,
   /** The hunter runs by themself until the first key, or until this. */
   runs: 6.5,
   /** The small ones come out of the water. */
   runts: 5.2,
-  /** Whoever has not met them by then goes on without them. */
+  /** The rest of them come up this long after the camp was begun. */
+  rest: 4.2,
+  /** Whoever has not brought the wood by then finds that the company did. */
   past: 28,
+  /** So does whoever has run this far past the place. */
+  beyond: 30,
   /** On the giant this long counts as having been there. */
   clung: 0.4,
   /** Blows on the first plate before the way off is shown, or seconds. */
@@ -37,9 +44,16 @@ export const OPENING = {
 export type OpeningEvent =
   /** The first knuckle comes down in the surf. */
   | { type: "surf"; at: Vector3 }
+  /** The camp begins to stand, and its bell says that it is done. */
+  | { type: "camp" }
   | { type: "bell" }
+  /** A log reached the hunter. */
+  | { type: "wood"; at: Vector3 }
   /** A blow met one of the small ones. */
   | { type: "swat"; who: number; move: Move; at: Vector3; weight: number; fell: boolean };
+
+/** Before the fire, on the side of the giant. */
+export const HERE = new Vector3(0, 0, -11);
 
 const smooth = (t: number) => {
   const k = Math.min(1, Math.max(0, t));
@@ -55,11 +69,14 @@ export class Opening {
   /** The player has taken over. Until then the hunter runs toward the giant. */
   isSteered = false;
   /**
-   * First the run with the small ones, then the first plate, until the player has left the giant
-   * once. After that it is the hunt with all its rules.
+   * First the run with the small ones and their wood, then the camp that it builds, then the first
+   * plate, until the player has left the giant once. After that it is the hunt with all its rules.
    */
-  phase: "run" | "plate" | "over" = "run";
+  phase: "run" | "camp" | "plate" | "over" = "run";
   readonly runts = new Runts();
+  readonly logs = new Logs();
+  /** How much of the camp stands, 0 to 1. */
+  built = 0;
   /** What the player has done so far, so that its hint can go away. */
   readonly done = { ran: false, struck: 0, heavy: 0, cuts: 0 };
   /** Seconds the player has clung to the giant. */
@@ -70,7 +87,7 @@ export class Opening {
   }
   /** Nothing of the hunt itself has happened yet. */
   get isPrelude() {
-    return this.phase === "run";
+    return this.phase === "run" || this.phase === "camp";
   }
   /** It walks on, but strikes at nobody. */
   get holdsBack() {
@@ -78,6 +95,14 @@ export class Opening {
   }
   /** The plate that shines: the nearest one on a leg, until the player has reached one. */
   plate: Plate | null = null;
+  /** Where to go now, for the light that shows it. */
+  get light() {
+    if (this.phase === "run") return this.hasWood ? CAMP.at : null;
+    return this.plate?.box.pos ?? null;
+  }
+  get hasWood() {
+    return this.logs.held >= CAMP.needs;
+  }
   private left = 0;
   private hasLanded = false;
   readonly giant: Giant;
@@ -87,11 +112,41 @@ export class Opening {
     readonly me: Fighter,
   ) {
     this.giant = world.giant as Giant;
-    me.pos.set(-7, 0, OPENING.start);
+    // Beside the fire of the camp to come, for whoever only runs.
+    me.pos.set(-3.5, 0, OPENING.start);
     me.facing = Math.PI;
     this.giant.sink(OPENING.under);
-    // Half its stride, so that learning costs the town nothing.
-    this.giant.pace = 0.5;
+    // It wades on the spot until the camp stands.
+    this.giant.pace = 0;
+    for (const f of world.fighters) if (f !== me) f.pos.z += OPENING.company;
+  }
+
+  /** Straight to the finished camp, with the wood of everybody who would have crossed the way. */
+  skip() {
+    if (!this.isPrelude) return;
+    const { me, giant, logs } = this;
+    this.isSteered = true;
+    this.hasLanded = true;
+    this.time = Math.max(this.time, OPENING.runs);
+    giant.sink(2);
+    logs.held = Math.max(logs.held, RUNTS.first);
+    logs.all.length = 0;
+    me.pos.copy(CAMP.at).add(HERE);
+    me.vel.set(0, 0, 0);
+    me.facing = Math.PI;
+    for (const f of this.world.fighters)
+      if (f !== me) f.pos.z = Math.min(f.pos.z, CAMP.at.z + OPENING.hold + (f.id % 9) * 4);
+    if (this.phase === "run") this.begin();
+    this.built = 1;
+  }
+
+  /** The company keeps its distance until the bell rings. */
+  waits(f: Fighter) {
+    if (!this.isPrelude) return false;
+    const isHere = f.pos.z < CAMP.at.z + OPENING.hold;
+    if (this.time > OPENING.runts && !isHere) return false;
+    f.vel.set(0, 0, 0);
+    return true;
   }
 
   /** Before the giant moves. */
@@ -125,10 +180,12 @@ export class Opening {
         events.push({ type: "surf", at: knuckle.at });
       }
     }
-    if (this.time >= OPENING.bell && this.time - dt < OPENING.bell) events.push({ type: "bell" });
     if (this.time < OPENING.runts) return;
     this.runts.step(this.me, this.look, dt);
-    if (this.phase === "run") this.meet();
+    if (this.phase !== "over") this.meet();
+    if (this.logs.step(this.me, dt)) events.push({ type: "wood", at: this.me.pos.clone() });
+    if (this.phase === "run") this.carry();
+    else if (this.phase === "camp") this.raise(dt);
     else if (this.phase === "plate") this.learn(dt);
     else if (this.time > this.left + OPENING.hand) this.giant.lendsHand = false;
   }
@@ -143,6 +200,7 @@ export class Opening {
     const hasLeft = this.clung >= OPENING.clung && !me.onGiant;
     if (!hasLeft && this.time < OPENING.patience) return;
     this.phase = "over";
+    this.runts.leave();
     this.giant.pace = 1;
     this.plate = null;
     // The first warning is the one that is seen best: it lifts its hand.
@@ -157,7 +215,28 @@ export class Opening {
     else if (!this.plate || far(near) < far(this.plate) - OPENING.sways) this.plate = near;
   }
 
-  /** The blows of the hunter meet the small ones, until the giant is what matters. */
+  /** Wood comes to the hunter, and with enough of it the camp begins. */
+  private carry() {
+    const { me } = this;
+    const far = Math.hypot(me.pos.x - CAMP.at.x, me.pos.z - CAMP.at.z);
+    const isPast = me.pos.z < CAMP.at.z - OPENING.beyond || me.onGiant || !!me.hook?.plate;
+    if ((this.hasWood && far < CAMP.near) || isPast || this.time > OPENING.past) this.begin();
+  }
+  private begin() {
+    this.phase = "camp";
+    this.runts.moveOn(OPENING.rest);
+    this.world.events.push({ type: "camp" });
+  }
+  private raise(dt: number) {
+    this.built = Math.min(1, this.built + dt / CAMP.time);
+    if (this.built < 1) return;
+    this.phase = "plate";
+    this.giant.pace = 1;
+    this.shine();
+    this.world.events.push({ type: "bell" });
+  }
+
+  /** The blows of the hunter meet the small ones, and each that falls drops its log. */
   private meet() {
     const { me, runts, done } = this;
     const { events } = this.world;
@@ -176,13 +255,10 @@ export class Opening {
         weight,
         fell: r.health <= 0,
       }));
+      for (const r of met) if (r.health <= 0) this.logs.drop(r.pos);
       // It was no blow into the air after all.
       events.splice(i, e.type === "whiff" ? 1 : 0, ...hits);
       break;
     }
-    if (!runts.isDone && !me.onGiant && !me.hook?.plate && this.time < OPENING.past) return;
-    this.phase = "plate";
-    this.shine();
-    runts.leave();
   }
 }

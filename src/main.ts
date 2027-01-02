@@ -21,6 +21,7 @@ import { View } from "./render/scene";
 import { openTape } from "./replay";
 import { createBot } from "./sim/bot";
 import { calmBot } from "./sim/calm-bot";
+import { CAMP, woodFor } from "./sim/camp";
 import type { Colossus } from "./sim/colossus";
 import { type Fighter, type Input, idle } from "./sim/fighter";
 import { rig } from "./sim/gear";
@@ -400,6 +401,12 @@ function react() {
         view.swat(e.at, e.move, e.weight, e.fell, me);
         sound.blow(e.move, true, e.weight, "deep");
         if (e.fell) sound.crack(1);
+        break;
+      case "wood":
+        sound.wood();
+        break;
+      case "camp":
+        sound.haul(true);
         break;
       case "bell":
         sound.heard(4);
@@ -857,7 +864,8 @@ function pay(ending: Ending) {
   const { map } = town.read().round;
   const torn = world.giant.plates.filter((p) => p.broken).length;
   const bulk = ending === "lost" ? "" : ` ${LANDS[map]} itself gave ${bulkText(map)}.`;
-  paid = bringHome(town.finish(torn, ending), bulk);
+  const wood = woodFor(town.read().hunts, world.opening?.logs.held);
+  paid = bringHome(town.finish(torn, ending, wood), bulk);
 }
 async function bringHome(sent: ReturnType<typeof town.finish>, bulk = "") {
   const { won, error } = await sent;
@@ -960,6 +968,10 @@ function hud() {
               q.tear - p.tear || p.box.pos.distanceTo(me.pos) - q.box.pos.distanceTo(me.pos),
           )[0];
   const first = world.opening && !world.opening.isOver ? world.opening : null;
+  const logs = first?.isPrelude ? first.logs.held : 0;
+  $("wood").hidden = !logs;
+  $("wood").lastElementChild!.textContent =
+    logs < CAMP.needs ? `${logs}/${CAMP.needs}` : String(logs);
   if (target && !isNear && !first) point([{ at: target.box.pos, label: "Plate" }], view.camera);
   const hasArrived = isNear && me.state === "climb";
   if (hasArrived && !wasThere) learn("stick");
@@ -1146,6 +1158,7 @@ function frame(now: number) {
     !!hall || !!world.opening || world.outcome !== "fighting" || world.time > INTRO_TIME;
   document.body.classList.toggle("opening", !hall && view.isAway);
   document.body.classList.toggle("learning", !hall && !!world.opening && !world.opening.isOver);
+  $("skip").hidden = !live || watching || !world.opening?.isPrelude;
   light = Math.max(0, light - dt * 0.55);
   $("light").style.opacity = String(light);
   flash = Math.max(0, flash - dt * 1.4);
@@ -1193,12 +1206,26 @@ function openUp() {
       window.addEventListener(type, () => view.skip(), { capture: true, once: true });
   });
 }
+/** Past the first minute, to the camp that it builds. */
+function skipOpening() {
+  if ($("skip").hidden) return;
+  view.skip();
+  world.skipOpening();
+  controls.yaw = Math.PI;
+}
+$("skip").onclick = skipOpening;
+window.addEventListener("keydown", (e) => {
+  if (e.code === "Enter" && !e.repeat) skipOpening();
+});
 /** Into the hunt. */
 function setOut() {
   if (!begun) {
     const { round } = town.read();
-    if (round.phase === "hunt") void town.hunt();
-    else {
+    if (round.phase === "hunt") {
+      // Who knows the hunt sets out from the camp. Links with a tool keep their own start.
+      if (!isTool && !world.opening) world.startAtCamp();
+      void town.hunt();
+    } else {
       // The giant of this map is down already. Go on where you left off.
       spared = round.spared;
       goOut();

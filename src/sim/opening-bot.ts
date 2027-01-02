@@ -1,4 +1,5 @@
 import { createBot } from "./bot";
+import { CAMP } from "./camp";
 import { type Fighter, type Input, idle } from "./fighter";
 import { RUNTS } from "./runts";
 import type { World } from "./world";
@@ -11,7 +12,7 @@ export function createOpeningBot(bait = false) {
   let blows = 0;
   return (world: World, me: Fighter): Input => {
     const { opening } = world;
-    if (opening?.phase !== "run" || me.state !== "ground") return hunt(world, me);
+    if (!opening || opening.isOver || me.state !== "ground") return hunt(world, me);
     const input = idle();
     input.look.set(0, 0, -1);
     const near = opening.runts.standing
@@ -20,9 +21,20 @@ export function createOpeningBot(bait = false) {
     hold = Math.max(0, hold - 1 / 60);
     rest = Math.max(0, rest - 1 / 60);
     input.strike = hold > 0;
-    if (!near) {
-      input.y = 1;
-      return input;
+    const far = near ? near.far : Infinity;
+    if (opening.phase !== "run" && far > 9) return hunt(world, me);
+    if (!near || opening.hasWood) {
+      // To the nearest log while there is not enough wood, and then to the camp.
+      const log = opening.logs.all
+        .filter((l) => l.mood === "float" || l.mood === "toss")
+        .sort((p, q) => p.pos.distanceTo(me.pos) - q.pos.distanceTo(me.pos))[0];
+      const to = opening.phase === "run" && !opening.hasWood && log ? log.pos : CAMP.at;
+      if (opening.phase === "run" && far > 4) {
+        input.look.copy(to).sub(me.pos).setY(0).normalize().setY(-0.05).normalize();
+        input.y = 1;
+        return input;
+      }
+      if (!near) return input;
     }
     input.look.copy(near.r.pos).sub(me.pos).setY(0).normalize().setY(-0.12).normalize();
     input.y = near.far > RUNTS.reach * 0.6 ? 1 : 0;

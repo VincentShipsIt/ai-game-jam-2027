@@ -9,7 +9,9 @@ import type { Move } from "./weapons";
  * fall is in this file, and how they look in `render/runts.ts`. They do not hurt anybody yet.
  */
 export const RUNTS = {
-  count: 9,
+  count: 12,
+  /** So many cross the way first. The rest wait on the way from the camp to the giant. */
+  first: 9,
   /** Seconds between one coming out of the water and the next. */
   apart: 0.16,
   /** They come up this far ahead of the hunter, and to the sides of the way. */
@@ -46,6 +48,8 @@ export class Runts {
   readonly all: Runt[] = [];
   private readonly rand = random(4127);
   private time = 0;
+  /** When the rest come. */
+  private rest = Infinity;
   private readonly look = new Vector3(0, 0, -1);
 
   constructor() {
@@ -68,9 +72,6 @@ export class Runts {
   get standing() {
     return this.all.filter((r) => r.health > 0 && !["under", "sink", "gone"].includes(r.mood));
   }
-  get isDone() {
-    return this.all.every((r) => r.health <= 0 || r.mood === "gone" || r.mood === "sink");
-  }
 
   private set(r: Runt, mood: Runt["mood"]) {
     r.mood = mood;
@@ -85,7 +86,8 @@ export class Runts {
       r.clock += dt;
       switch (r.mood) {
         case "under":
-          if (this.time >= i * RUNTS.apart) this.comeUp(r, i, me);
+          if (this.time >= (i < RUNTS.first ? 0 : this.rest) + (i % RUNTS.first) * RUNTS.apart)
+            this.comeUp(r, i, me);
           break;
         case "rise":
           r.pos.y = -2 * (1 - Math.min(1, r.clock / RUNTS.rise));
@@ -132,7 +134,7 @@ export class Runts {
     side.set(-way.z, 0, way.x);
     const [near, far] = RUNTS.ahead;
     const [close, wide] = RUNTS.beside;
-    const k = i / (RUNTS.count - 1);
+    const k = (i % RUNTS.first) / (RUNTS.first - 1);
     r.pos
       .copy(me.pos)
       .addScaledVector(way, near + (far - near) * k)
@@ -188,9 +190,13 @@ export class Runts {
     });
   }
 
-  /** The rest go back under. */
-  leave() {
-    for (const r of this.all)
+  /** Those of the first crossing go back under, and the others come up after `wait` seconds. */
+  moveOn(wait: number) {
+    this.leave(RUNTS.first);
+    this.rest = this.time + wait;
+  }
+  leave(count: number = RUNTS.count) {
+    for (const r of this.all.slice(0, count))
       if (r.health > 0 && r.mood !== "gone" && r.mood !== "sink")
         this.set(r, r.mood === "under" ? "gone" : "sink");
   }
