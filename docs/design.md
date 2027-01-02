@@ -4,7 +4,7 @@ Approved on January 1, 2027: the game, the look (Direction B, "The Drowned Shore
 
 ## The game
 
-You hunt mountain-sized giants in third person. You are far too small to break one, so you hook its armour, lock the cable and let its own movement rip the plate off. Then you climb, break in, fight to the heart, and take it or spare it.
+You hunt mountain-sized giants in third person. You fly up to one on a cable, cling to it and cut its armour off plate by plate, with blows that fit together and fit the state of the plate. You never wait for the giant to move: what it does itself is danger, and a bonus for whoever uses it. Then you break in, fight to the heart, and take it or spare it. _Changed on January 2, 2027: before, only the giant's own movement tore plates off, and players waited. Breakpalm has the new fight. Keelpicker and Hushbill keep the old one until it has been judged._
 
 - Three giants, 12 to 15 minutes each, with a real ending. About 40 minutes in total.
 - What you break changes the fight and decides what you can forge.
@@ -18,7 +18,7 @@ The sea has drowned everything. New land only comes from giants: each one carrie
 
 You bring it down, the land is born, and people build on it. That land is the way to the next map.
 
-- This is not a story about machines against nature. Cities, cranes and the hook-lance are how people win. Industry is never the villain, and the new land gets new, working towns.
+- This is not a story about machines against nature. Cities, cranes, the winch and the knives are how people win. Industry is never the villain, and the new land gets new, working towns.
 - Nobody is evil. Every hunt still costs something magnificent.
 - Take the heart: the land is born now and the giant is gone. Spare it: the giant lies down alive, the land grows around it, and it may return in the last battle.
 - Nothing comes back to life.
@@ -34,21 +34,51 @@ Each giant uses the same controls and adds one rule of its own. The rules below 
 | Map                 | 1                                                                                                                  | 2                                                                                                                              | 3                                                                                                                                                         |
 | Animal              | Walks on its knuckles and sweeps the shore with huge hands                                                         | Tears out piers and wears them as a wheel on its back                                                                          | Wades on stilt legs and swallows shoals with its split bill                                                                                               |
 | City on its back    | Quarry and salt works                                                                                              | Shipyard and port                                                                                                              | Pumping station                                                                                                                                           |
-| Own rule            | It is blind and hunts by sound. Running draws the next sweep, and calling the company is noise you can use as bait | It rolls at you after each torn plate. It eats the town's piers and wears them as new armour, so a slow hunt makes it stronger | Everything follows its breath. A reed whistles, then it breathes in the sea and you with it. Plant the lance to hold on. When the whistle stops, it stabs |
-| How its plates tear | Hook a shoulder plate when a hand lands. The return sweep tears it off. You can also ride the hand up              | Hook a mooring ring while it braces. It tears the plate off as it heaves backwards. Two hooks on opposite sides jam the wheel  | Hook a shutter as it closes. The next breath rips it off                                                                                                  |
+| Own rule            | It strikes at whoever clings to it. Leap clear and its hand breaks its own armour. On the ground it hunts by sound | It rolls at you after each torn plate. It eats the town's piers and wears them as new armour, so a slow hunt makes it stronger | Everything follows its breath. A reed whistles, then it breathes in the sea and you with it. Plant the lance to hold on. When the whistle stops, it stabs |
+| How its plates tear | Fly to a plate and cut it off yourself: legs, shoulders, hands and chest                                           | Hook a mooring ring while it braces. It tears the plate off as it heaves backwards. Two hooks on opposite sides jam the wheel  | Hook a shutter as it closes. The next breath rips it off                                                                                                  |
 | World inside        | Salt terraces. White floors crack under anyone who runs                                                            | A street that keeps turning, so walls become floors                                                                            | A lung. Breathing in brings wind and flying fish, breathing out folds the floor into walls                                                                |
 | Land it becomes     | Salt meadows and pine woods                                                                                        | A round valley of canals                                                                                                       | A reed lake under its ribs                                                                                                                                |
+
+### Fighting Breakpalm
+
+Built on January 2, 2027, in plain shapes. The moves are recognised in `src/sim/moves.ts`, which knows nothing about this giant, so that the rooms inside can use them later. Each weapon brings its own numbers (`src/sim/weapons.ts`).
+
+Armour goes whole, cracked, loose, gone. Whole armour takes scratches, cracked armour splits with glowing seams, and loose armour hangs off and rattles. Every move always does something, but each state has moves that bite deep and moves that glance off. `src/sim/stages.ts` holds the states and what works on them.
+
+| Move          | How                                                                                            | What it is for               |
+| ------------- | ---------------------------------------------------------------------------------------------- | ---------------------------- |
+| Quick chain   | Tap Strike, one blow per tap. The fourth is the biggest                                        | Whole armour                 |
+| Heavy blow    | Hold Strike and let go. Full after 0.7 seconds                                                 | Cracked armour               |
+| Cut in flight | Tap Strike while flying past. One cut per fly-past, deeper with speed, and you keep your speed | Any armour                   |
+| Dive          | Hold Strike while falling. Harder from higher up                                               | Cracked armour               |
+| Rising cut    | Leap, then Strike at once. Carries you up the body                                             | Loose armour, and getting up |
+| Strike back   | Strike after a dodge, or after leaping clear of a blow. Much stronger when a blow just missed  | Any armour                   |
+| Wrench        | Hook a loose plate, then Leap. You kick off and it comes away                                  | Finishing loose armour       |
+
+- Holding Strike through a rising cut turns it into a dive from the top. A different move right after another cuts a little deeper.
+- Leap and Hook end any blow at once. A hook thrown while clinging flies past the edge under you to the plate further up, and the reel gets going sooner than elsewhere.
+- Holding Strike no longer repeats blows, and tapping alone is slow once armour is cracked. Mixing moves is the way to win.
+- A short hint names the move that fits the moment and goes away once you have done it a few times.
+- With reduced motion switched on, blows neither stop the picture nor shake the camera.
+
+Breakpalm answers whoever clings to it, without stopping its walk. Each answer is announced and can be avoided by leaving in time.
+
+- It stomps with the leg you hold. Leap off, hold on, or get to the other leg.
+- Its hand comes for the place where you cling. A red ring follows you and turns white when the hand has chosen its spot. Gone in time, the hand breaks the armour there.
+- Now and then it shudders and throws off everybody who does not hold on.
+- What is cut off changes the fight. One bare leg brings it to its knees. A bare hand can neither sweep nor slap. An arm without its shoulder plate moves slowly.
+- The chest plate can be cut at any time, at half strength while the giant stands and fully while it kneels or shudders. When you come near it, the giant lifts its head.
 
 ### How Breakpalm hears
 
 Built on January 1, 2027, on the body of the first giant.
 
 - It walks on its knuckles. Each hand reaches out with the opposite foot, comes down as a weak step and stays there while the body passes over it. Only a hand that struck can be run up.
-- Every sound has a loudness and fades with distance and time. Running, dodging, hauling and striking are heard. Standing, climbing, and walking with Shift held are not. The company always splashes a little, so it is struck when nobody else makes a sound.
+- Every sound has a loudness and fades with distance and time. Running, dodging and striking are heard. Standing, climbing, and walking with Shift held are not. The company always splashes a little, so it is struck when nobody else makes a sound.
 - It remembers the loudest noise and strikes at that spot, not at you. Gold rings close in on the spot while it remembers, and its head turns there. White rings still mean danger and grow.
 - Running mostly draws a sweep. The horn always draws the whole hand, down on the place where it was blown.
-- The hand that lies there can be ridden up. From it you hook the shoulder plate, and the rising arm tears it off.
-- An arm without its shoulder plate cannot carry the giant back up: the next time that hand comes down, the giant falls and its chest plate gives. This makes the horn a second way to bring it down, beside the legs.
+- The hand that lies there can be ridden up. From it you hook the shoulder plate and cut it off.
+- An arm without its shoulder plate cannot carry the giant back up: the next time that hand comes down, the giant falls and its chest plate gives fully. This makes the horn a second way to bring it down, beside the legs.
 - Blows to its head leave it deaf for six seconds.
 
 ### Keelpicker's turning street
@@ -110,10 +140,10 @@ Asked for on January 1, 2027: hooking onto a giant should feel fast and agile. I
 
 One button does everything, and what the hook bites decides what it is for.
 
-| You hook           | Hold                                                                                                     | Tap            |
-| ------------------ | -------------------------------------------------------------------------------------------------------- | -------------- |
-| Stone, earth, wood | You hang and swing. Steer with the keys, Space takes you up, Shift lets you down                         | Straight to it |
-| A green plate      | You tear it, with the same cable. Sideways and up and down are yours, W eases the cable and S strains it | Straight to it |
+| You hook           | Hold                                                                                                          | Tap            |
+| ------------------ | ------------------------------------------------------------------------------------------------------------- | -------------- |
+| Stone, earth, wood | You hang and swing. Steer with the keys, Space takes you up, Shift lets you down                              | Straight to it |
+| A green plate      | On Breakpalm you hang from it and Strike flies you in. Elsewhere you tear it: W eases the cable, S strains it | Straight to it |
 
 - **Hands off means still.** After the first play test on January 1, 2027: "the manageability when I hang is not that great". Let go of the keys and you come to rest in one to two seconds, also out of a full swing, and then your height stays. You hang a few metres out from the stone, and sink only when you are far out to the side. _Not chosen: keeping the old pull toward the hook with the hands off. It was the reason nobody could stay anywhere._
 - **A short press is a step, a long one a swing.** The first half second moves you about as fast as a walk. Held on, it becomes the free, fast swing, and steering against your movement brakes. Already fast, every key works at once.
@@ -121,7 +151,7 @@ One button does everything, and what the hook bites decides what it is for.
 - **You climb onto the stone only when you steer or reel into it.** With your hands off you hang against it.
 - On a touch screen, Leap and Hold on become Up and Down while you hang, above and below the Hook. The thumb on Hook slides onto them without letting go.
 - `tests/hang.test.ts` plays this with human hands: 0.25 to 0.3 seconds late, keys fully on or off, the aim a little off. The computer players never noticed, because they never have to stop anywhere.
-- **Holding always does what the crosshair shows.** Gold is a plate and tears, white is stone and swings. So tearing stays as it was, and a swing never starts by accident on a plate. _Not chosen: a second button for swinging. Two hooks to think about in full flight are one too many._
+- **Holding always does what the crosshair shows.** Gold is a plate, white is stone and swings, so a swing never starts by accident on a plate. _Not chosen: a second button for swinging. Two hooks to think about in full flight are one too many._
 - **The swing is real.** Gravity speeds you up, the cable never gets longer, and a shorter cable turns faster. Low over the water you skim instead of crashing.
 - **Let go and you keep your speed.** Hook again within 0.8 seconds and you get faster, the sooner the more. In fast flight the keys turn your path.
 - **Arriving fast turns into a run** along the stone, also up a wall. Over an upper edge you vault, over any other edge you fly off. Space kicks off and keeps the run. Shift stops you.
@@ -130,19 +160,19 @@ One button does everything, and what the hook bites decides what it is for.
 - A throw in the air also catches stone just beside the crosshair.
 - Blind Breakpalm does not hear anyone who flies.
 - `?bot=swing` circles the giant like this, to look at or to record.
-- With reduced motion switched on in the system, the picture does not widen with speed and hardly shakes.
+- With reduced motion switched on in the system, the picture does not widen with speed and hardly shakes. In the fight with Breakpalm it does not shake at all.
 
 ## Rules of a hunt
 
 1. The giant walks toward the town. If it arrives, the hunt is lost.
 2. Its steps and blows send out rings on the ground. Dodge through a ring to avoid it.
-3. Hook a plate and hold. The plate tears as the giant moves away from you. Between its movements you haul with your own strength, and a haul just as the cable pulls tight tears much more. Tension rises at the same time: move toward the plate to ease it, or the cable snaps.
-4. Two plates gone from one leg: it falls to its knees and its hands become ramps.
-5. On its body, it will try to shake you off. Brace, or hang from the cable.
-6. Tear off the chest plate and go in.
+3. Fly to a plate on the cable, cling to it and cut it off. Each state of the armour asks for another move. On Keelpicker and Hushbill, for now, you hold the cable and the plate tears as the giant moves away; between its movements you haul, and a haul just as the cable pulls tight tears much more. A cable held too tight snaps.
+4. What you cut off changes the fight. Two plates gone from one leg: it falls to its knees and its hands become ramps.
+5. On its body, it strikes at you, stomps and shudders. Each comes with a warning. Leap clear in time, or hold on.
+6. Get the chest plate off and go in.
 7. Inside, the fallen giant lies still and the floor does not tilt. _Changed on January 2, 2027: the hall used to lean left and right, and nobody could see why._ Only two rooms move, each for a reason you can see and with a warning every time: Keelpicker's street turns with its great wheel, and Hushbill's lung breathes.
 8. Each stretch ends at a closed bud. It opens when its guards are gone, and the hook carries you on.
-9. The guardian follows the rule of the giants: hold its shoulder plates and let its own movement tear them off. Then it can be beaten, and it kneels.
+9. The guardian still follows the old rule of the giants: hold its shoulder plates and let its own movement tear them off. Then it can be beaten, and it kneels.
 10. At the heart: three cuts take it, laying down the lance spares it.
 11. When you fall, you carry on as another fighter of the company. The company is your shared pool of lives.
 
@@ -216,12 +246,13 @@ Asked for on January 1, 2027: an online part where you gather and build in a web
 
 ### What a hunter carries
 
-Chosen on January 1, 2027.
+Chosen on January 1, 2027, and changed on January 2.
 
-- Every weapon has a hook. A hunter can carry two weapons. Today there is one, the hook-lance, so the second place is empty.
-- First only the hook gets better. It has three parts with three levels each: barbs (your hauls tear more), cable (tension rises more slowly) and reel (the hook flies farther).
-- Each weapon keeps its own hook levels. They are bought on the hunter page with timber, stone and bronze, and need a forge in the town. The forge itself helps everyone's hooks.
-- Next: more weapons, then armour. A full bag is possible later. `src/sim/gear.ts` holds what a hunter carries, and the save can grow.
+- The hook is a tool of its own: one winch on the hip, one cable, one small hook. The cable leaves the belt through a ring that runs around to the side the hook is on, and a hanging hunter swings from the hips. Both hands stay free.
+- A hunter can carry two weapons. Today there is one, a pair of long curved stripping knives, as shipyard crews used to peel plates. The second place is empty.
+- First only the hook gets better. It has three parts with three levels each: barbs (cuts in flight, dives and pulls tear more, and so do blows on the plate the hook last held), cable (tension rises more slowly) and reel (the hook flies farther).
+- The levels belong to the hook, whatever weapon is in hand. Levels bought for the old hook-lance carry over. They are bought on the hunter page with timber, stone and bronze, and need a forge in the town. The forge itself helps everyone's hooks.
+- Next: more weapons, such as a great sword forged from a giant's plate and the old lance with more moves, then armour. A weapon is data and a model. A full bag is possible later. `src/sim/gear.ts` holds what a hunter carries, and the save can grow.
 
 ### Offline and online
 
