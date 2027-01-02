@@ -418,6 +418,62 @@ test("pictures count only while the game runs, and not right after loading or a 
   expect(draw(20_016)).toBe(true);
 });
 
+test("the start counts once in a visit, on a page that stays and was in sight", async () => {
+  const t = tab();
+  const picture = (c: Counter, at: number) => {
+    t.clock = at;
+    c.begin(at);
+    c.end(false);
+  };
+  const first = await open(t);
+  picture(first, 900);
+  picture(first, 1000.4);
+  // This page leads on to another one, so its start is none.
+  first.leave();
+  expect(last(t)).toMatchObject({ ready: 0, entering: 0 });
+
+  const second = await open(t);
+  picture(second, 700);
+  picture(second, 800.4);
+  second.stay();
+  second.press();
+  picture(second, 820);
+  picture(second, 1010.4);
+  second.press();
+  picture(second, 5000);
+  picture(second, 6000);
+  t.now += PACE;
+  second.leave();
+  expect(last(t)).toMatchObject({ ready: 800, entering: 210 });
+
+  // The next page comes out of the browser's memory and is faster.
+  const third = await open(t);
+  third.stay();
+  picture(third, 50);
+  picture(third, 60);
+  t.now += PACE;
+  third.touch();
+  third.leave();
+  expect(last(t).ready).toBe(800);
+});
+
+test("a start out of sight is not timed", async () => {
+  const t = tab();
+  t.hidden = true;
+  const counter = await open(t);
+  counter.stay();
+  t.hidden = false;
+  counter.press();
+  t.clock = 5000;
+  counter.begin(5000);
+  counter.leave();
+  t.clock = 90_000;
+  counter.begin(90_000);
+  t.now += PACE;
+  counter.leave();
+  expect(t.posts.every(({ report }) => report.ready === 0 && report.entering === 0)).toBe(true);
+});
+
 test("the speed of the screen is the most common one, once enough was seen", () => {
   const rate = (gap: number, count = 400) => {
     const screen = new Screen();
