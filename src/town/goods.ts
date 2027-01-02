@@ -1,13 +1,44 @@
 import { COST_GOODS, type Cost, GOOD_NAMES, GOODS, type Goods } from "../sim/goods";
-import { bulkOf, goal, type Phase, type Round } from "../sim/round";
+import { bulkOf, goal, isDone, LANDS, type Round } from "../sim/round";
+import {
+  BUILDING_IDS,
+  BUILDINGS,
+  type BuildingId,
+  planned,
+  refusal,
+  type Town,
+} from "../sim/town";
 
-/** What to do next on this map. */
-export const WAY: Record<Phase, string> = {
-  hunt: "A giant walks toward your town. Bring it down first.",
-  gather:
-    "The giant lies on the shore. Go into its body once, and the company fills the portal meanwhile. Or give these goods to open it at once.",
-  portal: "The portal is open. Go to the shore and find it.",
-};
+/** Buildings that help in the very next hunt, the best first. */
+const FIRST: readonly BuildingId[] = ["longhouse", "forge", "bell", "sawmill", "quarry", "store"];
+
+/** The one thing to do next, with the reason, and what the button to the game says. */
+export function nextStep(t: Town): { text: string; go: string } {
+  const { round } = t;
+  if (isDone(round)) return { text: DONE, go: "Go to the hunt" };
+  const giant = LANDS[round.map];
+  const next = LANDS[round.map + 1];
+  const shore = "Go to the shore";
+  if (round.phase === "gather")
+    return {
+      text: `${giant} lies on the shore. Go into its body once to open the portal${next ? ` to ${next}` : ""}. Or give these goods.`,
+      go: shore,
+    };
+  if (round.phase === "portal")
+    return {
+      text: `The portal on the shore is open. ${next ? `${next} waits behind it.` : "Walk through it."}`,
+      go: shore,
+    };
+  const first =
+    t.hunts && BUILDING_IDS.every((id) => !planned(t, id)) && FIRST.find((id) => !refusal(t, id));
+  const { name, gives } = BUILDINGS[first || "longhouse"];
+  return {
+    text: first
+      ? `Build the ${name.toLowerCase()} first: ${gives(1).toLowerCase()}. Then hunt ${giant}.`
+      : `${giant} walks toward your town. Bring it down.`,
+    go: "Go to the hunt",
+  };
+}
 
 /** After the last land. */
 export const DONE =

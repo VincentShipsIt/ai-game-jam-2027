@@ -69,7 +69,7 @@ export function insideStep(hall: Inside, me: Fighter, land: number): Step {
       return {
         where,
         goal: "Strike the guardian until it gives up",
-        hint: "Left mouse to strike",
+        hint: "Left mouse to hit",
         marks: [{ at: above(g.pos, 3), label: "Guardian" }],
       };
     const p = nearest(plates, (x) => x.box.pos, me);
@@ -106,7 +106,7 @@ export function insideStep(hall: Inside, me: Fighter, land: number): Step {
       ? ""
       : flat(bud.box.pos, me.pos) > me.rig.range - 14
         ? "Walk closer to it"
-        : "Look at it and press right mouse",
+        : "Look at it and tap right mouse",
     marks: [{ at: bud.box.pos.clone(), label: "Bud" }],
   };
 }
@@ -151,8 +151,8 @@ export function hollowStep(hall: Hollow, me: Fighter, land: number): Step {
       where,
       goal: `Break loose what shines: ${rest.length} left`,
       hint: d.high
-        ? "This one is high up. Look at it and press right mouse"
-        : "Left mouse to strike",
+        ? "This one is high up. Look at it and tap right mouse"
+        : "Left mouse to hit",
       marks: [{ at: d.box.pos.clone(), label: GOOD_NAMES[d.good] }],
     };
   }
@@ -202,7 +202,7 @@ export function shoreStep(world: World, me: Fighter, spared: boolean, phase: Pha
         : "Climb its back and go in where it glows",
     hint: me.onGiant
       ? "Climb to the light on its back and step in"
-      : "Hook the rock with right mouse to get up",
+      : "Look up at the rock and tap right mouse",
     marks: [way],
   };
 }
