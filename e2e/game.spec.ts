@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { expect, type Page, type TestInfo, test } from "@playwright/test";
 
 interface Hunt {
@@ -384,16 +385,21 @@ test("a browser without 3D gets an explanation", async ({ page }) => {
 });
 
 test("M changes who plays the music, and the choice is remembered", async ({ page }) => {
+  // Recorded music is on or off. Made in code, it has three ways to play.
+  const isRecorded = existsSync("assets/sound/core.pack");
+  const turns = isRecorded
+    ? ["off", "voices", "off"]
+    : ["strings", "horns", "off", "voices", "strings"];
   await page.goto("/?seed=7");
   await expect(page.locator("#music")).toHaveText("M, now voices");
   await page.click("#play");
-  for (const now of ["strings", "horns", "off", "voices", "strings"]) {
+  for (const now of turns) {
     await page.keyboard.press("m");
     await page.waitForTimeout(400);
     await expect(page.locator("#music")).toHaveText(`M, now ${now}`);
   }
   await page.reload();
-  await expect(page.locator("#music")).toHaveText("M, now strings");
+  await expect(page.locator("#music")).toHaveText(`M, now ${turns.at(-1)}`);
 });
 
 test("a hunter who looks away is told where the giant is", async ({ page }) => {
