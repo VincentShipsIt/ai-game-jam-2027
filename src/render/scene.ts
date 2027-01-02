@@ -190,6 +190,8 @@ export class View {
       s.add(ring);
     }
     this.resize();
+    this.newBurst();
+
     window.addEventListener("resize", () => this.resize());
   }
 
@@ -269,22 +271,25 @@ export class View {
     if (plate && this.giant instanceof GiantLook) this.giant.jolt(plate, weight * k);
     if (weight > 0.5 && move !== "quick") this.burst(spot, 1.2 + 1.8 * weight, STROKES[move].tint);
   }
+  private ready = false;
+  private newBurst() {
+    const mesh = new Mesh(
+      new RingGeometry(0.9, 1, 48),
+      new MeshBasicMaterial({
+        transparent: true,
+        depthWrite: false,
+        side: DoubleSide,
+        fog: false,
+      }),
+    );
+    this.scene.add(mesh);
+    mesh.visible = false;
+    const ring = { mesh, age: 1, size: 0 };
+    this.bursts.push(ring);
+    return ring;
+  }
   private burst(at: Vector3, size: number, tint: { r: number; g: number; b: number }) {
-    let b = this.bursts.find((x) => x.age >= 1);
-    if (!b) {
-      const mesh = new Mesh(
-        new RingGeometry(0.9, 1, 48),
-        new MeshBasicMaterial({
-          transparent: true,
-          depthWrite: false,
-          side: DoubleSide,
-          fog: false,
-        }),
-      );
-      this.scene.add(mesh);
-      b = { mesh, age: 1, size };
-      this.bursts.push(b);
-    }
+    const b = this.bursts.find((x) => x.age >= 1) ?? this.newBurst();
     b.age = 0;
     b.size = size;
     b.mesh.position.copy(at);
@@ -447,6 +452,11 @@ export class View {
       );
     }
     this.sun.castShadow = this.quality.shadows;
-    picture(this.renderer, this.quality).render(this.scene, this.camera, "outside");
+    const frame = picture(this.renderer, this.quality);
+    if (!this.ready) {
+      frame.prepare(this.scene, this.camera);
+      this.ready = true;
+    }
+    frame.render(this.scene, this.camera, "outside");
   }
 }

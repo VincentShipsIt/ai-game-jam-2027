@@ -202,6 +202,18 @@ class Picture {
     this.quad.render(this.renderer);
   }
 
+  // Compile hidden effects for the same framebuffer as the first cut.
+  prepare(scene: Scene, camera: PerspectiveCamera) {
+    const { renderer, quality } = this;
+    const previous = renderer.getRenderTarget();
+    if (this.supported && quality.hdr && (!quality.smooth || this.samples))
+      renderer.setRenderTarget(this.frame);
+    try {
+      renderer.compile(scene, camera);
+    } finally {
+      renderer.setRenderTarget(previous);
+    }
+  }
   render(scene: Scene, camera: PerspectiveCamera, mood: keyof typeof grades) {
     const { renderer, quality } = this;
     if (!this.supported || !quality.hdr || (quality.smooth && !this.samples))

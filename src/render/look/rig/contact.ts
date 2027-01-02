@@ -1,0 +1,113 @@
+import { Box3, type BufferGeometry, Matrix4, type Mesh, type Object3D, Ray, Vector3 } from "three";
+import type { Box } from "../../../sim/boxes";
+import type { Fighter } from "../../../sim/fighter";
+import type { Plate } from "../../../sim/giant";
+
+type Face = NonNullable<Fighter["on"]>;
+type Part = { mesh: Mesh; plate?: Plate };
+const surfaces = new WeakMap<Box, Part[]>();
+const bounds = new WeakMap<BufferGeometry, Box3[]>();
+const block = 96;
+const a = new Vector3(),
+  b = new Vector3(),
+  c = new Vector3();
+function vertex(g: BufferGeometry, i: number, out: Vector3) {
+  return out.fromBufferAttribute(g.attributes.position, g.index ? g.index.getX(i) : i);
+}
+// The shell is rigid in mesh space. Most of its triangles are nowhere near a
+// given handhold. Group adjacent strips once, before the first climb.
+export function surface(box: Box, root: Object3D, plate?: Plate) {
+  if (new URLSearchParams(location.search).get("hunter") !== "new") return;
+  const parts = surfaces.get(box) ?? [];
+  root.traverse((node) => {
+    const mesh = node as Mesh;
+    if (!mesh.isMesh) return;
+    parts.push({ mesh, plate });
+    const g = mesh.geometry;
+    if (bounds.has(g)) return;
+    const boxes: Box3[] = [];
+    const count = g.index?.count ?? g.attributes.position.count;
+    for (let i = 0; i < count; i += block) {
+      const box = new Box3();
+      for (let j = i; j < Math.min(i + block, count); j++) box.expandByPoint(vertex(g, j, a));
+      boxes.push(box);
+    }
+    bounds.set(g, boxes);
+  });
+  surfaces.set(box, parts);
+}
+
+const ray = new Ray(),
+  inv = new Matrix4(),
+  hit = new Vector3(),
+  from = new Vector3();
+export class Pin {
+  private part?: Part;
+  private box?: Box;
+  private face = 0;
+  private step = new Vector3();
+  private local = new Vector3();
+  private point = new Vector3();
+  release() {
+    this.box = undefined;
+    this.part = undefined;
+  }
+  // Save the point in the actual hinged plate, including its impact motion.
+  // A cut, torso sway or the giant's walk never counts as a step.
+  hold(on: Face, at: Vector3, normal: Vector3, offset: number, reach: number, stride: number) {
+    const { box, face, local } = on;
+    const id = (face.axis + 1) * face.sign;
+    if (
+      this.box === box &&
+      id === this.face &&
+      !this.part?.plate?.broken &&
+      this.step.distanceToSquared(local) < stride * stride
+    ) {
+      if (this.part) return this.part.mesh.localToWorld(this.point.copy(this.local));
+      return box.toWorld(this.local, this.point);
+    }
+    this.box = box;
+    this.face = id;
+    this.step.copy(local);
+    this.part = undefined;
+    this.point.copy(at);
+    from.copy(at).addScaledVector(normal, reach);
+    let far = reach * 2;
+    for (const part of surfaces.get(box) ?? []) {
+      const { mesh, plate } = part;
+      if (plate?.broken || !mesh.visible) continue;
+      mesh.updateWorldMatrix(true, false);
+      inv.copy(mesh.matrixWorld).invert();
+      ray.origin.copy(from).applyMatrix4(inv);
+      ray.direction.copy(normal).negate().transformDirection(inv);
+      const g = mesh.geometry;
+      const boxes = bounds.get(g)!;
+      const count = g.index?.count ?? g.attributes.position.count;
+      for (let k = 0; k < boxes.length; k++) {
+        if (!ray.intersectsBox(boxes[k])) continue;
+        const end = Math.min((k + 1) * block, count);
+        for (let i = k * block; i < end; i += 3) {
+          if (
+            !ray.intersectTriangle(
+              vertex(g, i, a),
+              vertex(g, i + 1, b),
+              vertex(g, i + 2, c),
+              false,
+              hit,
+            )
+          )
+            continue;
+          hit.applyMatrix4(mesh.matrixWorld);
+          const distance = hit.distanceTo(from);
+          if (distance >= far) continue;
+          far = distance;
+          this.part = part;
+          this.point.copy(hit).addScaledVector(normal, offset);
+        }
+      }
+    }
+    if (this.part) this.part.mesh.worldToLocal(this.local.copy(this.point));
+    else box.toLocal(this.point, this.local);
+    return this.point;
+  }
+}

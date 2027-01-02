@@ -95,6 +95,12 @@
     "source": "Concept art made with GPT-6.3 Astra and Codex image generation",
     "licence": "Our own work, MIT like the code"
   },
+  "game/hunter.glb": {
+    "sha256": "a0d9ae6112f2cce7161929b5f1f4fe0a77814e600cc08bc383494b3b9b8fc6ab",
+    "size": 572640,
+    "source": "Original hunter mesh, clothing and combat poses made in Blender with Codex. Rig, locomotion and hit reactions adapted from Quaternius Universal Animation Library Standard 1 and 2 on OpenGameArt.",
+    "licence": "Original work under MIT. Quaternius rig and animation tracks under CC0 1.0 Universal."
+  },
   "site/breakpalm-portrait.mp4": {
     "sha256": "9c4426a889ae083db1228149216821d5cddae7bf11ed2bad373278a918bbf18a",
     "size": 948234,
