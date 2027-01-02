@@ -10,6 +10,7 @@ import { random } from "../../sim/boxes";
 import { glow, UP } from "../shapes";
 import { halo } from "./coast";
 
+const FLASH = 1.4;
 /** One short spray per confirmed strike. Each fleck stretches along its trajectory. */
 export function clash(scene: Scene) {
   const rand = random(18);
@@ -19,15 +20,17 @@ export function clash(scene: Scene) {
     new MeshBasicMaterial(),
     velocity.length,
   );
-  const flare = halo(glow(), 1.4, "#ffb949");
+  const flare = halo(glow(), FLASH, "#ffb949");
   const piece = new Object3D(),
     dir = new Vector3();
   sparks.visible = flare.visible = false;
   scene.add(sparks, flare);
   let age = 1;
   return {
-    strike(at: Vector3, heavy: boolean) {
+    /** `flash` is false where something else is the bright shape of this blow. */
+    strike(at: Vector3, heavy: boolean, flash = true) {
       age = 0;
+      flare.scale.setScalar(flash ? FLASH : 0);
       sparks.position.copy(at);
       flare.position.copy(at);
       sparks.count = heavy ? 36 : 24;
@@ -35,6 +38,9 @@ export function clash(scene: Scene) {
         v.set(rand() - 0.5, rand() - 0.34, rand() - 0.5)
           .normalize()
           .multiplyScalar(3 + rand() * (heavy ? 12 : 8));
+    },
+    calm() {
+      flare.scale.setScalar(0);
     },
     update(dt: number) {
       if (age > 0.38) return;

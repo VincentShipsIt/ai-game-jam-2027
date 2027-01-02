@@ -5,6 +5,7 @@ import { Breakpalm } from "./look/breakpalm-body";
 import { type Shell, shell } from "./look/breakpalm-shell";
 import { reflect } from "./look/tide";
 import { FLAT, Warning, Wear } from "./look/wear";
+import type { Weight } from "./look/weight";
 
 const w = new Vector3();
 const X = new Vector3(1, 0, 0);
@@ -40,6 +41,9 @@ export class GiantLook {
   }
   jolt(plate: Plate, amount: number) {
     this.wear?.jolt(plate, amount);
+  }
+  rock(plate: Plate, at: Vector3, from: Vector3, weight: Weight) {
+    this.wear?.rock(plate, at, from, weight);
   }
 
   draw(dt: number, time: number) {
