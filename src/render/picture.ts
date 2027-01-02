@@ -210,6 +210,8 @@ class Picture {
       renderer.setRenderTarget(this.frame);
     try {
       renderer.compile(scene, camera);
+      // Three defers uniform discovery until first draw, even after compile.
+      for (const program of renderer.info.programs ?? []) program.getUniforms();
     } finally {
       renderer.setRenderTarget(previous);
     }

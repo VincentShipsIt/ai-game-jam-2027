@@ -125,7 +125,7 @@ export class Gear {
         const span = blade.tip.position.y * stroke.wide;
         arc.lay((t, end, start) => {
           sweep(cut, i ? 1 : -1, t, root, direction);
-          direction.z = direction.z * 0.4 - 0.1;
+          direction.z = direction.z * 0.35 - 0.17;
           direction.normalize();
           end.copy(root).addScaledVector(direction, span);
           start
@@ -137,6 +137,10 @@ export class Gear {
       blade.tip.getWorldPosition(tip);
       blade.edgeFrom.getWorldPosition(root);
       slash.tint(stroke.tint);
+      if (cutting && !key) {
+        const scale = act?.isCarried ? 1.3 : stroke.wide * 0.8;
+        tip.lerpVectors(root, tip, scale);
+      }
       slash.draw(tip, root, cutting && active && (!key || reduced) ? (reduced ? 0.35 : 1) : 0, dt);
       if (!i && this.flare.visible) {
         this.flare.position.lerpVectors(root, tip, 0.45);
@@ -180,7 +184,7 @@ export function sweep(
   hand.z = Math.min(0.29, hand.z);
   hand.x *= 1.13;
   if (cut.move === "counter") {
-    const angle = (1 - t) * 2.44 + 0.18;
+    const angle = (1 - t) * 1.94 - 0.27;
     to.set(side * Math.cos(angle), Math.sin(angle), 0.19);
   }
   to.z = Math.min(0.23, to.z);

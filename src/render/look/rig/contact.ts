@@ -2,6 +2,7 @@ import { Box3, type BufferGeometry, Matrix4, type Mesh, type Object3D, Ray, Vect
 import type { Box } from "../../../sim/boxes";
 import type { Fighter } from "../../../sim/fighter";
 import type { Plate } from "../../../sim/giant";
+import { smooth } from "./motion";
 
 type Face = NonNullable<Fighter["on"]>;
 type Part = { mesh: Mesh; plate?: Plate };
@@ -48,13 +49,36 @@ export class Pin {
   private step = new Vector3();
   private local = new Vector3();
   private point = new Vector3();
+  readonly destination = new Vector3();
+  private start = new Vector3();
+  private elapsed = 1;
+  // Lift a moving foot over the lip before it takes weight on the new face.
+  private travel(on: Face, normal: Vector3, dt: number) {
+    this.destination.copy(this.point);
+    this.elapsed += dt;
+    if (this.elapsed < 0.1) {
+      const t = this.elapsed / 0.1;
+      this.point
+        .lerp(on.box.toWorld(this.start, a), 1 - smooth(t))
+        .addScaledVector(normal, 0.11 * Math.sin(Math.PI * t));
+    }
+    return this.point;
+  }
   release() {
     this.box = undefined;
     this.part = undefined;
   }
   // Save the point in the actual hinged plate, including its impact motion.
   // A cut, torso sway or the giant's walk never counts as a step.
-  hold(on: Face, at: Vector3, normal: Vector3, offset: number, reach: number, stride: number) {
+  hold(
+    on: Face,
+    at: Vector3,
+    normal: Vector3,
+    offset: number,
+    reach: number,
+    stride: number,
+    dt = 0,
+  ) {
     const { box, face, local } = on;
     const id = (face.axis + 1) * face.sign;
     if (
@@ -63,9 +87,12 @@ export class Pin {
       !this.part?.plate?.broken &&
       this.step.distanceToSquared(local) < stride * stride
     ) {
-      if (this.part) return this.part.mesh.localToWorld(this.point.copy(this.local));
-      return box.toWorld(this.local, this.point);
+      if (this.part) this.part.mesh.localToWorld(this.point.copy(this.local));
+      else box.toWorld(this.local, this.point);
+      return this.travel(on, normal, dt);
     }
+    this.elapsed = dt && this.box === box ? 0 : 1;
+    if (!this.elapsed) box.toLocal(this.point, this.start);
     this.box = box;
     this.face = id;
     this.step.copy(local);
@@ -108,6 +135,6 @@ export class Pin {
     }
     if (this.part) this.part.mesh.worldToLocal(this.local.copy(this.point));
     else box.toLocal(this.point, this.local);
-    return this.point;
+    return this.travel(on, normal, dt);
   }
 }

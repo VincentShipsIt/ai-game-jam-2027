@@ -109,6 +109,12 @@ export class Player {
   private facing = new Quaternion();
   private transition = 1;
   private attached = false;
+  private liftFrom = v();
+  private lastHip = v();
+  private pushOff = v();
+  private depart = v();
+  private catching = 1;
+  private leftPlate = false;
   private takeoff = 1;
   constructor(
     scene: Scene,
@@ -250,19 +256,24 @@ export class Player {
       body.quaternion.premultiply(new Quaternion().setFromUnitVectors(up, normal));
       if (direct) body.position.addScaledVector(normal, -T.cut.off);
     }
+    const mounting = wall && !this.attached;
+    const dismounting = !wall && this.attached;
     if (wall !== this.attached) {
       this.facing.copy(previous);
       this.transition = 0;
       this.attached = wall;
     }
     this.transition += dt;
+    const surfaceFrame = body.quaternion.clone();
     body.quaternion.slerp(this.facing, 1 - smooth(this.transition / 0.12));
+    const anchor = body.position.clone();
     if (on && state === "climb" && me.alive) {
-      const chest = v(0, wall ? 0.95 : 0, 0).applyQuaternion(body.quaternion);
+      const chest = v(0, wall ? 0.95 : 0, 0).applyQuaternion(surfaceFrame);
       const center = body.position.clone().add(chest);
       body.position
-        .copy(this.center.hold(on, center, normal, wall ? 0.46 : 0, 3.8, 0.038))
+        .copy(this.center.hold(on, center, normal, wall ? 0.46 : 0, 3.8, 0.038, dt))
         .sub(chest);
+      anchor.copy(this.center.destination).sub(chest);
     } else {
       this.center.release();
       for (const pin of this.feet) pin.release();
@@ -313,6 +324,17 @@ export class Player {
           weight,
       );
     }
+    // Carry the last visible hip across the change of reference frame.
+    // On release the rear boot extends against the previous foothold.
+    if (mounting) this.leftPlate = false;
+    if (dismounting) {
+      this.depart.copy(this.lastHip).sub(world(j.pelvis));
+      this.leftPlate = true;
+    }
+    if (this.leftPlate && !wall) {
+      body.position.addScaledVector(this.depart, 1 - smooth(this.transition / 0.137));
+      if (this.transition >= 0.137) this.leftPlate = false;
+    }
     const planted = state === "climb" && on && me.alive ? on : null;
     const soles = planted
       ? this.feet.map((pin, i) => {
@@ -322,11 +344,12 @@ export class Player {
             : v(0.17 * side, 0.11, 0.09 * side);
           return pin.hold(
             planted,
-            body.localToWorld(at),
+            at.applyQuaternion(surfaceFrame).add(anchor),
             normal,
             wall ? 0.17 : 0.11,
             0.74,
             i ? 0.39 : 0.29,
+            dt,
           );
         })
       : null;
@@ -341,6 +364,10 @@ export class Player {
           if (length > 0.9) body.position.addScaledVector(delta, 1 - 0.9 / length);
         }
     }
+    this.catching = mounting ? dt : this.catching + dt;
+    if (mounting) this.liftFrom.copy(this.lastHip).sub(world(j.pelvis));
+    const caught = wall ? smooth(this.catching / 0.084) : 1;
+    if (wall) body.position.addScaledVector(this.liftFrom, 1 - caught);
     const climbing = name === "Climb" || name === "Shake";
     const haul = line && this.gear.sheathed && !wall && hook?.flight === 0 && me.alive;
     if (haul) this.gear.guide(me, this.cable);
@@ -385,9 +412,20 @@ export class Player {
           new Matrix4().makeBasis(x, v().crossVectors(axis, x), axis),
         );
         orient(hand, q.premultiply(body.quaternion), blend);
+      } else if (wide && cut.move === "quick") {
+        // The free hand counterbalances the cut, away from its silhouette.
+        const target = body.localToWorld(v(s * 0.69, 1.22, -0.12));
+        plant(upper, j[`lowerarm_${side}`], hand, world(hand).lerp(target, weight), pole);
+        orient(
+          hand,
+          knifeFrame(s, v(s * 0.72, -0.63, -0.25).normalize()).premultiply(body.quaternion),
+          weight,
+        );
       } else if (climbing && planted) {
-        const target = body.localToWorld(v(s * 0.33, 1.51 + s * 0.09, 0.38));
-        const grip = pin.hold(planted, target, normal, 0.078, 0.64, i ? 0.29 : 0.39);
+        const target = v(s * 0.26, 1.45 + s * 0.07, 0.38)
+          .applyQuaternion(surfaceFrame)
+          .add(anchor);
+        const grip = pin.hold(planted, target, normal, 0.095, 0.64, i ? 0.29 : 0.39, dt);
         plant(upper, j[`lowerarm_${side}`], hand, world(hand).lerp(grip, weight), pole);
         orient(
           hand,
@@ -442,7 +480,13 @@ export class Player {
       const thigh = j[`thigh_${side}`],
         calf = j[`calf_${side}`];
       if (soles) {
-        plant(thigh, calf, foot, soles[i], v(s, -0.1, 0.2).applyQuaternion(body.quaternion));
+        plant(
+          thigh,
+          calf,
+          foot,
+          world(foot).lerp(soles[i], caught),
+          v(s, -0.1, 0.2).applyQuaternion(body.quaternion),
+        );
         orient(
           foot,
           body.quaternion
@@ -457,6 +501,7 @@ export class Player {
         else trailing.z -= 0.25;
         const length = s < 0 ? 0.89 : 0.64;
         const target = world(thigh).add(trailing.setLength(length));
+        if (this.leftPlate && s < 0) target.lerp(this.pushOff, 1 - smooth(this.transition / 0.13));
         plant(
           thigh,
           calf,
@@ -513,6 +558,8 @@ export class Player {
       floor = Math.min(floor, cage.y - pos.y - 0.093, world(this.gear.reel.drum).y - pos.y - 0.119);
       this.body.position.y -= floor;
     }
+    j.pelvis.getWorldPosition(this.lastHip);
+    if (wall) j.foot_r.getWorldPosition(this.pushOff);
     this.lamp(this.skin.userData.lamp.value);
     this.gear.draw(me, this.cable, dt, time, reduced, motion.arrival);
     this.cable.trail(this.lamp(v()), reduced ? 0 : edge.value, dt);

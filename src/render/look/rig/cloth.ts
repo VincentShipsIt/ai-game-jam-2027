@@ -75,10 +75,10 @@ export function finish(mesh: SkinnedMesh) {
         "#include <opaque_fragment>",
         `
     vec3 wick=(viewMatrix*vec4(lampAt,1.)).xyz+vViewPosition;
-    float glow=1.-smoothstep(.06,.68,length(wick));
+    float glow=1.-smoothstep(.06,.81,length(wick));
     outgoingLight+=vec3(.70,.286,.058)*glow*glow*(.48+.52*max(0.,dot(normalize(wick),fold)));
-    outgoingLight+=vec3(.075,.142,.215)*(.24+.76*sky)*pow(rim,2.4);
-    outgoingLight+=diffuseColor.rgb*vec3(.30,.46,.62);
+    outgoingLight+=vec3(.11,.19,.27)*(.24+.76*sky)*pow(rim,2.4);
+    outgoingLight+=diffuseColor.rgb*vec3(.54,.77,.94);
     #include <opaque_fragment>`,
       );
 

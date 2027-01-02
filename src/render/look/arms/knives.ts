@@ -29,7 +29,7 @@ const breadth = [0.067, 0.079, 0.094, 0.099, 0.113, 0.131];
 function edge(level: number, t: number): Mark {
   return [
     heel + length[level] * 2.2 * t,
-    breadth[level] * 2.1 * (1 - t * t) - rise[level] * 3.3 * t ** 3,
+    breadth[level] * 2 * (1 - t ** 5) - rise[level] * 3.3 * t ** 2,
   ];
 }
 
@@ -87,11 +87,7 @@ const blade = part((s, level) => {
               ? 0.33 * wave
               : 0;
       const w =
-        root *
-        4.8 *
-        breadth[level] *
-        (1 - t ** 2.25) *
-        (0.88 + 0.21 * Math.sin(t * Math.PI) + swell);
+        root * 4.4 * breadth[level] * (1 - t ** 6) * (0.68 + 0.37 * Math.sin(t * Math.PI) + swell);
       const spine = z - w;
       const seam = spine + w * (rich ? 0.28 + 0.24 * wave : 0.33);
       const x = 0.035 * (1 - t ** 3);
@@ -101,9 +97,9 @@ const blade = part((s, level) => {
           y,
           [
             [spine, 0, iron],
-            [spine + w * 0.21, x, "#44526c"],
-            [z - w * 0.23, x * 0.37, steel, light],
-            [z, 0, silver],
+            [spine + w * 0.18, x, "#637691"],
+            [z - w * 0.3, x * 0.37, steel, light * 1.48],
+            [z, 0, silver, 1.8],
           ],
         ];
       }
