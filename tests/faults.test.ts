@@ -1,0 +1,174 @@
+import { expect, test } from "bun:test";
+import {
+  BoxGeometry,
+  type BufferGeometry,
+  CylinderGeometry,
+  LatheGeometry,
+  Vector2,
+  Vector3,
+} from "three";
+import { Detector, seeded } from "../e2e/faults/detect";
+import { Drawn, hit, makeLook } from "../e2e/faults/drawn";
+import { wild } from "../e2e/faults/players";
+import { apply, BUTTONS, begin, Playback, parse, Recorder } from "../e2e/faults/replay";
+import { near, Solid } from "../e2e/faults/solid";
+import { Sculpt } from "../src/render/look/sculpt";
+import { idle } from "../src/sim/fighter";
+import { newGear } from "../src/sim/gear";
+import { Giant } from "../src/sim/giant";
+
+const solidOf = (g: BufferGeometry) =>
+  new Solid(g.attributes.position.array, g.index?.array ?? null);
+const inside = (s: Solid, x: number, y: number, z: number) => s.holder(x, y, z) >= 0;
+
+test("overlapping shells are one solid, whichever way they are wound", () => {
+  const s = new Sculpt();
+  s.oval("#fff", [0, 0, 0], 5, 5, 5, 16);
+  s.oval("#fff", [4, 0, 0], 5, 5, 5, 16);
+  // Wound the other way round, as mirrored halves are.
+  s.oval("#fff", [2, 0, 0], 4, -4, 4, 16);
+  const solid = solidOf(s.geometry());
+  expect(solid.shells.length).toBe(3);
+  expect(inside(solid, 2, 0, 0)).toBe(true);
+  expect(inside(solid, 7, 0, 0)).toBe(true);
+  expect(inside(solid, 11, 0, 0)).toBe(false);
+});
+
+test("a tube with open ends is solid inside and empty beyond its ends", () => {
+  const solid = solidOf(new CylinderGeometry(4, 4, 20, 24, 4, true));
+  expect(inside(solid, 0, 0, 0)).toBe(true);
+  expect(inside(solid, 3, 6, 0)).toBe(true);
+  expect(inside(solid, 0, 12, 0)).toBe(false);
+  expect(inside(solid, 6, 0, 0)).toBe(false);
+});
+
+test("the hollow of a bell is empty and its wall is solid", () => {
+  const profile = [
+    [8, 0],
+    [6, 4],
+    [5, 10],
+    [0, 12],
+    [0, 10],
+    [3, 9],
+    [4, 4],
+    [6, 0],
+    [8, 0],
+  ].map(([x, y]) => new Vector2(x, y));
+  const solid = solidOf(new LatheGeometry(profile, 32));
+  expect(inside(solid, 0, 4, 0)).toBe(false);
+  expect(inside(solid, 0, 8, 0)).toBe(false);
+  expect(inside(solid, 5, 4, 0)).toBe(true);
+  expect(inside(solid, 0, 11, 0)).toBe(true);
+});
+
+test("the prepared grid agrees with the exact test", () => {
+  const solid = solidOf(new BoxGeometry(10, 20, 8, 4, 4, 4));
+  solid.prepare();
+  const a = near(),
+    b = near();
+  for (let i = 0; i < 400; i++) {
+    const [x, y, z] = [((i * 7.31) % 16) - 8, ((i * 3.77) % 26) - 13, ((i * 5.13) % 14) - 7];
+    solid.distance(x, y, z, 0.5, a);
+    solid.exact(x, y, z, 0.5, b);
+    expect(a.d < 0).toBe(b.d < 0);
+    if (Math.abs(b.d) < 0.5) expect(a.d).toBeCloseTo(b.d, 5);
+  }
+  expect(solid.winding(0, 1, 2, 1, false)).toBeCloseTo(solid.winding(0, 1, 2, 1, true), 1);
+});
+
+test("known points on Breakpalm", () => {
+  const g = new Giant();
+  const d = new Drawn(g, (s) => makeLook(s, g));
+  const at = (box: Giant["torso"], x: number, y: number, z: number) =>
+    box.toWorld(new Vector3(x, y, z), new Vector3());
+  const isIn = (p: Vector3) => !!d.holder(p);
+  // Centre of a limb.
+  for (const limb of [...g.thigh, ...g.shin, ...g.upper, ...g.fore])
+    expect(isIn(limb.pos)).toBe(true);
+  expect(d.depth(g.fore[0].pos)).toBeGreaterThan(4);
+  // Two metres outside the drawn surface of a forearm.
+  const fore = g.fore[0];
+  const out = new Vector3(0, 0, 1).applyQuaternion(fore.quat);
+  const t = d.ray(fore.pos, out, 20);
+  expect(t).toBeGreaterThan(4);
+  const off = fore.pos.clone().addScaledVector(out, t + 2);
+  expect(isIn(off)).toBe(false);
+  expect(d.distance(off, 5, hit(), true).d).toBeCloseTo(2, 0);
+  // In the gap between the legs, and under the belly.
+  expect(isIn(g.shin[0].pos.clone().lerp(g.shin[1].pos, 0.5))).toBe(false);
+  expect(isIn(at(g.torso, 0, -g.torso.half.y - 6, 0))).toBe(false);
+  // The recess in the chest is hollow, the stone behind it is not.
+  expect(isIn(at(g.torso, 0, -5, g.torso.half.z - 8))).toBe(false);
+  expect(isIn(at(g.torso, 0, -5, -6))).toBe(true);
+  // Under an arch.
+  const spur = g.arches[1];
+  expect(isIn(at(spur, 0, 0.81 * spur.half.y, 0))).toBe(true);
+  expect(isIn(at(spur, 0, -spur.half.y - 1, 0))).toBe(false);
+  // Between two fingers of a hand.
+  const hand = g.hand[0];
+  expect(isIn(at(hand, 0, 0, hand.half.z * 0.7))).toBe(true);
+  expect(isIn(at(hand, hand.half.x / 3, -1, hand.half.z * 0.8))).toBe(false);
+  // A torn plate no longer counts.
+  const plate = g.plates[0];
+  const mine = d.pieces.filter((p) => p.source.plate === plate);
+  expect(mine.length).toBeGreaterThan(0);
+  plate.broken = true;
+  d.rip(plate);
+  d.pose(1 / 60, 1);
+  expect(mine.some((p) => p.isShown)).toBe(false);
+});
+
+test("a replay gives the same position at every step", () => {
+  expect(BUTTONS.slice(0, 5)).toEqual(["hook", "strike", "dodge", "brace", "call"]);
+  const { world, me } = begin(0, 3);
+  const rec = new Recorder({
+    commit: "",
+    map: 0,
+    seed: 3,
+    size: world.fighters.length,
+    friends: [],
+  });
+  const gear = newGear();
+  gear.hook.reel = 2;
+  const perks = { reserves: 5, tear: 1.2, cooldown: 1 };
+  rec.note("gear", gear);
+  rec.note("perks", perks);
+  for (const n of rec.notes) apply(world, me, n);
+  const brain = wild(11);
+  const path: number[][] = [];
+  for (let i = 0; i < 2400; i++) {
+    const input = brain(world, me);
+    input.x *= 0.731;
+    world.send(me.id, rec.take(input));
+    world.step();
+    path.push(me.pos.toArray());
+  }
+  expect(path.some((p) => p[1] > 5)).toBe(true);
+  const back = new Playback(parse(JSON.stringify(rec.done())));
+  for (let i = 0; i < path.length; i++) {
+    back.advance();
+    if (!back.me.pos.toArray().every((v, k) => v === path[i][k]))
+      throw new Error(`Replay left the path at step ${i}`);
+  }
+});
+
+test("the detector counts a hunter put inside a limb", () => {
+  seeded(1, () => {
+    const { world, me } = begin(0, 1);
+    const d = new Detector(world, me, { player: "test", seed: 1 });
+    const g = world.giant as Giant;
+    for (let i = 0; i < 5; i++) d.advance(idle());
+    expect(d.tally.inside.hunter).toBe(0);
+    for (let i = 0; i < 10; i++) {
+      me.state = "air";
+      me.airTime = -1;
+      me.vel.set(0, 0, 0);
+      me.pos.copy(g.torso.pos);
+      d.advance(idle());
+    }
+    const found = d.finish().faults.filter((f) => f.kind === "hunter");
+    expect(found.length).toBe(1);
+    expect(found[0].part).toBe("torso");
+    expect(found[0].depth).toBeGreaterThan(3);
+  });
+});
