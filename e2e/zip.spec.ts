@@ -90,6 +90,8 @@ test("the unpacked ZIP plays from the first page to the end, without internet", 
         );
         throw error;
       });
+    // The menu stands in the page before its program has run.
+    await page.waitForFunction(() => "hunt" in window, undefined, { timeout: 60_000 });
     const now = (await title.textContent())!;
     told.push(`${Math.floor(seconds / 60)} min ${Math.floor(seconds % 60)} s: ${now}`);
     if (now === "The three lands are free") break;
