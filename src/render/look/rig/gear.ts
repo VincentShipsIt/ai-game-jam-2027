@@ -12,6 +12,7 @@ import { paint } from "../sculpt";
 import { Arc, Slash } from "../slash";
 import { along, strokeOf, takesPart } from "../strokes";
 import { reflect } from "../tide";
+import { HIT_HOLD, smooth } from "./motion";
 
 // The fighter exposes the effects of upgrades. Read the corresponding levels
 // from the rules so changes to their prices or effects need no renderer edits.
@@ -55,7 +56,7 @@ export class Gear {
       shader.fragmentShader = shader.fragmentShader.replace(
         "#include <opaque_fragment>",
         `
-    outgoingLight+=diffuseColor.rgb*vec3(.39,.52,.65)*smoothstep(.2,.8,diffuseColor.b);
+    outgoingLight+=diffuseColor.rgb*vec3(.19,.28,.34)*smoothstep(.12,.48,diffuseColor.b);
     #include <opaque_fragment>`,
       );
     };
@@ -74,6 +75,9 @@ export class Gear {
     });
     this.flare.visible = false;
     scene.add(this.flare);
+  }
+  get length() {
+    return this.blades[0].blade.tip.position.y;
   }
   tip(out: Vector3) {
     return this.blades[0].blade.tip.getWorldPosition(out);
@@ -104,14 +108,22 @@ export class Gear {
     // Keep the fairlead over the left mounting plate, even on a cross-body cast.
     reel.setGuide(1.39 + (line ? 0.28 * line.normalize().z : 0));
   }
-  draw(me: Fighter, cable: Cable, dt: number, time: number, reduced: boolean, arrival: number) {
+  draw(
+    me: Fighter,
+    cable: Cable,
+    dt: number,
+    time: number,
+    reduced: boolean,
+    arrival: number,
+    cut: ReturnType<typeof cutPose>,
+  ) {
     this.guide(me, cable);
     const { reel } = this;
     const { moves } = me;
     const { act, charge } = moves;
     reel.drum.rotation.z += me.reel * dt * 0.6;
     cable.draw(me, reel.ring, dt, time, reduced);
-    const cut = cutPose(me, arrival);
+
     const stroke = cut.stroke;
     const key = cut.arcing ? String(act?.id ?? "arrival") : "";
     const cutting = act
@@ -122,7 +134,7 @@ export class Gear {
       if (this.sheathed) break;
       const active = takesPart(stroke, i, 2);
       if (key && key !== this.swing && active && !reduced) {
-        const span = blade.tip.position.y * stroke.wide;
+        const span = this.length * stroke.wide;
         arc.lay((t, end, start) => {
           sweep(cut, i ? 1 : -1, t, root, direction);
           direction.z = direction.z * 0.35 - 0.17;
@@ -130,7 +142,7 @@ export class Gear {
           end.copy(root).addScaledVector(direction, span);
           start
             .copy(end)
-            .addScaledVector(direction, -span * 0.55 * Math.sin(Math.PI * (0.08 + 0.84 * t)));
+            .addScaledVector(direction, -span * 0.275 * Math.sin(Math.PI * (0.08 + 0.84 * t)));
         }, stroke.tint);
       }
       arc.draw(key && active ? cut.progress : 1, dt);
@@ -141,6 +153,7 @@ export class Gear {
         const scale = act?.isCarried ? 1.3 : stroke.wide * 0.8;
         tip.lerpVectors(root, tip, scale);
       }
+      if (cutting && (!key || reduced)) root.lerp(tip, 0.5);
       slash.draw(tip, root, cutting && active && (!key || reduced) ? (reduced ? 0.35 : 1) : 0, dt);
       if (!i && this.flare.visible) {
         this.flare.position.lerpVectors(root, tip, 0.45);
@@ -153,7 +166,7 @@ export class Gear {
 }
 
 // Drive both the wrists and the interpolated trail from the game's stroke keys.
-export function cutPose(me: Fighter, arrival: number) {
+export function cutPose(me: Fighter, arrival: number, impact: number) {
   const { act, charge, isDrawn } = me.moves;
   const move = act?.move ?? (charge ? "heavy" : arrival < 0.24 || isDrawn ? "arrive" : "pass");
   const stroke = strokeOf(move, act?.index ?? 0, me.cutter.chain.length);
@@ -167,9 +180,13 @@ export function cutPose(me: Fighter, arrival: number) {
     !charge &&
     !isDrawn;
   const span = move === "quick" ? 0.13 : 0.16;
-  const progress = arcing
-    ? Math.max(0, Math.min(1, 0.5 + (act ? act.age - act.lands : arrival - 0.07) / span))
-    : 0;
+  // Both arm IK targets and the blade arc stay at 0.5 for the hold.
+  // Recovery uses presentation time, even on repeated simulation steps.
+  const progress = Number.isFinite(impact)
+    ? 0.5 + 0.5 * smooth((impact - HIT_HOLD) / 0.14)
+    : arcing
+      ? Math.max(0, Math.min(1, 0.5 + (act ? act.age - act.lands : arrival - 0.07) / span))
+      : 0;
   return { stroke, progress, arcing, move };
 }
 export function sweep(
@@ -184,8 +201,18 @@ export function sweep(
   hand.z = Math.min(0.29, hand.z);
   hand.x *= 1.13;
   if (cut.move === "counter") {
-    const angle = (1 - t) * 1.94 - 0.27;
-    to.set(side * Math.cos(angle), Math.sin(angle), 0.19);
+    // Fold down across the plate. The knife on the off side finishes low,
+    // leaving a diagonal silhouette rather than a pair of straight wings.
+    const lead = side < 0;
+    const wind = smooth(t * 2),
+      fold = smooth(t * 2 - 1);
+    hand.set(
+      side * (0.55 - 0.24 * wind - 0.1 * fold),
+      0.62 - 0.39 * wind - 0.14 * fold + (lead ? 0.1 : -0.09),
+      0.12 + 0.17 * wind - 0.14 * fold,
+    );
+    const angle = (lead ? 1.27 : 0.89) - (lead ? 1.66 : 1.75) * wind - 1.08 * fold;
+    to.set(side * Math.cos(angle), Math.sin(angle), 0.18);
   }
   to.z = Math.min(0.23, to.z);
   to.normalize();

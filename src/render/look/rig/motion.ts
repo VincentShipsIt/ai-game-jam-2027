@@ -2,6 +2,9 @@ import type { Fighter } from "../../../sim/fighter";
 import type { Act } from "../../../sim/moves";
 import { T } from "../../../sim/tuning";
 
+export const HIT_HOLD = 0.08;
+const RECOIL = 0.18;
+
 export const clamp = (x: number) => Math.min(1, Math.max(0, x));
 export function smooth(x: number) {
   const t = clamp(x);
@@ -25,8 +28,8 @@ const cuts: Record<Exclude<Act["move"], "quick">, Cut> = {
   pass: ["Flight", 0, 0.56, 1],
   arrive: ["Flight", 0.24, 0.56, 1],
 };
-function pose(name: string, progress: number, blend = 0.09, id = 0) {
-  return { name, progress: clamp(progress), blend, id };
+function pose(name: string, progress: number, blend = 0.09, id = 0, plunge = false) {
+  return { name, progress: clamp(progress), blend, id, plunge };
 }
 function strike(act: Act, contact: boolean) {
   const { move, index, age, time, lands, id } = act;
@@ -34,7 +37,7 @@ function strike(act: Act, contact: boolean) {
   if (act.isCarried) {
     if (move === "pass") return pose("Flight", 0.56, 0.04, id);
     const held = move === "dive" ? 0.56 : 0.23;
-    return pose(name, held * smooth(age / 0.16), 0.065, id);
+    return pose(name, held * smooth(age / 0.16), 0.15, id, true);
   }
   if (contact) return pose(name, hit, 0, id);
   // An immediate hit (dive) has no wind-up once the rules end the flight.
@@ -55,6 +58,11 @@ export class Motion {
   private pass = -1;
   private lastStrike = 0;
   private landed = -1;
+  impact = Infinity;
+  get recoil() {
+    const t = clamp((this.impact - HIT_HOLD) / RECOIL);
+    return t < 1 ? Math.sin(Math.PI * t) : 0;
+  }
   arrival = 1;
 
   next(
@@ -80,6 +88,10 @@ export class Motion {
       this.blow = 0;
     }
     this.lastStrike = me.strike;
+    const act = moves.act;
+    if (act?.hasLanded && (act.move === "heavy" || act.move === "counter")) {
+      this.impact = act.id === this.landed ? this.impact + dt : 0;
+    } else this.impact = Infinity;
     if (!me.alive) return pose("Down", me.downFor / 0.74);
     if (moves.act) {
       // A low frame rate may cross the hit between two pictures.

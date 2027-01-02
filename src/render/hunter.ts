@@ -140,6 +140,9 @@ function reach(parent: Group, material: Material, leg: boolean) {
 /** The player's hunter and the company around them. */
 export class HunterLook {
   private rig?: Player;
+  get rigged() {
+    return !!this.rig;
+  }
   private color?: string;
   private readonly coats: InstancedMesh;
   private readonly lanterns: Points;

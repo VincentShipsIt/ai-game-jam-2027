@@ -22,14 +22,16 @@ import {
 
 const heel = 0.108;
 // Enlarge the cutting surface for the chase camera. The hilt still fits the glove.
+const bladeScale = 0.88;
+const widthScale = 0.65;
 const length = [0.72, 0.778, 0.83, 0.873, 0.925, 0.992];
 const rise = [0.103, 0.139, 0.168, 0.188, 0.218, 0.252];
 const breadth = [0.067, 0.079, 0.094, 0.099, 0.113, 0.131];
 
 function edge(level: number, t: number): Mark {
   return [
-    heel + length[level] * 2.2 * t,
-    breadth[level] * 2 * (1 - t ** 5) - rise[level] * 3.3 * t ** 2,
+    heel + length[level] * 2.2 * bladeScale * t,
+    breadth[level] * 2 * widthScale * (1 - t ** 5) - rise[level] * 3.3 * bladeScale * t ** 2,
   ];
 }
 
@@ -87,19 +89,25 @@ const blade = part((s, level) => {
               ? 0.33 * wave
               : 0;
       const w =
-        root * 4.4 * breadth[level] * (1 - t ** 6) * (0.68 + 0.37 * Math.sin(t * Math.PI) + swell);
+        root *
+        4.4 *
+        widthScale *
+        breadth[level] *
+        (1 - t ** 6) *
+        (0.68 + 0.37 * Math.sin(t * Math.PI) + swell);
       const spine = z - w;
       const seam = spine + w * (rich ? 0.28 + 0.24 * wave : 0.33);
-      const x = 0.035 * (1 - t ** 3);
+      const x = 0.023 * (1 - t ** 3);
       const light = 1 + 0.32 * Math.sin(16 * t);
       if (level < 2) {
         return [
           y,
           [
             [spine, 0, iron],
-            [spine + w * 0.18, x, "#637691"],
-            [z - w * 0.3, x * 0.37, steel, light * 1.48],
-            [z, 0, silver, 1.8],
+            [spine + w * 0.18, x, "#273549"],
+            [z - w * 0.22, x * 0.52, "#415671", light],
+            [z - w * 0.22, x * 0.52, "#90aec3"],
+            [z, 0, "#abc9dc"],
           ],
         ];
       }

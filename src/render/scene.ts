@@ -40,6 +40,7 @@ import { clash } from "./look/clash";
 import { Firelight } from "./look/firelight";
 import { mouth } from "./look/hollow";
 import { portal } from "./look/portal";
+import { HIT_HOLD } from "./look/rig/motion";
 import { Runoff } from "./look/runoff";
 import { fallingSlate } from "./look/shale";
 import { spillways } from "./look/spindrift";
@@ -268,7 +269,10 @@ export class View {
       0.4,
     );
     this.chase.bump((0.12 + 0.6 * weight) * k, 1);
-    if (plate && this.giant instanceof GiantLook) this.giant.jolt(plate, weight * k);
+    if (plate && this.giant instanceof GiantLook) {
+      const hold = this.hunters.rigged && (move === "heavy" || move === "counter");
+      this.giant.jolt(plate, weight * k, hold ? HIT_HOLD : 0);
+    }
     if (weight > 0.5 && move !== "quick") this.burst(spot, 1.2 + 1.8 * weight, STROKES[move].tint);
   }
   private ready = false;

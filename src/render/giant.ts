@@ -92,8 +92,8 @@ export class GiantLook {
   rip(plate: Plate, toward?: Vector3) {
     this.armour.rip(plate, toward);
   }
-  jolt(plate: Plate, amount: number) {
-    this.wear?.jolt(plate, amount);
+  jolt(plate: Plate, amount: number, hold = 0) {
+    this.wear?.jolt(plate, amount, hold);
   }
 
   draw(dt: number, time: number) {
