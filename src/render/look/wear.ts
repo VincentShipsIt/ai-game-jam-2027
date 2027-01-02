@@ -15,7 +15,7 @@ import {
 } from "three";
 import { random } from "../../sim/boxes";
 import type { Giant, Plate } from "../../sim/giant";
-import { HANG, type Stage, stageOf, within } from "../../sim/stages";
+import { HANG, type Stage, stageOf, within, worn } from "../../sim/stages";
 import { T } from "../../sim/tuning";
 import { glow as glowMap, UP } from "../shapes";
 import { formOf, laidDown, shapeOf } from "./armour";
@@ -446,6 +446,48 @@ export class Wear {
     const rock = m.angle * rocking(m.age, m.blow);
     if (rock) hinge(group, v.copy(m.struck), m.axis, rock);
     m.age += dt;
+  }
+}
+
+/**
+ * The bare back of a hand, once its heart is open: raw flesh split by light, so that everybody sees
+ * it can be cut. The splits spread and turn from red to white the deeper it is cut.
+ */
+export class Sore {
+  private readonly hands;
+
+  constructor(scene: Scene, palms: readonly Plate[]) {
+    this.hands = palms.map((palm) => {
+      const { splits } = marks(palm);
+      const seam = new Gash(palm);
+      const light = halo(glowMap(), 26, "#ff8a4a");
+      light.position.y = 4;
+      const group = new Group();
+      group.scale.y = FLAT;
+      group.add(splits, seam.mesh, light);
+      group.visible = false;
+      splits.visible = true;
+      scene.add(group);
+      return { palm, group, splits, seam, light };
+    });
+  }
+
+  draw(dt: number, time: number) {
+    for (const { palm, group, splits, seam, light } of this.hands) {
+      group.visible = !palm.broken;
+      if (palm.broken) continue;
+      group.position.copy(palm.box.pos);
+      group.quaternion.copy(palm.box.quat);
+      const cut = worn(palm);
+      const pulse = 0.8 + 0.2 * Math.sin(time * 4);
+      splits.material.color.copy(HOT).lerp(LOOSE, cut).multiplyScalar(pulse);
+      splits.geometry.setDrawRange(
+        0,
+        6 * Math.floor((splits.geometry.index!.count * (0.5 + 0.5 * cut)) / 6),
+      );
+      light.material.opacity = (0.25 + 0.25 * cut) * pulse;
+      seam.draw(palm.seam, dt, time);
+    }
   }
 }
 

@@ -55,7 +55,7 @@ test.afterEach(() => expect(errors).toEqual([]));
 test("the game opens, starts and obeys the keyboard", { tag: "@quick" }, async ({ page }) => {
   await page.goto("/?seed=1");
   await page.getByRole("button", { name: "Start the hunt" }).click();
-  await expect(page.locator("#goal")).toHaveText("Cut both plates off one leg");
+  await expect(page.locator("#goal")).toHaveText("Cut off every plate to open its heart. 8 left");
   const before = await state(page);
   await page.keyboard.down("KeyW");
   await expect

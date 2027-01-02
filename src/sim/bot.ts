@@ -436,6 +436,14 @@ export function createBot(bait = false, pick = choose) {
     } else if (across > 40 || (across > 18 && tries < 0.5)) {
       input.y = 1;
       if (across < 40) tries += dt * 0.4;
+      else if (way.copy(me.pos).sub(aim).dot(goal.faces(to)) < 0) {
+        // Behind it, where the flank is a wall down to the sand: up over the stone on the cable.
+        tries += dt;
+        if (tries > 1.5) {
+          if (around(world, me, goal, input.look, vain)) hook();
+          tries = 0;
+        }
+      }
     } else {
       // Something is in the way: walk around it, or take another plate.
       input.x = 1;

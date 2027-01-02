@@ -11,7 +11,7 @@ import { wrist } from "./look/limbs";
 import { quarry, railway } from "./look/quarry";
 import { paint } from "./look/sculpt";
 import { reflect } from "./look/tide";
-import { FLAT, Warning, Wear, WipePath } from "./look/wear";
+import { FLAT, Sore, Warning, Wear, WipePath } from "./look/wear";
 import type { Weight } from "./look/weight";
 import { glow } from "./shapes";
 
@@ -32,6 +32,7 @@ export class GiantLook {
   private readonly wear?: Wear;
   private readonly warning?: Warning;
   private readonly path?: WipePath;
+  private readonly sore?: Sore;
 
   constructor(
     scene: Scene,
@@ -52,6 +53,7 @@ export class GiantLook {
       this.wear = new Wear();
       this.warning = new Warning(scene);
       this.path = new WipePath(scene);
+      this.sore = new Sore(scene, g.palms);
     }
     this.armour = new PlateLook(scene, onLand, this.wear);
     const slopes = cliffs(g, stone);
@@ -119,6 +121,7 @@ export class GiantLook {
     this.armour.draw(dt, time);
     this.warning?.draw(g, time);
     this.path?.draw(g, time);
+    this.sore?.draw(dt, time);
   }
 }
 

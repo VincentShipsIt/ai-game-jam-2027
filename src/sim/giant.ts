@@ -247,7 +247,8 @@ export class Giant extends Colossus {
   readonly plates: Plate[];
   readonly chest: Plate;
   private readonly all: readonly Plate[];
-  private readonly palms: Plate[];
+  /** The bare backs of its hands: no plates, and only there to be cut once its heart is open. */
+  readonly palms: readonly Plate[];
   /** Its heart lay shut until the last of the other plates fell. */
   private wasShut = true;
 

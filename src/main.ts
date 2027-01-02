@@ -8,6 +8,7 @@ import {
   keelGuide,
   knows,
   type Lessons,
+  nextPlate,
   STAGE_NAMES,
 } from "./guide";
 import { Controls } from "./input";
@@ -975,9 +976,11 @@ function plateBar(g: Giant, near: Plate | null) {
       ? "Too tight: move toward it or let go"
       : plate.seam
         ? "Seam open"
-        : plate === g.chest && !g.gives
-          ? `${STAGE_NAMES[stage]}, hard while it stands`
-          : STAGE_NAMES[stage];
+        : plate.place === "palm"
+          ? "Bare hand: cut it, and it drops"
+          : plate === g.chest && !g.gives
+            ? `${STAGE_NAMES[stage]}, hard while it stands`
+            : STAGE_NAMES[stage];
   scale("tear", worn(plate));
   // The thin bar fills with the wind-up of a heavy blow.
   scale("strain", charge || (held ? me.strain : 0));
