@@ -1,3 +1,5 @@
+// First, so that the speed report sees when the script starts.
+import "./marks";
 import { type Camera, Vector3 } from "three";
 import {
   breathGuide,
@@ -11,6 +13,7 @@ import {
   STAGE_NAMES,
 } from "./guide";
 import { Controls } from "./input";
+import { forSpeed, mark, withSpeed } from "./marks";
 import { openNumbers } from "./numbers/open";
 import { hasTools } from "./numbers/origin";
 import { Sound } from "./render/audio";
@@ -59,8 +62,8 @@ if (website) {
   document.querySelector(".actions")!.append(about);
 }
 const town = openTown();
-const numbers = openNumbers(town);
-const query = new URLSearchParams(location.search);
+const numbers = withSpeed(openNumbers(town));
+const query = forSpeed(new URLSearchParams(location.search));
 /** `?bot` lets the computer play. Used for checks on other machines and for recordings. */
 const tape = openTape(query);
 const watching = query.has("bot") || tape.isReplay;
@@ -85,6 +88,7 @@ world.invite(
       : town.read().round.friends,
 );
 const outside = world.join()!;
+mark("world");
 tape.begin(world, seed);
 /** The hunter you control now. Going inside gives you a fresh one. */
 let me: Fighter = outside;
@@ -96,6 +100,7 @@ let spared = query.get("bot") === "spare" || query.has("spared");
 const spoils = noGoods();
 let visits = 0;
 const view = openView();
+mark("view");
 const controls = new Controls($("view"));
 numbers.watch(world, view, controls, () => hall);
 const sound = new Sound();
