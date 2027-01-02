@@ -137,6 +137,25 @@ test("in a hunt, moves that carry the hunter against gravity show a cable that p
   expect(count.dive.pulled / count.dive.all).toBeLessThan(0.5);
 });
 
+test("the cable comes home when the giant falls", () => {
+  const world = new World(7);
+  const me = world.join()!;
+  const bot = createBot();
+  const line = new Line();
+  const step = () => {
+    world.step();
+    line.step(me, me.pos, T.step);
+  };
+  while (world.outcome === "fighting" && world.time < 200) {
+    world.send(me.id, bot(world, me));
+    step();
+  }
+  expect(world.outcome).toBe("won");
+  expect(line.isOut).toBe(true);
+  for (let t = 0; t < BACK + 0.1; t += T.step) step();
+  expect(line.isOut).toBe(false);
+});
+
 test("the least width of the cable on a phone and on a desk", () => {
   expect(leastWidth(390, 844)).toBe(3);
   expect(leastWidth(1440, 900)).toBe(3.5);
