@@ -106,7 +106,7 @@ test("a hall for another picture is made again", async () => {
 test("a small dungeon is made ready with the one light shaft that shines when you enter", async () => {
   const { renderer, quality } = stage();
   const ahead = new Ahead(renderer, quality, refuse);
-  const den = new Hollow(1);
+  const den = new Hollow(1, 1, 1);
   ahead.start(den);
   await wait(ahead);
   let hidden = 0;
