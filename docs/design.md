@@ -224,7 +224,7 @@ Built on January 2, 2027. Whoever comes for the first time starts in the hunt, i
 - The bell is the signal to set out. It rings when the three at the camp have fallen, 9 seconds after they came at the latest, or at once for whoever already hooks the giant. Until then Breakpalm wades on the spot, the company stands beside the camp, and nothing sends the player on.
 - While small monsters are near, no line on the screen points anywhere else.
 - The camp stands where Breakpalm walks. Its feet pass on both sides of the fire, and what they step on breaks and stays broken for that hunt: the mast, the rack, the lean-tos. The fire lies between the feet and burns on. This changes nothing in the fight.
-- The camp is two draws in the picture, one for the wood and one for the flames, and one more for its shadow when the lens is within 75 m. Out of sight it costs nothing. The rest of the opening is made while the game loads, drawn only while it plays, and removed after it.
+- The camp is three draws in the picture: the wood, the flames, and the ground with the blades and the bell. Its shadow is one more when the lens is within 75 m. From farther than 110 m the flames are only a glow. Out of sight it costs nothing. The rest of the opening is made while the game loads, drawn only while it plays, and removed after it.
 - A small one that gets between the lens and the hunter goes down into the surf until it is out of the way.
 - "Hold left mouse" shows for 5 seconds at most. Nothing waits for a heavy blow.
 - A lean-to or the rack between the lens and the hunter draws back for as long as it is in the way. The glow of the fire gets smaller near the lens, so it never covers the sky or the giant.

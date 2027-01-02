@@ -14,6 +14,22 @@ const hunt = (page: Page) =>
     const { opening } = world;
     return { time: world.time, phase: opening?.phase, mine: opening?.isSteered, away: view.isAway };
   });
+/**
+ * When the first key took over the hunter and when the view was back behind them, in seconds of the
+ * hunt. A machine that draws two pictures a second needs much longer for it on the clock. It looks
+ * after each picture, and gives up at second 5, before the lens comes down by itself.
+ */
+const viewBack = (page: Page) =>
+  page.evaluate(async () => {
+    const { world, view } = (window as unknown as { hunt: Hunt }).hunt;
+    const at: { key?: number; back?: number } = {};
+    while (at.back === undefined && world.time < 5) {
+      await new Promise(requestAnimationFrame);
+      if (world.opening?.isSteered) at.key ??= world.time;
+      if (!view.isAway) at.back = world.time;
+    }
+    return at;
+  });
 /** The game is there and has got ready. */
 const ready = (page: Page) =>
   page.waitForFunction(() => "hunt" in window && !document.getElementById("loading"), undefined, {
@@ -27,12 +43,14 @@ test("a first visit opens with the view from the quay, and one key ends it", asy
   await expect(page.locator("body")).toHaveClass(/opening/);
   await expect(page.locator("#hint")).toBeHidden();
   expect(await hunt(page)).toMatchObject({ phase: "run", away: true });
+  const flight = viewBack(page);
   await page.keyboard.down("KeyD");
-  await expect.poll(async () => (await hunt(page)).mine).toBe(true);
-  await expect.poll(async () => (await hunt(page)).away).toBe(false);
+  const { key, back } = await flight;
   await page.keyboard.up("KeyD");
-  // Earlier than the lens comes down by itself.
-  expect((await hunt(page)).time).toBeLessThan(5);
+  expect(key).toBeDefined();
+  // The flight takes 0.7 seconds, and a slow machine draws only every tenth of a second of the hunt.
+  expect(back).toBeDefined();
+  expect(back! - key!).toBeLessThan(1.2);
   await expect(page.locator("body")).not.toHaveClass(/opening/);
 });
 
