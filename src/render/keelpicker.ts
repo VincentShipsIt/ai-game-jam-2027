@@ -7,6 +7,7 @@ import { Hanging } from "./look/keelpicker-hang";
 import { coarseShadow } from "./look/keelpicker-mesh";
 import { B, pose, rig } from "./look/keelpicker-rig";
 import { hideMaterial, type Skin } from "./look/keelpicker-skin";
+import { solidBody } from "./look/keelpicker-solid";
 import { patch, seal, shield, wound } from "./look/moorings";
 import { reflect } from "./look/tide";
 import { wreckage } from "./look/wreckage";
@@ -17,11 +18,14 @@ interface Cover extends Skin {
 
 function grow(g: Keelpicker) {
   const body = chitin();
+  // The box of the axle reaches down into the rim. The wound fills only the part around the plate.
+  const cradle = g.axle.half.clone();
+  cradle.y -= g.hubPlate.local.y;
   const wheel = wreckage(body.strands, B.count);
   return {
     body,
     wheel,
-    wound: wound(g.axle.half),
+    wound: wound(cradle),
     seal: seal(g.chest.box.half),
     shields: [shield(g.rings[0].box.half, 0), shield(g.rings[0].box.half, 1)],
     patch: null as BufferGeometry | null,
@@ -41,6 +45,7 @@ export class KeelpickerLook {
   private readonly skin = hideMaterial();
   private readonly sore = hideMaterial();
   private readonly body;
+  private readonly shape: ReturnType<typeof solidBody>;
   private readonly wheel: Mesh;
   private readonly hub: Mesh;
   private readonly hanging: Hanging;
@@ -60,6 +65,10 @@ export class KeelpickerLook {
     // Only the coarse copy shows in the water.
     reflect(this.body.mirror);
     this.body.mirror.layers.disable(0);
+    this.body.mesh.userData.solid = false;
+    this.body.mirror.userData.solid = false;
+    this.shape = solidBody(this.shapes.body.coarse, this.body.now, this.skin.material);
+    this.body.mesh.add(this.shape.mesh);
     this.wheel = solid(this.shapes.wheel, hideMaterial());
     coarseShadow(this.wheel);
     this.hub = solid(this.shapes.wound, this.sore);
@@ -100,7 +109,7 @@ export class KeelpickerLook {
     const g = this.g;
     this.wheel.position.copy(g.hub);
     this.wheel.quaternion.copy(g.rim[0].quat);
-    this.hub.position.copy(g.axle.pos);
+    this.hub.position.copy(g.hubPlate.box.pos);
     this.hub.quaternion.copy(g.axle.quat);
     const dead = g.mood === "dead";
     this.sore.mood.x = dead ? 0.04 : g.chest.broken ? 1.38 + 0.18 * Math.sin(time * 3) : 0.78;
@@ -111,7 +120,9 @@ export class KeelpickerLook {
     const dig = g.jammed
       ? 1 - smooth(t / 0.7)
       : g.mood === "brace"
-        ? smooth((t - 0.37) / 0.43) * (1 - smooth((t - release + 0.52) / 0.52))
+        ? // The claws lift as the dig is announced, and bite in when the rules land the blow.
+          smooth((t - 0.37) / 0.43) * (1 - smooth((t - release + 0.52) / 0.52)) -
+          0.6 * Math.sin(Math.PI * Math.min(1, t / 0.6))
         : 0;
     const impact = g.mood === "eat" ? 2 : 1.6;
     const span = (a: number, b: number, c: number) =>
@@ -131,12 +142,14 @@ export class KeelpickerLook {
         span(0, 0.6, release - 0.6) * (0.45 + 0.45 * heave),
       );
     } else if (g.mood === "shake") open = span(0, 0.6, T.giant.shakeWarn + T.giant.shake - 0.6);
-    else if (g.mood === "roll") open = span(0, 0.25, 0.4);
+    // The roll is announced: a last roar while the body starts to fold into the wheel.
+    else if (g.mood === "roll") open = span(0, 0.15, 0.45);
     else if (g.mood === "kneel" || g.mood === "rest") open = 0.8 * span(0, 0.3, 1.2);
     const shake = open * 0.03 * Math.sin(time * 31);
     const gape = g.lying ? 0.06 : 0.015 + 0.012 * Math.sin(time * 1.9) + open * 0.62 + shake;
     this.skin.mood.z = g.lying ? 0 : 1;
     pose(this.body.now, g, gape, 0.3 * dig);
+    this.shape.moved();
     this.wheel.updateMatrix();
     this.hanging.draw(this.holders, dt, time);
 

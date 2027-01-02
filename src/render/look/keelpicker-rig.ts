@@ -30,8 +30,8 @@ export const B = {
 };
 
 const X = new Vector3(1, 0, 0);
-/** Curled up, the body rides above the middle of the wheel, clear of the wound. */
-const COIL_RISE = 5;
+/** Curled up, the body rides this far above the hub plate, clear of the wound. */
+const COIL_RISE = 24;
 /** How far the head may rear above its box to roar. */
 const MAX_RISE = 4;
 export const BONE = 10.5;
@@ -185,8 +185,10 @@ export function pose(now: Matrix4[], g: Keelpicker, gape: number, dig: number) {
   // In the last part of the curl the folded body gives way to the tight coil.
   const swap = smooth((c - 0.55) / 0.4);
   const keep = Math.max(0.001, 1 - swap);
+  // The boxes of the body meet in the middle of the wheel. The curled body keeps its place
+  // over the hub plate, so that it never covers the wound.
   pc.copy(g.torso.pos);
-  pc.y += COIL_RISE * c;
+  pc.y += (g.hubPlate.box.pos.y + COIL_RISE - g.hub.y) * c;
   spin.copy(g.torso.quat);
   core.compose(pc, spin, one.set(1, 1, 1));
   now[B.coil].compose(pc, spin, one.setScalar(Math.max(0.001, swap)));
@@ -198,7 +200,7 @@ export function pose(now: Matrix4[], g: Keelpicker, gape: number, dig: number) {
 
   const small = (1 - 0.5 * smooth(c)) * keep;
   now[B.head].compose(g.head.pos, g.head.quat, one.set(1, 1, 1));
-  gape *= 1 - k;
+  gape *= 1 - smooth(c * 1.6);
   // To open wide the skull rears up as the jaw drops, and the chin stays out of the water.
   const low = 1 - smooth((g.head.pos.y - 11) / 10);
   const rear = Math.max(0, gape - 0.1) * (0.45 + 0.3 * low);

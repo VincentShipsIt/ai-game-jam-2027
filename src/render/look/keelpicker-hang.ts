@@ -134,6 +134,7 @@ export class Hanging {
     this.mesh.frustumCulled = false;
     this.mesh.receiveShadow = true;
     this.mesh.userData.soft = true;
+    this.mesh.userData.solid = false;
   }
 
   /** `frames` place each strand's holder in the world. */

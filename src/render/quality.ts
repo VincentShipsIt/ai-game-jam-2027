@@ -39,6 +39,10 @@ export class Quality {
     this.level = light ? LIGHTEST : 0;
     this.smooth = !light;
   }
+  /** How often the picture was made lighter. One that began at its lightest never was. */
+  get lowered() {
+    return this.fixed || !this.smooth ? 0 : this.level;
+  }
   get hdr() {
     return this.level < LIGHTEST;
   }

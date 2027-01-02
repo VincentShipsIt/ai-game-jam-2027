@@ -103,7 +103,7 @@ function live(map: number, seed = 1, friends: number[] = []) {
     } else {
       world.send(me.id, world.outcome === "calm" ? calmBot(world, me) : bot(world, me));
       hunt.advance();
-      if (world.events.some((e) => e.type === "won")) falling = T.fall;
+      if (world.events.some((e) => e.type === "won")) falling = T.fall.time;
       if (world.events.some((e) => e.type === "enter" && e.who === me.id)) {
         hunt.descend(spared);
         tape.into(hunt.hall!);

@@ -1,14 +1,10 @@
 import {
-  CylinderGeometry,
   DirectionalLight,
   DoubleSide,
   FogExp2,
   HemisphereLight,
-  InstancedMesh,
   Mesh,
   MeshBasicMaterial,
-  MeshStandardMaterial,
-  Object3D,
   PerspectiveCamera,
   PointLight,
   RingGeometry,
@@ -37,6 +33,7 @@ import { KeelShore } from "./keel";
 import { KeelpickerLook } from "./keelpicker";
 import { Breakers } from "./look/breakers";
 import { clash } from "./look/clash";
+import { Cords } from "./look/cord";
 import { Firelight } from "./look/firelight";
 import { mouth } from "./look/hollow";
 import { portal } from "./look/portal";
@@ -45,16 +42,16 @@ import { fallingSlate } from "./look/shale";
 import { spillways } from "./look/spindrift";
 import { Squall } from "./look/squall";
 import { STROKES } from "./look/strokes";
+import { weightOf } from "./look/weight";
 import { picture } from "./picture";
 import { Quality } from "./quality";
-import { SKY, STONE, UP } from "./shapes";
+import { SKY, STONE } from "./shapes";
 import { shelter, shore, sky, water } from "./shore";
 import { breakLight } from "./storm";
 import { TownLook } from "./town";
 
 const v = new Vector3();
 const w = new Vector3();
-const o = new Object3D();
 
 /** Draws one battle. It only reads the world and never changes it. */
 export class View {
@@ -74,7 +71,7 @@ export class View {
   private readonly giant: GiantLook | KeelpickerLook | HushbillLook;
   private readonly friends: FriendsLook;
   private readonly hunters: HunterLook;
-  private readonly cables: InstancedMesh;
+  private readonly cables: Cords;
   private readonly rings: Mesh[] = [];
   private readonly spray = new Spray(this.quality.hdr ? 1850 : 320);
   private readonly impacts = fallingSlate();
@@ -101,6 +98,7 @@ export class View {
     size: number;
   }[] = [];
   private pulled: Vector3 | null = null;
+  private readonly reduced = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)");
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -163,18 +161,8 @@ export class View {
     this.mouth.group.visible = false;
     this.portal.group.visible = false;
     s.add(this.mouth.group, this.portal.group);
-    const rope = new MeshStandardMaterial({
-      color: "#162233",
-      roughness: 0.38,
-      emissive: "#101622",
-    });
-    this.cables = new InstancedMesh(
-      new CylinderGeometry(0.06, 0.06, 1, 5),
-      rope,
-      world.fighters.length + 1,
-    );
-    this.cables.frustumCulled = false;
-    s.add(this.cables, this.spray.mesh, this.stones.mesh, this.scraps.mesh, this.impacts.mesh);
+    this.cables = new Cords(s, world.fighters.length + 1);
+    s.add(this.spray.mesh, this.stones.mesh, this.scraps.mesh, this.impacts.mesh);
     for (let i = 0; i < 8; i++) {
       const ring = new Mesh(
         new RingGeometry(0.93, 1, 72).rotateX(-Math.PI / 2),
@@ -223,7 +211,18 @@ export class View {
   get swung() {
     return this.chase.isSwung ? this.chase.seen : null;
   }
+  /** How far the aim lies from the middle of the picture while the lens turns toward the hook. */
+  get shift() {
+    return this.chase.shift;
+  }
+  /** One bright shape at a time: ring, flash and trail make way for a break or an open seam. */
+  private makeWay() {
+    for (const b of this.bursts) b.age = 1;
+    this.sparks.calm();
+    this.hunters.dim();
+  }
   rip(plate: Plate) {
+    this.makeWay();
     if (this.giant instanceof GiantLook) this.giant.rip(plate, this.pulled ?? undefined);
     else this.giant.rip(plate);
     this.pulled = null;
@@ -249,7 +248,9 @@ export class View {
     // Where the weapon meets the armour, not somewhere inside it.
     const spot = this.hunters.tip(new Vector3()).lerp(at, 0.5);
     if (move === "wrench") this.pulled = me.vel.clone();
-    const plate = me.cut?.plate;
+    // A blow on bare stone moves no plate.
+    const plate = me.cut?.time === this.world.time ? me.cut.plate : undefined;
+    this.hunters.hit(move, feel === "dull");
     if (feel === "dull") {
       this.sparks.strike(spot, false);
       this.scraps.burst(spot, 2, 5, 0.04, 0.3);
@@ -257,7 +258,8 @@ export class View {
       return;
     }
     const k = feel === "deep" ? 1 : 0.6;
-    this.sparks.strike(spot, weight > 0.4);
+    const hasRing = weight > 0.5 && move !== "quick";
+    this.sparks.strike(spot, weight > 0.4, !hasRing);
     this.scraps.burst(
       spot,
       Math.round((5 + 16 * weight) * k),
@@ -266,8 +268,14 @@ export class View {
       0.4,
     );
     this.chase.bump((0.12 + 0.6 * weight) * k, 1);
-    if (plate && this.giant instanceof GiantLook) this.giant.jolt(plate, weight * k);
-    if (weight > 0.5 && move !== "quick") this.burst(spot, 1.2 + 1.8 * weight, STROKES[move].tint);
+    if (plate && this.giant instanceof GiantLook) {
+      this.giant.jolt(plate, weight * k);
+      if (!this.reduced?.matches) this.giant.rock(plate, at, me.pos, weightOf(move, false));
+    }
+    // No wider than the hunter is tall: the blow is theirs, and the ring only marks it.
+    // The counter gets more, because its ring is the sign that it worked.
+    const ring = move === "counter" ? 0.9 + 1.25 * weight : 0.6 + 0.7 * weight;
+    if (hasRing) this.burst(spot, ring, STROKES[move].tint);
   }
   private burst(at: Vector3, size: number, tint: { r: number; g: number; b: number }) {
     let b = this.bursts.find((x) => x.age >= 1);
@@ -291,8 +299,9 @@ export class View {
     b.mesh.quaternion.copy(this.camera.quaternion);
     b.mesh.material.color.setRGB(tint.r * 1.6, tint.g * 1.6, tint.b * 1.6);
   }
-  seam(at: Vector3) {
-    this.burst(at, 2.4, { r: 0.3, g: 0.8, b: 1 });
+  /** A seam opened. It is bright enough by itself. */
+  seam() {
+    this.makeWay();
   }
   /** Cut while flying in on the cable. */
   arrive(at: Vector3, feel: Feel, me: Fighter) {
@@ -327,20 +336,19 @@ export class View {
     this.echoes.add(at, loud);
   }
 
-  /** Cable from a fighter's hands to a point. */
-  private rope(i: number, from: Vector3, to: Vector3) {
-    o.position.copy(from).add(to).multiplyScalar(0.5);
-    w.copy(to).sub(from);
-    const d = w.length();
-    o.quaternion.setFromUnitVectors(UP, w.divideScalar(d || 1));
-    o.scale.set(1, d, 1);
-    o.updateMatrix();
-    this.cables.setMatrixAt(i, o.matrix);
+  /** What the cable of the player's hunter is doing. */
+  get line() {
+    return this.hunters.line;
+  }
+  /** Seconds since the player last turned the view. Until then the camera leaves it alone. */
+  set idle(seconds: number) {
+    this.chase.idle = seconds;
   }
 
   /** From the side of the town, far enough back to see all of it go down. */
   private watchFall({ giant }: World) {
     const { lens } = this.chase;
+    this.chase.shift.set(0, 0);
     lens.position.set(giant.body.x + 50, 18, giant.body.z + giant.front + 46);
     lens.lookAt(v.copy(giant.body).setY(26));
     lens.updateMatrixWorld();
@@ -384,17 +392,16 @@ export class View {
       );
     }
     this.hunters.draw(world, me, look, this.camera.position, dt, time);
-    let ropes = 0;
     for (const f of world.fighters)
       if (
         f !== me &&
         f.hook &&
-        f.state === "tether" &&
+        f.hook.flight <= 0 &&
+        (f.state === "tether" || f.state === "swing" || f.state === "zip") &&
         f.pos.distanceToSquared(this.camera.position) > 16
       )
-        this.rope(ropes++, eye(f, v).setY(f.pos.y + 1.2), f.hook.box.toWorld(f.hook.local, w));
-    this.cables.count = ropes;
-    this.cables.instanceMatrix.needsUpdate = true;
+        this.cables.add(eye(f, v).setY(f.pos.y + 1.1), f.hook.box.toWorld(f.hook.local, w));
+    this.cables.draw();
 
     for (const [i, mesh] of this.rings.entries()) {
       const r = world.rings[i];
@@ -418,6 +425,8 @@ export class View {
       b.mesh.material.opacity = 1 - b.age;
     }
     this.impacts.update(dt, this.camera.position);
+    const { line } = this.hunters;
+    this.chase.tether = line.isOut && line.state !== "back" ? line.anchor : null;
     this.chase.follow(world, me, look, dt);
     if (world.outcome === "won") this.watchFall(world);
     this.sea.uniforms.time.value = time;

@@ -34,8 +34,16 @@ export const T = {
     regen: 9,
     grip: 4,
     fallSafe: 44,
-    /** Seconds after a jump before you can touch stone again. */
+    /** Seconds a cable let go still counts as the flight that follows it. Stone is solid throughout. */
     clear: 0.3,
+    /** Room a flying body needs around its feet. */
+    room: 0.9,
+    /** How close to the stone one clings on giants not cut yet, and the room above. */
+    hug: { off: 0.1, tall: 0 },
+    /** This far from the limb you leapt off, touching it again is a landing. */
+    away: 2.5,
+    /** How fast a clinging body follows its hands to a new hold. */
+    settle: 30,
   },
   /** Flying on the cable. Speeds in metres a second. */
   swing: {
@@ -103,6 +111,8 @@ export const T = {
     range: 68,
     speed: 190,
     zip: 62,
+    /** A pull or a carried flight that comes no nearer for this long ends where it is. */
+    stall: 0.5,
     assist: 0.11,
     /** As close as the reel takes you to a plate. */
     near: 4,
@@ -291,6 +301,8 @@ export const T = {
     brisk: 2.5,
     /** How far out from the stone you cling, so that you and the camera stay outside the armour. */
     off: 0.5,
+    /** And how much further under an overhang, so that the head is in the open too. */
+    tall: 2,
   },
   plate: {
     leg: 360,
@@ -405,8 +417,11 @@ export const T = {
     hang: { length: 7, lift: 16, calm: 2, steer: 0.3 },
     salt: { run: 0.12, land: 0.35, thrown: 0.55, give: 0.6, back: 14, heal: 0.015 },
   },
-  /** Seconds to watch the giant go down, before you are inside. */
-  fall: 4.5,
+  /**
+   * Seconds to watch the giant go down, before you are inside. Its name comes after `name`, once
+   * the body lies still.
+   */
+  fall: { time: 4.5, name: 1.4 },
   /** The giant lying on the shore. */
   body: { out: 92, mouth: -6, reach: 4.5 },
   /** The portal to the next map: under an arm, where the falls meet the sea. */
