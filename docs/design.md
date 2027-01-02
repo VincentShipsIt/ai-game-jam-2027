@@ -81,7 +81,7 @@ Breakpalm answers whoever clings to it, without stopping its walk. Each answer i
 - Its hand comes for the place where you cling. A red ring follows you and turns white when the hand has chosen its spot. Gone in time, the hand breaks the armour there.
 - Its hand wipes along its own body, over the place where you cling. The arm comes up beside that place and draws back while golden marks on the armour show the way it will take. Then it comes, and whoever it meets is thrown off ahead of it. Get round it, or climb at it and over its fingertips onto its back. On a leg this is every fourth answer. _Changed: it used to shudder, which any giant could do. Nobody is thrown off any more who is not in the way of the hand, and Shift no longer helps against it. The time in which the shudder laid the chest open is now earned at its guarding hand, see below._
 - What is cut off changes the fight. One bare leg brings it to its knees. A bare hand can neither sweep, slap nor wipe. An arm without its shoulder plate moves slowly.
-- The chest plate can be cut at any time, at half strength while the giant stands and fully while it kneels or its wound lies bare. When you come near it, the giant lifts its head.
+- The chest plate can be cut at any time, at three eighths of the strength while the giant stands and fully while it kneels or its wound lies bare. When you come near it, the giant lifts its head.
 
 Once its chest plate is cracked, the fight turns. The giant roars, lays one hand over half of the plate and limps on with the other. The open half can always be cut, which is the slowest way. There are three ways to get the hand off. The first two also lay the whole wound bare for some seconds, in which the chest gives fully:
 
@@ -89,7 +89,7 @@ Once its chest plate is cracked, the fight turns. The giant roars, lays one hand
 - **Trick it.** Stay on the hand and the other one comes to strike you. Leave in time and it strikes its own hand. The giant reels. Striking back takes you straight to the chest.
 - **Draw the other hand over.** Work at the open half for a while and the other hand wipes over it, to lie there instead. The first half comes free: fly round and strike there.
 
-With one good hand left, that hand draws back off the wound and wipes across the whole chest before it lies down again. With both hands bare it beats its chest with its head, the bell. Get off in time and it breaks its own armour. Whoever then clings to its back or its arms is left alone: it has nothing to reach them with. Falling to its knees, or the horn, takes the hand off the wound too. A hunt saved before this change still opens, but plays differently from the first wipe on, and the game says which version it was saved with.
+With one good hand left, that hand draws back off the wound and wipes across the whole chest before it lies down again. With both hands bare it beats its chest with its head, the bell. Get off in time and it breaks its own armour. Whoever then clings to its back or its arms is left alone: it has nothing to reach them with. Falling to its knees, or the horn, takes the hand off the wound too. A hunt saved before this change still opens, but plays differently from the first wipe or the first cut at the chest on, and the game says which version it was saved with.
 
 ### How Breakpalm hears
 
