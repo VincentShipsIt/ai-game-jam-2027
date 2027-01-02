@@ -44,6 +44,9 @@ export interface Frames {
   calls: number[];
   triangles: number[];
   programs: NewPrograms[];
+  /** Bytes sent to the graphics card, and geometries and textures made. */
+  sent: number[];
+  made: number[];
 }
 export interface NewPrograms {
   frame: number;
@@ -134,6 +137,53 @@ function watchRender(renderer: WebGLRenderer) {
     render += now() - from;
     depth--;
   };
+}
+
+let sent = 0;
+type Upload = ArrayBufferView | ArrayBuffer | { width?: number; height?: number } | null;
+type Gl = Record<string, (...args: unknown[]) => void>;
+
+function bytesOf(data: Upload, width = 0, height = 0, depth = 1) {
+  if (!data) return 0;
+  if (ArrayBuffer.isView(data) || data instanceof ArrayBuffer) return data.byteLength;
+  return (width || data.width || 0) * (height || data.height || 0) * depth * 4;
+}
+
+/** Counts what goes to the graphics card. Pictures count as four bytes a pixel. */
+function watchUploads(context: WebGL2RenderingContext) {
+  const gl = context as unknown as Gl;
+  const watch = (name: string, size: (...args: never[]) => number) => {
+    const upload = gl[name].bind(context);
+    gl[name] = (...args) => {
+      if (timed) sent += (size as (...a: unknown[]) => number)(...args);
+      upload(...args);
+    };
+  };
+  watch("bufferData", (_: number, data: Upload | number) =>
+    typeof data === "number" ? 0 : bytesOf(data),
+  );
+  watch("bufferSubData", (_: number, __: number, data: ArrayBufferView, from = 0, length = 0) => {
+    const each = (data as Float32Array).BYTES_PER_ELEMENT ?? 1;
+    return length ? length * each : data.byteLength - from * each;
+  });
+  watch("texImage2D", (...a: unknown[]) =>
+    a.length >= 9
+      ? bytesOf(a[8] as Upload, a[3] as number, a[4] as number)
+      : bytesOf(a[5] as Upload),
+  );
+  watch("texSubImage2D", (...a: unknown[]) =>
+    a.length >= 9
+      ? bytesOf(a[8] as Upload, a[4] as number, a[5] as number)
+      : bytesOf(a[6] as Upload),
+  );
+  watch("texImage3D", (...a: unknown[]) =>
+    bytesOf(a[9] as Upload, a[3] as number, a[4] as number, a[5] as number),
+  );
+  watch("texSubImage3D", (...a: unknown[]) =>
+    bytesOf(a[10] as Upload, a[5] as number, a[6] as number, a[7] as number),
+  );
+  for (const name of ["compressedTexImage2D", "compressedTexSubImage2D"])
+    watch(name, (...a: unknown[]) => bytesOf(a.find((x) => ArrayBuffer.isView(x)) as Upload));
 }
 
 function rendererOf() {
@@ -234,6 +284,7 @@ function skipPixels(gl: WebGL2RenderingContext) {
 
 function prepare(plan: Plan) {
   const renderer = rendererOf();
+  if (!wrapped.has(renderer)) watchUploads(renderer.getContext() as WebGL2RenderingContext);
   watchRender(renderer);
   if (plan.countOnly) skipPixels(renderer.getContext() as WebGL2RenderingContext);
   skip(plan.skip);
@@ -274,6 +325,8 @@ function play(plan: Plan, pattern: number[]): Played {
     calls: [],
     triangles: [],
     programs: [],
+    sent: [],
+    made: [],
   };
   timed = pattern.length > 0;
   if (timed) settle(renderer);
@@ -283,15 +336,20 @@ function play(plan: Plan, pattern: number[]): Played {
     const end = Math.min(plan.frames, start + size);
     const began = now();
     for (let i = start; i < end; i++) {
-      rules = render = steps = 0;
+      rules = render = steps = sent = 0;
       renderer.info.reset();
       const before = renderer.info.programs?.length ?? 0;
+      const held = renderer.info.memory.geometries + renderer.info.memory.textures;
       const from = now();
       perfDraw(plan.ms);
       const cpu = now() - from;
       if (page.hunt?.hall) watchRules(page.hunt.hall);
       const added = (renderer.info.programs?.length ?? 0) - before;
       if (added > 0) frames.programs.push({ frame: i, added });
+      frames.sent.push(sent);
+      frames.made.push(
+        Math.max(0, renderer.info.memory.geometries + renderer.info.memory.textures - held),
+      );
       frames.rules.push(rules);
       frames.render.push(render);
       frames.cpu.push(cpu);

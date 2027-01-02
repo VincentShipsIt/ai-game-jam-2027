@@ -64,6 +64,22 @@ export function wouldLighten(frames: number[]) {
   }
 }
 
+/** What happened in one frame, taken from the repeat in which it was fastest. */
+function explain(runs: Frames[], frame: number) {
+  const f = runs.reduce((a, b) => (b.cpu[frame] < a.cpu[frame] ? b : a));
+  return {
+    frame,
+    cpu: f.cpu[frame],
+    steps: f.steps[frame],
+    rules: f.rules[frame],
+    render: f.render[frame],
+    other: Math.max(0, f.cpu[frame] - f.rules[frame] - f.render[frame]),
+    shaders: f.programs.find((p) => p.frame === frame)?.added ?? 0,
+    sent: f.sent[frame],
+    made: f.made[frame],
+  };
+}
+
 export function summarise(runs: Frames[]) {
   const all = times(runs);
   const odd = runs.filter((_, i) => i % 2 === 0);
@@ -86,10 +102,17 @@ export function summarise(runs: Frames[]) {
   const programs: NewPrograms[] = [];
   for (const run of runs)
     for (const p of run.programs) if (!programs.some((q) => q.frame === p.frame)) programs.push(p);
+  // Pauses that fall on another frame each time vanish from the fastest of the repeats.
+  const raw = runs.flatMap((r) => r.cpu);
+  const { p99, max } = spread(raw);
   return {
     times: all,
-    inside: all.frame.median < BUDGET,
-    slowest: cpu.indexOf(all.cpu.max),
+    inside: all.frame.max < BUDGET && all.cpu.max < BUDGET,
+    raw: { p99, max, over: raw.filter((c) => c > BUDGET).length, frames: raw.length },
+    slowest: [...cpu.keys()]
+      .sort((a, b) => cpu[b] - cpu[a])
+      .slice(0, 5)
+      .map((i) => explain(runs, i)),
     halves,
     noise: !!halves && halves.apart > NOISE,
     differs,

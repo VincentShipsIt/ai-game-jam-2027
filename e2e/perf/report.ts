@@ -83,7 +83,7 @@ const load = (l: Load) =>
   `${l.cpu.map((n) => n.toFixed(1)).join(" ")} on ${l.cores} cores` +
   (l.card === null ? "" : `, card ${l.card}% busy`);
 
-export function print(r: Report) {
+export function print(r: Report, slow: boolean) {
   const many = r.builds.length > 1;
   const name = (row: Row) => (many ? `${row.scene} [${row.build}]` : row.scene);
   const done = r.rows.filter(isMeasured);
@@ -92,10 +92,12 @@ export function print(r: Report) {
     `Load before: ${load(r.before)}`,
     `Load after:  ${load(r.after)}`,
     `Milliseconds. For each frame or block, the fastest of ${r.repeats} repeats.`,
-    `"frame": clock time per frame over ${LONG} frames back to back, processor and card together. Typical / slowest block.`,
+    `"frame": clock time per frame over ${LONG} frames back to back, processor and card together. Slowest / typical block.`,
     `"${SHORT} frames": the same over ${SHORT} frames, in turns with the long blocks through the window. Includes the wait at the end of each block.`,
     `"processor": hunt.draw, median / slowest 1% / longest. Other columns: median / longest.`,
-    `"control": gap between the same build measured twice. "budget": typical frame under ${BUDGET} ms.`,
+    `"raw": processor frames of all repeats together, with what other programs add. Slowest 1% / longest / frames over ${BUDGET} ms.`,
+    `"budget": inside when the slowest block of ${LONG} and the longest processor frame are both under ${BUDGET} ms.`,
+    '"control": gap between the same build measured twice.',
   ];
   for (const size of new Set(r.rows.map((row) => row.size))) {
     const here = r.rows.filter((row) => row.size === size);
@@ -111,6 +113,7 @@ export function print(r: Report) {
             "control",
             `${SHORT} frames`,
             "processor",
+            "raw",
             "rules/step",
             "draw calls",
             "other",
@@ -123,11 +126,12 @@ export function print(r: Report) {
           ],
           good.map((g) => [
             name(g),
-            two(g.times.frame),
+            `${ms(g.times.frame.max)} / ${ms(g.times.frame.median)}`,
             g.inside ? "inside" : "over",
             control(g),
             two(g.times.short),
             three(g.times.cpu),
+            `${ms(g.raw.p99)} / ${ms(g.raw.max)} / ${g.raw.over}`,
             two(g.times.step),
             two(g.times.render),
             two(g.times.other),
@@ -141,6 +145,16 @@ export function print(r: Report) {
         ),
       );
     for (const row of here) if (!isMeasured(row)) out.push(`${name(row)}: FAILED, ${row.failed}`);
+    if (good.length && (slow || size === done[0]?.size)) {
+      out.push("", slow ? "Slowest 5 frames:" : "Slowest frame (--slow shows 5):");
+      for (const g of good)
+        for (const f of g.slowest.slice(0, slow ? 5 : 1))
+          out.push(
+            `  ${name(g)} #${f.frame}: ${ms(f.cpu)} ms, ${f.steps ? "rule step" : "no rule step"}, ` +
+              `rules ${ms(f.rules)} / draw calls ${ms(f.render)} / other ${ms(f.other)}, ` +
+              `${f.shaders} new shaders, ${(f.sent / 1024).toFixed(0)} KB sent, ${f.made} new geometries or textures`,
+          );
+    }
   }
   if (r.growth.length) {
     out.push("", "Growth with the company (median / longest, and the median against 1x)");

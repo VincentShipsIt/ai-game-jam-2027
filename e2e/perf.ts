@@ -1,5 +1,5 @@
 // What one frame costs against 300 frames a second:
-// bun run perf [folder ...] [--scenes a,b] [--sizes 1920x1080,phone] [--repeats n] [--json file]
+// bun run perf [folder ...] [--scenes a,b] [--sizes 1920x1080,phone] [--repeats n] [--json file] [--slow]
 import { writeFileSync } from "node:fs";
 import { availableParallelism, loadavg } from "node:os";
 import { parseArgs } from "node:util";
@@ -76,6 +76,7 @@ function options() {
         sizes: { type: "string" },
         repeats: { type: "string" },
         json: { type: "string" },
+        slow: { type: "boolean", default: false },
       },
     });
     const repeats = Number(values.repeats ?? 5);
@@ -335,13 +336,17 @@ const drawn = rows.find((r): r is Measured => isMeasured(r) && r.size === PHONE.
 if (drawn)
   notes.push(`The phone run draws ${drawn.width}x${drawn.height} pixels, the game's own limit.`);
 
+const after = now();
+if ([before, after].some((l) => l.cpu[0] > l.cores))
+  notes.unshift("NOISY: this computer had more work than cores during the run.");
+
 const report: Report = {
   graphics: card,
   budget: BUDGET,
   repeats,
   builds: sites.map((s) => s.name),
   before,
-  after: now(),
+  after,
   seconds: (performance.now() - began) / 1000,
   waited: quiet.waited / 1000,
   rows,
@@ -349,4 +354,4 @@ const report: Report = {
   notes,
 };
 if (values.json) writeFileSync(values.json, `${JSON.stringify(report, null, 2)}\n`);
-print(report);
+print(report, values.slow);
