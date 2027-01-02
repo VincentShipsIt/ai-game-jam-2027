@@ -1,32 +1,28 @@
 import {
   Color,
-  ConeGeometry,
-  CylinderGeometry,
   DynamicDrawUsage,
   InstancedMesh,
-  Mesh,
   MeshBasicMaterial,
-  MeshStandardMaterial,
   Object3D,
   OctahedronGeometry,
   type Scene,
   Vector3,
 } from "three";
-import type { Fighter, Hook } from "../sim/fighter";
+import type { Fighter } from "../sim/fighter";
 import { T } from "../sim/tuning";
+import { Line } from "./line";
+import { Cord } from "./look/cord";
 import { UP } from "./shapes";
 
-const segments = 20;
 /** Points in the lit trail, and the seconds between two of them. */
 const TRAIL = 22;
 const GAP = 1 / 60;
-const hand = new Vector3(),
-  along = new Vector3(),
+/** Metres behind the hunter before the wake begins. */
+const WAKE = 2.5;
+const along = new Vector3(),
   across = new Vector3(),
   rise = new Vector3();
-const last = new Vector3(),
-  point = new Vector3(),
-  o = new Object3D();
+const o = new Object3D();
 const ice = new Color("#cef4ff"),
   gold = new Color("#ffb44c").multiplyScalar(3);
 
@@ -48,19 +44,9 @@ function strokes(capacity: number, opacity: number) {
 
 /** All the moving marks around one hunter, both on shore and inside. */
 export class Cable {
-  private readonly line = new InstancedMesh(
-    new CylinderGeometry(0.052, 0.052, 1, 5),
-    new MeshStandardMaterial({ color: "#162233", roughness: 0.38, emissive: "#101622" }),
-    segments,
-  );
-  private readonly tip = new Mesh(
-    new ConeGeometry(0.26, 1.2, 4),
-    new MeshStandardMaterial({ color: "#d7dee0", metalness: 0.7, roughness: 0.3 }),
-  );
-  readonly anchor = new Vector3();
-  private caught: Hook | null = null;
-  private slack = 0;
-  private tight = 0;
+  /** What the cable is doing. */
+  readonly line: Line;
+  private readonly cord: Cord;
   private readonly wind = strokes(18, 0.42);
   private distance = 0;
   private readonly sparks = strokes(48, 0.94);
@@ -73,27 +59,25 @@ export class Cable {
   private next = 0;
   /** Where the lantern was, newest first. */
   private readonly path = Array.from({ length: TRAIL }, () => new Vector3());
-  private readonly ribbon = strokes(TRAIL - 1, 0.85);
+  private readonly ribbon = strokes(TRAIL - 1, 0.3);
   private since = 0;
+  private hush = 0;
 
-  constructor(scene: Scene) {
-    this.line.frustumCulled = false;
-    this.line.instanceMatrix.setUsage(DynamicDrawUsage);
-    this.line.count = 0;
-    this.tip.visible = false;
+  constructor(scene: Scene, isInside = false) {
+    this.line = new Line(isInside);
+    this.cord = new Cord(scene, isInside);
     this.wind.material.color.copy(ice);
     this.sparks.material.color.copy(gold);
-    this.ribbon.material.color.copy(gold);
-    scene.add(this.line, this.tip, this.wind, this.sparks, this.ribbon);
+    this.ribbon.material.color.set("#d9b98a");
+    scene.add(this.wind, this.sparks, this.ribbon);
   }
 
   /** Some of the line is out. */
   get isOut() {
-    return this.returning;
+    return this.line.isOut;
   }
-  /** The line still comes back to the drum. */
-  private get returning() {
-    return !!this.caught || this.slack > 0;
+  get anchor() {
+    return this.line.anchor;
   }
 
   scrape(at: Vector3, velocity: Vector3, bite = false) {
@@ -110,8 +94,18 @@ export class Cable {
     }
   }
 
-  draw(me: Fighter, drum: Object3D, dt: number, time: number, reduced: boolean) {
-    this.rope(me, drum, dt, time);
+  /** Reads what the cable does now, before the body is posed. */
+  follow(me: Fighter, dt: number) {
+    this.line.step(me, along.copy(me.pos).setY(me.pos.y + 1), dt);
+  }
+  /** `from` is the one place the cable leaves the hunter, in the world. */
+  draw(me: Fighter, from: Vector3, dt: number, time: number, reduced: boolean) {
+    this.line.leave(from);
+    this.cord.floor =
+      me.state === "ground" || (me.state === "tether" && !me.hook?.hanging)
+        ? me.pos.y + 0.3
+        : Number.NEGATIVE_INFINITY;
+    this.cord.draw(this.line, dt, time, reduced);
     this.streaks(me, dt, reduced);
     let count = 0;
     for (const f of this.flecks) {
@@ -130,71 +124,10 @@ export class Cable {
     if (count) this.sparks.instanceMatrix.needsUpdate = true;
   }
 
-  private rope(me: Fighter, drum: Object3D, dt: number, time: number) {
-    const hook = me.hook;
-    this.tip.visible = !!hook;
-    if (!hook && !this.returning) {
-      this.line.count = 0;
-      return;
-    }
-    drum.localToWorld(hand.set(0, 0, 0));
-    let whip = 0;
-    if (hook) {
-      this.slack = 0;
-      hook.box.toWorld(hook.local, this.anchor);
-      if (hook.flight > 0) {
-        const flown = Math.max(
-          0.02,
-          1 - (hook.flight * T.hook.speed) / Math.max(0.01, hook.length),
-        );
-        this.anchor.lerp(hand, 1 - flown);
-        whip = Math.sin(Math.PI * flown) * 1.25;
-      } else if (this.caught !== hook) {
-        this.tight = 1;
-        this.scrape(this.anchor, along.subVectors(hand, this.anchor).normalize(), true);
-      }
-      this.caught = hook.flight > 0 ? null : hook;
-      this.tip.position.copy(this.anchor);
-    } else {
-      if (this.caught) this.slack = me.state === "air" ? 1 : 0;
-      this.caught = null;
-      this.slack = Math.max(0, this.slack - dt * 6.5);
-      if (!this.slack) {
-        this.line.count = 0;
-        return;
-      }
-    }
-    const length = along.subVectors(this.anchor, hand).length();
-    along.divideScalar(length || 1);
-    across.set(along.z, 0, -along.x).normalize();
-    this.tip.quaternion.setFromUnitVectors(UP, along);
-    this.tight = Math.max(0, this.tight - dt * 6);
-    // A wave runs out from the hand. Both ends are fixed until the hook lets go.
-    const extent = hook ? 1 : this.slack;
-    const wave =
-      Math.min(1, length / 12) *
-      (hook ? whip + this.tight * 0.26 + 0.022 + me.strain * 0.04 : 1 - extent);
-    last.copy(hand);
-    for (let i = 1; i <= segments; i++) {
-      const u = i / segments;
-      const bow = Math.sin(Math.PI * u);
-      point
-        .lerpVectors(hand, this.anchor, u * extent)
-        .addScaledVector(across, bow * wave * Math.sin(u * 10 - time * 32));
-      point.y -= bow * (whip * 0.75 + (1 - extent) * 3);
-      o.position.lerpVectors(last, point, 0.5);
-      const span = along.subVectors(point, last).length();
-      o.quaternion.setFromUnitVectors(UP, along.divideScalar(span || 1));
-      o.scale.set(extent, span + 0.006, extent);
-      o.updateMatrix();
-      this.line.setMatrixAt(i - 1, o.matrix);
-      last.copy(point);
-    }
-    this.line.count = segments;
-    this.line.instanceMatrix.needsUpdate = true;
-  }
-
-  /** A line of light from the lantern shows the arc you fly. */
+  /**
+   * A faint wake shows the arc you fly freely. It begins well behind the hunter and is gone while
+   * a cable is out, because then the cable is the one line that explains the flight.
+   */
   trail(at: Vector3, bright: number, dt: number) {
     if (at.distanceToSquared(this.path[0]) > 900) for (const p of this.path) p.copy(at);
     this.since += dt;
@@ -203,11 +136,16 @@ export class Cable {
       const oldest = this.path.pop()!;
       this.path.unshift(oldest.copy(at));
     }
+    this.hush = this.line.isOut ? 1 : Math.max(0, this.hush - dt * 3);
+    bright *= 1 - this.hush;
     this.ribbon.count = bright > 0.02 ? this.path.length - 1 : 0;
+    let behind = 0;
     for (let i = 0; i < this.ribbon.count; i++) {
       along.subVectors(this.path[i], this.path[i + 1]);
       const span = along.length();
-      const width = 0.075 * bright * (1 - i / this.ribbon.count);
+      const open = Math.min(1, Math.max(0, (behind - WAKE) / WAKE));
+      behind += span;
+      const width = 0.05 * bright * open * (1 - i / this.ribbon.count);
       o.position.lerpVectors(this.path[i], this.path[i + 1], 0.5);
       o.quaternion.setFromUnitVectors(UP, span ? along.divideScalar(span) : UP);
       o.scale.set(width, span * 0.62, width);
@@ -228,7 +166,7 @@ export class Cable {
     else across.set(along.z, 0, -along.x).normalize();
     rise.crossVectors(along, across).normalize();
     o.quaternion.setFromUnitVectors(UP, along);
-    this.wind.material.opacity = 0.48 * rush;
+    this.wind.material.opacity = 0.48 * rush * (1 - 0.5 * this.hush);
     for (let i = 0; i < this.wind.instanceMatrix.count; i++) {
       const angle = i * 2.4;
       const r = 0.86 + (i % 5) * 0.43;

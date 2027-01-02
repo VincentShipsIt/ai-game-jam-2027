@@ -76,6 +76,14 @@ export function winch(material: Material) {
   disc(0.06, 0.12, 0.014, brass);
   disc(0, 0.085, 0.05, "#1b2433");
   disc(0.085, 0.04, 0.02, "#252327");
+  // Spokes, so that it is seen to turn.
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2;
+    s.sweep("#252327", [
+      [0, 0.08, 0, 0.014],
+      [Math.cos(a) * 0.115, 0.08, Math.sin(a) * 0.115, 0.014],
+    ]);
+  }
   return s.mesh(material);
 }
 
