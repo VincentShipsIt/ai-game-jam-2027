@@ -70,7 +70,7 @@ const mapOf = () => {
 const world = new World(
   seed,
   tape.replay?.map ?? (query.has("map") ? Number(query.get("map")) || 0 : mapOf()),
-  tape.replay?.size,
+  tape.replay?.size ?? (Number(query.get("company")) || T.company.size),
 );
 /** The giants you spared come to help in the last hunt. `?friends=0,1` brings them for a look. */
 world.invite(
