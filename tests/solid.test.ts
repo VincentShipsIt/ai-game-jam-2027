@@ -450,7 +450,10 @@ test("whoever stands still is pushed along by a flank that comes, and is free to
   const { me, g, play } = hunt();
   const [, flank] = g.flanks;
   // In front of it, on its way to the town.
-  me.pos.copy(g.body).add(new Vector3(120, 0, 8)).setY(0);
+  me.pos
+    .copy(g.body)
+    .add(new Vector3(120, 0, 8))
+    .setY(0);
   const from = me.pos.z;
   let most = 0;
   for (let i = 0; i < 60 * 25; i++) {
