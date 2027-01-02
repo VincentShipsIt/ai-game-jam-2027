@@ -194,3 +194,51 @@ test("no gap opens between the winch house and the turning rim", () => {
       }
   }
 });
+
+for (const [kind, mood, after] of [
+  ["roll", "roll", K.curl],
+  ["dig", "brace", K.warn],
+] as const)
+  test(`it announces each ${kind} once, in the step it begins`, () => {
+    const { world, me, giant } = hunt(1);
+    const bot = createKeelpickerBot(true);
+    const begun: number[] = [];
+    const warned: number[] = [];
+    const waits: number[] = [];
+    let was = "";
+    let moved = true;
+    for (let i = 0; world.outcome === "fighting" && world.time < 900; i++) {
+      world.send(me.id, bot(world, me));
+      const z = giant.hub.z;
+      world.step();
+      if (giant.mood === mood && was !== mood) {
+        begun.push(i);
+        moved = false;
+      }
+      was = giant.mood;
+      for (const e of world.events) {
+        if (e.type !== "warn" || e.kind !== kind) continue;
+        warned.push(i);
+        expect(e.who).toBeNull();
+        // The wheel for a roll, the ground between the claws for a dig.
+        const from = giant.hub.clone();
+        if (kind === "dig") from.addVectors(giant.foot[0].pos, giant.foot[1].pos).divideScalar(2);
+        expect(Math.hypot(e.at.x - from.x, e.at.z - from.z)).toBeLessThan(1);
+      }
+      if (!moved && giant.mood === mood && giant.hub.z !== z) {
+        moved = true;
+        waits.push((i - begun[begun.length - 1]) * T.step);
+      }
+    }
+    expect(begun.length).toBeGreaterThan(2);
+    expect(warned).toEqual(begun);
+    expect(waits.length).toBeGreaterThan(2);
+    for (const wait of waits) expect(Math.abs(wait - after)).toBeLessThan(0.05);
+  });
+
+test("a dig that is broken off and a roll right after it are announced once each", () => {
+  const { giant } = hunt();
+  for (const mood of ["brace", "rest", "roll", "walk", "brace"] as const) giant.setMood(mood);
+  const kinds = giant.events.flatMap((e) => (e.type === "warn" ? [e.kind] : []));
+  expect(kinds).toEqual(["dig", "roll", "dig"]);
+});

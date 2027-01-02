@@ -14,7 +14,9 @@ import {
   type Ending,
   finishHunt,
   giveAll,
+  HAUL_SPEED,
   improve,
+  MOST_PLATES,
   newTown,
   readTown,
   setHunter,
@@ -61,8 +63,6 @@ interface Body {
 /** No hunt is this quick, so a shorter one was not played. */
 const SHORTEST_WIN = 60_000;
 const PER_PLATE = 4_000;
-/** Nobody carries goods out of the body faster than this, each second. */
-const HAUL_SPEED = 3;
 /** How many towns fill one goal together. The next one starts a new camp. */
 const CAMP_SIZE = 8;
 /** Whoever was not seen for this long no longer counts, so nobody has to wait for someone who left. */
@@ -196,7 +196,7 @@ export function serveTowns({
     } else if (action === "finish") {
       const { plates, ending } = body;
       if (!["take", "spare", "lost"].includes(ending as string)) return no("Unknown ending");
-      if (!Number.isInteger(plates) || (plates as number) < 0 || (plates as number) > 7)
+      if (!Number.isInteger(plates) || (plates as number) < 0 || (plates as number) > MOST_PLATES)
         return no("Unknown plates");
       if (hunt === null) return no("No hunt is under way", 409);
       const took = t - hunt;
