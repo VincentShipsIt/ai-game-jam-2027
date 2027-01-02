@@ -7,7 +7,7 @@
 import { Vector3 } from "three";
 import { Box, random } from "./boxes";
 import { Brawl, Brawler, type Move as BrawlMove, taken, turnTo } from "./brawl";
-import { bladeOf, type Contact, contact, type Part } from "./contact";
+import { bladeOf, type Contact, contact, type Part, shown, shownOf } from "./contact";
 import { Fighter, type Input, idle } from "./fighter";
 import { type Hurt, kindOf, Wounds } from "./hurt";
 import { Lock } from "./lock";
@@ -840,12 +840,22 @@ export class Duel extends Brawl<Beast> {
     const answer = act.move === "counter" && act.isClose;
     const heavy = act.move === "heavy";
     const finish = (heavy && this.isFinishing) || dives;
-    const { at } = met;
+    // Only for the picture and the sound.
+    const seen = shown(
+      shownOf(act.move, act.index, finish),
+      met,
+      me.pos,
+      this.aimWay,
+      beast.pos,
+      beast.facing,
+      guards,
+    );
+    const { at } = seen;
     beast.sinceHit = 0;
     beast.hitWeight = act.weight;
-    beast.hitSide = met.side;
-    beast.hitPart = met.part;
-    beast.hitLeg = met.leg;
+    beast.hitSide = seen.side;
+    beast.hitPart = seen.part;
+    beast.hitLeg = seen.leg;
     if (beast.wards > 0) {
       if (guards && !heavy && !answer) {
         beast.health = Math.max(1, beast.health - (act.cut / act.bonus) * D.ward.share);
@@ -876,8 +886,8 @@ export class Duel extends Brawl<Beast> {
       cut,
       weight: act.weight,
       answer,
-      part: met.part,
-      side: met.side,
+      part: seen.part,
+      side: seen.side,
       finish,
     });
     if (answer && this.owes) this.heal(T.hurt.heal.answer);

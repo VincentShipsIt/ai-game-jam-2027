@@ -4,7 +4,7 @@ import { DuelTape, replayDuel } from "../src/duel-tape";
 import { ACTIONS, actionOfKey, actionOfMouse, KEYS, nameOf } from "../src/keys";
 import { edgeOf, Lag } from "../src/render/wounds";
 import { readReplay } from "../src/replay";
-import { bladeOf, contact } from "../src/sim/contact";
+import { bladeOf, contact, SHOWN, shownOf } from "../src/sim/contact";
 import { ATTACKS, type Attack, Duel, type DuelEvent } from "../src/sim/duel";
 import { createDuelBot } from "../src/sim/duel-bot";
 import { type Input, idle } from "../src/sim/fighter";
@@ -631,4 +631,30 @@ test("up and strike pressed before the second blow landed still lift it", () => 
   f.play(T.step, { up: true, strike: true });
   f.play(0.5);
   expect(blows(f).map((b) => b.move)).toEqual(["quick", "quick", "rise"]);
+});
+
+test("measured blades only move where a blow shows", () => {
+  // Facing +x, the hunter's left is -z.
+  const o = new Vector3();
+  const east = new Vector3(1, 0, 0);
+  const left = { hand: [1, 0.6, 0.5], tip: [1, 0.6, 2], across: 0 } as const;
+  const c = contact(left, o, east, new Vector3(2.5, 0, -1), -Math.PI / 2)!;
+  expect(c.at.z).toBeCloseTo(-1, 1);
+  // Tap 1 comes from the right hand and ends left of the middle.
+  const [first] = shownOf("quick", 0, false)!;
+  expect(first.hand[0]).toBeLessThan(0);
+  expect(first.tip[0]).toBeGreaterThan(0);
+  expect(shownOf("heavy", 0, false)).toBeNull();
+  expect(shownOf("heavy", 0, true)).toHaveLength(2);
+
+  const f = duel();
+  f.tap();
+  const was = blows(f)[0];
+  const kept = SHOWN.quick[0];
+  SHOWN.quick[0] = [{ hand: [0, 9, 0], tip: [0, 9, 1], across: 0 }];
+  const g = duel();
+  g.tap();
+  SHOWN.quick[0] = kept;
+  expect(blows(g)[0].cut).toBe(was.cut);
+  expect(g.beast.pos.toArray()).toEqual(f.beast.pos.toArray());
 });

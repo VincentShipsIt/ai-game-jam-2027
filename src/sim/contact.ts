@@ -1,6 +1,7 @@
 /**
- * Where a blade is at the moment a blow lands, and which part of the monster it meets there. The
- * hit is decided by that, so the blade visibly meets the body.
+ * Where a blade is at the moment a blow lands, and which part of the monster it meets there.
+ * `BLADES` decides whether a blow hits, the same for every hunter that is drawn. `SHOWN` holds
+ * the blades as the new hunter holds them and only says where a hit shows.
  */
 import { Vector3 } from "three";
 import type { Move } from "./weapons";
@@ -39,6 +40,38 @@ export const BLADES = {
 export function bladeOf(move: Move, index: number): Blade {
   const b = BLADES[move];
   return Array.isArray(b) ? b[index % b.length] : b;
+}
+
+const both = (hand: V, tip: V, seeks: Part): Blade[] =>
+  [-1, 1].map((k) => ({
+    hand: [k * hand[0], hand[1], hand[2]],
+    tip: [k * tip[0], tip[1], tip[2]],
+    across: 0.3,
+    seeks,
+  }));
+
+/** Measured on the new hunter at contact. No rule reads these. */
+export const SHOWN = {
+  quick: [
+    [{ hand: [-0.145, 1.248, 0.615], tip: [0.243, 0.723, 2.001], across: 0.4, seeks: "head" }],
+    [{ hand: [0.172, 0.807, 0.538], tip: [-0.414, 0.333, 1.871], across: 0.5, seeks: "leg" }],
+    [
+      { hand: [-0.398, 0.895, 0.61], tip: [-0.52, 0.91, 2.136], across: 0.3, seeks: "body" },
+      { hand: [0.37, 0.905, 0.591], tip: [0.492, 0.92, 2.118], across: 0.3, seeks: "body" },
+    ],
+  ] as Blade[][],
+  counter: [
+    { hand: [-0.269, 1.087, 0.685], tip: [0.221, 0.703, 2.084], across: 0.4, seeks: "head" },
+  ] as Blade[],
+  finish: both([0.405, 1.269, 0.571], [0.455, 0.654, 1.972], "body"),
+};
+
+/** The blades that show this blow, if they were measured. */
+export function shownOf(move: Move, index: number, finish: boolean): readonly Blade[] | null {
+  if (move === "quick") return SHOWN.quick[index % SHOWN.quick.length];
+  if (move === "counter") return SHOWN.counter;
+  if (move === "heavy" && finish) return SHOWN.finish;
+  return null;
 }
 
 export type Part = "head" | "body" | "leg" | "log";
@@ -84,6 +117,8 @@ export interface Contact {
   leg: number;
   /** In the world. */
   at: Vector3;
+  /** Lower is a better meeting. */
+  score?: number;
 }
 
 /** How much a blade may fall short and still count. */
@@ -133,6 +168,7 @@ export function contact(
   pos: Vector3,
   facing: number,
   guards = false,
+  slack = SLACK,
 ): Contact | null {
   const cos = Math.cos(facing);
   const sin = Math.sin(facing);
@@ -151,7 +187,7 @@ export function contact(
     into(blade.tip, off * blade.across, tip);
     for (const piece of guards ? GUARDED : BODY) {
       const gap = nearest(hand, tip, s.fromArray(piece.from), e.fromArray(piece.to)) - piece.r;
-      if (gap > SLACK) continue;
+      if (gap > slack) continue;
       // The middle of the cut counts first, and what the blade meets first on its way.
       let score = Math.max(0, gap) * 2 + Math.abs(off) * 0.2 + hand.distanceTo(p) * 0.4;
       if (piece.part === "log") score += guards ? -3 : Math.abs(q.x) < 1 ? 1.5 : 0.3;
@@ -171,6 +207,7 @@ export function contact(
   const lean = Math.abs(met.x) > 0.12 ? met.x : tip.x - hand.x;
   const side = lean < 0 ? -1 : 1;
   return {
+    score: least,
     part: best.part,
     side,
     leg: best.leg ?? -1,
@@ -180,4 +217,22 @@ export function contact(
       pos.z - met.x * sin + met.z * cos,
     ),
   };
+}
+
+/** Where a blow that hit shows. Falls back on where the rules found it. */
+export function shown(
+  blades: readonly Blade[] | null,
+  met: Contact,
+  from: Vector3,
+  way: Vector3,
+  pos: Vector3,
+  facing: number,
+  guards = false,
+): Contact {
+  let best: Contact | null = null;
+  for (const b of blades ?? []) {
+    const c = contact(b, from, way, pos, facing, guards, 1);
+    if (c && (!best || c.score! < best.score!)) best = c;
+  }
+  return best ?? met;
 }
