@@ -102,6 +102,7 @@ jobs:
       ADDRESS: ${{ secrets.TOWN_ADDRESS }}
       ZONE: ${{ secrets.TOWN_ZONE }}
       GATEWAY: ${{ secrets.TOWN_GATEWAY }}
+      NUMBERS: ${{ secrets.NUMBERS_KEY_HASH }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -139,7 +140,7 @@ jobs:
         run: |
           link="https://github.com/$GITHUB_REPOSITORY/releases/download/online/town.tar.gz"
           sum="$(sha256sum town.tar.gz | cut -d ' ' -f 1)"
-          run="echo $(base64 -w0 deploy/host.sh) | base64 -d | bash -s -- $COMMIT $link $sum $GATEWAY $SITE"
+          run="echo $(base64 -w0 deploy/host.sh) | base64 -d | bash -s -- $COMMIT $link $sum $GATEWAY $SITE $NUMBERS"
           id="$(aws ssm send-command --instance-ids "$SERVER" --document-name AWS-RunShellScript \
             --parameters "$(jq -cn --arg run "$run" '{commands: ["set -o pipefail", $run]}')" \
             --query Command.CommandId --output text)"
