@@ -4,6 +4,7 @@ import { fightGuide, type Lessons } from "../src/guide";
 import type { Box, Face } from "../src/sim/boxes";
 import { type Input, idle } from "../src/sim/fighter";
 import type { Giant, Place, Plate } from "../src/sim/giant";
+import { seatOf } from "../src/sim/route";
 import { stageOf } from "../src/sim/stages";
 import { T } from "../src/sim/tuning";
 import { CUTTERS, MOVES, type Move } from "../src/sim/weapons";
@@ -49,11 +50,8 @@ function fight(calm = true) {
   const on = (place: Place | Plate, share = 0) => {
     const plate = typeof place === "string" ? g.plateAt(place) : place;
     plate.tear = plate.toughness * share;
-    const side = plate.side ? 1 : -1;
-    if (plate.kind === "hand") cling(plate.part, new Vector3(0, 0, 4), { axis: 1, sign: 1 });
-    else if (plate.kind === "shoulder")
-      cling(plate.part, new Vector3(0, 12, 3), { axis: 0, sign: side });
-    else cling(plate.part, new Vector3(plate.kind === "chest" ? 4 : side * 3, -5, 0));
+    if (plate === g.chest) bare(g);
+    cling(plate.part, plate.local.clone().add(BESIDE[plate.name] ?? NEAR), seatOf(plate) ?? FRONT);
     face(plate.box.pos);
     return plate;
   };
@@ -97,6 +95,19 @@ function fight(calm = true) {
     count,
   };
 }
+const FRONT: Face = { axis: 2, sign: 1 };
+/** Where on a plate the hunter clings, from its middle. */
+const NEAR = new Vector3(0, 3, 0);
+const BESIDE: Record<string, Vector3> = {
+  "chest plate 0": new Vector3(4, 0, 0),
+  "shin plate 1": new Vector3(0, -5, 0),
+  "shoulder plate 1": new Vector3(6, 0, 0),
+};
+/** Takes every other plate off, so that the heart lies open. */
+const bare = (g: Giant) => {
+  for (const p of g.plates) if (p !== g.chest) p.broken = true;
+  g.kneels = 2;
+};
 const wear = (p: Plate, share: number) => {
   p.tear = p.toughness * share;
 };
@@ -279,7 +290,7 @@ test("a tap in the air sweeps past the plate you left, cuts it once and flies on
 
 test("a sweep is worth more than tapping on the spot for the same time", () => {
   const f = fight();
-  const plate = f.on("thigh");
+  const plate = f.on("shin");
   f.tap();
   f.play(T.moves.mix + 0.5);
   const was = plate.tear;
@@ -310,10 +321,10 @@ function swing(f: ReturnType<typeof fight>, at: Vector3, vel: Vector3) {
 
 test("a cut in flight counts once per fly-past, again on the next one, and keeps your speed", () => {
   const f = fight();
-  const plate = f.g.plateAt("thigh");
+  const plate = f.g.plateAt("shin");
   const cuts = () => f.moves().filter((m) => m === "pass").length;
   const { x, y, z } = plate.box.pos;
-  swing(f, new Vector3(x - 13, y, z + 22), new Vector3(0, 4, -40));
+  swing(f, new Vector3(x + 13, y, z + 22), new Vector3(0, 4, -40));
   f.look.set(0, 0, -1);
   f.play(0.05, { strike: true, hook: true });
   f.until(() => cuts() > 0, { hook: true });
@@ -321,7 +332,7 @@ test("a cut in flight counts once per fly-past, again on the next one, and keeps
   // Out of reach and straight back, with the edge still out from the same strike.
   const at = (off: number) => {
     const now = plate.box.pos;
-    f.me.pos.set(now.x - off, now.y, now.z);
+    f.me.pos.set(now.x + off, now.y, now.z);
     f.me.vel.set(0, 0, -30);
     f.play(T.step, { hook: true });
   };
@@ -334,12 +345,12 @@ test("a cut in flight counts once per fly-past, again on the next one, and keeps
 
 test("staying beside a plate cuts it once, until you strike again", () => {
   const f = fight();
-  const plate = f.g.plateAt("thigh");
+  const plate = f.g.plateAt("shin");
   swing(f, plate.box.pos.clone(), new Vector3());
   // Held beside the plate while moving fast: only leaving or a new strike makes a new cut.
   const beside = (strike = false) => {
     const { x, y, z } = plate.box.pos;
-    f.me.pos.set(x - 12, y, z);
+    f.me.pos.set(x + 12, y, z);
     f.me.vel.set(0, 0, -30);
     f.play(T.step, { strike, hook: true });
   };
@@ -358,7 +369,7 @@ test("a dive carries you down onto the plate you look at and hits harder from hi
     wear(plate, CRACKS + 0.01);
     const was = plate.tear;
     const { x, y, z } = plate.box.pos;
-    f.fly(new Vector3(x - 6, y + height, z + 22), new Vector3(0, -2, 0));
+    f.fly(new Vector3(x, y + height, z + 26), new Vector3(0, -2, 0));
     f.face(plate.box.pos);
     f.until(() => f.me.moves.act?.move === "dive", { strike: true });
     f.until(() => f.me.state === "climb");
@@ -401,31 +412,33 @@ test("leap, hold on, and the rising cut ends in a dive", () => {
 
 test("out of a blow you can hook higher up the same leg and be there at once", () => {
   const f = fight();
-  f.on("shin");
+  f.cling(f.g.shin[0], new Vector3(0, -2, 0), { axis: 0, sign: -1 });
+  f.look.set(1, 0, 0);
   f.tap();
   f.play(0.1);
   const y = f.me.pos.y;
-  const thigh = f.g.plateAt("thigh");
-  f.face(thigh.box.pos);
+  const higher = f.g.plateAt("thigh");
+  f.face(higher.box.pos);
   f.play(T.step, { hook: true });
-  expect(f.me.hook?.plate).toBe(thigh);
-  f.until(() => f.me.on?.box === thigh.part, {}, 1);
+  expect(f.me.hook?.plate).toBe(higher);
+  f.until(() => f.me.on?.box === higher.part, {}, 1);
   expect(f.me.pos.y - y).toBeGreaterThan(12);
 });
 
 test("a hook thrown from the body never catches a plate behind other stone", () => {
   const f = fight();
   // Behind a shin, looking through the leg and the body at the chest.
-  f.cling(f.g.shin[0], new Vector3(0, -5, 0), { axis: 2, sign: -1 });
+  f.cling(f.g.shin[1], new Vector3(0, -5, 0), { axis: 2, sign: -1 });
   const from = eye(f.me, new Vector3());
   const dir = f.g.chest.box.pos.clone().sub(from).normalize();
-  expect(f.world.aimAt(from, dir, 200)?.plate).toBe(f.g.plateAt("shin"));
+  expect(f.world.aimAt(from, dir, 200)?.box).toBe(f.g.shin[1]);
   expect(f.world.aimPast(f.me.on!.box, from, dir, 200)?.plate).not.toBe(f.g.chest);
 });
 
 test("reeling in lifts you fast, stays under the speed limit, and hands off you hang still", () => {
   const f = fight();
   const { torso } = f.g;
+  bare(f.g);
   f.fly(torso.pos.clone().add(new Vector3(0, -50, 40)), new Vector3());
   f.face(torso.pos);
   f.play(1.5, { hook: true });
@@ -540,6 +553,7 @@ test("you cling outside the armour of every plate, within reach of it", () => {
   for (let i = 0; i < 9; i++) {
     const f = fight();
     const plate = f.on(f.g.plates[i]);
+    f.play(0.2);
     const at = plate.box.toLocal(f.me.pos, new Vector3());
     const { half } = plate.box;
     const isInside = Math.abs(at.x) < half.x && Math.abs(at.y) < half.y && Math.abs(at.z) < half.z;
@@ -609,15 +623,15 @@ test("gone before the hand lands, it tears its own armour and you strike back ha
 test("it stomps with the leg you cling to and throws you off, unless you hold on or leave", () => {
   for (const how of ["stay", "hold", "leave", "other"]) {
     const f = fight(false);
-    f.on(f.g.holds[how === "hold" ? 2 : 0]);
+    f.on(f.g.holds[how === "hold" ? 1 : 0]);
     // Whichever leg is next, it answers soon.
     f.until(() => f.g.stompIn !== null, {}, T.slap.patience + T.giant.swing + 0.5);
     expect(f.g.stompIn!).toBeGreaterThan(1.2);
     expect(f.g.mood).toBe("walk");
     if (how === "other") {
-      f.on(f.g.holds[2]);
+      f.on(f.g.holds[1]);
       // Even with both feet close together.
-      expect(f.g.jolts(f.g.thigh[1], f.g.thigh[1].pos)).toBe(false);
+      expect(f.g.jolts(f.g.thigh[0], f.g.thigh[0].pos)).toBe(false);
     }
     if (how === "leave") {
       f.until(() => f.g.stompIn! < 0.5);
@@ -633,8 +647,6 @@ test("it stomps with the leg you cling to and throws you off, unless you hold on
 test("one bare leg brings it to its knees, and a bare hand neither sweeps nor slaps", () => {
   const f = fight(false);
   f.on("thigh");
-  wear(f.g.plateAt("shin"), 1);
-  f.g.plateAt("shin").broken = true;
   wear(f.g.plateAt("thigh"), 0.999);
   f.tap();
   f.play(0.3);
@@ -644,7 +656,7 @@ test("one bare leg brings it to its knees, and a bare hand neither sweeps nor sl
   s.g.plateAt("hand", 1).broken = true;
   s.g.answer(new Vector3(s.g.body.x + 40, 0, s.g.body.z + 50), () => 0.9);
   expect(s.g.mood).toBe("walk");
-  s.on("chest");
+  s.cling(s.g.torso, new Vector3(4, -5, 0));
   s.g.answerRiders([s.me], T.slap.patience);
   expect(s.g.strikes(s.g.hand[1])).toBe(false);
   expect(s.g.strikes(s.g.hand[0])).toBe(true);
@@ -767,7 +779,7 @@ test("the rules report each thing worth hearing as an event of its own", () => {
   f.play(0.3);
   expect(heard()).toEqual(["begin wrench", "blow wrench", "stage gone"]);
 
-  const other = f.g.plateAt("thigh", 1);
+  const other = f.g.plateAt("shin");
   pullIn(f, other, 30);
   f.tap();
   f.until(() => f.me.state === "climb");

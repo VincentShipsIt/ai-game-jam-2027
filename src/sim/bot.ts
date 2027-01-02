@@ -21,6 +21,8 @@ const HANDS = { react: 0.3, pause: 0.22, off: 0.035, greed: 0.25 };
 const CLIMBS = 0.6;
 /** After climbing this many stones in vain it gives the place up. */
 const HOLLOW = 3;
+/** On foot it looks round for an easier plate this often, in seconds. */
+const GLANCE = 1;
 
 /**
  * Cuts Breakpalm the way a person would: hook a plate, fly in, stick and strike with the move that
@@ -62,6 +64,8 @@ export function createBot(bait = false, pick = choose) {
   const vain = new Set<Box>();
   /** In a hollow with no way on: it drops to the sand and begins anew from there. */
   let isLeaving = false;
+  /** Seconds on foot without a throw at its plate. */
+  let glance = 0;
   /** The hand on the wound it has made up its mind about, and whether it goes for that hand. */
   let guard: 0 | 1 | null = null;
   let isForHand = false;
@@ -408,7 +412,14 @@ export function createBot(bait = false, pick = choose) {
     }
     const far = from.distanceTo(aim);
     const across = Math.hypot(aim.x - me.pos.x, aim.z - me.pos.z);
-    if (far < me.rig.range - 6 && seek()) hook();
+    const isReady = far < me.rig.range - 6 && seek();
+    glance = isReady ? 0 : glance + dt;
+    if (glance > GLANCE) {
+      // Another plate in plain sight is better than a run after this one.
+      glance = 0;
+      goal = visible(world, g, me, goal) ?? goal;
+    }
+    if (isReady) hook();
     else if (goal === g.chest && me.pos.z < aim.z + 12 && across < 70) {
       // Out to the side and around to the front, where the chest can be seen.
       const side = me.pos.x < g.body.x ? -1 : 1;
