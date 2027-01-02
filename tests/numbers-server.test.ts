@@ -520,6 +520,25 @@ test("only the family of the browser is kept, and machines never count as people
     expect(bytes).not.toContain(secret);
 });
 
+test("hunts from our own links never count as players, also when we come back without the link", async () => {
+  const n = open();
+  const seen = async (n: Numbers) => [
+    (await totals(n)).visits,
+    (await n.totalsOf(today(), "computer", ""))!.visits,
+  ];
+  await send(n, report({ visit: 1, tag: "test" }), "t5");
+  await send(n, report({ visit: 2 }), "t5");
+  await send(n, report({ visit: 3, tag: "check" }));
+  await send(n, report({ visit: 4, tag: "x1" }), "t6");
+  await send(n, report({ visit: 5 }));
+  expect(await seen(n)).toEqual([2, 3]);
+  n.stop();
+  // A file from before this rule is sorted as the server opens it.
+  change("UPDATE visits SET kind = 0");
+  const later = open();
+  expect(await seen(later)).toEqual([2, 3]);
+});
+
 test("browsers that ask not to be tracked are answered and forgotten", async () => {
   const n = open();
   expect(await send(n, report(), "t1", { "sec-gpc": "1" })).toBe(204);
@@ -972,7 +991,9 @@ test("the page tells in plain words how people play", async () => {
   ];
   const places = order.map((o) => page.indexOf(o));
   expect(places).toEqual([...places].sort((a, b) => a - b));
-  expect(await read(n, "?who=computer")).toContain("TEST DATA: computer players, not people");
+  expect(await read(n, "?who=computer")).toContain(
+    "TEST DATA: computer players and our own hunts, not players",
+  );
 });
 
 test("two versions stand side by side", async () => {
