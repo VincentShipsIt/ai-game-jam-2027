@@ -11,7 +11,7 @@ import { eye, World, type WorldEvent } from "../src/sim/world";
 import { forThumbs } from "../src/words";
 
 const CRACKS = T.stages[0];
-const COMES = T.guard.raise + T.guard.slide;
+const COMES = T.wipe.raise + T.wipe.slide;
 const FRONT: Face = { axis: 2, sign: 1 };
 const BACK_OF_HAND: Face = { axis: 1, sign: 1 };
 
@@ -89,11 +89,11 @@ test("when its chest plate cracks it roars and lays one hand on it, announced", 
   expect(f.g.guarding).not.toBe(null);
   f.play(0.1);
   expect(f.count("roar")).toBe(1);
-  expect(f.events.filter((e) => e.type === "warn" && e.kind === "guard")).toHaveLength(1);
+  expect(f.events.filter((e) => e.type === "warn" && e.kind === "wipe")).toHaveLength(1);
   // Nothing is covered before the announcement is over.
-  f.play(T.guard.raise - 0.2);
+  f.play(T.wipe.raise - 0.2);
   expect(f.g.isGuarded).toBe(false);
-  f.play(T.guard.slide + 0.2);
+  f.play(T.wipe.slide + 0.2);
   expect(f.g.isGuarded).toBe(true);
   expect(f.g.mood).toBe("walk");
 });
@@ -145,8 +145,8 @@ test("its plate cut off, the hand drops for good and the chest gives fully for a
   expect(f.ways()).toEqual(["cut"]);
   expect(f.g.gives).toBe(true);
   f.fly(new Vector3(0, 1, f.g.body.z + 120));
-  f.play(T.guard.leave + 0.1);
-  expect(f.g.laid[side]).toBe(0);
+  f.play(T.wipe.leave + 0.1);
+  expect(f.g.arms[side].stroke).toBe(null);
   f.play(T.guard.sore);
   expect(f.g.gives).toBe(false);
   // Only the other hand is left for it.
@@ -175,7 +175,7 @@ test("gone in time from the hand that guards, the other hand strikes it and the 
   expect(f.ways()).toEqual(["trick"]);
   expect(f.g.chest.tear).toBeGreaterThan(was);
   expect(f.g.gives).toBe(true);
-  f.play(T.guard.leave);
+  f.play(T.wipe.leave);
   expect(f.g.isGuarded).toBe(false);
   // Striking back flies on to the chest that now lies open.
   f.play(0.05, { strike: true });
@@ -202,14 +202,14 @@ test("working at the open half draws the other hand over, and the first half com
   f.onChest(6 * open);
   f.until(() => f.g.guarding !== side, {}, T.guard.patience + 1);
   expect(f.g.guarding).toBe(side ? 0 : 1);
-  const warned = f.events.findLast((e) => e.type === "warn" && e.kind === "guard");
+  const warned = f.events.findLast((e) => e.type === "warn" && e.kind === "wipe");
   expect(warned).toMatchObject({ who: f.me.id });
   expect(f.ways()).toEqual(["over"]);
   expect(f.g.gives).toBe(true);
   // There is time to go round before it lands.
-  f.play(T.guard.raise - 0.1);
+  f.play(T.wipe.raise - 0.1);
   expect(f.g.chest.covered).not.toBe(open);
-  f.play(T.guard.slide + 0.2);
+  f.play(T.wipe.slide + 0.2);
   expect(f.g.chest.covered).toBe(open);
   // It feels them only while they are there.
   f.fly(new Vector3(0, 1, f.g.body.z + 120));
@@ -217,33 +217,106 @@ test("working at the open half draws the other hand over, and the first half com
   expect(f.g.chest.covered).toBe(open);
 });
 
-test("the hand that moves in pushes whoever clings there to the open half, and never swallows them", () => {
-  for (const y of [2, -4, -9]) {
-    const f = fight();
+/** Somebody clings where the hand will wipe, and it has been announced. */
+function beforeWipe(where: "chest" | "front" | "back" | "outside") {
+  const f = fight(where === "chest");
+  if (where === "chest") {
     const open = f.g.guarding ? -1 : 1;
     f.onChest(7 * open);
-    f.me.on!.local.y = y;
-    f.seen.deepest = 0;
-    f.until(() => f.g.chest.covered === open && !!f.g.resting);
-    f.play(0.3);
-    expect(f.seen.deepest).toBeLessThan(0.1);
+    f.until(() => f.g.wipeIn !== null, {}, T.guard.patience + 1);
+    return { ...f, hand: f.g.hand[f.g.guarding!], isOn: () => f.me.on?.box === f.g.torso };
+  }
+  const on: Face =
+    where === "outside" ? { axis: 0, sign: 1 } : { axis: 2, sign: where === "front" ? 1 : -1 };
+  f.cling(f.g.thigh[1], new Vector3(0, -3, 0), on);
+  // Three stomps come before each wipe.
+  for (let i = 0; i < 400 && f.g.wipeIn === null; i++) {
+    Object.assign(f.me, { health: 100 });
+    f.until(() => f.g.answerRiders([f.me], T.slap.patience), { brace: true });
+    f.play(T.step, { brace: true });
+    if (f.g.wipeIn === null) f.until(() => f.g.stompIn === null, { brace: true });
+  }
+  expect(f.g.wipeIn).not.toBe(null);
+  return { ...f, hand: f.g.hand[1], isOn: () => f.me.on?.box === f.g.thigh[1] };
+}
+const PLACES = ["chest", "front", "back", "outside"] as const;
+
+test("a wipe is announced: the hand draws back first, and touches nobody until then", () => {
+  for (const where of PLACES) {
+    const f = beforeWipe(where);
+    const warned = f.events.findLast((e) => e.type === "warn" && e.kind === "wipe");
+    expect(warned).toMatchObject({ who: f.me.id });
+    expect(f.g.threatens(f.me)).toBe(true);
+    expect(f.g.drawn?.stroke).toBeTruthy();
+    f.play(T.wipe.raise - 0.1);
+    // Until now nobody who clings there has felt anything.
     expect(f.me.health).toBe(100);
-    const x = f.g.chest.box.toLocal(f.me.pos, new Vector3()).x * open;
-    expect(x).toBeLessThan(0);
+    expect(f.isOn()).toBe(true);
+    expect(f.hand.pos.distanceTo(f.me.pos)).toBeGreaterThan(20);
   }
 });
 
-test("a hunter in the air in front of the chest is pushed along by the hand", () => {
+test("whoever stays is thrown off ahead of the hand, and is never inside it or the arm", () => {
+  for (const where of PLACES) {
+    const f = beforeWipe(where);
+    f.seen.deepest = 0;
+    f.play(T.wipe.raise + T.wipe.slide + 0.2);
+    expect(f.count("thrown")).toBe(1);
+    expect(f.me.health).toBe(100 - T.hit.thrown);
+    expect(f.seen.deepest).toBeLessThan(0.1);
+  }
+});
+
+test("over it: climbing at the hand takes you over its fingertips and onto its back", () => {
+  const f = beforeWipe("chest");
+  const open = f.g.guarding ? 1 : -1;
+  f.play(T.wipe.raise);
+  f.seen.deepest = 0;
+  // Facing the chest, its x runs to the right of the hunter.
+  f.until(() => f.me.on?.box === f.hand, { x: open }, T.wipe.slide + 0.5);
+  f.play(0.6);
+  expect(f.me.state).toBe("climb");
+  expect(f.me.on?.box).toBe(f.hand);
+  expect(f.me.health).toBe(100);
+  expect(f.seen.deepest).toBeLessThan(0.1);
+});
+
+test("over it: a hook in the hand that comes takes you onto it as well", () => {
+  const f = beforeWipe("chest");
+  f.play(T.wipe.raise - 0.5);
+  f.play(T.step, { dodge: true });
+  f.play(0.35);
+  f.face(f.hand.toWorld(new Vector3(0, 6, 0), new Vector3()));
+  f.play(0.05, { hook: true });
+  f.until(() => f.me.on?.box === f.hand, {}, 3);
+  expect(f.me.health).toBe(100);
+});
+
+test("round it: on the other half, or off the leg and back, the hand goes by", () => {
+  for (const where of PLACES) {
+    const f = beforeWipe(where);
+    f.play(T.wipe.raise - 0.5);
+    if (where === "chest") {
+      // Across to the half that comes free.
+      const away = f.g.guarding ? -1 : 1;
+      f.until(() => f.g.chest.box.toLocal(f.me.pos, new Vector3()).x * away > 6, { x: away }, 3);
+    } else f.play(T.step, { dodge: true });
+    f.until(() => f.count("wiped") > 1 || (where !== "chest" && f.count("wiped") > 0));
+    expect(f.me.health).toBe(100);
+    expect(f.count("thrown")).toBe(0);
+    if (where !== "chest") expect(f.count("evaded")).toBeGreaterThan(0);
+  }
+});
+
+test("a hunter in the air in the way of the hand is pushed along by it", () => {
   for (const [x, z] of [
     [7, 5],
     [10, 8],
     [14, 4],
   ]) {
-    const f = fight();
-    const open = f.g.guarding ? -1 : 1;
-    f.onChest(6 * open);
-    f.until(() => f.g.chest.covered === 0 || f.g.guarding === (open > 0 ? 1 : 0));
-    f.play(T.guard.raise - 0.25);
+    const f = beforeWipe("chest");
+    const open = f.g.guarding ? 1 : -1;
+    f.play(T.wipe.raise - 0.25);
     f.seen.deepest = 0;
     f.fly(f.g.chest.box.toWorld(new Vector3(x * open, 2, z), new Vector3()), new Vector3(0, 9, 0));
     f.play(1);
@@ -251,10 +324,43 @@ test("a hunter in the air in front of the chest is pushed along by the hand", ()
   }
 });
 
+test("a bare hand never wipes: the last good one wipes across the whole chest and uncovers it", () => {
+  const f = fight();
+  const side = f.g.guarding!;
+  f.g.plates[8 - side].broken = true;
+  f.onChest(side ? -6 : 6);
+  f.until(() => f.g.wipeIn !== null, {}, T.guard.patience + 1);
+  expect(f.g.guarding).toBe(side);
+  f.play(T.wipe.raise - 0.1);
+  expect(f.g.isGuarded).toBe(false);
+  expect(f.g.gives).toBe(true);
+  f.until(() => f.count("thrown") > 0, {}, 1.2);
+  f.until(() => !!f.g.resting);
+  expect(f.g.isGuarded).toBe(true);
+});
+
+test("with both hands bare it beats its chest with its head, and breaks its own armour if you are gone", () => {
+  for (const leaves of [false, true]) {
+    const f = fight();
+    f.g.plates[7].broken = f.g.plates[8].broken = true;
+    f.play(1.5);
+    f.onChest(3);
+    expect(f.g.answerRiders([f.me], T.slap.patience)).toBe(true);
+    expect(f.g.slapIn!).toBeGreaterThan(1.2);
+    const was = f.g.chest.tear;
+    f.until(() => f.g.isSet);
+    f.play(0.4);
+    if (leaves) f.play(T.step, { dodge: true });
+    f.until(() => f.count("slap") > 0);
+    expect(f.me.health).toBe(leaves ? 100 : 100 - T.hit.slap.damage);
+    expect(f.g.chest.tear > was).toBe(leaves);
+  }
+});
+
 test("falling to its knees it takes the hand off its wound, and lays it back once it is up", () => {
   const f = fight();
   f.g.setMood("kneel");
-  f.play(T.guard.leave + 0.1);
+  f.play(T.wipe.leave + 0.1);
   expect(f.g.isGuarded).toBe(false);
   expect(f.g.gives).toBe(true);
   f.until(() => f.g.mood === "walk", {}, T.giant.kneel + 1);

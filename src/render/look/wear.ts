@@ -1,8 +1,9 @@
 import {
   AdditiveBlending,
-  type BufferGeometry,
+  BufferGeometry,
   Color,
   DoubleSide,
+  Float32BufferAttribute,
   Group,
   Mesh,
   MeshBasicMaterial,
@@ -369,10 +370,7 @@ function hinge(group: Object3D, about: Vector3, axis: Vector3, angle: number) {
   group.position.sub(pivot.applyQuaternion(group.quaternion));
 }
 
-/**
- * Where the hand will come down: a ring that closes in, red while it follows and white once set.
- * A wide golden one shows the half of the chest that a hand is about to cover.
- */
+/** Where the hand will come down: a ring that closes in, red while it follows and white once set. */
 export class Warning {
   private readonly group = new Group();
   private readonly edge: Mesh<RingGeometry, MeshBasicMaterial>;
@@ -399,12 +397,8 @@ export class Warning {
 
   draw(g: Giant, time: number) {
     const left = g.slapIn;
-    const covers = g.guardsIn;
-    this.group.visible = left !== null || covers !== null;
-    if (left === null) {
-      if (covers !== null) this.cover(g, covers);
-      return;
-    }
+    this.group.visible = left !== null;
+    if (left === null) return;
     const out = g.slapOut;
     // Drawn around the spot itself. A ring as wide as the hand would fill the whole view.
     const r = 2.2;
@@ -418,12 +412,62 @@ export class Warning {
       if (g.isSet) m.material.color.setScalar(1.2 + 0.3 * Math.sin(time * 40));
       else m.material.color.setRGB(1.5, 0.1, 0.05);
   }
+}
 
-  private cover(g: Giant, left: number) {
-    this.group.quaternion.copy(g.chest.box.quat);
-    g.guardAt(g.guarding!, this.group.position);
-    this.edge.scale.setScalar(5.5);
-    this.closing.scale.setScalar(5.5 + 4 * (left / (T.guard.raise + T.guard.slide)));
-    for (const m of [this.edge, this.closing]) m.material.color.setRGB(1.5, 0.85, 0.2);
+/** How long one chevron is along the way, and how many there are. */
+const CHEVRON = 5.5;
+const CHEVRONS = 4;
+
+/** The way a wiping hand will take: chevrons that run along the armour, white shortly before it comes. */
+export class WipePath {
+  private readonly mesh: Mesh<BufferGeometry, MeshBasicMaterial>;
+  private readonly turn = new Quaternion();
+  private readonly isCalm =
+    globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+
+  constructor(scene: Scene) {
+    // Each points along +Z and lies in the plane of X and Z.
+    const points: number[] = [];
+    const wide = 7;
+    const thick = 1.5;
+    for (let i = 0; i < CHEVRONS; i++) {
+      const z = (i - (CHEVRONS - 1) / 2) * CHEVRON;
+      for (const x of [-wide, wide]) {
+        const a = [0, 0, z + 2],
+          b = [x, 0, z - 2],
+          c = [x, 0, z - 2 - thick],
+          d = [0, 0, z + 2 - thick];
+        points.push(...a, ...b, ...c, ...a, ...c, ...d);
+      }
+    }
+    const geometry = new BufferGeometry();
+    geometry.setAttribute("position", new Float32BufferAttribute(points, 3));
+    this.mesh = new Mesh(
+      geometry,
+      new MeshBasicMaterial({ transparent: true, side: DoubleSide, depthWrite: false, fog: false }),
+    );
+    this.mesh.visible = false;
+    scene.add(this.mesh);
   }
+
+  draw(g: Giant, time: number) {
+    const arm = g.drawn;
+    this.mesh.visible = !!arm;
+    if (!arm?.stroke || arm.left === null) return;
+    const { box, end, way, out, turn, from, beyond } = arm.stroke;
+    const { position, quaternion, material } = this.mesh;
+    // Under the hand, where its fingertips will run: along the middle of their way.
+    const run = this.isCalm ? 0 : ((time * 9) % CHEVRON) - CHEVRON / 2;
+    position
+      .copy(end)
+      .addScaledVector(way, 16.5 + (beyond - from) / 2 + run)
+      .addScaledVector(out, -4.6);
+    box.toWorld(position, position);
+    quaternion.copy(box.quat).multiply(this.turn.copy(turn));
+    const isSoon = arm.left < 0.4;
+    material.opacity = 0.9 * Math.min(1, (T.wipe.raise - arm.left) * 5);
+    if (isSoon) material.color.setScalar(1.3);
+    else material.color.setRGB(1.5, 0.75, 0.12);
+  }
+
 }

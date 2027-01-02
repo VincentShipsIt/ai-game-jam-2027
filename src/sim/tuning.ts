@@ -144,20 +144,28 @@ export const T = {
     back: 1.1,
     /** Whoever leaps away from a coming blow kicks off at least this fast. */
     flee: 26,
-    /** How long it shudders in mid stride after the warning. */
-    heave: 1.6,
     /** A blow that lands this close without hitting counts as just missed. */
     near: 40,
     /** With someone this close to its chest it lifts its head. */
     bares: 40,
   },
+  /** Breakpalm's hand wipes along its own body, over whoever clings there. Seconds and metres. */
+  wipe: {
+    /** From the ground up beside the place, for all to see. At the end of that it draws back. */
+    raise: 1.3,
+    draw: 5,
+    slide: 0.9,
+    /** After a wipe across the whole chest the hand comes back to the wound. */
+    settle: 0.6,
+    /** Off the body and back to the ground. */
+    leave: 0.9,
+    /** How fast it takes along whoever it meets. */
+    throws: 20,
+    /** This close to the hand that comes you are met by it, or step over its edge. */
+    near: 0.4,
+  },
   /** Breakpalm keeps a hand on its cracked chest plate. Seconds. */
   guard: {
-    /** Up from the ground to the side of the chest, for all to see, and then in over its half. */
-    raise: 1.3,
-    slide: 0.9,
-    /** Off the chest and back to the ground. */
-    leave: 0.9,
     /** How fast it walks on the other hand, as a share of its usual pace. */
     pace: 0.75,
     /** Struck by its own hand it reels this long, and the chest gives fully. */
@@ -303,8 +311,6 @@ export const T = {
     start: 130,
     /** Share that the plate over the wound lets through while the giant stands. */
     standing: 0.5,
-    /** Holding on with both legs while it shakes: each blow costs this much grip, in seconds. */
-    grip: 0.18,
     /** Share of what better barbs add that also helps blows on the plate the hook bit into. */
     barbs: 0.5,
     /** A dive needs this much air below, and looks this far around the crosshair for a plate. */

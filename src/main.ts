@@ -329,11 +329,13 @@ function react() {
         break;
       }
       case "warn":
-        // A shudder has its roar.
-        if (e.who === me.id && e.kind !== "shudder") sound.warn(e.kind !== "set");
+        if (e.who === me.id) sound.warn(e.kind !== "set");
         break;
       case "bared":
         learn("hand");
+        break;
+      case "wiped":
+        sound.impact(view.wipe(e.at));
         break;
       case "seam":
         if (e.who === me.id) {
@@ -915,8 +917,8 @@ function hud() {
   const loose = g.plates.find((p) => p.kind === "leg" && stageOf(p) === "loose");
   $("goal").textContent = g.chest.broken
     ? "The chest is open. Hook into the light"
-    : g.shaken !== null && me.onGiant
-      ? "It is shaking you off!"
+    : g.wipeIn !== null && g.threatens(me)
+      ? "Its hand comes to wipe you off!"
       : g.low
         ? "It is down! Cut the chest plate"
         : g.bareFor > 0
@@ -945,9 +947,6 @@ function hud() {
   const hasArrived = isNear && me.state === "climb";
   if (hasArrived && !wasThere) learn("stick");
   wasThere = hasArrived;
-  const isBraced = g.heaves && me.state === "climb";
-  if (isBraced && !wasBraced) learn("brace");
-  wasBraced = isBraced;
   let hint = g.chest.broken ? "" : fightGuide(g, me, near, lessons);
   if (!hint && me.state === "ground") {
     if (lostSight(g)) hint = "It is behind you. Turn around";
@@ -964,7 +963,6 @@ function hud() {
   $("hint").textContent = document.body.classList.contains("touched") ? forThumbs(words) : words;
 }
 let wasThere = false;
-let wasBraced = false;
 let wasBare = false;
 
 /** How far the plate in reach is, the one on the cable, or the one cut last. */

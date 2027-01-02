@@ -10,7 +10,7 @@ import { T } from "./sim/tuning";
 import type { Move } from "./sim/weapons";
 
 /** How often each thing has been done. Its hint goes away once it is known. */
-export type Lessons = Partial<Record<Move | "stick" | "escape" | "brace" | "seam" | "hand" | "bare", number>>;
+export type Lessons = Partial<Record<Move | "stick" | "escape" | "over" | "seam" | "hand" | "bare", number>>;
 const KNOWN: Record<keyof Lessons, number> = {
   quick: 9,
   seam: 4,
@@ -23,7 +23,7 @@ const KNOWN: Record<keyof Lessons, number> = {
   wrench: 2,
   stick: 3,
   escape: 4,
-  brace: 2,
+  over: 3,
   hand: 3,
   bare: 2,
 };
@@ -43,7 +43,9 @@ export function fightGuide(g: Giant, me: Fighter, near: Plate | null, done: Less
   const { moves } = me;
   if (me.state === "down") return "Another hunter takes your place";
   const isOnGuard = !!g.resting && me.on?.box === g.resting;
-  if (me.state === "climb" && g.threatens(me))
+  if (me.state === "climb" && g.threatens(me)) {
+    if (g.slapIn === null && g.wipeIn !== null)
+      return teach("over", "Its hand wipes over this place. Space to get off, or climb at it and over");
     return teach(
       "escape",
       g.slapIn === null
@@ -52,10 +54,13 @@ export function fightGuide(g: Giant, me: Fighter, near: Plate | null, done: Less
           ? isOnGuard
             ? "Now! Space, and it strikes its own hand"
             : "Now! Space to get off"
-          : "Its hand comes. Wait for the white ring",
+          : isOnGuard
+            ? "Its other hand comes. Wait for the white ring"
+            : g.plates[7].broken && g.plates[8].broken
+              ? "It swings its head at its chest. Wait for the white ring"
+              : "Its hand comes. Wait for the white ring",
     );
-  if (g.shaken !== null && me.state === "climb")
-    return teach("brace", "Hold Shift to hang on, or leap off");
+  }
   if (moves.isClose) return teach("counter", "It missed! Left mouse to strike back");
   const held = me.hook?.plate;
   if (held && me.hook!.flight <= 0 && canWrench(held) && me.state !== "zip")
@@ -127,12 +132,14 @@ export function fightGuide(g: Giant, me: Fighter, near: Plate | null, done: Less
 }
 
 /** What to do about the hand on its wound, and which lesson that belongs to. */
-function guardHint(g: Giant, near: Plate | null, isOnGuard: boolean): [keyof Lessons, string] | null {
+function guardHint(
+  g: Giant,
+  near: Plate | null,
+  isOnGuard: boolean,
+): [keyof Lessons, string] | null {
   if (g.bareFor > 0 && !g.chest.broken) return ["bare", "The chest is bare. Cut it now!"];
-  if (g.guarding === null || g.low) return null;
+  if (!g.resting || g.low) return null;
   if (isOnGuard) return ["hand", "Cut this hand, or stay until the other one strikes at you"];
-  if (g.guardsIn !== null)
-    return near === g.chest ? ["hand", "Its hand comes over the wound. Get to the other half"] : null;
   return near === g.chest ? ["hand", "Cut the open half, or land on the hand that guards"] : null;
 }
 

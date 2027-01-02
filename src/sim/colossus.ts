@@ -116,6 +116,10 @@ export abstract class Colossus {
     return false;
   }
 
+  /** The hand and arm that wipe along its own body right now. */
+  get wipers(): readonly Box[] {
+    return [];
+  }
   /** Where the answer to a missed blow goes, for somebody who was cutting this plate. */
   answerAt(plate: Plate) {
     return plate;

@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { LANDS } from "../src/sim/round";
 import {
   BUILDING_IDS,
   build,
@@ -7,6 +8,7 @@ import {
   cleanName,
   finishHunt,
   income,
+  MOST_PLATES,
   newTown,
   perks,
   price,
@@ -123,4 +125,9 @@ test("a building finished during a hunt helps at once, and only once", () => {
   expect(w.reserves).toBe(before + 15);
   w.supply({ reserves: 30, tear: 1.16, cooldown: 4 });
   expect(w.reserves).toBe(before + 30);
+});
+
+test("the town counts every plate that any giant wears", () => {
+  const worn = LANDS.map((_, map) => new World(1, map).giant.plates.length);
+  expect(MOST_PLATES).toBe(Math.max(...worn));
 });

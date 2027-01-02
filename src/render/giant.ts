@@ -11,7 +11,7 @@ import { wrist } from "./look/limbs";
 import { quarry, railway } from "./look/quarry";
 import { paint } from "./look/sculpt";
 import { reflect } from "./look/tide";
-import { FLAT, Warning, Wear } from "./look/wear";
+import { FLAT, Warning, Wear, WipePath } from "./look/wear";
 import { glow } from "./shapes";
 
 const w = new Vector3();
@@ -30,6 +30,7 @@ export class GiantLook {
   private readonly town: ReturnType<typeof quarry>;
   private readonly wear?: Wear;
   private readonly warning?: Warning;
+  private readonly path?: WipePath;
 
   constructor(
     scene: Scene,
@@ -49,6 +50,7 @@ export class GiantLook {
     if (isFought) {
       this.wear = new Wear();
       this.warning = new Warning(scene);
+      this.path = new WipePath(scene);
     }
     this.armour = new PlateLook(scene, onLand, this.wear);
     const slopes = cliffs(g, stone);
@@ -112,6 +114,7 @@ export class GiantLook {
           : (g.mood === "blind" ? 0.12 : 0.78) + 0.09 * Math.sin(time * 3);
     this.armour.draw(dt, time);
     this.warning?.draw(g, time);
+    this.path?.draw(g, time);
   }
 }
 
