@@ -3,19 +3,19 @@ import {
   DoubleSide,
   Group,
   type Material,
-  MeshStandardMaterial,
+  MeshBasicMaterial,
   RepeatWrapping,
 } from "three";
 import { random } from "../../sim/boxes";
 import { smooth } from "../../sim/giant";
 import type { Keelpicker } from "../../sim/keelpicker";
-import { hullWood } from "./salt";
-import { paint, Sculpt, tau } from "./sculpt";
+import { T } from "../../sim/tuning";
+import { type Point, paint, Sculpt, tau } from "./sculpt";
 
-const violet = "#58485a",
+const hide = "#91a3a4",
   black = "#17141a",
-  worn = "#c29873",
-  plum = "#42343e";
+  worn = "#ffe3b4",
+  plum = "#59656b";
 type Section = [z: number, width: number, height: number, y: number];
 
 /** Fine, flaking scales under the much larger overlapping plates. Project in local
@@ -148,8 +148,9 @@ export function chitin() {
 
   map.wrapS = map.wrapT = RepeatWrapping;
   skin.map = skin.bumpMap = map;
-  skin.bumpScale = 1.12;
-  skin.roughness = 0.66;
+  skin.bumpScale = 0.46;
+  skin.color.setScalar(2.6);
+  skin.roughness = 0.39;
   return skin;
 }
 
@@ -208,9 +209,9 @@ function scute(
         py = y + c * h * ridge * flare;
       const offset = bone ? wave * 0.91 + c * 0.58 : c - 0.58 * Math.cos(3 * a) + wave * 0.28;
       const pz = z + edge * (sweep * offset - cut * 1.22);
-      let tint = c < -0.25 ? plum : violet;
+      let tint = c < -0.25 ? plum : hide;
       if (j > lip) tint = black;
-      else if (j === lip) tint = cut > 0.57 ? "#e4bd8b" : "#b18765";
+      else if (j === lip) tint = cut > 0.57 ? "#ffe9c3" : "#ddbe98";
       else if (cut > 0.52 && j === lip - 1) tint = "#866450";
       return [bone ? [px, -pz, py] : [px, py, pz], tint, light];
     },
@@ -218,29 +219,101 @@ function scute(
   );
 }
 
+export function shoulders(material: Material) {
+  const s = new Sculpt();
+  // The scapulae sit either side of the wheel. The high ridges are outside
+  // the strip of back that carries hunters after the fall.
+  for (const side of [-1, 1]) {
+    const x = side * 21;
+    s.oval(plum, [x, 2, 6], 11, 12, 15, 16);
+    // The rear edge cups the wheel, leaving a channel for its tread.
+    s.sweep(
+      plum,
+      [
+        [side * 14, -6, -19, 3],
+        [side * 17, 4, -12, 6],
+        [x, 9, 0, 9],
+        [x, 4, 12, 8],
+        [side * 15, -2, 18, 3],
+      ],
+      14,
+    );
+    for (let i = 0; i < 3; i++) {
+      const z = 5 + i * 6,
+        top = 23 - i * 4;
+      const rows = [
+        [-4, 0, 0, x, z],
+        [0, 10, 8, x, z],
+        [7, 12, 8, x, z - 1],
+        [top - 5, 10, 7, x + side * 2, z - 3],
+        [top, 6, 4, x + side * 2, z - 8],
+        [top + 1, 0, 0, x + side * 2, z - 13],
+      ];
+      // Each plate catches the light along its worn leading edge.
+      s.sweep(
+        worn,
+        [
+          [x - side * 9, 8, z + 1, 0],
+          [x - side * 6, 10, z + 5.25, 0.5],
+          [x, 11, z + 5.62, 0.7],
+          [x + side * 7.5, 9, z + 5, 0.53],
+          [x + side * 11, 5, z + 2, 0],
+        ],
+        7,
+      );
+      s.grid(24, rows.length - 1, (u, _v, k, j) => {
+        const [y, w, h, cx, cz] = rows[j],
+          a = u * tau;
+        const flute = 1 + 0.065 * Math.cos(a * 6 + i);
+        const height = y + (w > 0 ? 0.72 * Math.sin(a * 4 + i) : 0);
+        return [
+          [
+            side * Math.max(height > 13 ? 17.7 : 0, side * (cx + w * Math.sin(a) * flute)),
+            height,
+            cz + h * Math.cos(a) * flute,
+          ],
+          [black, plum, hide, "#bbbeae", worn, plum][j],
+          k % 3 === 0 ? 0.73 : 1,
+        ];
+      });
+    }
+  }
+  return shellMesh(s, material);
+}
+
 export function mantle(material: Material) {
   const s = new Sculpt();
   for (let n = 0; n < 4; n++) {
-    const z = -24 + n * 10,
-      w = [14, 17, 17, 15][n],
-      h = [10, 12, 12, 11][n];
+    const z = -20 + n * 9.8,
+      w = [15, 17, 17, 15][n];
     scute(
       s,
       [
-        [z - 4, 0, 0, 0],
-        [z, w * 0.86, h * 0.9, 0],
-        [z + 5, w, h, 0],
-        [z + 10, w, h, 0],
-        [z + 12, w * 1.03, h * 1.02, 0],
-        [z + 12.28, w, h, 0],
-        [z + 11, w * 0.88, h * 0.87, 0],
-        [z + 11, 0, 0, 0],
+        [z - 3, 0, 0, 0],
+        [z, w * 0.86, 10, 0],
+        [z + 4, w, 11.4, 0],
+        [z + 9, w, 12, 0],
+        [z + 11, w, 12, 0],
+        [z + 11.4, w, 11.7, 0],
+        [z + 10, w * 0.84, 9, 0],
+        [z + 10, 0, 0, 0],
       ],
       90 + n,
-      2.4,
+      1.35,
     );
   }
-  return shellMesh(s, material);
+  // The end bands slide under their neighbours as the belly curls
+  // inward. Keep the standing surface flat until the roll starts.
+  const back = shellMesh(s, material);
+  const folded = back.geometry.attributes.position.clone();
+  for (let i = 0; i < folded.count; i++) {
+    const z = folded.getZ(i);
+    const section = Math.sqrt(Math.max(0, 1 - (z / 23) ** 2));
+    folded.setXYZ(i, folded.getX(i) * 0.67 * section, folded.getY(i) * 1.24 * section, z * 0.72);
+  }
+  back.geometry.morphAttributes.position = [folded];
+  back.updateMorphTargets();
+  return back;
 }
 
 export function leg(material: Material, fore: boolean, side: number) {
@@ -249,12 +322,12 @@ export function leg(material: Material, fore: boolean, side: number) {
   s.oval(black, [0, 0, 0], w * 0.83, 16, w * 0.83, 14);
   for (const sign of [-1, 1]) s.oval(plum, [0, sign * 10, 0], w * 0.82, 6, w * 0.82, 14);
   // Long shoulder lames give way to narrower, more mobile plates at the wrist.
-  const stops = fore ? [-11, -5.7, -1.2, 2.1, 6.6, 10.7] : [-11, -3.8, 1.3, 7.6, 11];
+  const stops = fore ? [-11, -3.2, 2.1, 6.6, 10.7] : [-11, -1.8, 5.2, 11];
   for (let i = 1; i < stops.length; i++) {
     const z = stops[i - 1],
       end = stops[i],
       f = i / stops.length;
-    const r = w * (0.94 + 0.14 * Math.sin(4 * f) - (fore ? 0.12 : 0) * f);
+    const r = w * (1.05 + 0.11 * Math.sin(5 * f) - (fore ? 0.29 : 0.16) * f);
     scute(
       s,
       [
@@ -296,7 +369,7 @@ function fouling(s: Sculpt, side: number, rand: () => number) {
         ];
       });
       if (i % 2) continue;
-      const length = 2.3 + rand() * 3.5;
+      const length = 2.3 + rand() * 3;
       s.grid(1, 5, (u, v) => [
         [
           side * (x - 1.18 + Math.sin(v * Math.PI * 0.72) * 1.12 + 0.35 * Math.sin(v * 9)),
@@ -335,7 +408,7 @@ export function claw(material: Material, side: number) {
   const pivot = 4;
   for (let i = 0; i < 4; i++) {
     const x = side * [-8.23, -2.61, 3.12, 8.74][i],
-      end = [11.31, 15.4, 13.64, 10.36][i];
+      end = [13.5, 16.4, 15.8, 12.8][i];
     const radius = [3.03, 3.48, 3.16, 2.63][i],
       root = end * 0.47;
     scute(
@@ -358,12 +431,12 @@ export function claw(material: Material, side: number) {
     const sections: Section[] = [
       [root - 3, 0.9, 3.7, 0],
       [root, 0.92, 3.89, -0.15],
-      [end * 0.7, 0.83, 3.7, -0.38],
-      [end * 0.9, 0.74, 3.2, -1.01],
-      [end, 0.66, 2.68, -1.93],
-      [end + 0.09, 0.61, 1.63, -3.24],
-      [end - 0.83, 0.54, 1.27, -3.96],
-      [end - 1, 0, 0, -4.07],
+      [end * 0.7, 0.77, 3.35, 0.44],
+      [end * 0.9, 0.58, 2.58, -0.48],
+      [end, 0.39, 1.75, -1.93],
+      [end + 0.09, 0.26, 1.05, -3.24],
+      [end - 0.83, 0.15, 0.52, -4.18],
+      [end - 1, 0, 0, -4.95],
     ];
     tips.grid(14, sections.length - 1, (u, v, k, j) => {
       const [z, w, h, y] = sections[j];
@@ -378,7 +451,7 @@ export function claw(material: Material, side: number) {
           y + h * c - chip,
           z - pivot - chip * tip + side * Math.sin(a) * 0.56 * tip * w,
         ],
-        cut ? black : j >= 5 ? "#bb9165" : j === 4 ? "#a07957" : j === 3 ? "#564039" : plum,
+        cut ? black : j >= 4 ? worn : j === 3 ? "#eed1a5" : j === 2 ? "#c59b7b" : plum,
         0.68 + 0.23 * c + 0.29 * rand(),
       ];
     });
@@ -390,148 +463,86 @@ export function claw(material: Material, side: number) {
   return { heel, blades };
 }
 
-/** One continuous arched plate, folding back under itself along both saws. */
-function bill(s: Sculpt, lower: boolean) {
-  const rand = random(lower ? 414 : 513);
-  const profile = [
-    [0, 1],
-    [0.25, 0.98],
-    [0.48, 0.9],
-    [0.7, 0.76],
-    [0.85, 0.57],
-    [0.96, 0.29],
-    [1, 0.08],
-    [0.99, 0],
-    [0.94, -0.04],
-    [0.87, 0.05],
-    [0.79, 0.24],
-    [0.6, 0.41],
-    [0.36, 0.5],
-    [0, 0.54],
-  ];
-  const rows = 42;
-  for (const side of [-1, 1]) {
-    const teeth = Array.from({ length: rows + 1 }, (_, j) =>
-      j % 3 === 1 ? 1.16 + rand() * 1.6 : rand() * 0.43,
-    );
-    s.grid(
-      profile.length - 1,
-      rows,
-      (_u, t, i, j) => {
-        const [x, y] = profile[i],
-          tip = t ** 5,
-          root = (1 - t) ** 4;
-        const w = (lower ? 11.8 : 12.75) * (1 - 0.18 * t - 0.82 * tip);
-        const edge = lower ? -5.6 + 5 * root + 1.5 * tip : 2.48 - 3.85 * root - 5.8 * tip;
-        const h = (lower ? -4.6 : 7.6) * (1 - tip);
-        const tooth = teeth[j] * Math.max(0, 1 - Math.abs(i - 8) * 0.36) * (1 - root) * (1 - tip);
-        const z = -10 + t * (lower ? 31 : 34) - x * x * (2 + tip * 2) * (1 - tip);
-        const chip = x * (1 - tip) * (rand() - 0.5) * 0.32;
-        return [
-          [side * w * x, edge + h * y + (lower ? 1 : -1) * tooth + chip, z + chip],
-          i >= 10 ? black : i === 8 || i === 7 ? worn : i === 6 ? "#74503d" : lower ? plum : violet,
-          0.68 + rand() * 0.54,
-        ];
-      },
-      2,
-    );
-  }
+// Cross sections from the nape to the tip. A flat cutting edge on the upper
+// jaw meets a deep, broad lower jaw, with clearance for the hooked tip.
+function jawbone(s: Sculpt, rows: Section[], lower = false) {
+  s.grid(32, rows.length - 1, (u, _v, _i, j) => {
+    const [z, w, h, y] = rows[j],
+      a = u * tau,
+      c = Math.cos(a),
+      b = Math.sin(a);
+    const top = lower ? -c : c;
+    const horn = z >= (lower ? 10 : 13);
+    const edge = top >= -0.01 && top < 0.21;
+    let color = lower ? "#b89c83" : hide;
+    if (horn) color = "#bfad90";
+    if (edge) color = worn;
+    if (top < -0.01) color = "#59282d";
+    if (z > 20) color = "#243f56";
+    return [
+      [
+        w * Math.sign(b) * Math.abs(b) ** 0.78,
+        y + h * (top > 0 ? top ** 0.76 : top * 0.08) * (lower ? -1 : 1),
+        z,
+      ],
+      color,
+      0.96 + 0.13 * Math.sin(13 * a + j * 0.36),
+    ];
+  });
 }
 
-function socket(face: Sculpt, eyes: Sculpt, side: number) {
-  // The brow and cheek close over the margins of a cloudy, recessed cornea.
-  face.oval(black, [side * 12.23, 2, -3.8], 0.78, 2.15, 3.2, 14);
-  face.oval(plum, [side * 10.51, -0.22, -4.11], 2.65, 4.27, 5.64, 16);
-  eyes.grid(22, 6, (u, v) => {
+// The eyelids and iris share an oblique plane so the eyes are visible
+// looking into the beak as well as running alongside it.
+function eye(face: Sculpt, eyes: Sculpt, side: number) {
+  function socket(x: number, y: number, d: number): Point {
+    return [
+      side * (11.35 - 0.62 * x + 0.785 * d),
+      4.25 + 0.79 * y - 0.27 * x,
+      9 + 0.785 * x + 0.62 * d,
+    ];
+  }
+  face.grid(24, 5, (u, _v, _i, j) => {
     const a = tau * u,
-      r = Math.sin(v * 1.53),
-      cloud = 0.18 * Math.sin(5 * a + 11 * v) * r;
+      r = [0, 1, 1.08, 1.29, 1.46, 2][j];
     return [
-      [
-        side * (13.06 + 0.44 * Math.cos(v * 1.53)),
-        2 + 0.89 * r * Math.sin(a) - 0.24 * r * Math.cos(a),
-        -3.8 + 1.14 * r * Math.cos(a),
-      ],
-      v > 0.74 ? "#4a4346" : v > 0.46 ? "#948978" : "#c3c0ae",
-      1.01 - 0.44 * v + cloud - 0.37 * r * Math.sin(a),
+      socket(2.31 * r * Math.cos(a), 1.35 * r * Math.sin(a), [0, 0.21, 0.56, 0.58, 0.41, -1.7][j]),
+      [black, black, black, worn, hide, plum][j],
     ];
   });
-  face.grid(24, 4, (u, _v, _i, j) => {
+  eyes.grid(32, 7, (u, _v, _i, j) => {
     const a = tau * u,
-      r = [1, 1.14, 1.33, 1.56, 2.4][j];
+      w = [0, 0.37, 0.48, 1, 1.34, 1.69, 1.79, 2.4][j],
+      h = [0, 1, 1.1, 1.22, 1.3, 1.3, 1.28, 1.35][j];
     return [
-      [
-        side * [13.26, 13.54, 13.77, 13.68, 12.51][j],
-        2 + r * 0.86 * Math.sin(a) - 0.24 * r * Math.cos(a),
-        -3.8 + r * 1.15 * Math.cos(a),
-      ],
-      [black, "#614c49", plum, black, black][j],
+      socket(w * Math.cos(a), h * Math.sin(a), 1.05 - 0.11 * j),
+      [black, black, "#efffe6", "#a4e7d4", "#60bdb8", "#357877", "#152228", black][j],
+      0.71 - 0.32 * Math.sin(a) + 0.11 * Math.cos(12 * a),
     ];
   });
-  // The hood extends down the bridge of the bill, casting a deep shadow.
-  const brow = [
-    [-14, 10.24, 4.6],
-    [-10, 13.21, 3.48],
-    [-7.4, 13.55, 2.77],
-    [-5.7, 13.88, 2.94],
-    [-4.7, 14, 2.98],
-    [-3.6, 14.2, 2.82],
-    [-2.24, 13.73, 2.22],
-    [-1.31, 13.55, 1.56],
-    [0.74, 12.44, 1.38],
-    [3.1, 10.97, 1.67],
-    [6.71, 9.21, 2.63],
-  ];
-  face.grid(brow.length - 1, 5, (_u, _v, i, j) => {
-    const [z, w, h] = brow[i],
-      swelling = Math.sin((i / (brow.length - 1)) * Math.PI);
-    const [dx, dy] = [
-      [-2.9, -0.34],
-      [-0.41, -0.09],
-      [0, 0.16],
-      [-0.17, 0.73],
-      [-1.32, 2.01],
-      [-5.14, 4.62],
-    ][j];
-    return [
-      [side * (w + dx), h + dy * (0.91 + 0.22 * swelling), z],
-      j < 2 ? black : j === 2 ? "#9e7a65" : violet,
-      0.68 + ((i * 3 + j) % 7) * 0.07,
-    ];
-  });
-  // The lower eyelid sweeps forward into a split cheek plate. Roll the thin
-  // exposed rim down around the jaw hinge and bury both ends in the shell.
-  const cheek = [
-    [-13, 10.4, 1.9],
-    [-10, 13, 1.36],
-    [-8, 13.2, 1.71],
-    [-6, 13.8, 1.38],
-    [-4.7, 13.93, 0.98],
-    [-3.4, 13.94, 0.76],
-    [-2.2, 13.81, 0.94],
-    [-1, 13.46, 1.24],
-    [0.54, 13.13, 1.32],
-    [1.75, 12.42, 1.18],
-    [3.32, 11.44, 1.37],
-    [6, 9, 1.98],
-  ];
-  face.grid(cheek.length - 1, 5, (_u, _v, i, j) => {
-    const [z, w, h] = cheek[i];
-    const [dx, dy] = [
-      [-2.1, 0.14],
-      [-0.2, 0],
-      [0.04, -0.23],
-      [-0.27, -0.88],
-      [-1.21, -1.7],
-      [-4.7, -2.4],
-    ][j];
-    const fold = Math.sin((i / (cheek.length - 1)) * Math.PI);
-    return [
-      [side * (w + dx), h + dy * (1 + fold), z - 1.6 * fold * (j / 5)],
-      j === 0 || j === 5 ? black : j === 1 ? "#956d56" : violet,
-      0.7 + ((i * 3 + j) % 7) * 0.07,
-    ];
-  });
+  eyes.oval("#ffffff", socket(0.44, 0.67, 1), 0.23, 0.23, 0.23);
+  // High breathing slits and worn ridges above the cutting edge.
+  face.sweep(
+    worn,
+    [
+      [side * 2.7, 6, 16, 0.5],
+      [side * 4.2, 5.9, 18, 1.3],
+      [side * 4.9, 4.7, 20.2, 1.24],
+      [side * 5, 2.4, 22, 0],
+    ],
+    9,
+  );
+  face.oval(black, [side * 4.63, 5.75, 20.36], 0.92, 0.79, 1.4, 12);
+  face.sweep(
+    worn,
+    [
+      [side * 13, 8, -9, 0],
+      [side * 14.15, 7.65, 1, 0.62],
+      [side * 13.4, 6.6, 7.3, 0.57],
+      [side * 11, 5.3, 12, 0.45],
+      [side * 7.8, 4.8, 16, 0],
+    ],
+    8,
+  );
 }
 
 export function beak(material: Material) {
@@ -539,125 +550,155 @@ export function beak(material: Material) {
     face = new Sculpt(),
     jaw = new Sculpt(),
     eyes = new Sculpt(),
-    splinters = new Sculpt(),
-    rand = random(813);
-  face.oval(black, [0, -0.8, -13], 12.2, 9.3, 14, 24);
-  bill(face, false);
-  bill(jaw, true);
-  // Stop short of both sockets even where the chipped lip flares out.
-  for (let i = 0; i < 3; i++) {
-    const z = -27 + i * 5.84,
-      w = 13.7 - i * 0.35;
-    scute(
-      face,
-      [
-        [z - 2, 0, 0, 0],
-        [z, w * 0.91, 9, 0],
-        [z + 4, w, 10.4, 0],
-        [z + 8, w, 10.25, 0.32],
-        [z + 9, w * 1.02, 10, 0.23],
-        [z + 9.3, w, 9.94, 0.22],
-        [z + 8.8, w * 0.89, 9, 0],
-        [z + 7, 0, 0, 0],
-      ],
-      180 + i,
-      2.4,
-    );
-  }
+    throat = new Sculpt();
+  jawbone(face, [
+    [-25, 0, 0, -1],
+    [-21, 12, 10, -1],
+    [-14, 13, 11, -1],
+    [-6, 13, 11, -1],
+    [1, 12, 11, -1],
+    [7, 10.5, 10, -0.5],
+    [13, 9, 8, 0.1],
+    [18, 8, 7, 0.4],
+    [21, 6.6, 6, 0.1],
+    [23, 5.1, 5.8, -1],
+    [24.6, 3.8, 5.4, -3.6],
+    [25, 2, 3.4, -6],
+    [23.6, 0, 0, -8.6],
+  ]);
+  jawbone(
+    jaw,
+    [
+      [-23, 0, 0, -1],
+      [-17, 11, 7, -1],
+      [-9, 12.5, 9, -1],
+      [1, 12, 8.8, -1.7],
+      [10, 10, 7.6, -2],
+      [17, 8, 5.85, -2],
+      [20, 5, 4, -1],
+      [21.5, 0, 0, -0.8],
+    ],
+    true,
+  );
   for (const side of [-1, 1]) {
-    socket(face, eyes, side);
-    jaw.sweep(
+    face.oval(plum, [side * 9.5, 0, -6], 4.6, 7.8, 13, 16);
+    face.sweep(
+      hide,
+      [
+        [side * 9, 6, -17, 0],
+        [side * 10, 7.9, -9, 3.85],
+        [side * 10.4, 7.85, 1, 3.72],
+        [side * 10.8, 8.12, 7, 3.08],
+        [side * 9, 6.3, 13, 2.3],
+        [side * 5, 5, 18, 0],
+      ],
+      12,
+    );
+    face.sweep(
       plum,
       [
-        [side * 9, 0, -14, 2.6],
-        [side * 11, -1, -7, 2.4],
-        [side * 11, -4.5, -1, 1.83],
-        [side * 10, -6, 5, 0.82],
-        [side * 8, -7, 11, 0.16],
+        [side * 11, -2, -14, 2],
+        [side * 12, 0, -4, 2.6],
+        [side * 11, 1, 7, 1.8],
+        [side * 8, 2, 14, 0],
       ],
       10,
     );
-  }
-  // A bite of shattered pier, with long fresh fibres left at the breaks.
-  for (let i = 0; i < 24; i++) {
-    const x = (rand() - 0.5) * 13,
-      y = -3.9 + rand() * 3.9,
-      z = 6 + rand() * 14;
-    const dx = (rand() - 0.5) * 6,
-      dy = rand() * 3.4 - 1.6;
-    const r = 0.41 + rand() * 0.76;
-    splinters.sweep(
-      i % 3 ? "#e5d6c3" : "#fff3ca",
-      [
-        [x, y, -9, r],
-        [x + dx, y + dy, z - 3, r],
-        [x + dx + 0.45, y + dy, z, r * 0.72],
-        [x + dx + 0.54, y + dy - 0.29, z + rand() * 4, 0],
-      ],
-      5,
-    );
-    for (let j = 0; j < 3; j++) {
-      const a = x + dx + rand() - 0.5;
-      splinters.sweep(
-        "#ffebae",
-        [
-          [a, y + dy, z - 1, 0.24],
-          [a + rand() - 0.5, y + dy + rand() - 0.5, z + rand() * 4, 0],
-        ],
-        4,
-      );
-    }
-  }
-  // Split keel beams sag under the weight of the bite, with the freshly exposed grain below.
-  for (const side of [-1, 1]) {
+    eye(face, eyes, side);
     for (let i = 0; i < 4; i++) {
-      const x = side * (4 + i * 0.87),
-        z = 18 + rand() * 5;
-      splinters.sweep(
-        i % 2 ? "#e4d3bc" : "#ffe1aa",
+      const z = -17 + 4 * i;
+      face.sweep(
+        i % 2 ? hide : "#b2b6a4",
         [
-          [x, 0.12, -7, 1.14],
-          [x, -1.7, 6, 0.83],
-          [x - side, -3.3, z - 3, 0.86],
-          [x - side * 1.6, -4.26, z, 0.52],
-          [x - side * 2.7, -5.64, z + 2, 0],
+          [side * 8, 6, z + 5, 3],
+          [side * 12, 4, z + 3, 2.3],
+          [side * 13.36, 1, z, 1.65],
+          [side * 14, -2, z - 3, 0],
         ],
-        5,
+        9,
       );
     }
+    // Opposed cutting ridges shred the softer wood behind the hook.
+    for (let i = 0; i < 9; i++) {
+      const z = 1 + 2 * i,
+        x = side * (11.1 - 0.21 * z);
+      face.sweep(
+        worn,
+        [
+          [x, -0.55 + z * 0.066, z, 0.98],
+          [x, -1.55 + z * 0.056 - (i % 3) * 0.35, z - 0.55, 0],
+        ],
+        6,
+      );
+    }
+    // The folded corner of the mouth extends behind the tongue as the
+    // lower jaw drops. Its top edge remains buried in the cheek.
+    jaw.grid(8, 4, (u, v) => [
+      [
+        side * (9.4 - 3.1 * u + 0.58 * Math.sin(5 * Math.PI * u)),
+        -3 + v * (4.4 + 3.45 * u),
+        -3 + 16 * u,
+      ],
+      v === 0 || v === 1 ? "#48222c" : "#984238",
+      0.76 + 0.22 * Math.cos(21 * u),
+    ]);
+    jaw.sweep(
+      worn,
+      [
+        [side * 9, -3, -12, 0],
+        [side * 12, -3, -5, 0.9],
+        [side * 11.7, -3.12, 2, 0.81],
+        [side * 9.5, -3.8, 11, 0.48],
+        [side * 7, -3.1, 17, 0],
+      ],
+      8,
+    );
   }
-  const lens = eyes.mesh(
-    new MeshStandardMaterial({
-      vertexColors: true,
-      side: DoubleSide,
-      roughness: 0.49,
-    }),
-  );
-  lens.castShadow = false;
-  const pivot = new Group(),
-    lower = shellMesh(jaw, material),
-    wood = hullWood(splinters, true);
-  pivot.position.z = -9;
-  lower.position.z = wood.position.z = 9;
-  pivot.add(lower, wood);
-  group.add(shellMesh(face, material), pivot, lens);
+  jaw.oval("#9c4740", [0, -2.36, 5], 7, 1.3, 12, 16);
+  for (let i = 0; i < 4; i++) {
+    const z = -19 + i * 5.7;
+    face.oval(i % 2 ? hide : "#bec4b5", [0, 9 - i * 0.21, z], 8 - i, 2.4, 6, 12);
+  }
+  throat.grid(28, 6, (u, v) => {
+    const a = tau * u;
+    return [
+      [8.2 * v * Math.cos(a), -1 + 3.1 * v * Math.sin(a), 10 - 6 * v * v],
+      v < 0.3 ? "#ffefd2" : v < 0.55 ? "#ffae43" : v < 0.8 ? "#be4213" : "#421918",
+      1 + 0.18 * Math.cos(11 * a),
+    ];
+  });
+  const lens = eyes.mesh(new MeshBasicMaterial({ side: DoubleSide, vertexColors: true }));
+  const fire = throat.mesh(new MeshBasicMaterial({ side: DoubleSide, vertexColors: true }));
+  lens.castShadow = fire.castShadow = false;
+  const upper = new Group(),
+    lower = new Group();
+  upper.add(shellMesh(face, material), lens);
+  lower.add(shellMesh(jaw, material));
+  for (const hinge of [upper, lower]) {
+    hinge.position.z = -3;
+    for (const part of hinge.children) part.position.z = 3;
+  }
+  group.add(upper, lower, fire);
   return {
     group,
     draw(g: Keelpicker, time: number) {
       const t = g.clock,
-        eating = g.mood === "eat";
-      const bite = eating || g.mood === "bite",
-        impact = eating ? 2 : 1.6;
-      const snap = bite
-        ? smooth(t / 0.9) -
-          2.4 * smooth((t - impact + 0.28) / 0.28) +
-          1.4 * smooth((t - impact - 0.3) / 0.95)
-        : 0;
-      lens.visible = g.mood !== "dead";
-      pivot.rotation.x = g.lying ? -0.073 : 0.014 * Math.sin(time * 1.9) + snap * 0.117;
-      wood.scale.z = eating
-        ? 0.96 + 0.29 * smooth((t - 1.7) / 0.36) - 0.29 * smooth((t - 2.2) / 1.8)
-        : 0.96;
+        impact = g.mood === "eat" ? 2 : 1.6;
+      const bite = g.mood === "bite" || g.mood === "eat";
+      const k = T.keelpicker,
+        release = k.warn + 2 * (k.pull + k.breath);
+      const open = bite
+        ? smooth(t / 0.9) * (1 - smooth((t - impact + 0.28) / 0.28))
+        : g.mood === "brace"
+          ? smooth(t / 0.7) * (1 - smooth((t - release + 1) / 1))
+          : 0;
+      lens.visible = !g.lying;
+      upper.rotation.x = -0.084 * open;
+      lower.rotation.x = g.lying ? 0 : 0.035 + 0.017 * Math.sin(time * 1.9) + open * 0.154;
+      fire.visible = !g.lying;
+      fire.scale.y = 0.5 + open * 0.92;
+      fire.position.y = -0.81 + 0.36 * open;
+      fire.material.color.setScalar(0.46 + open * 0.82);
     },
   };
 }

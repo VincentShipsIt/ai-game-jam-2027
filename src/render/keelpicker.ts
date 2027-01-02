@@ -3,11 +3,11 @@ import type { Box } from "../sim/boxes";
 import { type Plate, smooth } from "../sim/giant";
 import type { Keelpicker } from "../sim/keelpicker";
 import { T } from "../sim/tuning";
-import { beak, chitin, claw, leg, mantle } from "./look/chitin";
-import { shield, winch } from "./look/moorings";
+import { beak, chitin, claw, leg, mantle, shoulders } from "./look/chitin";
+import { shield, wound } from "./look/moorings";
 import { Sculpt } from "./look/sculpt";
-import { harbour } from "./look/shipyard";
 import { reflect } from "./look/tide";
+import { wreckage } from "./look/wreckage";
 
 type Cover = ReturnType<typeof shield>;
 const forward = new Vector3(0, 0, 1),
@@ -18,15 +18,16 @@ const forward = new Vector3(0, 0, 1),
 
 export class KeelpickerLook {
   private readonly parts: [Box, Object3D][] = [];
-  private readonly town = harbour();
-  private readonly drum = winch();
+  private readonly wheel = wreckage();
+  private readonly hub = wound();
   private readonly skin = chitin();
+  private readonly back = mantle(this.skin);
   private readonly face = beak(this.skin);
   private readonly plates = new Map<Plate, Cover>();
   private readonly fallen: { piece: Cover; vel: Vector3; life: number }[] = [];
   private readonly neck;
   private readonly tips: Object3D[] = [];
-  private readonly red = shield(false);
+  private readonly bronze = shield(false);
   private timber?: Cover;
 
   constructor(
@@ -35,7 +36,7 @@ export class KeelpickerLook {
     private readonly onLand: (at: Vector3, size: number) => void,
   ) {
     const shell = this.skin;
-    this.parts.push([g.head, this.face.group], [g.torso, mantle(shell)]);
+    this.parts.push([g.head, this.face.group], [g.torso, shoulders(shell)]);
     for (const i of [0, 1]) {
       const side = i ? 1 : -1;
       const { heel: foot, blades } = claw(shell, side);
@@ -51,7 +52,7 @@ export class KeelpickerLook {
     // The front of the mantle and the root of the bill separate when the head dips.
     const s = new Sculpt();
     s.sweep(
-      "#30272f",
+      "#7d8681",
       [
         [0, 0, 0, 11],
         [0, 0, 0.4, 11.8],
@@ -62,8 +63,8 @@ export class KeelpickerLook {
     );
     this.neck = s.mesh(shell);
     for (const [, part] of this.parts) scene.add(part);
-    scene.add(this.town.group, this.drum.group, this.neck);
-    for (const p of g.plates) this.mount(p, p === g.chest ? shield(false, true) : this.red);
+    scene.add(this.back, this.wheel, this.hub.group, this.neck);
+    for (const p of g.plates) this.mount(p, p === g.chest ? shield(false, true) : this.bronze);
   }
   private mount(p: Plate, model: Cover) {
     const piece = model.clone();
@@ -74,7 +75,11 @@ export class KeelpickerLook {
     this.scene.add(piece);
   }
   mend(p: Plate) {
-    if (this.plates.has(p)) return;
+    const old = this.plates.get(p);
+    if (old) {
+      this.scene.remove(old);
+      old.material.dispose();
+    }
     this.timber ??= shield(true);
     this.mount(p, this.timber);
   }
@@ -92,25 +97,25 @@ export class KeelpickerLook {
   }
   draw(dt: number, time: number) {
     const g = this.g;
-    this.town.group.position.copy(g.hub);
-    this.town.group.quaternion.copy(g.rim[0].quat);
-    this.town.draw(g.mood === "dead");
-    this.drum.group.position.copy(g.axle.pos);
-    this.drum.group.quaternion.copy(g.axle.quat);
-    this.drum.light.material.color.setScalar(
+    this.wheel.position.copy(g.hub);
+    this.wheel.quaternion.copy(g.rim[0].quat);
+    this.hub.group.position.copy(g.axle.pos);
+    this.hub.group.quaternion.copy(g.axle.quat);
+    this.hub.light.material.color.setScalar(
       g.mood === "dead" ? 0.04 : g.chest.broken ? 1.38 + 0.18 * Math.sin(time * 3) : 0.78,
     );
-    this.drum.lamp.visible = !g.chest.broken && g.mood !== "dead";
-    this.drum.lamp.material.color.setScalar(1.63 + 0.17 * Math.sin(time * 2.7));
     this.face.draw(g, time);
     // All the limb centres converge on the hub during the roll. Retract the exposed
     // lengths with them so the bill and claws never stick out through the turning wheel.
     const extent = 1 - g.curl;
-    const tuck = (g.axle.pos.y - g.hub.y) * g.curl;
+    // The girdle folds in with the arms. The trunk keeps its bulk and
+    // turns with its box inside the rim, clear of the stationary wound.
+    this.back.position.copy(g.torso.pos);
+    this.back.quaternion.copy(g.torso.quat);
+    this.back.morphTargetInfluences![0] = g.curl;
     for (const [box, part] of this.parts) {
       part.visible = extent > 0.01;
       part.position.copy(box.pos);
-      part.position.y += tuck;
       part.quaternion.copy(box.quat);
       // During a curl the boxes turn independently. Aim both collars back along
       // the line between their joint centres to keep the elbow sealed.
@@ -138,7 +143,6 @@ export class KeelpickerLook {
     for (const blade of this.tips) blade.rotation.x = 0.31 * dig;
     g.torso.toWorld(this.neck.position.set(0, 0, 11 * extent), this.neck.position);
     g.head.toWorld(reach.set(0, 0, -13 * extent), reach).sub(this.neck.position);
-    this.neck.position.y += tuck;
     this.neck.visible = extent > 0.01;
     this.neck.scale.set(extent, extent, reach.length());
     this.neck.quaternion.setFromUnitVectors(forward, reach.normalize());
@@ -148,12 +152,8 @@ export class KeelpickerLook {
       piece.quaternion.copy(p.box.quat);
       piece.visible = !p.broken;
       const lift = tear * tear * (1 + 0.11 * Math.sin(time * 13));
-      piece.scale.x = 1 + 0.101 * lift;
-      piece.rotateZ(0.054 * lift);
-      if (p === g.chest) {
-        this.drum.lamp.scale.x = piece.scale.x;
-        this.drum.lamp.rotation.z = 0.054 * lift;
-      }
+      piece.scale.x = 1 + 0.034 * lift;
+      piece.rotateZ(0.037 * lift);
       piece.material.emissive.setRGB(0.076 * tear, 0.014 * tear, 0.003 * tear);
     }
     for (let i = this.fallen.length - 1; i >= 0; i--) {
