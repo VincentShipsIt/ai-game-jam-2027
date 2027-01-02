@@ -52,8 +52,8 @@ export type OpeningEvent =
   /** A blow met one of the small ones. */
   | { type: "swat"; who: number; move: Move; at: Vector3; weight: number; fell: boolean };
 
-/** Before the fire, on the side of the giant. */
-export const HERE = new Vector3(0, 0, -11);
+/** On the side of the land, so that the camp and the giant behind it are the first thing to see. */
+export const HERE = new Vector3(-3.5, 0, 14);
 
 const smooth = (t: number) => {
   const k = Math.min(1, Math.max(0, t));

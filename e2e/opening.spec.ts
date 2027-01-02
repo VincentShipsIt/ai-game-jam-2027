@@ -81,7 +81,7 @@ test("who has hunted before sets out from the camp", async ({ page }) => {
     return { x: me.pos.x, z: me.pos.z, phase: world.opening?.phase };
   });
   expect(phase).toBeUndefined();
-  expect(Math.abs(x)).toBeLessThan(3);
-  expect(Math.abs(z + 481)).toBeLessThan(5);
+  expect(Math.abs(x + 3.5)).toBeLessThan(3);
+  expect(Math.abs(z + 456)).toBeLessThan(5);
   await expect(page.locator("#skip")).toBeHidden();
 });
