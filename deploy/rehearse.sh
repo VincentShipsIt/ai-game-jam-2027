@@ -10,7 +10,7 @@ docker network create rehearsal >/dev/null
 docker run -d --name gateway --network rehearsal -p 443:443 \
   -v /etc/caddy/Caddyfile:/etc/caddy/Caddyfile:ro caddy:2-alpine >/dev/null
 
-put() { bash host.sh "$1" "file://$2" "$(sha256sum "$2" | cut -d ' ' -f 1)" gateway "${3:-$site}"; }
+put() { bash host.sh "$1" "file://$2" "$(sha256sum "$2" | cut -d ' ' -f 1)" gateway "${3:-$site}" ${4:+"$4"}; }
 ask() {
   local host="$1" path="$2"
   shift 2
@@ -30,6 +30,25 @@ put two "$pack"
 must "the second version runs" "$(running)" "goliath-falls-town:two true"
 must "a town outlives the change" "$(ask $site /api/town -X POST -H "authorization: Bearer $key" -d '{}')" '"town"'
 must "the gateway's file is not written twice" "$(cat /etc/caddy/Caddyfile)" "$before"
+
+# The player numbers: a page that only opens with its key, and a file that may break alone.
+status() { curl -sk -o /dev/null -w '%{http_code}' --resolve "$site:443:127.0.0.1" "https://$site$1" "${@:2}"; }
+must "without a key there is no page with numbers" "$(status /numbers)" 404
+secret="$(head -c 32 /dev/urandom | sha256sum | cut -d ' ' -f 1)"
+hash="$(printf %s "$secret" | sha256sum | cut -d ' ' -f 1)"
+put two "$pack" "$site" "$hash"
+must "the page asks for the key" "$(ask $site /numbers)" 'type="password"'
+must "a wrong key stays outside" "$(status /numbers --data key=wrong)" 403
+must "the key opens it" "$(status /numbers --data "key=$secret")" 303
+docker exec goliath-falls-town sh -c 'rm -f /data/numbers.sqlite-*; echo damaged >/data/numbers.sqlite'
+put two "$pack" "$site" "$hash"
+must "a town outlives damaged numbers" "$(ask $site /api/town -X POST -H "authorization: Bearer $key" -d '{}')" '"town"'
+jar="$(mktemp)"
+must "the key still opens the page" "$(status /numbers -c "$jar" --data "key=$secret")" 303
+must "the page says what is wrong" "$(ask $site /numbers -b "$jar")" "not a database"
+must "damaged numbers are kept for a look" "$(docker exec goliath-falls-town cat /data/numbers.sqlite)" damaged
+docker exec goliath-falls-town rm /data/numbers.sqlite
+put two "$pack"
 
 broken="$(mktemp -d)"
 tar -xzf "$pack" -C "$broken"
