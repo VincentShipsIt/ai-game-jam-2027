@@ -1,0 +1,74 @@
+{
+  "scenes": {
+    "breakpalm": {
+      "calls": 138,
+      "triangles": 299319,
+      "memory": 245
+    },
+    "keelpicker": {
+      "calls": 157,
+      "triangles": 307153,
+      "memory": 145
+    },
+    "hushbill": {
+      "calls": 174,
+      "triangles": 311888,
+      "memory": 284
+    },
+    "rip": {
+      "calls": 147,
+      "triangles": 311323,
+      "memory": 230
+    },
+    "fall": {
+      "calls": 197,
+      "triangles": 355169,
+      "memory": 248
+    },
+    "inside-breakpalm": {
+      "calls": 180,
+      "triangles": 492359,
+      "memory": 175
+    },
+    "inside-keelpicker": {
+      "calls": 196,
+      "triangles": 446218,
+      "memory": 185
+    },
+    "inside-hushbill": {
+      "calls": 181,
+      "triangles": 446997,
+      "memory": 186
+    },
+    "menu": {
+      "calls": 151,
+      "triangles": 156593,
+      "memory": 69
+    },
+    "town": {
+      "calls": 118,
+      "triangles": 90034,
+      "memory": 39
+    },
+    "body": {
+      "calls": 164,
+      "triangles": 284787,
+      "memory": 233
+    },
+    "hollow": {
+      "calls": 188,
+      "triangles": 530396,
+      "memory": 179
+    },
+    "blow": {
+      "calls": 140,
+      "triangles": 300321,
+      "memory": 206
+    }
+  },
+  "growth": {
+    "breakpalm": 4.99,
+    "keelpicker": 6.23,
+    "hushbill": 6.12
+  }
+}

@@ -1,4 +1,5 @@
 import { CircleGeometry, DoubleSide, Group, Mesh, PointLight, ShaderMaterial } from "three";
+import { comesOn } from "../prepare";
 
 /** A standing pool of light from another sky, half hidden by the falling water in front of it. */
 export function portal() {
@@ -29,6 +30,7 @@ export function portal() {
   const light = new PointLight("#5fdcff", 190, 40, 1.6);
   light.position.set(0, 5, 5);
   group.add(pool, light);
+  comesOn(light, 3);
   /** `power` from 0 to 1: dark while it waits, bright once it is open. */
   const shine = (power: number, time: number) => {
     material.uniforms.time.value = time * power;

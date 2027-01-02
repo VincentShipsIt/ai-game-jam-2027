@@ -10,6 +10,7 @@ import {
 } from "three";
 import { random } from "../../sim/boxes";
 import { type Bud, HEART } from "../../sim/inside";
+import { goesOut } from "../prepare";
 import { glow } from "../shapes";
 import { halo } from "./coast";
 import { type Point, paint, Sculpt, tau } from "./sculpt";
@@ -62,6 +63,8 @@ export function flower(scene: Scene, bud: Bud) {
   core.oval("#ffdb89", [0, 0, 0], 0.89, 1.17, 0.89, 12);
   const lamp = core.mesh(new MeshBasicMaterial({ vertexColors: true, fog: false }));
   const light = new PointLight("#ffc065", 0, 46, 1.6);
+  // Flowers stand far apart, so the camera is near one at most.
+  goesOut(light);
   const shine = halo(glow(), 9, "#ff922f");
   lamp.add(shine);
   group.add(stem.mesh(paint()), lamp, light);

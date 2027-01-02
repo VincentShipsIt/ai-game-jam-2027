@@ -326,6 +326,13 @@ export class Line {
     this.place();
   }
 
+  /** Wound up at once, without the way home. */
+  stow() {
+    this.held = null;
+    this.left = this.out = this.load = this.reel = 0;
+    this.become("home");
+  }
+
   /** Does the cable of a move still pull? */
   private keeps(f: Fighter) {
     const act = f.moves.act;

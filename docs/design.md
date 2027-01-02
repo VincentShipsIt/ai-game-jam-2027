@@ -72,7 +72,8 @@ Armour goes whole, cracked, loose, gone. Whole armour takes scratches and cracke
 - Leap and Hook end any blow at once. A hook thrown while clinging flies past the edge under you to the plate further up, and the reel gets going sooner than elsewhere.
 - Holding Strike no longer repeats blows, and tapping alone is slow once armour is cracked. Mixing moves is the way to win.
 - A short hint names the move that fits the moment and goes away once you have done it a few times.
-- With reduced motion switched on, blows neither stop the picture nor shake the camera.
+- A blow never stops the picture. Only the striking arm and the struck plate stand still, 0.05 seconds in a light blow and 0.08 in a heavy one, and then spring back. An open seam dims and closes to a thin line within 0.2 seconds, and lies behind the hunter. A dive takes 0.15 seconds to turn head first.
+- With reduced motion switched on, no arm or plate stands still or springs back, and blows do not shake the camera.
 
 Breakpalm answers whoever clings to it, without stopping its walk. Each answer is announced and can be avoided by leaving in time.
 
@@ -286,7 +287,7 @@ Chosen on January 1, 2027, and changed on January 2.
 - `bun run online` starts the same game with a small server (`server/town.ts`, one SQLite file). The town then opens on any device with its secret link, and other towns on the shore are listed.
 - The browser only sends wishes. Goods, building times and rewards are worked out on the server, and a hunt that ended faster than it can be played pays nothing. It does not prove that a person played it.
 - The server runs as one small container next to other services on a machine we already have, so it adds no cost. `.github/workflows/release.yml` puts a version there after all checks, and nothing else does. `/api/health` tells which one runs. Its data is one file on that machine. A version that cannot read every saved town does not go online.
-- `deploy/backup.sh` copies all towns to another computer once a day and keeps the last 14 copies there. They hold hunter names, so they stay private: never in a repository, a log or a workflow. To restore one, stop the server, unpack the copy as `towns.sqlite` in its data folder, delete `towns.sqlite-wal` and `towns.sqlite-shm` there, and start it again. Keys keep working. Whatever happened after the copy is gone.
+- `deploy/backup.sh` copies all towns and the finished daily totals of the player numbers to another computer once a day and keeps the last 14 copies there. They hold hunter names, so they stay private: never in a repository, a log or a workflow. To restore one, stop the server, unpack the copy as `towns.sqlite` in its data folder, delete `towns.sqlite-wal` and `towns.sqlite-shm` there, and start it again. Keys keep working. Whatever happened after the copy is gone.
 - A town opens with the key its browser keeps, or with its secret link. An update changes neither. Whoever clears the browser without having the link loses the way in, because there is no account to ask.
 
 ## Order of work

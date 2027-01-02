@@ -1,5 +1,5 @@
 # The only way a version of the game goes online. Start it by hand on main:
-#   gh workflow run release.yml -f version=v0.1.0
+#   gh workflow run release.yml -f version=v0.1.0 -f changes="$(cat changes.txt)"
 #   gh workflow run release.yml -f version=v0.1.0 -f what="go back"
 # Where the server is stays in the secrets of the environment "Production", which only main may use.
 name: Release
@@ -17,6 +17,9 @@ on:
         default: release
       commit:
         description: The full commit of main to release. Empty means the newest
+        required: false
+      changes:
+        description: What changed, in a player's words, one change a line. Empty means the titles of the changes
         required: false
 permissions:
   contents: read
@@ -99,6 +102,7 @@ jobs:
       ADDRESS: ${{ secrets.TOWN_ADDRESS }}
       ZONE: ${{ secrets.TOWN_ZONE }}
       GATEWAY: ${{ secrets.TOWN_GATEWAY }}
+      NUMBERS: ${{ secrets.NUMBERS_KEY_HASH }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -136,7 +140,7 @@ jobs:
         run: |
           link="https://github.com/$GITHUB_REPOSITORY/releases/download/online/town.tar.gz"
           sum="$(sha256sum town.tar.gz | cut -d ' ' -f 1)"
-          run="echo $(base64 -w0 deploy/host.sh) | base64 -d | bash -s -- $COMMIT $link $sum $GATEWAY $SITE"
+          run="echo $(base64 -w0 deploy/host.sh) | base64 -d | bash -s -- $COMMIT $link $sum $GATEWAY $SITE $NUMBERS"
           id="$(aws ssm send-command --instance-ids "$SERVER" --document-name AWS-RunShellScript \
             --parameters "$(jq -cn --arg run "$run" '{commands: ["set -o pipefail", $run]}')" \
             --query Command.CommandId --output text)"
@@ -150,24 +154,19 @@ jobs:
             --query '[StandardOutputContent, StandardErrorContent]' --output text
           [[ "$status" == Success ]]
       - name: Ask from outside which version answers
-        run: |
-          tar -xzf town.tar.gz ./dist/index.html
-          for _ in $(seq 1 30); do
-            said="$(curl -fsS "https://$SITE/api/health" || true)"
-            if [[ "$(jq -r '.version + " " + .commit' <<<"$said" 2>/dev/null)" == "$VERSION $COMMIT" ]] &&
-              curl -fsS "https://$SITE/" | cmp - dist/index.html; then
-              echo "$SITE runs $VERSION, commit $COMMIT"
-              exit 0
-            fi
-            sleep 5
-          done
-          echo "::error::$SITE does not run $VERSION. It says: $said"
-          exit 1
+        run: bash deploy/outside.sh "$SITE" "$VERSION" "$COMMIT" town.tar.gz
       - name: Publish the release
         if: inputs.what == 'release'
+        env: { CHANGES: "${{ inputs.changes }}" }
         run: |
           before="$(git describe --tags --abbrev=0 --match 'v*' "$COMMIT^" 2>/dev/null || true)"
           if [[ "$before" ]]; then range="$before..$COMMIT"; else range="$COMMIT"; fi
-          { echo "Play it at https://$SITE"; echo; git log --first-parent -n 30 --format='- %s' "$range"; } >notes.md
+          game=(src index.html town.html hunter.html server/town.ts)
+          {
+            echo "Play it at https://$SITE"
+            echo
+            if [[ "$CHANGES" ]]; then sed -E '/^[[:space:]]*$/d; s/^(- )?/- /' <<<"$CHANGES"
+            else git log --first-parent -n 30 --format='- %s' "$range" -- "${game[@]}"; fi
+          } >notes.md
           gh release view "$VERSION" >/dev/null 2>&1 ||
             gh release create "$VERSION" town.tar.gz --target "$COMMIT" --title "Goliath Falls $VERSION" --notes-file notes.md --latest

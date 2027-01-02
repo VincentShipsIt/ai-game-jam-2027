@@ -1,3 +1,4 @@
+import { openNumbers } from "../numbers/open";
 import { TownScene } from "../render/town-scene";
 import { GOODS } from "../sim/goods";
 import { goal, isDone } from "../sim/round";
@@ -21,6 +22,7 @@ import { openTown } from "./store";
 
 const $ = <E extends HTMLElement>(id: string) => document.getElementById(id) as E;
 const store = openTown();
+openNumbers(store, true);
 
 const goods = GOODS.map((g) => {
   const row = make("div");

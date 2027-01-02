@@ -70,8 +70,11 @@ export type Mood =
   | "dead"
   | "asleep";
 
-/** `set` is the moment the hand that followed you stops following. */
-export type Warning = "stomp" | "slam" | "sweep" | "slap" | "set" | "shudder";
+/**
+ * `set` is the moment the hand that followed you stops following. `roll` is Keelpicker curling up,
+ * and `dig` its claws going in before it heaves the wheel back.
+ */
+export type Warning = "stomp" | "slam" | "sweep" | "slap" | "set" | "shudder" | "roll" | "dig";
 
 export type GiantEvent =
   | { type: "impact"; kind: "step" | "knuckle" | "stomp" | "slam" | "stab"; at: Vector3 }
@@ -97,6 +100,8 @@ const FINGERS = 9;
 const LEAN = 0.24;
 const ELBOW_BEND = new Vector3(0, 0.2, -1).normalize();
 const bend = new Vector3();
+const outward = new Vector3();
+const legFront = new Vector3();
 const v = new Vector3();
 const hip = new Vector3();
 const knee = new Vector3();
@@ -769,6 +774,15 @@ export class Giant extends Colossus {
     this.solve();
   }
 
+  /**
+   * Where the front of a leg's bone looks. Its side always faces sideways, so that a shin laid
+   * flat while kneeling turns on smoothly and never flips over.
+   */
+  private legFront(top: Vector3, bottom: Vector3) {
+    if (this.lying) return FRONT;
+    return legFront.subVectors(top, bottom).normalize().crossVectors(X, legFront);
+  }
+
   /** Place every box from the body, the feet and the hands. */
   private solve() {
     q.setFromEuler(e.set(this.pitch, this.twist, this.roll, "YXZ"));
@@ -807,8 +821,8 @@ export class Giant extends Colossus {
       const ankle = v.copy(this.feet[i]);
       ankle.y += 6;
       joint(hip, ankle, 30, 28, FRONT, knee);
-      this.thigh[i].setBone(hip, knee, FRONT);
-      this.shin[i].setBone(knee, ankle, FRONT);
+      this.thigh[i].setBone(hip, knee, this.legFront(hip, knee));
+      this.shin[i].setBone(knee, ankle, this.legFront(knee, ankle));
       this.foot[i].pos.copy(this.feet[i]);
       this.foot[i].pos.y += 4;
       this.foot[i].pos.z += 3;
@@ -826,7 +840,7 @@ export class Giant extends Colossus {
           .multiplyScalar(83 / far)
           .add(shoulder);
       bend.copy(ELBOW_BEND);
-      if (this.elbows[i] > 0) bend.lerp(v.set(sx, 0.3, 0.8), this.elbows[i]).normalize();
+      if (this.elbows[i] > 0) bend.lerp(outward.set(sx, 0.3, 0.8), this.elbows[i]).normalize();
       joint(shoulder, wrist, 42, 42, bend, knee);
       this.upper[i].setBone(shoulder, knee, FRONT);
       this.fore[i].setBone(knee, wrist, FRONT);

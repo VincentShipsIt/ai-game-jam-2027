@@ -8,6 +8,7 @@ import {
   Vector3,
   WebGLRenderTarget,
 } from "three";
+import { reflects } from "../prepare";
 
 export const noise = `
   float h(vec2 p){vec3 q=fract(p.xyx*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
@@ -69,6 +70,7 @@ export function tide(fog: Color, inside = false) {
   // Render once before the nearest pool. Keep the main frame's counters and shadow map.
   function pool(mesh: Mesh, height: (eye: Vector3) => number = () => mesh.position.y) {
     mesh.renderOrder = -100;
+    reflects(mesh, mirror, target);
     mesh.onBeforeRender = (renderer, scene, camera) => {
       if (camera === mirror) return;
       // Both views set the sun's shadow flag from Quality immediately before drawing.

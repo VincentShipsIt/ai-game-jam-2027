@@ -359,7 +359,7 @@ test("when the giant is down, everyone lets go and comes down", () => {
   play(10);
   world.outcome = "won";
   world.giant.setMood("dead");
-  play(T.fall);
+  play(T.fall.time);
   let down = 0;
   for (let i = 1; i < company.count; i++) {
     expect([CLING, SWING, ZIP, TETHER]).not.toContain(company.mode[i]);

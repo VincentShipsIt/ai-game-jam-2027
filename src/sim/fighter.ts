@@ -3,6 +3,7 @@ import type { Box, Face } from "./boxes";
 import { PLAIN_RIG, type Rig } from "./gear";
 import type { Plate } from "./giant";
 import { Moves } from "./moves";
+import type { Route } from "./route";
 import { T } from "./tuning";
 
 /** What a controller asks for. A person, a network player and a bot all send the same thing. */
@@ -71,6 +72,10 @@ export class Fighter {
     /** A sweep: how fast, and how far it still goes on after passing. */
     sweep?: { speed: number; on: number };
   } | null = null;
+  /** The way round stone that a pull or a carried move flies. */
+  route: Route | null = null;
+  /** The limb just leapt off. Until the hunter is clear of it, touching it is no landing. */
+  left: Box | null = null;
   /** The plate the hook last bit into. */
   bitten: Plate | null = null;
   /** The plate you cut last, and when. The screen shows how far it is. */
@@ -143,7 +148,6 @@ export class Fighter {
   letGo() {
     this.release();
     this.state = "air";
-    // Stone is solid again at once. Only a jump off a wall needs a moment to get clear.
     this.airTime = T.fighter.clear;
     this.loose = 0;
   }

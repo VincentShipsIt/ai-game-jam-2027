@@ -41,6 +41,7 @@ import { fallingSlate } from "./look/shale";
 import { spillways } from "./look/spindrift";
 import { Squall } from "./look/squall";
 import { STROKES } from "./look/strokes";
+import { weightOf } from "./look/weight";
 import { picture } from "./picture";
 import { Quality } from "./quality";
 import { SKY, STONE } from "./shapes";
@@ -94,6 +95,7 @@ export class View {
     size: number;
   }[] = [];
   private pulled: Vector3 | null = null;
+  private readonly reduced = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)");
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -212,7 +214,14 @@ export class View {
   get shift() {
     return this.chase.shift;
   }
+  /** One bright shape at a time: ring, flash and trail make way for a break or an open seam. */
+  private makeWay() {
+    for (const b of this.bursts) b.age = 1;
+    this.sparks.calm();
+    this.hunters.dim();
+  }
   rip(plate: Plate) {
+    this.makeWay();
     if (this.giant instanceof GiantLook) this.giant.rip(plate, this.pulled ?? undefined);
     else this.giant.rip(plate);
     this.pulled = null;
@@ -238,7 +247,9 @@ export class View {
     // Where the weapon meets the armour, not somewhere inside it.
     const spot = this.hunters.tip(new Vector3()).lerp(at, 0.5);
     if (move === "wrench") this.pulled = me.vel.clone();
-    const plate = me.cut?.plate;
+    // A blow on bare stone moves no plate.
+    const plate = me.cut?.time === this.world.time ? me.cut.plate : undefined;
+    this.hunters.hit(move, feel === "dull");
     if (feel === "dull") {
       this.sparks.strike(spot, false);
       this.scraps.burst(spot, 2, 5, 0.04, 0.3);
@@ -246,7 +257,8 @@ export class View {
       return;
     }
     const k = feel === "deep" ? 1 : 0.6;
-    this.sparks.strike(spot, weight > 0.4);
+    const hasRing = weight > 0.5 && move !== "quick";
+    this.sparks.strike(spot, weight > 0.4, !hasRing);
     this.scraps.burst(
       spot,
       Math.round((5 + 16 * weight) * k),
@@ -255,8 +267,14 @@ export class View {
       0.4,
     );
     this.chase.bump((0.12 + 0.6 * weight) * k, 1);
-    if (plate && this.giant instanceof GiantLook) this.giant.jolt(plate, weight * k);
-    if (weight > 0.5 && move !== "quick") this.burst(spot, 1.2 + 1.8 * weight, STROKES[move].tint);
+    if (plate && this.giant instanceof GiantLook) {
+      this.giant.jolt(plate, weight * k);
+      if (!this.reduced?.matches) this.giant.rock(plate, at, me.pos, weightOf(move, false));
+    }
+    // No wider than the hunter is tall: the blow is theirs, and the ring only marks it.
+    // The counter gets more, because its ring is the sign that it worked.
+    const ring = move === "counter" ? 0.9 + 1.25 * weight : 0.6 + 0.7 * weight;
+    if (hasRing) this.burst(spot, ring, STROKES[move].tint);
   }
   private burst(at: Vector3, size: number, tint: { r: number; g: number; b: number }) {
     let b = this.bursts.find((x) => x.age >= 1);
@@ -280,8 +298,9 @@ export class View {
     b.mesh.quaternion.copy(this.camera.quaternion);
     b.mesh.material.color.setRGB(tint.r * 1.6, tint.g * 1.6, tint.b * 1.6);
   }
-  seam(at: Vector3) {
-    this.burst(at, 2.4, { r: 0.3, g: 0.8, b: 1 });
+  /** A seam opened. It is bright enough by itself. */
+  seam() {
+    this.makeWay();
   }
   /** Cut while flying in on the cable. */
   arrive(at: Vector3, feel: Feel, me: Fighter) {

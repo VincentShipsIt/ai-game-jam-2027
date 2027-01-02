@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { copyTowns, serveTowns, unreadable } from "../server/town";
-import type { Town } from "../src/sim/town";
+import { MOST_PLATES, type Town } from "../src/sim/town";
 
 let clock = 0;
 let server: ReturnType<typeof serveTowns>;
@@ -55,6 +55,17 @@ test("the server decides what a hunt brings home", async () => {
   const again = await post("finish", key, won);
   expect(again.status).toBe(409);
   expect((await post("town", key)).town.goods.bronze).toBe(300);
+});
+
+test("a hunt that tore off every plate pays and brings the giant down", async () => {
+  const { key } = await post("new");
+  await post("hunt", key);
+  clock += 120_000;
+  const clean = { plates: MOST_PLATES, ending: "take" };
+  expect((await post("finish", key, { ...clean, plates: MOST_PLATES + 1 })).status).toBe(400);
+  const { won, town } = await post("finish", key, clean);
+  expect(won?.bronze).toBe(30 * MOST_PLATES + 150);
+  expect(town.round.phase).toBe("gather");
 });
 
 test("goods come out of a fallen giant only, and not faster than people can carry", async () => {

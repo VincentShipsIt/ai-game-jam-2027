@@ -81,7 +81,7 @@ test("the inside can be played to the end, and the heart can be spared", async (
   for (const shot of ["shallows", "terrace", "guardian"]) {
     await page.evaluate(() => (window as unknown as { hunt: Hunt }).hunt.skip(22));
     await page.waitForTimeout(400);
-    await info.attach(shot, { body: await page.screenshot(), contentType: "image/png" });
+    await picture(page, info, shot);
   }
   await page.evaluate(() => (window as unknown as { hunt: Hunt }).hunt.skip(900));
   await expect(page.locator("#title")).toHaveText("You let it live", { timeout: 40_000 });
@@ -428,15 +428,16 @@ for (const [width, height] of [
     await page.goto("/?seed=1&manual&map=2");
     await expect(page.locator("#line")).not.toBeEmpty();
     await page.getByRole("button", { name: "Start the hunt" }).tap();
-    const draw = (frames: number) =>
-      page.evaluate((frames) => {
+    /** Six steps of the rules for each picture. Without a graphics card every picture is dear. */
+    const play = (steps: number) =>
+      page.evaluate((steps) => {
         const { controls, draw } = (window as unknown as { hunt: Hunt }).hunt;
-        for (let i = 0; i < frames; i++) {
+        for (let left = steps; left > 0; left -= 6) {
           controls.active = true;
-          draw(1000 / 60);
+          draw((Math.min(6, left) * 1000) / 60);
         }
-      }, frames);
-    await draw(30);
+      }, steps);
+    await play(30);
     const intro = page.locator("#intro");
     await expect(intro).toContainText("Hushbill");
     const box = (await intro.boundingBox())!;
@@ -451,7 +452,7 @@ for (const [width, height] of [
       expect(isClear, `${other} is free`).toBe(true);
     }
     expect(box.y + box.height).toBeLessThan(height);
-    await draw(620);
+    await play(620);
     await expect(intro).toBeHidden();
     await phone.close();
   });
