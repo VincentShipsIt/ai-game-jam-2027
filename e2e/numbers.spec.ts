@@ -317,6 +317,27 @@ test("a first visitor who comes by a marked link still begins in the hunt", asyn
   expect((await reportWith(page, got, "opened")).tag).toBe("trailer");
 });
 
+test("a first visitor who saw the switch while the game loaded counts during the first hunt", async ({
+  page,
+}) => {
+  await drawSeldom(page);
+  const got = await listen(page);
+  await page.goto(`${online}/`);
+  await expect(page.locator("#hud")).toBeVisible(slow);
+  await ready(page);
+  const seen = () => page.evaluate(() => localStorage.getItem("numbers-seen"));
+  // The menu stands there while the game loads, and goes away by itself.
+  await page.evaluate(() => {
+    document.getElementById("menu")!.hidden = false;
+  });
+  await expect.poll(seen, slow).toBe("yes");
+  await page.evaluate(() => {
+    document.getElementById("menu")!.hidden = true;
+  });
+  await reportWith(page, got, "opened");
+  await expect(page.locator("#menu")).toBeHidden();
+});
+
 test("a first visitor sees the switch before anything is sent, and one choice holds everywhere", async ({
   page,
 }) => {

@@ -1,6 +1,6 @@
 import { EDGES } from "../src/numbers/format";
 import { DAY } from "./numbers-days";
-import { SPANS, shareAt, sum } from "./numbers-totals";
+import { SPANS, STARTS, shareAt, sum } from "./numbers-totals";
 
 /** Markup that is safe to put into the page. */
 export class Html {
@@ -65,6 +65,18 @@ export function atMost(counts: number[]) {
   return i === SPANS.length
     ? `more than ${duration(SPANS[i - 1])}`
     : `at most ${duration(SPANS[i])}`;
+}
+/** Like `atMost`, for any count, where the count itself stands beside it. */
+export function halfWithin(counts: number[] = []) {
+  const i = shareAt(counts, 0.5);
+  if (i < 0) return "";
+  return i === SPANS.length ? `over ${duration(SPANS[i - 1])}` : `within ${duration(SPANS[i])}`;
+}
+export function startWithin(counts: number[], share: number) {
+  const i = shareAt(counts, share);
+  if (i < 0) return "";
+  const edge = (ms: number) => many(ms / 1000, "second");
+  return i < STARTS.length ? `within ${edge(STARTS[i])}` : `over ${edge(STARTS.at(-1)!)}`;
 }
 /** The upper edge of the span that holds this share of pictures. */
 export function within(counts: number[], share: number) {

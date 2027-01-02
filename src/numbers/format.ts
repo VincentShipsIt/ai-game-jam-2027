@@ -107,6 +107,9 @@ export interface PlaceReport {
   longestWork: number;
 }
 
+/** Whatever took longer to start than this many milliseconds was a sleeping computer. */
+export const LONGEST_START = 600_000;
+
 /** Only the maker of the graphics card, or "software" without one. The full name could single out a person. */
 export const CARDS = [
   "unknown",
@@ -141,6 +144,12 @@ export interface Report {
   steps: number;
   /** Seconds with the page in sight and somebody at the controls. */
   seconds: number;
+  /**
+   * Milliseconds from opening the page to its first picture of the game, and from the first press on
+   * the play button to the first picture after it. 0 while unknown. Of the first page that stays.
+   */
+  ready: number;
+  entering: number;
   /** The hunts that changed since the last report that arrived. */
   hunts: HuntReport[];
   /** The places that changed since the last report that arrived. */

@@ -8,6 +8,7 @@ import {
   KILLERS,
   MOST_ERRORS,
   MOST_HUNTS,
+  LONGEST_START as MOST_START,
   MOVES,
   PLACES,
   PLAYERS,
@@ -54,6 +55,8 @@ const REPORT_KEYS = [
   "tag",
   "steps",
   "seconds",
+  "ready",
+  "entering",
   "hunts",
   "places",
   "errors",
@@ -149,6 +152,8 @@ function isReport(r: unknown): r is Report {
     fitsOrEmpty(TAG, r.tag) &&
     whole(r.steps, 2 ** STEPS.length - 1) &&
     whole(r.seconds, MOST_SECONDS) &&
+    whole(r.ready, MOST_START) &&
+    whole(r.entering, MOST_START) &&
     list(r.hunts, MOST_HUNTS, isHunt) &&
     once(r.hunts.map((h) => h.n)) &&
     list(r.places, PLACES.length * MAPS, isPlace) &&
@@ -161,7 +166,8 @@ function isReport(r: unknown): r is Report {
 export function readReport(text: string): Report | undefined {
   if (text.length > REPORT_LIMIT) return undefined;
   try {
-    const report: unknown = JSON.parse(text);
+    // A tab from before an update says nothing about its start.
+    const report: unknown = { ready: 0, entering: 0, ...JSON.parse(text) };
     if (!isReport(report)) return undefined;
     for (const h of report.hunts) {
       h.moves = filled(h.moves, MOVES.length);
