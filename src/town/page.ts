@@ -72,10 +72,10 @@ function drawWay(town: Town) {
   const { phase, map, given } = town.round;
   const done = isDone(town.round);
   write($("way-title"), done ? "Every land is free" : `Map ${map + 1}`);
-  write(
-    $("way-text"),
-    done ? DONE : `${WAY[phase]} ${LANDS[map]} gives ${bulkText(map)} when it goes down.`,
-  );
+  // It may have gone down before giants gave anything in bulk, so this does not say that it did.
+  const giant = phase === "hunt" ? LANDS[map] : `A fallen ${LANDS[map]}`;
+  const bulk = `${giant} gives ${bulkText(map)}${phase === "hunt" ? " when it goes down" : ""}.`;
+  write($("way-text"), done ? DONE : `${WAY[phase]} ${bulk}`);
   const mates = phase === "gather" ? store.mates() : [];
   $("mates").hidden = !mates.length;
   write($("mates"), together(mates));
