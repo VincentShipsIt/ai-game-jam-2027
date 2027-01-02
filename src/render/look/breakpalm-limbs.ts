@@ -180,7 +180,9 @@ function limb(
       // a = 0 faces forward, positive a turns to the outside of the body.
       const a = (u - 0.5) * tau;
       const { r, t, m, ex, ox, oz } = sample(a, y);
-      const x = o.side * (Math.sin(a) * r + ox),
+      // End each section on a transverse fold instead of pinching it to a point.
+      const hinge = 0.6 * h.x * ss(0.9, 0, distance);
+      const x = o.side * (Math.sin(a) * (r + hinge) + ox),
         z = Math.cos(a) * r + oz;
       const front = Math.cos(a);
       const c = blend(
@@ -288,8 +290,8 @@ export function foreArm(h: Vector3, side: number) {
   const surf = limb(f, h, {
     side,
     seed: 11 + side,
-    cols: 29,
-    rows: 51,
+    cols: 27,
+    rows: 47,
     from: -h.y - 0.35,
     to: h.y + 0.35,
     profile: [
@@ -380,8 +382,8 @@ export function leg(
   const surf = limb(f, h, {
     side,
     seed: (thigh ? 21 : 31) + side,
-    cols: 36,
-    rows: 56,
+    cols: 30,
+    rows: 46,
     from: -h.y - 0.35,
     to: h.y + 0.35,
     profile: thigh
@@ -451,6 +453,28 @@ export function leg(
       seed: rand() * 51,
       sink: 0.7,
     });
+  }
+  // Loose skin gathers transversely around the axis of the knee.
+  const inward = thigh ? 1 : -1;
+  for (const z of [1.7, 3.25]) {
+    const y = edge + inward * 0.53;
+    f.tube(
+      [
+        [-6, y + inward * 1.2, z - 1, 0.2],
+        [-4.8, y + inward * 0.18, z, 0.83],
+        [side * 0.8, y, z + 0.19, 1.08],
+        [4.8, y + inward * 0.22, z, 0.91],
+        [6, y + inward * 1.4, z - 1, 0.2],
+      ],
+      10,
+      14,
+      (t, a) => ({
+        c: blend(HIDE, BACK, 0.5),
+        wet: 0.72,
+        ao: 0.6 + 0.2 * Math.cos(a * 2) + 0.1 * Math.sin(t * 7),
+      }),
+      { shape: (t, a) => 1 + 0.1 * folds(t * 4 + Math.sin(a), z) },
+    );
   }
   // Continue the knee around the end of each bone. The lower lip
   // disappears into the hinge, so it can fold back on itself when kneeling.
@@ -602,174 +626,168 @@ export function foot(h: Vector3, side: number) {
   return f;
 }
 
-/**
- * The hand. Its back is one level floor at the top of the box, from the heel to the knuckles,
- * because hunters run up it. Three fingers part below that floor and end in claws.
- */
+/** A broad metacarpal pad, with a tucked heel and two valleys where the
+ * web runs out. The plate lies across the tendons, from z = -10 to 12. */
 export function hand(h: Vector3, side: number) {
   const f = new Form();
-  const R = h.x / 3;
-  const top = h.y;
-  const rand = random(side > 0 ? 731 : 51);
-
-  // Relief that is only painted on the level back: tendons, knuckles and the clefts.
-  const painted = (x: number, z: number) => {
-    const k = clamp(Math.round(x / (2 * R)), -1, 1);
-    const spread = mix(0.45, 1, ss(-12, 8, z));
-    const cx = k * 2 * R * spread;
-    const tendon = bell(x - cx, 1.1) * ss(-14, -6, z);
-    const cleft = bell(Math.abs(x) - R * mix(0.6, 1, ss(-6, 8, z)), 0.7) * ss(-8, 6, z);
-    const knuckle = bell(z - 7.5, 2.2) * bell(x - k * 2 * R, 2.6);
-    const wrinkle = folds(z * 0.9 + Math.abs(x - cx) * 0.25, k) * bell(z - 9, 2.5);
-    const heel = folds(z * 0.7 + Math.abs(x) * 0.12, 3) * ss(-8, -13, z);
-    return { tendon, cleft, knuckle, wrinkle, heel };
-  };
+  const r = h.x / 3;
+  const palm = curve([
+    // z, half width, height of the back, depth of the pad
+    [-h.z, 0, 0, 0],
+    [-15.8, 6.4, 3.5, 2.4],
+    [-13.6, 8.7, 4.7, 3.8],
+    [-10, 9.65, 5, 4.2],
+    [-6, 10.1, 5, 4.35],
+    [-1, 11.6, 5, 4.6],
+    [3.8, 11.95, 4.95, 4.8],
+    [6.8, 11.4, 4.7, 3.6],
+    [9.6, 9.8, 4.55, -1.6],
+    [11.4, 0, 3.1, -3.1],
+  ]);
+  const signed = (x: number, power: number) => Math.sign(x) * Math.abs(x) ** power;
+  f.grid(
+    40,
+    27,
+    (u, v) => {
+      const a = u * tau;
+      const c = Math.cos(a),
+        s = Math.sin(a);
+      const x0 = signed(s, 0.68);
+      const z = mix(-h.z, 11.4, v);
+      const [, w, high, low] = palm(z);
+      const x = x0 * w;
+      const top = ss(0.25, 0.85, c);
+      const underside = ss(-0.2, -0.8, c);
+      const flank = 1 - top - underside;
+      const joint = ss(-5, -12, z);
+      const wrinkle = folds(z * 0.68 + 0.6 * c + side * s, side) * joint;
+      const arch = bell(x, 4.6) * bell(z + 4, 6);
+      const tendons = Math.cos((x * Math.PI) / (r * mix(0.67, 1, ss(-11, 6, z))));
+      const web = ss(0, 8, z) * (1 - tendons) * 0.5;
+      const y =
+        mix(-low, high, 0.5 + 0.5 * signed(c, c > 0 ? 0.34 : 0.64)) +
+        underside * (arch * 1.25 + 0.36 * folds(z * 0.47 - x * 0.09, 2)) +
+        top * (tendons * 0.14 - 0.18 * web) +
+        0.46 * wrinkle;
+      const shadow = ss(3, 9, z) * 0.54 + web * 0.26;
+      if (v === 0 || v === 1) return [[0, v * 3.1, z], { c: BACK, ao: 0.42 }];
+      return [
+        [
+          x + s * (wrinkle * 0.65 + 0.28 * bell(z + 9, 2)),
+          clamp(y, -h.y, h.y + 0.22),
+          z - web * (1.3 + 2 * underside),
+        ],
+        {
+          c: blend(HIDE, BELLY, 0.36 * underside),
+          ao: clamp(
+            0.84 + 0.56 * wrinkle - shadow + 0.14 * tendons * top - 0.25 * arch,
+            0.22,
+            1.05,
+          ),
+          wet: 0.6 + 0.3 * flank,
+          wear: 0.09 + 0.1 * joint * top,
+          uv: [u * 49, z],
+        },
+      ];
+    },
+    { wrap: true, inside: (p) => [0, 0, p[2]] },
+  );
 
   for (const k of [-1, 0, 1]) {
-    const cx = k * 2 * R;
-    const outer = k * side; // 1 for the outer finger
-    const lead = k === 0 ? 0.5 : outer > 0 ? -0.2 : 0;
-    const end = h.z - 2.2 + lead; // where the flesh ends
-    const cols = 36,
-      rows = 30;
-    const section = (z: number, i: number): [P, number, number] => {
-      const s = i / cols;
-      const split = ss(-5, 7, z);
-      const tipT = clamp((z - 9.2) / (end - 9.2));
-      const round = ss(9.2, 11, z);
-      const shrink = Math.sqrt(Math.max(0, 1 - tipT ** 2.4));
-      const heel = ss(-9, -h.z, z);
-      // Angle around, starting at the top centre going toward +x.
-      const a = s * tau;
-      const sa = Math.sin(a),
-        ca = Math.cos(a);
-      const isOuter = k !== 0 && Math.sign(sa) === k;
-      // Boxy section.
-      const by = clamp(ca * 1.9, -1, 1);
-      // On top the samples crowd toward the edges, so the floor stays level nearly to the rim.
-      const bx =
-        by > 0.999
-          ? Math.sign(sa) * Math.min(1, (Math.abs(sa) * 1.9) ** 0.6)
-          : clamp(sa * 1.9, -1, 1);
-      let px = mix(bx, sa, round),
-        py = mix(by, ca, round);
-      // Below the top the fingers part.
-      const under = ss(0.95, 0.55, by);
-      const gap = split * under;
-      const widthK = 1 - 0.3 * gap * (isOuter ? 0.2 : 1);
-      px = mix(px, sa * 0.98, gap * 0.8);
-      py = mix(py, ca, gap * 0.8 * (ca < 0.5 ? 1 : 0));
-      let x = px * R * widthK;
-      let y = py * h.y;
-      if (by > 0.999 && round === 0) y = top;
-      // Roll off the outer edge of the hand.
-      if (isOuter) {
-        const edge = ss(0.8, 1, Math.abs(px));
-        y -= edge * edge * 1.2 * (py > 0 ? 1 : 0);
-        x -= Math.sign(px) * edge * (0.5 * ss(0.2, -1, py) + 1.3 * ss(1, 0.5, by));
-      }
-      // Knuckle bulges on the sides.
-      const bulge = (bell(z - 8, 2) + bell(z - 12, 1.6) * 0.8) * 0.5 * under;
-      const wr = folds(z * 1.1 + py, k * 3) * 0.22 * under * ss(0, 6, z);
-      x *= 1 + (bulge + wr) / R;
-      // Heel tucks under.
-      const low = ss(0.6, -0.6, py);
-      x *= 1 - heel * 0.25 * low;
-      let X = cx * (1 - heel * 0.3 * low) + x;
-      y += heel * low * 2.2;
-      // Fingertip.
-      const yc = -0.6;
-      X = cx + (X - cx) * shrink + k * 0.3 * tipT;
-      y = yc + (y - yc) * shrink - tipT * 0.8;
-      if (z > 9.2) y = Math.min(y, top);
-      return [[X, Math.min(top, y), z], a, gap];
-    };
+    const outer = k * side;
+    const lead = outer === 0 ? 0.6 : outer > 0 ? -0.65 : 0;
+    const x0 = 2 * r * k;
+    const end = h.z - 1.6 + lead;
+    const broken = side < 0 && outer === 1;
+    const scuff = outer === 0 ? (side > 0 ? 0.52 : 0.34) : outer > 0 ? 0.22 : 0.4;
+    // The metacarpal broadens into the weight-bearing knuckle, then
+    // narrows sharply at the flexion crease before the last joint.
+    const digit = curve([
+      // z, half width, top and bottom
+      [-3, 0, 0, 0],
+      [0, 3.55, 4.4, -3.3],
+      [4.6, 4.04, 4.95, -4.64],
+      [7.4, 3.99, 5.25, -5],
+      [9.5, 3.91, 5.34, -5],
+      [10.8, 3.44, 4.61, -4.9],
+      [11.35, 3.28, 4.24, -4.55],
+      [12.4, 3.47, 4.58, -4.85],
+      [13.35, 3.32, 4.2, -4.68],
+      [14.2, 2.88, 3.31, -4.12],
+      [14.9, 1.82, 1.9, -2.46],
+      [15.2, 0, -0.5, -0.5],
+    ]);
     f.grid(
-      cols,
-      rows,
-      (_u, v, i) => {
-        const z = v <= 0.6 ? mix(-h.z, 9.2, v / 0.6) : mix(9.2, end, ((v - 0.6) / 0.4) ** 0.8);
-        const [p, a, gap] = section(z, i);
-        const onTop = Math.cos(a) > 0.5 && z < 10;
-        const q = painted(p[0], p[2]);
-        let ao = 0.85;
-        let l = 1;
-        let wear = 0.1;
-        if (onTop) {
-          ao =
-            0.8 +
-            q.tendon * 0.25 -
-            q.cleft * 0.65 +
-            q.wrinkle * 0.5 +
-            q.heel * 0.5 +
-            q.knuckle * 0.2;
-          l = 0.95 + q.tendon * 0.2 + q.knuckle * 0.25;
-          wear = 0.15 + q.knuckle * 0.45 + q.tendon * 0.15;
-        } else {
-          const inner = !(k !== 0 && Math.sign(Math.sin(a)) === k);
-          ao = 0.95 - (inner ? gap * 0.8 : 0) + folds(z * 1.1, k * 3) * 0.5 * ss(0, 6, z);
-          if (Math.cos(a) < -0.4) ao -= 0.3;
-        }
+      24,
+      28,
+      (u, v) => {
+        const a = u * tau;
+        const s = Math.sin(a),
+          c = Math.cos(a);
+        const z = mix(-3, 15.2, 1 - (1 - v) ** 1.37);
+        const [, w, high, low] = digit(z);
+        const t = ss(-3, 13, z);
+        const knuckle = bell(z - 9, 2.15);
+        const nail = bell(z - 13.6, 1.25);
+        const pad = ss(-0.3, -0.85, c);
+        const sidewall = 1 - Math.abs(c);
+        const valley = bell(z - 11.35 + c * 0.29, 0.34) + 0.66 * bell(z - 10.61 + s * 0.22, 0.21);
+        const fold = folds(z * 0.86 + 0.4 * c + k * 0.2, side + k) * ss(5, 9, z);
+        const x =
+          x0 * mix(0.76, 1.025, t) + signed(s, 0.78) * w * (1 + 0.048 * fold - 0.055 * valley);
+        const y =
+          mix(low, high, 0.5 + 0.5 * signed(c, c < 0 ? 0.52 : 0.79)) +
+          c * (0.23 * fold - 0.24 * valley + 0.16 * nail);
+        const root = ss(13.45, 14.7, z) * (1 - pad);
+        const edge = ss(0.45, 0.95, Math.abs(s));
+        const between = edge * (k && Math.sign(s) === k ? 0.16 : 1);
+        const wear = scuff * (1.04 * knuckle + 0.72 * nail) * (1 - 0.7 * between);
+        if (v === 1) return [[x0 * 1.025, -0.5, z + lead], { c: GAP, ao: 0.25 }];
         return [
-          p,
+          [x, clamp(y, -h.y, h.y + 0.39), z + lead * t],
           {
-            c: Math.cos(a) < -0.5 ? blend(HIDE, BELLY, 0.4) : HIDE,
-            l,
-            ao: clamp(ao, 0.2, 1.2),
+            c: blend(blend(HIDE, BELLY, 0.26 * pad + 0.42 * wear), GAP, root * 0.75),
+            ao: clamp(
+              0.91 + 0.32 * fold - 0.43 * between - 0.46 * valley - 0.34 * root + 0.13 * knuckle,
+              0.16,
+              1.1,
+            ),
+            wet: 0.85 - wear * 0.7,
             wear,
-            wet: onTop ? 0.4 : 0.85,
-            uv: onTop ? [p[0], p[2]] : [p[0] + p[1] * 0.7, p[2]],
+            uv: [u * 24, z + sidewall * 0.38],
           },
         ];
       },
-      { wrap: true, inside: (p) => [cx, 0, p[2]] },
+      { wrap: true, inside: (p) => [x0, 0, p[2]] },
     );
-    // Close the heel.
-    f.grid(
-      cols,
-      1,
-      (_u, v, i) => [v ? [cx * 0.8, 1.5, -h.z] : section(-h.z, i)[0], { c: HIDE, ao: 0.6 }],
-      { inside: [cx, 1, 0] },
-    );
-    // The claw leaves the finger under a cuff of hide and hooks down into the sea.
-    const X = cx + k * 0.3;
-    const L = 1 + (rand() - 0.5) * 0.12 + (k === 0 ? 0.1 : 0);
-    const sp = k * 1.1;
+
+    // Horn leaves the recessed nail fold, broad at its root. The outside
+    // claw on one hand has grown back with a short, flattened end.
+    const base = x0 * 1.025;
+    const tip = broken ? end + 3.45 : end + 4.78;
+    const splay = k * 0.68 + 0.14 * side;
     claw(
       f,
       [
-        [X, 0.4, end - 5, 2.4, 2.4],
-        [X, 1.0, end - 2.2, 2.9, 3.0],
-        [X + sp * 0.3, 0.9, end + 0.6 * L, 2.6, 2.9],
-        [X + sp * 0.6, -0.4, end + 2.8 * L, 1.8, 2.2],
-        [X + sp * 0.85, -2.4, end + 4.3 * L, 0.95, 1.2],
-        [X + sp, -4.6, end + 5.0 * L, 0.06, 0.06],
+        [base, 0.45, end - 3, 1.72, 1.35],
+        [base, 0.2, end - 1.45, 2.74, 2.53],
+        [base + splay * 0.25, 0.1, end + 0.1, 2.42 - outer * 0.19, 2.28],
+        [base + splay * 0.65, -0.86, end + 2.1, 1.72, 1.61],
+        [base + splay, -2.44, tip - 0.6, broken ? 1.38 : 0.91, broken ? 1.18 : 0.79],
+        [
+          base + splay * 0.92,
+          broken ? -2.94 : -4.65,
+          tip,
+          broken ? 1.1 : 0.06,
+          broken ? 0.86 : 0.06,
+        ],
+        [base + splay * 0.92, broken ? -3.2 : -4.7, tip, 0, 0],
       ],
       [0, 1, 0],
-      k + 2,
-      14,
+      k + side * 2,
+      16,
     );
   }
-  // Slabs along both flanks of the hand, all below the floor that hunters run on.
-  for (const s of [-1, 1]) {
-    const flank: Surf = (x, y, lift) => {
-      const z = Math.max(y, -h.z + 0.3);
-      const tuck = ss(-9, -h.z, z) * ss(3, -3, x) * 3 + ss(-1, -5, x) * 0.8;
-      return [s * (h.x - 1.4 - tuck + lift), Math.min(top - 0.1, x), z];
-    };
-    for (let i = 0; i < 5; i++)
-      shingle(f, flank, {
-        x: (i % 2) * 0.6 - 0.2,
-        y: 11 - i * 5.2,
-        w: 4.7,
-        len: 8,
-        lift: 1.7,
-        thick: 1.3,
-        keel: 0.7,
-        point: 0.55,
-        dir: i % 2 ? 0.1 : -0.08,
-        seed: i * 3.7 + s * 11 + side,
-      });
-  }
+  f.cavity(0.47);
   return f;
 }
