@@ -1,7 +1,8 @@
 import { openNumbers } from "../numbers/open";
 import { TownScene } from "../render/town-scene";
-import { GOODS } from "../sim/goods";
-import { goal, isDone } from "../sim/round";
+import { COST_GOODS, GOOD_NAMES, GOODS, type Good } from "../sim/goods";
+import { isFromGiants } from "../sim/monsters";
+import { goal, isDone, LANDS } from "../sim/round";
 import {
   BUILDING_IDS,
   BUILDINGS,
@@ -17,20 +18,21 @@ import {
 } from "../sim/town";
 import { TALK } from "../words";
 import { make, pips, write } from "./dom";
-import { canGive, clock, DONE, together, WAY } from "./goods";
+import { bulkText, canGive, clock, DONE, together, WAY } from "./goods";
 import { openTown } from "./store";
 
 const $ = <E extends HTMLElement>(id: string) => document.getElementById(id) as E;
 const store = openTown();
 openNumbers(store, true);
 
+const title = (g: Good) => GOOD_NAMES[g][0].toUpperCase() + GOOD_NAMES[g].slice(1);
 const goods = GOODS.map((g) => {
   const row = make("div");
   const amount = make("span");
   const rate = make("small");
   const value = make("dd");
   value.append(amount, rate);
-  row.append(make("dt", "", g[0].toUpperCase() + g.slice(1)), value);
+  row.append(make("dt", "", title(g)), value);
   $("goods").append(row);
   return { g, amount, rate };
 });
@@ -43,7 +45,7 @@ const cards = BUILDING_IDS.map((id) => {
   head.append(make("h2", "", b.name), level.row);
   const gives = make("p", "gives");
   const cost = make("p", "cost");
-  const costs = [...GOODS, "time"].map(() => cost.appendChild(make("span")));
+  const costs = [...COST_GOODS, "time"].map(() => cost.appendChild(make("span")));
   const button = make("button") as HTMLButtonElement;
   button.type = "button";
   button.onclick = () => order(id, button);
@@ -52,13 +54,13 @@ const cards = BUILDING_IDS.map((id) => {
   return { id, level, gives, costs, button };
 });
 
-const needs = GOODS.map((g) => {
+const needs = COST_GOODS.map((g) => {
   const row = make("div");
   const bar = make("div", "bar");
   const fill = make("i");
   bar.append(fill);
   const text = make("dd");
-  row.append(make("dt", "", g[0].toUpperCase() + g.slice(1)), text, bar);
+  row.append(make("dt", "", title(g)), text, bar);
   $("needs").append(row);
   return { g, text, fill };
 });
@@ -70,7 +72,10 @@ function drawWay(town: Town) {
   const { phase, map, given } = town.round;
   const done = isDone(town.round);
   write($("way-title"), done ? "Every land is free" : `Map ${map + 1}`);
-  write($("way-text"), done ? DONE : WAY[phase]);
+  write(
+    $("way-text"),
+    done ? DONE : `${WAY[phase]} ${LANDS[map]} gives ${bulkText(map)} when it goes down.`,
+  );
   const mates = phase === "gather" ? store.mates() : [];
   $("mates").hidden = !mates.length;
   write($("mates"), together(mates));
@@ -122,13 +127,13 @@ function drawCards(town: Town) {
     const b = BUILDINGS[id];
     write(gives, full ? b.gives(MAX_LEVEL) : `Level ${next + 1}: ${b.gives(next + 1)}`);
     const cost = price(id, next);
-    for (const [i, g] of GOODS.entries()) {
+    for (const [i, g] of COST_GOODS.entries()) {
       costs[i].hidden = full || !cost[g];
       costs[i].className = town.goods[g] < cost[g] ? "short" : "";
       write(costs[i], `${cost[g]} ${g}`);
     }
-    costs[3].hidden = full;
-    write(costs[3], clock(buildSeconds(id, next)));
+    costs[COST_GOODS.length].hidden = full;
+    write(costs[COST_GOODS.length], clock(buildSeconds(id, next)));
     const why = refusal(town, id);
     button.disabled = !!why || waiting.has(id);
     write(button, why || (next ? `Build level ${next + 1}` : "Build"));
@@ -174,8 +179,12 @@ function draw() {
     write(amount, String(Math.floor(town.goods[g])));
     write(
       rate,
-      g === "bronze"
-        ? "from giants"
+      !more[g]
+        ? isFromGiants(g)
+          ? "from giants"
+          : town.ever[g]
+            ? "from the hunt"
+            : "none yet"
         : town.goods[g] >= cap
           ? "store is full"
           : `+${more[g].toFixed(1)}/s`,

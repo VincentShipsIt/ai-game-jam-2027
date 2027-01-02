@@ -9,7 +9,7 @@ import { eye, World } from "../src/sim/world";
 
 const rich = () => {
   const t = newTown(0);
-  t.goods = { timber: 5000, stone: 5000, bronze: 5000 };
+  Object.assign(t.goods, { timber: 5000, stone: 5000, bronze: 5000 });
   t.levels.forge = 1;
   return t;
 };

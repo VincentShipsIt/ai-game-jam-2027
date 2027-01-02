@@ -1,12 +1,9 @@
 import { Vector3 } from "three";
-import { Box } from "./boxes";
+import { Box, random } from "./boxes";
 import type { Fighter, Input } from "./fighter";
+import { COST_GOODS, GOODS, type Good, type Goods, noGoods } from "./goods";
 import { type Bud, type Floor, Inside } from "./inside";
 import { T } from "./tuning";
-
-export type Good = "timber" | "stone" | "bronze";
-/** What you carry out. This is the only thing the rest of the game needs from a hollow. */
-export type Haul = Record<Good, number>;
 
 /** Something worth taking, grown into the body. Strike the low ones, hook the high ones. */
 export interface Deposit {
@@ -36,6 +33,11 @@ const STARTS = [
   new Vector3(0, 15, -212),
 ];
 const WIDTH = 19;
+/**
+ * The four deposits of each level, in the order `build` puts them: two low ones, one at the back and
+ * the big one high up. So three fifths of a trip are the giant's own good and one fifth is lamp oil.
+ */
+const MIX = ["own", "other", "oil", "own"] as const;
 
 /**
  * A small dungeon in the giant on the shore: four levels, each richer than the one below, while the sea
@@ -45,21 +47,32 @@ export class Hollow extends Inside {
   // Filled by `build`, which runs before the fields of this class would be.
   declare readonly deposits: Deposit[];
   declare readonly shafts: Shaft[];
-  declare readonly carried: Haul;
+  /** What you carry out. This is the only thing the rest of the game needs from a hollow. */
+  declare readonly carried: Goods;
   tide: number = T.hollow.tide.start;
   private soaked = 0;
 
-  /** `living`: the giant was spared. The same dungeon, but it keeps part of its bronze. */
+  /**
+   * `living`: the giant was spared. The same dungeon, but it keeps part of its own good.
+   * `own`: what this giant holds most of.
+   */
   constructor(
     seed: number,
     people: number,
     lives: number,
     readonly living = false,
+    own: Good = "stone",
   ) {
     super(seed, people, lives);
-    if (!living) return;
-    for (const d of this.deposits)
-      if (d.good === "bronze") d.amount = Math.round(d.amount * T.hollow.spared);
+    const pick = random(seed);
+    const others = COST_GOODS.filter((g) => g !== own);
+    for (const [i, d] of this.deposits.entries()) {
+      const kind = MIX[i % MIX.length];
+      if (kind === "own") d.good = own;
+      else if (kind === "oil" && own !== "oil") d.good = "oil";
+      else d.good = others[Math.floor(pick() * others.length)];
+      if (living && d.good === own) d.amount = Math.round(d.amount * T.hollow.spared);
+    }
   }
 
   override get starts() {
@@ -75,7 +88,7 @@ export class Hollow extends Inside {
   protected override build() {
     const deposits: Deposit[] = [];
     const shafts: Shaft[] = [];
-    Object.assign(this, { deposits, shafts, carried: { timber: 0, stone: 0, bronze: 0 } });
+    Object.assign(this, { deposits, shafts, carried: noGoods() });
     const floors: Floor[] = [];
     const buds: Bud[] = [];
     const H = T.hollow;
@@ -87,19 +100,19 @@ export class Hollow extends Inside {
       const step = { x: side * 10, z: z - 4, hx: 6, hz: 6, top: top + 0.7 };
       const back = { x: -side * 5, z: z - half + 5, hx: 8, hz: 4, top: top + 0.7 };
       floors.push(step, back);
-      const put = (x: number, y: number, at: number, good: Good, high: boolean) => {
+      const put = (x: number, y: number, at: number, high: boolean) => {
         const box = new Box("deposit", new Vector3(1.1, 1.2, 1.1));
         box.pos.set(x, y, at);
         box.remember();
         const amount = (H.goods + H.deeper * area) * (high ? H.high : 1);
-        deposits.push({ box, area, good, amount, high, health: H.deposit });
+        // The constructor says what it is, once it knows the giant.
+        deposits.push({ box, area, good: "stone", amount, high, health: H.deposit });
       };
-      const low = (): Good => (this.rand() < 0.5 ? "timber" : "stone");
       const wide = () => (this.rand() - 0.5) * 6;
-      put(side * (11 + this.rand() * 3), top + 1.9, z - 3 + wide(), low(), false);
-      put(-side * (13 + this.rand() * 3), top + 1.2, z + 4 + wide(), low(), false);
-      put(-side * 5 + wide(), top + 1.9, z - half + 4, area > 1 ? "bronze" : low(), false);
-      put(-side * 20, top + 9 + this.rand() * 2, z - 2 + wide(), "bronze", true);
+      put(side * (11 + this.rand() * 3), top + 1.9, z - 3 + wide(), false);
+      put(-side * (13 + this.rand() * 3), top + 1.2, z + 4 + wide(), false);
+      put(-side * 5 + wide(), top + 1.9, z - half + 4, false);
+      put(-side * 20, top + 9 + this.rand() * 2, z - 2 + wide(), true);
       shafts.push({ area, at: new Vector3(-side * 14, top, z + half - 6) });
       if (area === LEVELS.length - 1) continue;
       const box = new Box("bud", new Vector3(1.6, 1.6, 1.6));
@@ -209,8 +222,7 @@ export class Hollow extends Inside {
     }
     f.downFor += dt;
     if (f.downFor < 1.8 || this.fighters.some((x) => x.alive)) return;
-    for (const good of ["timber", "stone", "bronze"] as const)
-      this.carried[good] = Math.floor(this.carried[good] * T.hollow.saved);
+    for (const good of GOODS) this.carried[good] = Math.floor(this.carried[good] * T.hollow.saved);
     this.outcome = "lost";
     this.events.push({ type: "lost" });
   }

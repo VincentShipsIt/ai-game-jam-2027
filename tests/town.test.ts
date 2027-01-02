@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { noGoods } from "../src/sim/goods";
 import { LANDS } from "../src/sim/round";
 import {
   BUILDING_IDS,
@@ -33,7 +34,7 @@ test("looking often or rarely gives the same town", () => {
 
 test("the builders work one job after another and the queue has an end", () => {
   const t = newTown(0);
-  t.goods = { timber: 5000, stone: 5000, bronze: 5000 };
+  t.goods = { ...noGoods(), timber: 5000, stone: 5000, bronze: 5000 };
   for (let i = 0; i < QUEUE; i++) expect(build(t, "sawmill", 0)).toBe("");
   expect(build(t, "quarry", 0)).toBe("The builders are busy");
   expect(t.queue.map((j) => j.ends / 1000)).toEqual([15, 45, 105]);

@@ -62,7 +62,7 @@ test("hunter, town, hunt, reward and a stronger town", { tag: "@journey" }, asyn
   await page.getByRole("button", { name: "Walk out to the body" }).click(slow);
   await expect(page.locator("#spoils")).toBeHidden();
   await page.evaluate(() => (window as unknown as { hunt: Hunt }).hunt.skip(900));
-  await expect(page.locator("#spoils")).toContainText("timber", slow);
+  await expect(page.locator("#spoils")).toContainText("lamp oil", slow);
   await page.getByRole("link", { name: "Your town" }).click();
   await expect
     .poll(async () => Number(await bronze(page).textContent()), slow)
@@ -204,7 +204,7 @@ test("the last portal ends the game, and the town can begin again", async ({ pag
   await page.getByRole("button", { name: "Go to the shore" }).click(slow);
   await expect(page.locator("#goal")).toContainText("The portal is open. Walk through it", slow);
   await page.evaluate(() => (window as unknown as { hunt: Hunt }).hunt.skip(90));
-  await expect(page.locator("#title")).toHaveText("The three lands are free", slow);
+  await expect(page.locator("#title")).toHaveText("Every land is free", slow);
   await expect(page.locator("#lead")).toContainText("You spared Breakpalm and Hushbill");
   await page.getByRole("button", { name: "Home" }).click(slow);
   await page.getByRole("button", { name: "Begin again" }).click(slow);

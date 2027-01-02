@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { PARTS, type PartId } from "../src/sim/gear";
 import { GOODS, type Goods } from "../src/sim/goods";
+import { fellSeconds, isFelled } from "../src/sim/monsters";
 import { openIfFull } from "../src/sim/round";
 import {
   BUILDINGS,
@@ -56,6 +57,8 @@ interface Body {
   dye?: unknown;
   plates?: unknown;
   ending?: unknown;
+  /** How many small monsters of each kind fell, by id. */
+  felled?: unknown;
   goods?: unknown;
 }
 
@@ -181,7 +184,7 @@ export function serveTowns({
     let { hunt, body: fallen } = row;
     let mates = gather(town, row.id, t);
     let error = "";
-    let won: Town["goods"] | undefined;
+    let won: Partial<Goods> | undefined;
     if (action === "build") {
       if (typeof body.id !== "string" || !Object.hasOwn(BUILDINGS, body.id))
         return no("Unknown building");
@@ -195,29 +198,32 @@ export function serveTowns({
       hunt = t;
       fallen = null;
     } else if (action === "finish") {
-      const { plates, ending } = body;
+      // A page from before there were small monsters says nothing about them.
+      const { plates, ending, felled = {} } = body;
       if (!["take", "spare", "lost"].includes(ending as string)) return no("Unknown ending");
       if (!Number.isInteger(plates) || (plates as number) < 0 || (plates as number) > MOST_PLATES)
         return no("Unknown plates");
+      if (!isFelled(felled)) return no("Unknown monsters");
       if (hunt === null) return no("No hunt is under way", 409);
       const took = t - hunt;
-      if (took < (plates as number) * PER_PLATE || (ending !== "lost" && took < SHORTEST_WIN))
+      const least = (plates as number) * PER_PLATE + fellSeconds(felled) * 1000;
+      if (took < least || (ending !== "lost" && took < SHORTEST_WIN))
         return no("That hunt was too short", 409);
-      won = finishHunt(town, plates as number, ending as Ending, t);
+      won = finishHunt(town, plates as number, ending as Ending, t, felled);
       hunt = null;
       if (ending !== "lost") {
         fallen = t;
         mates = gather(town, row.id, t);
       }
     } else if (action === "haul") {
-      const goods = body.goods as Goods | undefined;
-      if (!goods || !GOODS.every((g) => Number.isInteger(goods[g]) && goods[g] >= 0))
+      // A page from before there were five goods only knows the first three.
+      const goods: Goods = { hide: 0, oil: 0, ...(body.goods as Goods) };
+      if (!GOODS.every((g) => Number.isInteger(goods[g]) && goods[g] >= 0))
         return no("Unknown goods");
       if (fallen === null) return no("No giant lies on your shore", 409);
       const total = GOODS.reduce((sum, g) => sum + goods[g], 0);
       if (total > ((t - fallen) / 1000) * HAUL_SPEED) return no("That was too quick", 409);
-      const { timber, stone, bronze } = goods;
-      won = bringHaul(town, { timber, stone, bronze }, t);
+      won = bringHaul(town, goods, t);
       fallen = t;
       const camp = campOf.get(row.id);
       if (camp) keep(town, camp.id);
