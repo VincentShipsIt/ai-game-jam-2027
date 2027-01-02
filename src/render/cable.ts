@@ -3,7 +3,6 @@ import {
   ConeGeometry,
   CylinderGeometry,
   DynamicDrawUsage,
-  type Group,
   InstancedMesh,
   Mesh,
   MeshBasicMaterial,
@@ -88,8 +87,12 @@ export class Cable {
     scene.add(this.line, this.tip, this.wind, this.sparks, this.ribbon);
   }
 
-  /** The blade stays off the shaft until the trailing line comes back. */
-  get returning() {
+  /** Some of the line is out. */
+  get isOut() {
+    return this.returning;
+  }
+  /** The line still comes back to the drum. */
+  private get returning() {
     return !!this.caught || this.slack > 0;
   }
 
@@ -107,8 +110,8 @@ export class Cable {
     }
   }
 
-  draw(me: Fighter, lance: Group, dt: number, time: number, reduced: boolean) {
-    this.rope(me, lance, dt, time);
+  draw(me: Fighter, drum: Object3D, dt: number, time: number, reduced: boolean) {
+    this.rope(me, drum, dt, time);
     this.streaks(me, dt, reduced);
     let count = 0;
     for (const f of this.flecks) {
@@ -127,14 +130,14 @@ export class Cable {
     if (count) this.sparks.instanceMatrix.needsUpdate = true;
   }
 
-  private rope(me: Fighter, lance: Group, dt: number, time: number) {
+  private rope(me: Fighter, drum: Object3D, dt: number, time: number) {
     const hook = me.hook;
     this.tip.visible = !!hook;
     if (!hook && !this.returning) {
       this.line.count = 0;
       return;
     }
-    lance.localToWorld(hand.set(0, 1.1, 0));
+    drum.localToWorld(hand.set(0, 0, 0));
     let whip = 0;
     if (hook) {
       this.slack = 0;

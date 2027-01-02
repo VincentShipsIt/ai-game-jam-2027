@@ -20,6 +20,8 @@ export class Touch {
   /** The finger on Hook slides onto Up or Down without letting go of the cable. */
   private readonly slid = new Map<number, Held>();
   private isCabled = false;
+  /** Pressed since the last read. */
+  readonly tapped = new Set<Held>();
 
   constructor(
     target: HTMLElement,
@@ -64,8 +66,10 @@ export class Touch {
     // No mouse events after it, and the finger may leave the button without letting go.
     e.preventDefault();
     document.body.classList.add("touched");
-    if (button) this.held.set(e.pointerId, button);
-    else if (e.clientX < innerWidth * 0.45 && this.stick.id < 0) {
+    if (button) {
+      this.held.set(e.pointerId, button);
+      this.tapped.add(button);
+    } else if (e.clientX < innerWidth * 0.45 && this.stick.id < 0) {
       Object.assign(this.stick, { id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, dy: 0 });
       return;
     }
@@ -98,6 +102,7 @@ export class Touch {
   clear() {
     this.stick.id = -1;
     this.held.clear();
+    this.tapped.clear();
     this.slid.clear();
     this.last.clear();
   }

@@ -112,12 +112,14 @@ test("holding too long on a fast plate snaps the cable", () => {
   expect(T.hook.snapDamage).toBeGreaterThan(0);
 });
 
+// Hauling lives on with the giants that are not cut yet.
 test("a haul tears more when the giant has just pulled the cable tight", () => {
   const tornBy = (caught: boolean) => {
-    const world = new World(1, 0, 1);
+    const world = new World(1, 1, 1);
     const me = world.join()!;
     const plate = world.giant.plates[1];
-    me.pos.set(-14, 0, world.giant.body.z - 25);
+    const { x, z } = plate.box.pos;
+    me.pos.set(x + Math.sign(x || 1) * 20, 0, z + 25);
     me.state = "tether";
     me.held.hook = true;
     me.hook = {
@@ -130,7 +132,7 @@ test("a haul tears more when the giant has just pulled the cable tight", () => {
     };
     const input = { ...idle(), hook: true };
     let waited = 0;
-    for (let i = 0; i < 60 * 9; i++) {
+    for (let i = 0; i < 60 * 20; i++) {
       // Early in the pull, or well after it started.
       const ready = caught ? me.taut > 0 : me.taut > T.hook.catchTime;
       const before = plate.tear;

@@ -19,7 +19,8 @@
  *
  * A note happened after `step` steps were taken, before the next one. Notes keep their order.
  *   perks   { reserves, tear, cooldown }  goes to `world.supply`
- *   gear    the `Gear` of the hunter      `rig(gear)` for the hunter outside and inside
+ *   gear    the `Gear` of the hunter      `rig(gear)` and the weapon `CUTTERS[gear.weapons[0].id]`
+ *                                         for the hunter outside and inside
  *   portal  true or false                 `world.portalOpen`
  *   inside  null                          `new Inside(seed, 1, company, WAYS[map])`, where company
  *                                         is who stands outside plus the reserves, at least 1
@@ -39,6 +40,7 @@ import { Inside, WAYS } from "./sim/inside";
 import { LANDS } from "./sim/round";
 import { NO_PERKS, type Perks } from "./sim/town";
 import { T } from "./sim/tuning";
+import { CUTTERS } from "./sim/weapons";
 import { World } from "./sim/world";
 
 /** A plain letter far from W A S D. By its place on the keyboard, whatever is printed on it. */
@@ -527,9 +529,12 @@ export class Player<S extends Stage = Stage> {
       case "perks":
         stage.world.supply(cleanPerks(data as Perks));
         break;
-      case "gear":
-        stage.outside.rig = stage.me.rig = rig(data as Gear);
+      case "gear": {
+        const gear = data as Gear;
+        stage.outside.rig = stage.me.rig = rig(gear);
+        stage.outside.moves.cutter = stage.me.moves.cutter = CUTTERS[gear.weapons[0].id];
         break;
+      }
       case "portal":
         stage.world.portalOpen = data === true;
         break;

@@ -7,6 +7,8 @@ interface Line {
   thumbs?: string;
   /** The last land has nobody left to help. */
   notLast?: true;
+  /** Only where you cut armour off yourself, or only where the cable still tears it. */
+  fight?: "cut" | "tear";
 }
 
 /** Shown where the game waits anyway: before a hunt, and between two lands. */
@@ -22,10 +24,21 @@ export const LINES: readonly Line[] = [
   {
     text: "Hold right mouse on stone to swing, on green bronze to tear.",
     thumbs: "Hold Hook on stone to swing, on green bronze to tear.",
+    fight: "tear",
   },
   {
     text: "When the cable pulls tight, haul with left mouse. Ease off before it snaps.",
     thumbs: "When the cable pulls tight, haul with Strike. Ease off before it snaps.",
+    fight: "tear",
+  },
+  {
+    text: "Tap right mouse on a plate to fly to it. Tap left mouse to cut, hold it for a heavy blow.",
+    thumbs: "Tap Hook on a plate to fly to it. Tap Strike to cut, hold it for a heavy blow.",
+    fight: "cut",
+  },
+  {
+    text: "Three quick cuts open a seam for a heavier move. Hook a loose plate and leap away with it.",
+    fight: "cut",
   },
   { text: "The company is your shared pool of lives. When you fall, another steps up." },
   { text: "The sea returns to every hollow. Leave before the water closes over you." },
@@ -33,14 +46,27 @@ export const LINES: readonly Line[] = [
 
 /** One line for the land you are about to hunt in. `pick` goes from 0 up to 1. */
 export function lineFor(land: number, isPhone: boolean, pick: number) {
-  const fit = LINES.filter((l) => !l.notLast || land < LANDS.length - 1);
+  // Only the first giant is fought with cuts so far.
+  const fight = land === 0 ? "cut" : "tear";
+  const fit = LINES.filter(
+    (l) => (!l.notLast || land < LANDS.length - 1) && (!l.fight || l.fight === fight),
+  );
   const line = fit[Math.floor(pick * fit.length)];
   return (isPhone && line.thumbs) || line.text;
 }
 
+/** The same hint for thumbs: the names on the buttons instead of keys and mouse. */
+export const forThumbs = (hint: string) =>
+  hint
+    .replace(/[Ll]eft mouse/g, "Strike")
+    .replace(/[Rr]ight mouse/g, "Hook")
+    .replace(/\bSpace\b/g, "Leap")
+    .replace(/\bShift\b/g, "Hold on")
+    .replace("W to move", "push the left side to move");
+
 /** Who walks toward you, in the first seconds of a hunt. In the order of `LANDS`. */
 export const INTROS = [
-  "Blind, knuckle-walking, carrying Brinecut's salt works. Walk softly, or bait its hand with the horn.",
+  "Blind, knuckle-walking, crusted in salt. Walk softly, fly in on your hook, and cut the plates free.",
   "A wild pier-eater. Hook its wheel as it braces, and lead its rolls over the piers.",
   "A wild stilt-wader ruled by fifteen beats. Hold fast on the gulp, and move on the hush.",
 ] as const;

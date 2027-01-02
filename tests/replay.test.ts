@@ -28,6 +28,7 @@ import { createInsideBot } from "../src/sim/inside-bot";
 import { createKeelpickerBot } from "../src/sim/keelpicker-bot";
 import { LANDS } from "../src/sim/round";
 import { T } from "../src/sim/tuning";
+import { CUTTERS } from "../src/sim/weapons";
 
 const BOTS = [() => createBot(), () => createKeelpickerBot(), createHushbillBot];
 const TWO_MINUTES = 120 * 60;
@@ -80,6 +81,7 @@ function live(map: number, seed = 1, friends: number[] = []) {
   };
   const equip = (gear: Gear) => {
     hunt.outside.rig = hunt.me.rig = rig(gear);
+    hunt.outside.moves.cutter = hunt.me.moves.cutter = CUTTERS[gear.weapons[0].id];
     tape.equip(gear);
   };
   const step = () => {
