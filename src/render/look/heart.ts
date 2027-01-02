@@ -1,4 +1,5 @@
 import {
+  type BufferGeometry,
   DoubleSide,
   Group,
   MeshBasicMaterial,
@@ -9,20 +10,17 @@ import {
 } from "three";
 import { random } from "../../sim/boxes";
 import { type Bud, HEART } from "../../sim/inside";
-import { goesOut } from "../prepare";
 import { glow } from "../shapes";
+import type { Made } from "../steps";
 import { weather } from "../storm";
 import { halo } from "./coast";
-import { type Point, paint, Sculpt, tau } from "./sculpt";
+import { geometryOf, type Point, paint, Sculpt, solid, tau } from "./sculpt";
 import { reflect } from "./tide";
 
-/** A flower hangs from the vault. The shell opens out and up, exposing the hook point. */
-export function flower(scene: Scene, bud: Bud) {
-  const group = new Group(),
-    stem = new Sculpt(),
+export function flowerShapes() {
+  const stem = new Sculpt(),
     petal = new Sculpt(),
     core = new Sculpt();
-  group.position.copy(bud.box.pos);
   for (let i = 0; i < 4; i++) {
     const x = Math.sin(i * 1.6),
       z = Math.cos(i * 1.6);
@@ -51,7 +49,30 @@ export function flower(scene: Scene, bud: Bud) {
       0.7 + v * 0.44,
     ];
   });
-  const piece = petal.mesh(paint());
+  core.oval("#ffdb89", [0, 0, 0], 0.89, 1.17, 0.89, 12);
+  return { stem: stem.cast(), petal: petal.cast(), core: core.cast() };
+}
+
+/** Flowers hang from the vault. All in a hall share their shapes. */
+export function flowers(scene: Scene, buds: Bud[], shapes: ReturnType<typeof flowerShapes>) {
+  const stem = geometryOf(shapes.stem),
+    petal = geometryOf(shapes.petal),
+    core = geometryOf(shapes.core);
+  return buds.map((bud) => flower(scene, bud, stem, petal, core));
+}
+
+/** The shell opens out and up, exposing the hook point. */
+function flower(
+  scene: Scene,
+  bud: Bud,
+  stem: BufferGeometry,
+  petal: BufferGeometry,
+  core: BufferGeometry,
+) {
+  const place = new Group();
+  place.position.copy(bud.box.pos);
+  const group = new Group();
+  const piece = solid(petal, paint());
   const petals = Array.from({ length: 8 }, (_, i) => {
     const p = piece.clone();
     p.castShadow = false;
@@ -60,38 +81,35 @@ export function flower(scene: Scene, bud: Bud) {
     group.add(p);
     return p;
   });
-  core.oval("#ffdb89", [0, 0, 0], 0.89, 1.17, 0.89, 12);
-  const lamp = core.mesh(new MeshBasicMaterial({ vertexColors: true, fog: false }));
+  const lamp = solid(core, new MeshBasicMaterial({ vertexColors: true, fog: false }));
   const light = new PointLight("#ffc065", 0, 46, 1.6);
-  // Flowers stand far apart, so the camera is near one at most.
-  goesOut(light);
   const shine = halo(glow(), 9, "#ff922f");
   lamp.add(shine);
-  group.add(stem.mesh(paint()), lamp, light);
-  scene.add(group);
+  group.add(solid(stem, paint()), lamp);
+  // The light stays when the flower hides, because another number of lights needs other shaders.
+  place.add(group, light);
+  scene.add(place);
   let open = 0;
   return (dt: number, time: number, eye: Vector3, hunter: Vector3) => {
     // During a zip the flower can pass between the lens and the hunter.
-    const d = eye.distanceTo(group.position);
+    const d = eye.distanceTo(place.position);
     group.visible =
-      d > 4 && !(bud.open && d + hunter.distanceTo(group.position) < eye.distanceTo(hunter) + 1.85);
+      d > 4 && !(bud.open && d + hunter.distanceTo(place.position) < eye.distanceTo(hunter) + 1.85);
     open += ((bud.open ? 1 : 0) - open) * (1 - Math.exp(-4 * dt));
     petals.forEach((p, i) => {
       p.rotation.x = -open * (1.24 + (i % 2) * 0.44) - 0.025 * Math.cos(time * 2 + i);
     });
-    light.intensity = open * 250;
+    light.intensity = group.visible ? open * 250 : 0;
     lamp.visible = bud.open;
     lamp.scale.setScalar(0.9 + Math.sin(time * 4) * 0.1);
   };
 }
 
-export function heart(scene: Scene) {
-  const root = new Group(),
-    muscle = new Sculpt(),
+export function* heartShapes() {
+  const muscle = new Sculpt(),
     cords = new Sculpt(),
     roots = new Sculpt(),
     rand = random(88);
-  root.position.copy(HEART);
 
   // Each bundle winds from a different height into a root. Sculpt the valley
   // and both banks in one skin so no shell edge can cut through a lit area.
@@ -161,6 +179,7 @@ export function heart(scene: Scene) {
     return [point, "#fff", 1, [rise, groove]];
   };
   muscle.grid(102, 54, (u, v) => surface(tau * (u - 0.5), v));
+  yield;
 
   // Branch from a point on the parent vessel. Sink both ends into
   // the membrane, allowing the middle to bridge the recess of the chamber.
@@ -195,6 +214,7 @@ export function heart(scene: Scene) {
   vein(0.94, 0.16, 0.26, (t) => -1.26 - 0.84 * t + 0.15 * Math.sin(t * 8));
   vein(0.95, 0.12, 0.32, (t) => 2.49 - 0.98 * t + 0.21 * Math.sin(t * 7));
 
+  yield;
   // Small cords peel off the inner banks into the window of thin skin.
   for (const side of [-1, 1]) {
     for (let i = 0; i < 7; i++) {
@@ -212,6 +232,7 @@ export function heart(scene: Scene) {
   }
 
   for (const [angle, turn, start, span, height] of bundles) {
+    yield;
     const branch: [...Point, number][] = [];
     const bend = (rand() - 0.5) * 1.3;
     const width = height + span + 0.61;
@@ -261,6 +282,22 @@ export function heart(scene: Scene) {
       );
     }
   }
+  const drop = new Sculpt();
+  drop.loft("#ffd379", [
+    [0, 0, 0],
+    [0.08, 0.132, 0.132],
+    [0.21, 0.17, 0.17],
+    [0.48, 0.094, 0.094],
+    [1, 0, 0],
+  ]);
+  const flesh = muscle.cast();
+  yield;
+  return { flesh, cords: cords.cast(), roots: roots.cast(), drop: drop.cast() };
+}
+
+export function heart(scene: Scene, shapes: Made<typeof heartShapes>) {
+  const root = new Group();
+  root.position.copy(HEART);
   // Signed distance to the blade and half the opening. Use the same incision
   // on the membrane and the cords so both pull back from the wound together.
   const incision = `
@@ -391,23 +428,15 @@ export function heart(scene: Scene) {
   const bloom = halo(glow(), 27, "#ff9b37");
   bloom.position.set(-1.5, -2.4, 6.6);
   bloom.renderOrder = 3;
-  const drop = new Sculpt();
-  drop.loft("#ffd379", [
-    [0, 0, 0],
-    [0.08, 0.132, 0.132],
-    [0.21, 0.17, 0.17],
-    [0.48, 0.094, 0.094],
-    [1, 0, 0],
-  ]);
-  const tear = drop.mesh(new MeshBasicMaterial({ vertexColors: true, fog: false }));
+  const tear = solid(shapes.drop, new MeshBasicMaterial({ vertexColors: true, fog: false }));
   const glint = halo(glow(), 1.36, "#ffaf3d");
   tear.add(glint);
-  root.add(muscle.mesh(flesh), bloom, tear);
+  root.add(solid(shapes.flesh, flesh), bloom, tear);
   reflect(root);
-  const vessels = cords.mesh(flesh);
+  const vessels = solid(shapes.cords, flesh);
   vessels.castShadow = false;
   root.add(vessels);
-  const wood = roots.mesh(flesh);
+  const wood = solid(shapes.roots, flesh);
   wood.castShadow = false;
   wood.position.copy(HEART);
   scene.add(root, wood);

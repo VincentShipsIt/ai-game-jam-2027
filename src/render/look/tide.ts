@@ -1,5 +1,6 @@
 import {
   type Color,
+  type Light,
   Matrix4,
   type Mesh,
   type Object3D,
@@ -68,6 +69,10 @@ export function tide(fog: Color, inside = false) {
       : surf,
   });
   // Render once before the nearest pool. Keep the main frame's counters and shadow map.
+  // With as many lights as the picture, the reflection shares its shaders. Those on things, such as
+  // the hunter's lamp, never shone in it. They are dark there.
+  const lights: Light[] = [];
+  const were: number[] = [];
   function pool(mesh: Mesh, height: (eye: Vector3) => number = () => mesh.position.y) {
     mesh.renderOrder = -100;
     reflects(mesh, mirror, target);
@@ -78,7 +83,13 @@ export function tide(fog: Color, inside = false) {
       const live = scene.children.some((light) => "isLight" in light && light.castShadow);
       material.uniforms.liveReflection.value = live;
       if (!live) return;
-      for (const light of scene.children) if ("isLight" in light) light.layers.enable(1);
+      // Asked for each time, because a hunter who joins or changes brings another lamp.
+      lights.length = 0;
+      scene.traverse((o) => {
+        if (!("isLight" in o)) return;
+        o.layers.enable(1);
+        if (o.parent !== scene) lights.push(o as Light);
+      });
       mirror.projectionMatrix.copy(camera.projectionMatrix);
       mirror.matrixAutoUpdate = false;
       mirror.matrix.copy(camera.matrixWorld);
@@ -96,10 +107,15 @@ export function tide(fog: Color, inside = false) {
         reset = renderer.info.autoReset;
       renderer.shadowMap.autoUpdate = false;
       renderer.info.autoReset = false;
+      for (const [i, light] of lights.entries()) {
+        were[i] = light.intensity;
+        light.intensity = 0;
+      }
       try {
         renderer.setRenderTarget(target);
         renderer.render(scene, mirror);
       } finally {
+        for (const [i, light] of lights.entries()) light.intensity = were[i];
         renderer.setRenderTarget(previous);
         renderer.info.autoReset = reset;
         renderer.shadowMap.autoUpdate = shadows;

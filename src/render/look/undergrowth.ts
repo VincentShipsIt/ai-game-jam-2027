@@ -3,7 +3,6 @@ import {
   CatmullRomCurve3,
   DoubleSide,
   InstancedMesh,
-  type Matrix4,
   MeshBasicMaterial,
   MeshStandardMaterial,
   Object3D,
@@ -12,7 +11,8 @@ import {
   Vector3,
 } from "three";
 import { random } from "../../sim/boxes";
-import { paint, Sculpt, tau } from "./sculpt";
+import type { Made, Steps } from "../steps";
+import { type Cast, geometryOf, paint, Sculpt, solid, tau } from "./sculpt";
 
 function fern() {
   const s = new Sculpt();
@@ -45,7 +45,7 @@ function fern() {
       ];
     });
   }
-  return s;
+  return s.cast();
 }
 
 /** A notched, curled leaf and two whorls of blush petals. */
@@ -74,11 +74,11 @@ function lily() {
       ];
     });
   }
-  return s;
+  return s.cast();
 }
 
 /** Fold the crown into overlapping sprays. The low twigs follow the bend of the trunk. */
-function needles() {
+function* needles(): Steps<CanvasTexture> {
   const canvas = document.createElement("canvas");
   canvas.width = 256;
   canvas.height = 128;
@@ -86,6 +86,7 @@ function needles() {
     rand = random(52);
   // Clusters of broken strokes leave sky visible through the needles.
   for (let i = 0; i < 64; i++) {
+    if (i % 16 === 0) yield;
     const x = 24 + rand() * 208,
       y = 42 + rand() * 42 + (x - 128) ** 2 * 0.0011;
     for (let j = 0; j < 21; j++) {
@@ -101,8 +102,9 @@ function needles() {
   texture.colorSpace = SRGBColorSpace;
   return texture;
 }
-function pine(crown: Sculpt) {
+function pine() {
   const s = new Sculpt(),
+    crown = new Sculpt(),
     rand = random(304);
   s.sweep(
     "#32272b",
@@ -159,12 +161,13 @@ function pine(crown: Sculpt) {
       }
     }
   }
-  return s;
+  return { bark: s.cast(), crown: crown.cast() };
 }
 
 /** A windswept pine rooted behind the entrance. Leave gaps of sky between each fork. */
-function entrance(crown: Sculpt) {
+function entrance() {
   const s = new Sculpt(),
+    crown = new Sculpt(),
     rand = random(77);
   type Knot = [number, number, number, number];
   function branch(knots: Knot[]) {
@@ -243,7 +246,7 @@ function entrance(crown: Sculpt) {
       ]);
     }
   }
-  return s;
+  return { bark: s.cast(), crown: crown.cast() };
 }
 
 // Keep the lens and the space between it and the hunter clear on a turn.
@@ -251,22 +254,47 @@ const clearLens = `
   #include <alphatest_fragment>
   if(length(vViewPosition)<1.9||(length(vViewPosition.xy)<1.46&&vViewPosition.z<7.))discard;`;
 
-/** Instance the silhouettes and bend the tips only, so the roots never slide. */
-export function undergrowth(scene: Scene, time: { value: number }) {
-  const place = new Object3D();
-  const trees: Matrix4[] = [],
-    pads: Matrix4[] = [],
-    plants: Matrix4[] = [];
-  function plant(list: Matrix4[], x: number, y: number, z: number, size: number, angle: number) {
+/** Where one kind of plant stands: a matrix of 16 numbers for each. */
+export class Plants {
+  private readonly place = new Object3D();
+  private readonly numbers: number[] = [];
+
+  add(x: number, y: number, z: number, size: number, angle: number) {
+    const { place, numbers } = this;
     place.position.set(x, y, z);
     place.rotation.y = angle;
     place.scale.setScalar(size);
     place.updateMatrix();
-    list.push(place.matrix.clone());
+    // Not toArray: a growing list slows that function down for every matrix in every picture.
+    numbers.push(...place.matrix.elements);
   }
-  function batch(s: Sculpt, list: Matrix4[], canopy = false) {
+  places() {
+    return new Float64Array(this.numbers);
+  }
+}
+
+/** A small dungeon has no pools for lilies, and no pine behind its entrance. */
+export function* undergrowthShapes(hollow: boolean) {
+  yield;
+  const small = { pine: pine(), fern: fern(), lily: hollow ? null : lily() };
+  yield;
+  return { ...small, bough: hollow ? null : entrance() };
+}
+
+/** Instance the silhouettes and bend the tips only, so the roots never slide. */
+export function* undergrowth(
+  scene: Scene,
+  time: { value: number },
+  shapes: Made<typeof undergrowthShapes>,
+  trees: Float64Array,
+  pads: Float64Array,
+  plants: Float64Array,
+) {
+  const spray = yield* needles();
+  yield;
+  function batch(shape: Cast, list: Float64Array, canopy = false) {
     const material = new MeshStandardMaterial({
-      map: canopy ? needles() : paint().map,
+      map: canopy ? spray : paint().map,
       alphaTest: canopy ? 0.44 : 0,
       vertexColors: true,
       side: DoubleSide,
@@ -289,75 +317,61 @@ export function undergrowth(scene: Scene, time: { value: number }) {
         clearLens,
       );
     };
-    const mesh = new InstancedMesh(s.geometry(), material, list.length);
+    const mesh = new InstancedMesh(geometryOf(shape), material, list.length / 16);
     mesh.frustumCulled = false;
     scene.add(mesh);
     return mesh;
   }
-  return {
-    bough() {
-      const crown = new Sculpt();
-      const bark = entrance(crown).mesh(
-        new MeshBasicMaterial({ map: paint().map, vertexColors: true, side: DoubleSide }),
-      );
-      const pad = crown.mesh(
-        new MeshBasicMaterial({
-          map: needles(),
-          alphaTest: 0.48,
-          vertexColors: true,
-          side: DoubleSide,
-        }),
-      );
-      for (const m of [bark, pad]) {
-        m.material.onBeforeCompile = (shader) => {
-          shader.vertexShader =
-            "varying vec3 vViewPosition;\n" +
-            shader.vertexShader.replace(
-              "#include <project_vertex>",
-              "#include <project_vertex>\n vViewPosition=-mvPosition.xyz;",
-            );
-          shader.fragmentShader =
-            "varying vec3 vViewPosition;\n" +
-            shader.fragmentShader.replace("#include <alphatest_fragment>", clearLens);
-        };
-        m.castShadow = false;
-        m.position.set(0.5, -0.51, 0);
-      }
-      scene.add(bark, pad);
-    },
-    pine: (x: number, y: number, z: number, size: number, angle: number) =>
-      plant(trees, x, y, z, size, angle),
-    lily: (x: number, y: number, z: number, size: number, angle: number) =>
-      plant(pads, x, y, z, size, angle),
-    fern: (x: number, y: number, z: number, size: number, angle: number) =>
-      plant(plants, x, y, z, size, angle),
-    finish() {
-      const crown = new Sculpt();
-      const tree = batch(pine(crown), trees),
-        canopy = batch(crown, trees, true),
-        leaf = batch(fern(), plants);
-      const crowns = [tree, canopy],
-        flowers = [leaf],
-        lilies = pads.length ? [batch(lily(), pads)] : [];
-      function visible(list: Matrix4[], meshes: InstancedMesh[], eye: Vector3, limit: number) {
-        let n = 0;
-        for (const m of list) {
-          const e = m.elements;
-          if ((eye.x - e[12]) ** 2 + (eye.z - e[14]) ** 2 > limit ** 2) continue;
-          for (const mesh of meshes) mesh.setMatrixAt(n, m);
-          n++;
-        }
-        for (const mesh of meshes) {
-          mesh.count = n;
-          mesh.instanceMatrix.needsUpdate = true;
-        }
-      }
-      return (detail: boolean, eye: Vector3) => {
-        visible(trees, crowns, eye, detail ? 154 : 86);
-        visible(pads, lilies, eye, detail ? 46 : 20);
-        visible(plants, flowers, eye, detail ? 68 : 32);
+  if (shapes.bough) {
+    const bark = solid(
+      shapes.bough.bark,
+      new MeshBasicMaterial({ map: paint().map, vertexColors: true, side: DoubleSide }),
+    );
+    const pad = solid(
+      shapes.bough.crown,
+      new MeshBasicMaterial({
+        map: spray,
+        alphaTest: 0.48,
+        vertexColors: true,
+        side: DoubleSide,
+      }),
+    );
+    for (const m of [bark, pad]) {
+      m.material.onBeforeCompile = (shader) => {
+        shader.vertexShader =
+          "varying vec3 vViewPosition;\n" +
+          shader.vertexShader.replace(
+            "#include <project_vertex>",
+            "#include <project_vertex>\n vViewPosition=-mvPosition.xyz;",
+          );
+        shader.fragmentShader =
+          "varying vec3 vViewPosition;\n" +
+          shader.fragmentShader.replace("#include <alphatest_fragment>", clearLens);
       };
-    },
+      m.castShadow = false;
+      m.position.set(0.5, -0.51, 0);
+    }
+    scene.add(bark, pad);
+  }
+  const crowns = [batch(shapes.pine.bark, trees), batch(shapes.pine.crown, trees, true)],
+    flowers = [batch(shapes.fern, plants)],
+    lilies = shapes.lily ? [batch(shapes.lily, pads)] : [];
+  function visible(list: Float64Array, meshes: InstancedMesh[], eye: Vector3, limit: number) {
+    let n = 0;
+    for (let i = 0; i < list.length; i += 16) {
+      if ((eye.x - list[i + 12]) ** 2 + (eye.z - list[i + 14]) ** 2 > limit ** 2) continue;
+      for (const { instanceMatrix } of meshes)
+        for (let k = 0; k < 16; k++) instanceMatrix.array[n * 16 + k] = list[i + k];
+      n++;
+    }
+    for (const mesh of meshes) {
+      mesh.count = n;
+      mesh.instanceMatrix.needsUpdate = true;
+    }
+  }
+  return (detail: boolean, eye: Vector3) => {
+    visible(trees, crowns, eye, detail ? 154 : 86);
+    visible(pads, lilies, eye, detail ? 46 : 20);
+    visible(plants, flowers, eye, detail ? 68 : 32);
   };
 }
-export type Garden = ReturnType<typeof undergrowth>;
