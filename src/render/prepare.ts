@@ -197,7 +197,7 @@ export function* drawInPieces(
     // A material that does not follow the lights keeps the shader of its first draw.
     const asked = views.map(() => new Set<Material>());
     const plan = plans.get(scene);
-    const opened = { renderer, scene, camera, target, views, waters };
+    const opened = { renderer, scene, camera, target, views };
     const order = plan ? orderOf(sets) : { now: sets, later: [] };
     for (const set of [...order.now, ...order.later]) {
       if (plan && set === order.later[0]) yield* plan.between(opened, false);
@@ -246,9 +246,9 @@ export function* drawInPieces(
     } else if (size < all.length) yield* built(renderer);
     // A draw builds what it needs however small it is. Without a graphics card, whole pictures
     // would take seconds here.
-    const drawSome = (set: Set<Object3D>, some: Drawn[]) => {
+    const drawSome = (set: Set<Object3D>, some: Drawn[], wet = true) => {
       // The reflection only draws together with its water.
-      const now = new Set([...some, ...waters]);
+      const now = new Set(wet ? [...some, ...waters] : some);
       for (const o of all) o.layers.mask = now.has(o) ? masks.get(o)! : 0;
       shine(set);
       lend(renderer, target, () => {
@@ -273,7 +273,7 @@ export function* drawInPieces(
         // In the order of the asking: an unlit material takes its shader at its first draw.
         sets: [...order.now, ...order.later].map((set) => ({
           shine: () => shine(set),
-          draw: (some) => drawSome(set, some as Drawn[]),
+          draw: (some, wet) => drawSome(set, some as Drawn[], wet),
         })),
       });
       return;
@@ -302,7 +302,6 @@ export interface Opened {
   target: WebGLRenderTarget | null;
   /** The camera first, then each reflection. */
   views: View[];
-  waters: Object3D[];
 }
 /** Lets whoever runs `drawInPieces` count its pieces and decide what happens before it draws. */
 export interface Plan {
@@ -320,13 +319,17 @@ export interface Plan {
 }
 export interface Stage extends Opened {
   all: Object3D[];
-  /** The present set of lights first. `draw` draws these things, and the water, into one pixel. */
-  sets: { shine(): void; draw(some: Object3D[]): void }[];
+  /**
+   * The present set of lights first. `draw` draws these things into one pixel, and the water with
+   * them unless `wet` is false.
+   */
+  sets: { shine(): void; draw(some: Object3D[], wet?: boolean): void }[];
 }
 /** `lightSets` puts the present set last. The one before it holds what comes on after the fall. */
 function orderOf(sets: Set<Object3D>[]) {
   return { now: sets.slice(-1), later: sets.slice(0, -1) };
 }
+export const isWater = (o: Object3D) => mirrors.has(o);
 const plans = new WeakMap<Scene, Plan>();
 /** The next `drawInPieces` of this scene follows `plan`. */
 export function planFor(scene: Scene, plan: Plan | null) {

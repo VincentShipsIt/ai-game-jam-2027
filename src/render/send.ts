@@ -14,7 +14,7 @@ import {
   type WebGLRenderer,
   type WebGLRenderTarget,
 } from "three";
-import { followsLights, type Opened, oneOfEach, type Stage, type Tally } from "./prepare";
+import { followsLights, isWater, type Opened, oneOfEach, type Stage, type Tally } from "./prepare";
 
 type Drawn = Object3D & {
   isLight?: boolean;
@@ -194,12 +194,12 @@ function texturesOf(renderer: WebGLRenderer, m: Material, into: Set<Texture>) {
 
 /** Hands the shapes and textures of a scene to the graphics card. That needs no shader. */
 export function* send(opened: Opened, tally: Tally): Work {
-  const { renderer, camera, target, views, waters } = opened;
+  const { renderer, camera, target, views } = opened;
   const things = thingsIn(opened).all;
   const textures = new Set<Texture>();
   for (const m of new Set(things.flatMap((o) => o.material))) texturesOf(renderer, m, textures);
   // Water only reflects in its own scene.
-  const all = things.filter((o) => !waters.includes(o));
+  const all = things.filter((o) => !isWater(o));
   tally.all = views.length + textures.size + Math.ceil(all.length / SENT);
   for (const view of views) {
     if (view.target) renderer.initRenderTarget(view.target);
@@ -228,23 +228,71 @@ export function* send(opened: Opened, tally: Tally): Work {
 }
 
 type Paced = Generator<"work" | "wait", void>;
+/** Milliseconds of looking at a fence in every turn of the page before a timer takes over. */
+const EAGER = 30;
+let eagerUntil = 0;
+/** Whether the wait just asked for is a short one for the graphics card. */
+export const isEager = () => performance.now() < eagerUntil;
+/** Draws that may be under way on the graphics card at the same time. */
+const UNDER_WAY = 4;
+
+/** Keeps a few draws under way, so that the page neither stops for the card nor floods it. */
+export class Queue {
+  private readonly open: { fence: WebGLSync; done: () => void }[] = [];
+  constructor(private readonly gl: WebGL2RenderingContext) {}
+
+  /** What was drawn until now is under way. `done` runs once the card has finished it. */
+  *push(done: () => void = () => {}): Paced {
+    const { gl } = this;
+    const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (!fence) {
+      done();
+      return;
+    }
+    gl.flush();
+    this.open.push({ fence, done });
+    this.look();
+    if (this.open.length >= UNDER_WAY) yield* this.until(UNDER_WAY - 1);
+  }
+  /** Waits for all that is under way. */
+  *drain(): Paced {
+    yield* this.until(0);
+  }
+  private look() {
+    const { gl, open } = this;
+    while (open.length && gl.clientWaitSync(open[0].fence, 0, 0) !== gl.TIMEOUT_EXPIRED) {
+      const { fence, done } = open.shift()!;
+      gl.deleteSync(fence);
+      done();
+    }
+  }
+  private *until(most: number): Paced {
+    const until = performance.now() + EAGER;
+    this.look();
+    while (this.open.length > most) {
+      eagerUntil = until;
+      yield "wait";
+      this.look();
+    }
+  }
+  drop() {
+    for (const { fence } of this.open.splice(0)) this.gl.deleteSync(fence);
+  }
+}
 
 /** Waits until the graphics card has done all it was given, without stopping the page. */
 export function* settled(gl: WebGL2RenderingContext): Paced {
-  const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-  if (!fence) return;
-  gl.flush();
+  const queue = new Queue(gl);
   try {
-    // The answer only comes in a later turn of the page.
-    yield "wait";
-    while (gl.clientWaitSync(fence, 0, 0) === gl.TIMEOUT_EXPIRED) yield "wait";
+    yield* queue.push();
+    yield* queue.drain();
   } finally {
-    gl.deleteSync(fence);
+    queue.drop();
   }
 }
 
 /** Things in one piece once every shader has drawn. */
-const REST = 24;
+const REST = 48;
 
 /** What the driver builds anew at the first draw: a shader, its target and how it blends. */
 function pipelineOf(renderer: WebGLRenderer, m: Material, target: number) {
@@ -257,20 +305,16 @@ function pipelineOf(renderer: WebGLRenderer, m: Material, target: number) {
 
 /**
  * Draws each thing once. The first draw with a shader makes the driver build more, so one thing
- * for each shader and target goes first, alone, and the page waits for the graphics card after
- * each. The rest follows in larger pieces.
+ * for each shader and target goes first, a few at a time. The rest follows in larger pieces.
  */
 export function* drawPaced(stage: Stage, tally: Tally): Paced {
-  const { renderer, scene, views, waters } = stage;
+  const { renderer, scene, views } = stage;
   const gl = renderer.getContext() as WebGL2RenderingContext;
   const all = stage.all as Drawn[];
   const known = new Set<string>();
-  const rounds: { draw: (some: Object3D[]) => void; first: Drawn[]; rest: Drawn[][] }[] = [];
+  const rounds: { draw: Stage["sets"][number]["draw"]; first: Drawn[]; rest: Drawn[][] }[] = [];
   // The water draws along with everything, so it goes first by itself.
-  const sorted = [
-    ...all.filter((o) => waters.includes(o)),
-    ...all.filter((o) => !waters.includes(o)),
-  ];
+  const sorted = [...all.filter(isWater), ...all.filter((o) => !isWater(o))];
   for (const set of stage.sets) {
     set.shine();
     const first: Drawn[] = [];
@@ -314,27 +358,39 @@ export function* drawPaced(stage: Stage, tally: Tally): Paced {
   // A first draw costs far more than one of the rest.
   const weight = 8;
   tally.all = rounds.reduce((sum, r) => sum + r.first.length * weight + r.rest.length, 0);
-  for (const [i, set] of stage.sets.entries()) {
-    const { draw, first, rest } = rounds[i];
-    // The shadow map takes the number of lights counted last, so count those of this set.
-    set.shine();
-    renderer.compile(only([]), stage.camera, scene);
-    for (const o of first) {
-      draw([o]);
-      yield* settled(gl);
-      tally.done += weight;
-      yield "work";
+  const queue = new Queue(gl);
+  const count = (n: number) => () => {
+    tally.done += n;
+  };
+  try {
+    for (const [i, set] of stage.sets.entries()) {
+      const { draw, first, rest } = rounds[i];
+      // The shadow map takes the number of lights counted last, so count those of this set.
+      set.shine();
+      renderer.compile(only([]), stage.camera, scene);
+      // One water is enough to reflect through. The others are drawn in their own turn.
+      const mirror = views.length > 1 ? sorted.filter(isWater).slice(0, 1) : [];
+      const one = (some: Drawn[]) =>
+        draw(some.some((o) => o.layers.isEnabled(1)) ? [...mirror, ...some] : some, false);
+      for (const o of first) {
+        one([o]);
+        yield* queue.push(count(weight));
+        yield "work";
+      }
+      yield* queue.drain();
+      for (const some of rest) {
+        one(some);
+        yield* queue.push(count(1));
+        yield "work";
+      }
     }
-    for (const some of rest) {
-      draw(some);
-      yield* settled(gl);
-      tally.done++;
-      yield "work";
-    }
+    yield* queue.drain();
+  } finally {
+    queue.drop();
   }
 }
 
-/** Draws what shows in a scene at full size, a few things at a time, waiting after each few. */
+/** Draws what shows in a scene at full size, a few things at a time. */
 export function* inParts(
   renderer: WebGLRenderer,
   scene: Scene,
@@ -344,27 +400,48 @@ export function* inParts(
 ): Paced {
   const gl = renderer.getContext() as WebGL2RenderingContext;
   const shown: { o: Drawn; mask: number }[] = [];
+  const water: { o: Drawn; mask: number }[] = [];
   scene.traverseVisible((thing) => {
     const o = thing as Drawn;
-    if (o.geometry && o.material && o.layers.test(camera.layers))
+    if (!o.geometry || !o.material || o.layers.mask === 0) return;
+    if (isWater(o)) water.push({ o, mask: o.layers.mask });
+    else if (o.layers.test(camera.layers) || o.layers.isEnabled(1))
       shown.push({ o, mask: o.layers.mask });
   });
-  // Water draws first, and its reflection with it.
-  shown.sort((a, b) => a.o.renderOrder - b.o.renderOrder);
+  // What the water reflects comes first, together with the water.
+  shown.sort((a, b) => Number(b.o.layers.isEnabled(1)) - Number(a.o.layers.isEnabled(1)));
   tally.all = Math.ceil(shown.length / PART);
+  // The bounds of each shape, which the first whole picture would measure all at once.
+  for (const { o } of shown) {
+    const many = o as unknown as InstancedMesh;
+    if (many.boundingSphere !== undefined) {
+      if (many.boundingSphere !== null) continue;
+      many.computeBoundingSphere();
+    } else {
+      if (o.geometry.boundingSphere !== null) continue;
+      o.geometry.computeBoundingSphere();
+    }
+    yield "work";
+  }
+  const queue = new Queue(gl);
   try {
     for (const { o } of shown) o.layers.mask = 0;
     for (let i = 0; i < shown.length; i += PART) {
       const some = shown.slice(i, i + PART);
+      const reflects = some.some(({ o }) => o.layers.isEnabled(1)) || i === 0;
+      for (const { o, mask } of water) o.layers.mask = reflects ? mask : 0;
       for (const { o, mask } of some) o.layers.mask = mask;
       draw();
       for (const { o } of some) o.layers.mask = 0;
-      yield* settled(gl);
-      tally.done++;
+      yield* queue.push(() => {
+        tally.done++;
+      });
       yield "work";
     }
+    yield* queue.drain();
   } finally {
-    for (const { o, mask } of shown) o.layers.mask = mask;
+    queue.drop();
+    for (const { o, mask } of [...shown, ...water]) o.layers.mask = mask;
   }
 }
-const PART = 16;
+const PART = 32;

@@ -3,6 +3,7 @@ import "../e2e/faults/canvas";
 import type { WebGLRenderer } from "three";
 import { Downloads } from "../src/downloads";
 import { type Clock, COST, Progress, run, Shaders, type Turn } from "../src/loading";
+import { Queue } from "../src/render/send";
 
 function fakeClock() {
   const seen = { now: 0, pauses: 0, waits: 0 };
@@ -43,13 +44,11 @@ test("work pauses after about 8 ms, waits when told to, and rests after a heavy 
       yield "work";
     }
     yield "wait";
-    yield "wait";
-    yield "wait";
     yield "rest";
   }
   await run(work(), clock, () => {});
-  expect(seen.pauses).toBe(7);
-  expect(seen.waits).toBe(2);
+  expect(seen.pauses).toBe(6);
+  expect(seen.waits).toBe(1);
 });
 
 test("stopped work cleans up after itself", async () => {
@@ -162,4 +161,35 @@ test("downloads count by bytes when every size is known, and by files otherwise"
   await Promise.resolve();
   expect(files.isDone).toBe(true);
   expect(files.tally).toEqual({ done: 3, all: 3 });
+});
+
+test("four draws may be under way, and then the oldest is waited for", () => {
+  const fences: { isDone: boolean }[] = [];
+  const gl = {
+    SYNC_GPU_COMMANDS_COMPLETE: 1,
+    TIMEOUT_EXPIRED: 2,
+    fenceSync: () => {
+      const fence = { isDone: false };
+      fences.push(fence);
+      return fence;
+    },
+    flush() {},
+    clientWaitSync: (fence: { isDone: boolean }) => (fence.isDone ? 0 : 2),
+    deleteSync() {},
+  } as unknown as WebGL2RenderingContext;
+  const queue = new Queue(gl);
+  let done = 0;
+  const push = () =>
+    queue.push(() => {
+      done++;
+    });
+  for (let i = 0; i < 3; i++) expect([...push()]).toEqual([]);
+  const fourth = push();
+  expect(fourth.next().value).toBe("wait");
+  fences[0].isDone = true;
+  expect(fourth.next().done).toBe(true);
+  expect(done).toBe(1);
+  for (const fence of fences) fence.isDone = true;
+  expect([...queue.drain()]).toEqual([]);
+  expect(done).toBe(4);
 });

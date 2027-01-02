@@ -5,7 +5,7 @@ import type { InsideView } from "./render/inside";
 import { picture } from "./render/picture";
 import { type Opened, planFor, type Tally } from "./render/prepare";
 import type { View } from "./render/scene";
-import { askShadows, drawPaced, inParts, send, settled } from "./render/send";
+import { askShadows, drawPaced, inParts, isEager, Queue, send, settled } from "./render/send";
 import type { Fighter } from "./sim/fighter";
 import type { Inside } from "./sim/inside";
 import type { World } from "./sim/world";
@@ -86,21 +86,20 @@ export interface Clock {
   pause(): Promise<void>;
   /** Gives others time. */
   wait(): Promise<void>;
+  /** The answer is expected at once, so one pause is enough. */
+  isEager?(): boolean;
 }
 
 /** Runs work in slices, with a pause after each. `between` may throw to stop it all. */
 export async function run(work: Work, clock: Clock, between: () => void) {
   try {
     let end = clock.now() + SLICE;
-    let waits = 0;
     for (;;) {
       const { done, value } = work.next();
       if (done) return;
       if (value === "work" && clock.now() < end) continue;
       between();
-      // Often the answer is there at once. Only who has to ask again gives it more time.
-      waits = value === "wait" ? waits + 1 : 0;
-      await (waits > 1 ? clock.wait() : clock.pause());
+      await (value === "wait" && !clock.isEager?.() ? clock.wait() : clock.pause());
       between();
       end = clock.now() + SLICE;
     }
@@ -190,6 +189,12 @@ function report(error: unknown) {
 let isLost = () => false;
 
 const tally = (): Tally => ({ done: 0, all: 0 });
+
+function timed(name: string, work: () => void) {
+  const start = performance.now();
+  work();
+  performance.measure(`loading part: ${name}`, { start });
+}
 
 function* guarded(progress: Progress, kind: Kind, work: Work, isLast = true): Work {
   const began = performance.now();
@@ -423,7 +428,7 @@ function* prepare(game: Game, progress: Progress, isWatched: boolean): Work {
     yield* guarded(
       progress,
       "shaders",
-      (function* () {
+      (function* (): Work {
         for (const turn of shaders.use()) {
           progress.tell("shaders", shaders.tally);
           yield turn;
@@ -435,10 +440,16 @@ function* prepare(game: Game, progress: Progress, isWatched: boolean): Work {
     yield* guarded(
       progress,
       "drawShore",
-      (function* () {
-        for (const _ of frame.warm()) {
-          yield* settled(gl);
-          yield "work";
+      (function* (): Work {
+        const queue = new Queue(gl);
+        try {
+          for (const _ of frame.warm()) {
+            yield* queue.push();
+            yield "work";
+          }
+          yield* queue.drain();
+        } finally {
+          queue.drop();
         }
       })(),
       false,
@@ -457,7 +468,7 @@ function* prepare(game: Game, progress: Progress, isWatched: boolean): Work {
     progress,
     "downloads",
     follow(
-      (function* () {
+      (function* (): Work {
         while (!downloads.isDone) {
           progress.tell("downloads", downloads.tally);
           yield "wait";
@@ -482,21 +493,23 @@ function* prepare(game: Game, progress: Progress, isWatched: boolean): Work {
   yield* guarded(
     progress,
     "pictures",
-    (function* () {
+    (function* (): Work {
       // The first one in parts, so that whatever the driver still builds does not stop the page.
       let posed: [Scene, PerspectiveCamera] | null = null;
       frame.instead = (scene, camera) => {
         posed = [scene, camera];
       };
       try {
-        pictures[0]();
+        timed("pose", pictures[0]);
       } finally {
         frame.instead = null;
       }
+      yield "rest";
       const parts = tally();
       const tell = (share: number) => progress.tell("pictures", { done: share * 100, all: 100 });
       if (posed) {
         const [scene, camera] = posed as [Scene, PerspectiveCamera];
+        const began = performance.now();
         for (const turn of inParts(
           renderer,
           scene,
@@ -507,9 +520,10 @@ function* prepare(game: Game, progress: Progress, isWatched: boolean): Work {
           if (parts.all) tell((0.8 * parts.done) / parts.all);
           yield turn;
         }
+        performance.measure("loading part: parts", { start: began });
       }
       for (const [i, one] of pictures.entries()) {
-        one();
+        timed(`picture ${i + 1}`, one);
         yield* settled(gl);
         tell(0.8 + (0.2 * (i + 1)) / pictures.length);
         yield "rest";
@@ -581,6 +595,7 @@ function browserClock() {
         port2.postMessage(0);
       }),
     wait: () => new Promise((done) => setTimeout(done, PATIENCE)),
+    isEager,
   };
   return { clock, close: () => port1.close() };
 }

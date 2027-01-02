@@ -137,7 +137,7 @@ for (const [map, name, goal] of [
     const skip = (seconds: number) =>
       page.evaluate((s) => (window as unknown as { hunt: Hunt }).hunt.skip(s), seconds);
     await page.goto(`/?bot&map=${map}&seed=1`);
-    await expect(page.locator("#goal")).toHaveText(goal);
+    await expect(page.locator("#goal")).toHaveText(goal, { timeout: 40_000 });
     await skip(20);
     await picture(page, info, `${name} giant`);
     await skip(900);

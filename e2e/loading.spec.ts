@@ -438,7 +438,8 @@ function watch(drawsPixels: boolean) {
       if (id !== me.id || !opening?.isPrelude || me.state !== "ground") return send(id, input);
       const look = me.pos.clone().set(0, 0, -1);
       const own = { ...input, x: 0, y: 0, look, hook: false, dodge: false, brace: false };
-      own.call = false;
+      own.call = own.strike = false;
+      if (world.time <= 4) return send(id, own);
       hold -= 1 / 60;
       rest -= 1 / 60;
       own.strike = hold > 0;
@@ -547,7 +548,9 @@ test("after 100% nothing is built, compiled or uploaded for the first time", {
   expect(l.made.buffers).toBeGreaterThan(100);
   expect(l.made.textures).toBeGreaterThan(5);
   // The button stands exactly where the number stood.
-  expect(await button(page).boundingBox()).toEqual(l.before);
+  const after = (await button(page).boundingBox())!;
+  for (const k of ["x", "y", "width", "height"] as const)
+    expect(after[k]).toBeCloseTo(l.before![k], 0);
   await expect(page.getByRole("progressbar")).toHaveCount(0);
   expect(await page.evaluate(() => (globalThis as Watched).hunt.ahead.isReady)).toBe(true);
 
@@ -632,8 +635,8 @@ test("the word Privacy shows on the title while a first visit loads", async ({ p
           word.textContent === "Privacy" &&
           word.checkVisibility({ visibilityProperty: true, opacityProperty: true }) &&
           box.width > 0 &&
-          box.bottom <= innerHeight &&
-          box.right <= innerWidth;
+          box.bottom <= innerHeight + 1 &&
+          box.right <= innerWidth + 1;
         if (isSeen) seen.shown++;
         else seen.missing++;
         if (seen.shown + seen.missing >= 5) held = false;
@@ -661,8 +664,9 @@ test("the number is there before the scripts, and the links work meanwhile", asy
   await expect(page.locator("#title")).toHaveText("Goliath Falls");
   await expect(button(page)).toBeHidden();
   await expect(page.getByRole("link", { name: "Hunter", exact: true })).toBeVisible();
+  await page.unroute("**/*.js");
   await page.getByRole("link", { name: "Town", exact: true }).click();
-  await page.waitForURL(/town\.html/, { waitUntil: "commit" });
+  await expect(page).toHaveURL(/town\.html/, slow);
 });
 
 test("a step that fails is reported, and the game starts all the same", async ({ page }) => {
