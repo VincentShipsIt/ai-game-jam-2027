@@ -64,7 +64,14 @@ const KNOWN = [
 ];
 
 function play(seed: number, who: Newcomer, hasOpening: boolean) {
-  const hunt = new Bare({ commit: "dev", map: 0, seed, size: T.company.size, friends: [] });
+  const hunt = new Bare({
+    commit: "dev",
+    map: 0,
+    seed,
+    size: T.company.size,
+    friends: [],
+    isFirst: true,
+  });
   const { world, me } = hunt;
   if (hasOpening) world.playOpening();
   else world.startAtCamp();

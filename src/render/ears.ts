@@ -52,6 +52,8 @@ const OUTSIDE: Tell<WorldEvent, Place> = {
     play.roar(p.all.some((w) => w.type === "warn" && (w.kind === "roll" || w.kind === "dig")));
     if (p.world.giant.mood === "shake") play.shakes();
   },
+  // It roars in the same step.
+  near: null,
   knees: (play) => play.knees(),
   breath: (play, e) => play.breath(e.part),
   heard: (play, e, { world }) => {

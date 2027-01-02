@@ -80,10 +80,13 @@ const mapOf = () => {
   const { round } = town.read();
   return isDone(round) ? 0 : round.map;
 };
+const map = tape.replay?.map ?? (query.has("map") ? Number(query.get("map")) || 0 : mapOf());
 const world = new World(
   seed,
-  tape.replay?.map ?? (query.has("map") ? Number(query.get("map")) || 0 : mapOf()),
+  map,
   tape.replay?.size ?? (Number(query.get("company")) || T.company.size),
+  // Milder until the village has beaten Breakpalm once.
+  tape.replay ? tape.replay.isFirst : map === 0 && !watching && !town.read().fallen.breakpalm,
 );
 /** The giants you spared come to help in the last hunt. `?friends=0,1` brings them for a look. */
 world.invite(
@@ -1025,7 +1028,9 @@ function hud() {
               ? "Cut off the chest plate, or break the other leg"
               : loose
                 ? "That plate is loose. Cut it off!"
-                : "Cut both plates off one leg";
+                : g.isLate
+                  ? "It is close to the town! Cut its leg plates"
+                  : "Cut both plates off one leg";
   // Always something to fly to.
   const target = g.chest.broken
     ? null

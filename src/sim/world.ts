@@ -37,6 +37,8 @@ export type WorldEvent =
   | { type: "miss" }
   | { type: "rip"; plate: Plate; at: Vector3 }
   | { type: "mend"; plate: Plate }
+  /** The first hunt: the giant has come close to the town. */
+  | { type: "near" }
   | { type: "breath"; part: "whistle" | "gulp" | "hush" }
   | { type: "snap"; who: number }
   | { type: "hurt"; who: number; damage: number }
@@ -157,9 +159,11 @@ export class World {
     seed = 1,
     readonly map = 0,
     size: number = T.company.size,
+    /** The first hunt of a village against Breakpalm is milder. See `T.first`. */
+    readonly isFirst = false,
   ) {
     this.side = seed % 2 ? 1 : -1;
-    this.giant = map === 2 ? new Hushbill() : map === 1 ? new Keelpicker() : new Giant();
+    this.giant = map === 2 ? new Hushbill() : map === 1 ? new Keelpicker() : new Giant(isFirst);
     this.rand = random(seed);
     // In a fight built around cutting the whole body stays in the open, where the camera finds it.
     const { off, tall } = this.giant.isDirect ? T.cut : T.fighter.hug;
@@ -555,7 +559,13 @@ export class World {
     for (const e of this.giant.events.splice(0)) {
       if (e.type === "roar") this.events.push({ type: "roar" });
       else if (e.type === "fall") this.events.push({ type: "knees" });
-      else if (e.type === "mend" || e.type === "breath" || e.type === "warn" || e.type === "bared")
+      else if (
+        e.type === "mend" ||
+        e.type === "breath" ||
+        e.type === "warn" ||
+        e.type === "bared" ||
+        e.type === "near"
+      )
         this.events.push(e);
       else if (e.type === "wiped") {
         this.events.push(e);
@@ -1654,7 +1664,10 @@ export class World {
       const { plate } = near;
       const had = plate.seam;
       mark(plate, move, act.isFinish);
-      this.slice(f, plate, act.cut * share * this.helped(f, plate, move));
+      const stage = stageOf(plate);
+      const isEased = this.isFirst && move === "heavy" && stage !== "gone";
+      const weight = isEased ? T.first.heavy[stage] : 1;
+      this.slice(f, plate, act.cut * share * weight * this.helped(f, plate, move));
       if (plate.seam && !had && !plate.broken)
         this.events.push({ type: "seam", who: f.id, plate, at: near.at });
     } else if (aim?.box === this.giant.head) {
@@ -2009,7 +2022,10 @@ export class World {
       return;
     }
     const now = stageOf(p);
-    if (now !== was) this.isStale = true;
+    if (now !== was) {
+      this.isStale = true;
+      this.giant.wounded(now);
+    }
     if (this.giant.isDirect && now !== was)
       this.events.push({ type: "stage", plate: p, from: was, to: now });
   }
@@ -2019,6 +2035,7 @@ export class World {
     p.broken = true;
     this.isStale = true;
     p.seam = false;
+    this.giant.wounded("gone");
     if (this.giant.isDirect) this.events.push({ type: "stage", plate: p, from: was, to: "gone" });
     this.events.push({ type: "rip", plate: p, at: p.box.pos.clone() });
     for (const f of this.fighters) {
