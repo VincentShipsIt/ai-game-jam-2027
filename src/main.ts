@@ -385,7 +385,7 @@ function react() {
       case "won":
         sound.rip();
         sound.roar();
-        falling = T.fall;
+        falling = T.fall.time;
         announce(true);
         world.giant.setMood("dead");
         break;
@@ -417,10 +417,10 @@ function enter() {
   $("spare-text").textContent = spare;
   $("town").hidden = true;
 }
-/** While the giant goes down, its name is all there is on the screen. */
+/** While the giant goes down the screen is empty. Its name comes once the body lies still. */
 function announce(isFalling: boolean) {
   document.body.classList.toggle("falling", isFalling);
-  $("banner").hidden = !isFalling;
+  $("banner").hidden = true;
   $("banner").querySelector("strong")!.textContent = `${LANDS[world.map]} is down`;
   $("banner").querySelector("p")!.textContent =
     "You go in through the wound. Find its heart, past the guards inside.";
@@ -1025,6 +1025,7 @@ function advance(computer: boolean) {
   if (falling > 0) {
     falling -= T.step;
     world.step();
+    $("banner").hidden = falling > T.fall.time - T.fall.name;
     if (falling <= 0) enter();
     return;
   }

@@ -417,8 +417,11 @@ export const T = {
     hang: { length: 7, lift: 16, calm: 2, steer: 0.3 },
     salt: { run: 0.12, land: 0.35, thrown: 0.55, give: 0.6, back: 14, heal: 0.015 },
   },
-  /** Seconds to watch the giant go down, before you are inside. */
-  fall: 4.5,
+  /**
+   * Seconds to watch the giant go down, before you are inside. Its name comes after `name`, once
+   * the body lies still.
+   */
+  fall: { time: 4.5, name: 1.4 },
   /** The giant lying on the shore. */
   body: { out: 92, mouth: -6, reach: 4.5 },
   /** The portal to the next map: under an arm, where the falls meet the sea. */
