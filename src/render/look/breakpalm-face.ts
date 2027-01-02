@@ -12,14 +12,14 @@ import {
   maw,
   moved,
   nape,
+  ROOT,
   rakes,
-  SKULL,
   through,
   UPPER,
 } from "./breakpalm-maw";
 
-/** B: the skull. A heavy, low, armoured head with enormous jaws and deep pits for ears. */
-export function skull({ shut, slack }: Hold): Built {
+/** A heavy, low, armoured head with enormous jaws and deep pits for ears. */
+export function buildHead({ shut, slack }: Hold): Built {
   const f = new Form();
   const rand = random(515);
   const EARZ = -4.6,
@@ -45,7 +45,7 @@ export function skull({ shut, slack }: Hold): Built {
       [13, 7.0, 0, 7.0, 6.8],
       [14.6, 6.0, -0.5, 6.2, 6.0],
       [15.5, 4.2, -0.9, 4.6, 4.4],
-      [16, 0, -1.2, 0, 0],
+      [16, 3.6, -1.2, 0, 0],
     ],
     box: 0.75,
     wedge: 0.35,
@@ -95,7 +95,6 @@ export function skull({ shut, slack }: Hold): Built {
             0.15,
             1.15,
           ),
-          glow: ss(0.6, 1, pit) * 1.0,
           wet: 0.5 + pit * 0.5,
           ring: z,
         },
@@ -274,7 +273,6 @@ export function skull({ shut, slack }: Hold): Built {
                 ao: 1.0 - layer * 0.22,
                 wet: 0.7,
                 raw: layer * 0.25,
-                glow: 0.25 * v * layer * (1 - close),
               },
             ];
           },
@@ -346,7 +344,7 @@ export function skull({ shut, slack }: Hold): Built {
     [0, -1, 0.2],
     { bone: 1, seed: 80, c: blend(OLD_BONE, "#55565a", 0.35) },
   );
-  f.bone = SKULL;
+  f.bone = ROOT;
 
   const frame = frameFor(0.15, 1.0, [0, -3.5, -1.5]);
   const out = moved(f, frame);
@@ -354,7 +352,7 @@ export function skull({ shut, slack }: Hold): Built {
   mane(out, rand, { y: 10, z: -6, w: 9.5, len: 17, n: 40, slack });
   out.bone = UPPER;
   barnacles(out, through(frame, M.upperAt(0, 0.35, 1.4)), [0.4, 1, 0.2], 0.7, 8, rand);
-  out.bone = SKULL;
+  out.bone = ROOT;
   return {
     form: out,
     pivot: through(frame, [0, 0, -8]),

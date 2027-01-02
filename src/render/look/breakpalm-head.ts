@@ -9,25 +9,9 @@ import {
   Vector3,
 } from "three";
 import type { Mood } from "../../sim/giant";
-import { dish } from "./breakpalm-dish";
+import { buildHead } from "./breakpalm-face";
 import { layDepth, skin } from "./breakpalm-hide";
-import type { Built, Hold } from "./breakpalm-maw";
-import { skull } from "./breakpalm-skull";
-import { split } from "./breakpalm-split";
-
-export type HeadKind = "split" | "skull" | "dish";
-
-const HEADS: Record<HeadKind, (h: Hold) => Built> = { split, skull, dish };
-const ALIAS: Record<string, HeadKind> = { a: "split", b: "skull", c: "dish" };
-/** The head the game shows unless `?head=a|b|c` (or split, skull, dish) asks for another. */
-export const HEAD: HeadKind = "skull";
-
-export function chosenHead(): HeadKind {
-  const q =
-    typeof location === "undefined" ? null : new URLSearchParams(location.search).get("head");
-  const k = (q ?? "").toLowerCase();
-  return Object.hasOwn(HEADS, k) ? (k as HeadKind) : Object.hasOwn(ALIAS, k) ? ALIAS[k] : HEAD;
-}
+import type { Built } from "./breakpalm-maw";
 
 interface Shape {
   geo: BufferGeometry;
@@ -36,14 +20,12 @@ interface Shape {
   axis: Vector3;
   gape: Built["gape"];
 }
-const made = new Map<HeadKind, Shape>();
-function shape(kind: HeadKind): Shape {
-  const had = made.get(kind);
-  if (had) return had;
-  const build = HEADS[kind];
-  const open = build({ shut: 0, slack: 0 });
+let made: Shape | undefined;
+function shape(): Shape {
+  if (made) return made;
+  const open = buildHead({ shut: 0, slack: 0 });
   const rest = open.form.sift();
-  const others = [build({ shut: 1, slack: 0 }), build({ shut: 0, slack: 1 })].map((b) =>
+  const others = [buildHead({ shut: 1, slack: 0 }), buildHead({ shut: 0, slack: 1 })].map((b) =>
     b.form.sift(),
   );
   const morphing = (k: "hard" | "soft") => {
@@ -60,19 +42,19 @@ function shape(kind: HeadKind): Shape {
     axis: new Vector3(1, 0, 0).transformDirection(open.frame),
     gape: open.gape,
   };
-  made.set(kind, s);
+  made = s;
   return s;
 }
 
 /** shut, slack, light, gape (0 closed, 1 tense, 2 roaring). */
 const MOODS: Record<string, [number, number, number, number]> = {
-  listen: [0, 0, 1, 1],
-  asleep: [0.55, 0.15, 0.35, 0.35],
-  blind: [1, 0, 0.05, 0],
+  listen: [0, 0, 0, 1],
+  asleep: [0.55, 0.15, 0, 0.35],
+  blind: [1, 0, 0, 0],
   dead: [0.15, 1, 0, 1.45],
   roar: [0, 0, 1.35, 2],
   strike: [0, 0, 1.3, 1.95],
-  hurt: [0.2, 0.2, 0.8, 1.5],
+  hurt: [0.2, 0.2, 0, 1.5],
 };
 const OF: Partial<Record<Mood, string>> = {
   asleep: "asleep",
@@ -93,9 +75,9 @@ const q = new Quaternion();
 const Z = new Vector3(0, 0, 1);
 
 /** Breakpalm has no eyes. Its head is built around the ear it hunts with and the jaws it kills with. */
-export function head(half: Vector3, kind: HeadKind = chosenHead()) {
+export function head(half: Vector3) {
   const group = new Group();
-  const s = shape(kind);
+  const s = shape();
   const { material, light } = skin("", "", [s.geo, s.kelp]);
   light.value.z = 0.25;
   light.value.w = 1;
@@ -126,7 +108,7 @@ export function head(half: Vector3, kind: HeadKind = chosenHead()) {
   kelp.bind(mesh.skeleton, new Matrix4());
   group.add(kelp);
   group.scale.set(half.x / 10, half.y / 14, half.z / 10);
-  const now = [0, 0, 1, 1];
+  const now = [...MOODS.listen];
   let fresh = true;
   let fury = 0;
   let tilt = 0;
@@ -166,7 +148,7 @@ export function head(half: Vector3, kind: HeadKind = chosenHead()) {
     a += doze * 0.3;
     bones[1].quaternion.setFromAxisAngle(s.axis, -a * s.gape.lift * wide);
     bones[2].quaternion.setFromAxisAngle(s.axis, a * (1 - s.gape.lift * wide));
-    // The whole skull sinks when asleep or dead and draws back when deaf.
+    // The whole head sinks when asleep or dead and draws back when deaf.
     const nod =
       now[1] * 0.22 +
       (name === "asleep" ? 0.1 : 0) * now[0] * 1.8 -
@@ -177,5 +159,5 @@ export function head(half: Vector3, kind: HeadKind = chosenHead()) {
     // Dead, the jaw hangs askew.
     bones[2].quaternion.multiply(q.setFromAxisAngle(Z, now[1] * 0.12));
   }
-  return { group, mesh, kind, draw, roar };
+  return { group, mesh, draw, roar };
 }

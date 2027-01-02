@@ -17,11 +17,11 @@ import { hang, kelp, type Surf, shingle, teeth, tooth, unit } from "./breakpalm-
 import { folds } from "./breakpalm-limbs";
 
 /** Bones of a head. */
-export const SKULL = 0,
+export const ROOT = 0,
   UPPER = 1,
   LOWER = 2;
 
-export const sq = (x: number, e: number) => Math.sign(x) * Math.abs(x) ** e;
+const sq = (x: number, e: number) => Math.sign(x) * Math.abs(x) ** e;
 
 /** How a head is held: `shut` clamps the ear, `slack` lets everything hang. */
 export interface Hold {
@@ -48,7 +48,7 @@ export function frameFor(nod: number, scale: number | P, to: P) {
     .setPosition(...to);
 }
 
-export interface MawSpec {
+interface MawSpec {
   /** Rows along the jaws: z, half width, mouth line, height of upper jaw, depth of lower jaw. */
   rows: number[][];
   /** Section: below 1 boxier. */
@@ -69,7 +69,6 @@ export interface MawSpec {
   /** How far the cheek skin reaches forward. */
   cheek?: number;
   detail?: number;
-  tongue?: number;
   /** Where the gullet opens, as a share of the length from the back. */
   throat?: number;
 }
@@ -111,7 +110,6 @@ export function maw(f: Form, m: MawSpec) {
     raw: 0.8,
     wet: 1,
     ao: mix(0.8, 0.25, deep(z)) * (0.7 + 0.4 * k),
-    glow: m.glow * deep(z) ** 5 * 0.2,
   });
 
   const outside = (isUp: boolean) => {
@@ -120,12 +118,15 @@ export function maw(f: Form, m: MawSpec) {
       cols,
       rows,
       (u, v) => {
-        const z = mix(z0, z1, v);
-        const a = (u * 2 - 1) * 1.5708;
+        // Wrap the last rows down onto a broad lip. Collapsing the entire
+        // section to one vertex leaves a fan of creases when the jaws meet.
+        const turn = Math.max(0, (v - 0.9) * 10);
+        const z = mix(z0, z1, v) + 1.8 * turn * (1 - turn);
+        const a = (u - 0.5) * Math.PI;
         const fn = isUp ? upperAt : lowerAt;
         const [d, s] = (isUp ? m.upper : m.lower)(z, a, fn(z, a));
         const p = fn(z, a, d * ss(z1, z1 - 1.5, z));
-        return [p, { uv: [a * 8, z], ...s }];
+        return [p, { uv: [mix(a * 8, p[0], turn), z + turn * (6 - Math.abs(p[1] + 1.2))], ...s }];
       },
       { inside: (p) => [0, at(p[2]).y + (isUp ? -3 : 3), Math.min(p[2], z1 - 3)] },
     );
@@ -134,7 +135,7 @@ export function maw(f: Form, m: MawSpec) {
       16,
       24,
       (u, v) => {
-        const z = mix(z0, z1 - 0.05, v);
+        const z = mix(z0, z1, v);
         const s = at(z);
         const k = u * 2 - 1;
         const w = s.w * (isUp ? 1 : 0.95);
@@ -211,11 +212,10 @@ export function maw(f: Form, m: MawSpec) {
 
   // Tongue.
   f.bone = LOWER;
-  const tk = m.tongue ?? 1;
   const tp = (t: number, r: number) => {
     const z = mix(z0, z0 + L * 0.78, t);
     const s = at(z);
-    return [0, s.y - Math.min(s.dn, 5) * 0.3 + 0.2, z, s.w * r * tk, r * 2.2 * tk];
+    return [0, s.y - Math.min(s.dn, 5) * 0.3 + 0.2, z, s.w * r, r * 2.2];
   };
   f.tube(
     [tp(0, 0.5), tp(0.3, 0.55), tp(0.65, 0.45), tp(0.9, 0.28), tp(1, 0.03)],
@@ -290,7 +290,7 @@ export function maw(f: Form, m: MawSpec) {
       const s0 = at(z0 + 1.5);
       const k = Math.sin(a),
         c = Math.cos(a);
-      // v runs from the back of the skull, around behind the throat, to under the jaw.
+      // v runs from the back of the head, around behind the throat, to under the jaw.
       const th = v * Math.PI;
       const y =
         s0.y + Math.cos(th) * (Math.cos(th) > 0 ? s0.up * 0.8 : s0.dn * 1.1) * (0.4 + 0.6 * c);
@@ -308,7 +308,7 @@ export function maw(f: Form, m: MawSpec) {
     },
     { inside: [0, g0.y, gz] },
   );
-  f.bone = SKULL;
+  f.bone = ROOT;
   return { at, upperAt, lowerAt };
 }
 
@@ -347,7 +347,7 @@ export function rakes(
 
 /** The mass of muscle and hide that joins any head to the hinge of the neck. */
 export function nape(f: Form, to: P, r: number, rand: () => number) {
-  f.bone = SKULL;
+  f.bone = ROOT;
   const first = f.count;
   f.tube(
     [
@@ -398,7 +398,7 @@ export function mane(
   rand: () => number,
   o: { y: number; z: number; w: number; len: number; n: number; slack: number },
 ) {
-  f.bone = SKULL;
+  f.bone = ROOT;
   for (let i = 0; i < o.n; i++) {
     const s = i % 2 ? 1 : -1;
     const k = rand();

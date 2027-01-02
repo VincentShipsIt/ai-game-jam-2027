@@ -13,7 +13,7 @@ import {
 import type { Box } from "../../sim/boxes";
 import type { Giant, Plate } from "../../sim/giant";
 import { Form } from "./breakpalm-form";
-import { type HeadKind, head } from "./breakpalm-head";
+import { head } from "./breakpalm-head";
 import { layDepth, skin } from "./breakpalm-hide";
 import { foot, foreArm, hand, leg, upperArm } from "./breakpalm-limbs";
 import { rills } from "./breakpalm-rills";
@@ -93,7 +93,6 @@ export class Breakpalm {
     scene: Scene,
     private readonly g: Giant,
     private readonly armour: Plates,
-    kind?: HeadKind,
   ) {
     grown ??= grow(g);
     const { material } = skin("", "", [grown.body, grown.soft, grown.low, ...grown.fore]);
@@ -129,7 +128,7 @@ export class Breakpalm {
     soft.castShadow = soft.receiveShadow = true;
     whole.add(soft);
     reflect(rig(grown.low, grown.lowOrder, "feet and hands"));
-    this.head = head(g.head.half, kind);
+    this.head = head(g.head.half);
 
     for (const part of g.parts) {
       const body = new Group();
