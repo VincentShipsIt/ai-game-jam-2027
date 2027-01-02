@@ -1,49 +1,49 @@
 {
   "scenes": {
     "breakpalm": {
-      "calls": 142,
-      "triangles": 304291,
-      "memory": 255
+      "calls": 138,
+      "triangles": 301959,
+      "memory": 341
     },
     "keelpicker": {
-      "calls": 144,
-      "triangles": 304095,
-      "memory": 178
+      "calls": 157,
+      "triangles": 306429,
+      "memory": 181
     },
     "hushbill": {
-      "calls": 162,
-      "triangles": 309664,
-      "memory": 313
+      "calls": 174,
+      "triangles": 311998,
+      "memory": 316
     },
     "rip": {
-      "calls": 144,
-      "triangles": 305111,
-      "memory": 305
+      "calls": 139,
+      "triangles": 304803,
+      "memory": 334
     },
     "fall": {
-      "calls": 179,
-      "triangles": 339418,
-      "memory": 243
+      "calls": 187,
+      "triangles": 332949,
+      "memory": 299
     },
     "inside-breakpalm": {
-      "calls": 176,
-      "triangles": 491012,
-      "memory": 169
+      "calls": 180,
+      "triangles": 492248,
+      "memory": 174
     },
     "inside-keelpicker": {
-      "calls": 192,
-      "triangles": 444871,
-      "memory": 180
+      "calls": 196,
+      "triangles": 446108,
+      "memory": 190
     },
     "inside-hushbill": {
-      "calls": 177,
-      "triangles": 445651,
-      "memory": 183
+      "calls": 181,
+      "triangles": 446887,
+      "memory": 189
     },
     "menu": {
-      "calls": 149,
-      "triangles": 157182,
-      "memory": 64
+      "calls": 151,
+      "triangles": 158007,
+      "memory": 70
     },
     "town": {
       "calls": 118,
@@ -51,19 +51,19 @@
       "memory": 39
     },
     "body": {
-      "calls": 155,
-      "triangles": 282096,
-      "memory": 266
+      "calls": 166,
+      "triangles": 285445,
+      "memory": 282
     },
     "hollow": {
-      "calls": 182,
-      "triangles": 528658,
-      "memory": 174
+      "calls": 188,
+      "triangles": 530576,
+      "memory": 179
     }
   },
   "growth": {
-    "breakpalm": 6.05,
-    "keelpicker": 6.04,
-    "hushbill": 6
+    "breakpalm": 5.54,
+    "keelpicker": 6.08,
+    "hushbill": 6.04
   }
 }

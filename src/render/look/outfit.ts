@@ -342,66 +342,6 @@ export function extremity(foot: boolean, material: Material) {
   return s.mesh(material);
 }
 
-export function hookLance(material: Material) {
-  const s = new Sculpt();
-  s.loft(
-    boot,
-    [
-      [-0.57, 0, 0],
-      [-0.56, 0.026, 0.026],
-      [0.96, 0.025, 0.025],
-      [1.1, 0.034, 0.034],
-    ],
-    8,
-  );
-  for (const y of [-0.55, -0.19, 0.23, 0.83, 1.04]) {
-    s.loft(
-      brass,
-      [
-        [y - 0.03, 0.029, 0.029],
-        [y - 0.02, 0.041, 0.041],
-        [y + 0.017, 0.04, 0.04],
-        [y + 0.025, 0.028, 0.028],
-      ],
-      9,
-    );
-  }
-  s.loft("#41746b", [
-    [0.86, 0.043, 0.043],
-    [1.025, 0.046, 0.046],
-  ]);
-  const tip = new Sculpt();
-  tip.loft(
-    "#c9d4df",
-    [
-      [1.08, 0.021, 0.081],
-      [1.3, 0.032, 0.091],
-      [1.9, 0, 0],
-    ],
-    4,
-  );
-  tip.sweep(
-    "#b2bac2",
-    [
-      [0.002, 1.35, 0.044, 0.047],
-      [0, 1.295, 0.131, 0.033],
-      [0, 1.25, 0.17, 0.021],
-      [0, 1.166, 0.184, 0],
-    ],
-    5,
-  );
-  s.sweep(iron, [
-    [0, 0.15, 0, 0.014],
-    [0, 0.29, 0.19, 0.014],
-    [0, 0.39, 0.244, 0.014],
-    [0, 0.51, 0.26, 0.014],
-    [0, 0.64, 0.217, 0.014],
-    [0, 0.74, 0.134, 0.014],
-    [0, 0.82, 0, 0.014],
-  ]);
-  return { shaft: s.mesh(material), blade: tip.mesh(material) };
-}
-
 export function lantern(material: Material, map: Texture) {
   const lamp = new Group(),
     cage = new Sculpt();
