@@ -202,7 +202,7 @@ export class InsideView {
     this.hunters.strike();
     if (!hit) return;
     // The event reports the centre of the struck box. Bring the flash to its facing surface.
-    const tip = this.hunters.lance.localToWorld(v.set(0, 1.7, 0));
+    const tip = this.hunters.tip(v);
     const contact = w.copy(at).lerp(tip, Math.min(0.62, 1.56 / Math.max(0.01, tip.distanceTo(at))));
     this.sparks.strike(contact, heavy);
     this.ripple(at, heavy ? 1.25 : 0.84);

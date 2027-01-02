@@ -225,7 +225,7 @@ test("the server works out what a better hook costs", async () => {
   await post("build", key, { id: "forge" });
   clock += 60_000;
   const { town } = await post("improve", key, { id: "barbs" });
-  expect(town.gear.weapons[0].hook.barbs).toBe(1);
+  expect(town.gear.hook.barbs).toBe(1);
   // 360 from the hunt, 60 for the forge, 30 for the barbs.
   expect(town.goods.bronze).toBe(270);
 });

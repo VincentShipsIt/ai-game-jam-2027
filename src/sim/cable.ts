@@ -79,6 +79,8 @@ export function hang(
   down: boolean,
   least: number,
   dt: number,
+  /** How briskly the reel starts upward. 1 is the careful reel; more gets going sooner. */
+  brisk = 1,
 ) {
   const S = T.swing;
   const h = f.hook!;
@@ -98,8 +100,8 @@ export function hang(
   } else {
     f.wound += dt;
     if (f.reel * want <= 0)
-      f.reel = want > 0 ? Math.min(S.reel, Math.max(S.step, turn.dot(toward))) : -S.step;
-    if (f.wound > S.hold || speed > S.flow)
+      f.reel = want > 0 ? Math.min(S.reel, Math.max(S.step * brisk, turn.dot(toward))) : -S.step;
+    if (f.wound > (want > 0 ? S.hold / brisk : S.hold) || speed > S.flow)
       f.reel += Math.sign(want) * Math.min(Math.abs(want - f.reel), S.wind * dt);
   }
   if (!isCalm(f)) {

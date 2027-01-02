@@ -14,15 +14,25 @@ export class Controls {
   private readonly keys = new Set<string>();
   private readonly buttons = new Set<number>();
   private readonly touch: Touch;
+  /** When set, a press too short to be seen by the next step still counts once. */
+  keepsTaps = false;
+  private readonly tapped = new Set<"hook" | "strike" | "dodge">();
 
   constructor(private readonly target: HTMLElement) {
     this.touch = new Touch(target, (x, y) => this.active && this.turn(x, y));
     window.addEventListener("keydown", (e) => {
       if (e.code === "Space" && this.active) e.preventDefault();
       this.keys.add(e.code);
+      if (this.active && !e.repeat && e.code === "Space") this.tapped.add("dodge");
+      if (this.active && !e.repeat && e.code === "KeyE") this.tapped.add("hook");
     });
     window.addEventListener("keyup", (e) => this.keys.delete(e.code));
-    window.addEventListener("mousedown", (e) => this.active && this.buttons.add(e.button));
+    window.addEventListener("mousedown", (e) => {
+      if (!this.active) return;
+      this.buttons.add(e.button);
+      if (e.button === 0) this.tapped.add("strike");
+      if (e.button === 2) this.tapped.add("hook");
+    });
     window.addEventListener("mouseup", (e) => this.buttons.delete(e.button));
     window.addEventListener("contextmenu", (e) => e.preventDefault());
     window.addEventListener("blur", () => this.clear());
@@ -51,6 +61,7 @@ export class Controls {
   private clear() {
     this.keys.clear();
     this.buttons.clear();
+    this.tapped.clear();
     this.touch.clear();
   }
   private turn(x: number, y: number) {
@@ -96,6 +107,12 @@ export class Controls {
       input.call ||= on(3);
     }
     this.touch.read(input);
+    if (this.keepsTaps) {
+      for (const name of this.tapped) input[name] = true;
+      for (const name of this.touch.tapped) input[name] = true;
+    }
+    this.tapped.clear();
+    this.touch.tapped.clear();
     this.look(input.look);
     return input;
   }
