@@ -138,6 +138,7 @@ export function head(half: Vector3) {
   let fresh = true;
   let fury = 0;
   let tilt = 0;
+  let deaf = 0;
   /** Something hurt it: it roars for a while. */
   const roar = (seconds = 1.8) => {
     fury = Math.max(fury, seconds);
@@ -170,19 +171,28 @@ export function head(half: Vector3) {
       inf[2] = guard;
     }
     light.value.x =
-      (1 - guard) * now[2] * (awake ? 0.92 + 0.08 * Math.sin(time * 3) : 1 + doze * 3);
+      (name === "blind" ? 0 : 1 - guard) *
+      now[2] *
+      (awake ? 0.92 + 0.08 * Math.sin(time * 3) : 1 + doze * 3);
 
-    // The whole head sinks when asleep or dead and draws back when deaf.
-    const nod =
-      now[1] * 0.22 +
-      (name === "asleep" ? 0.1 : 0) * now[0] * 1.8 -
-      (name === "blind" ? 0.08 : 0) * now[0];
+    // The body sways at 1.7 radians per second after a blow to the ears.
+    // The muzzle trails it, with the loose jaw tipping further to one side.
+    deaf += ((name === "blind" ? 1 : 0) - deaf) * k;
+    const stunned = jaw ? 0 : deaf * (1 - guard);
+    const sway = Math.sin(time * 1.7 - 0.6);
+    const nod = now[1] * 0.22 + (name === "asleep" ? 0.1 : 0) * now[0] * 1.8;
     tilt += (nod - tilt) * k;
     const { lower, upper } = jaw ?? jawAt(now[3] * (1 - guard), tilt, name, time, s.gape);
-    bones[1].quaternion.setFromAxisAngle(s.axis, upper);
-    bones[2].quaternion.setFromAxisAngle(s.axis, lower);
-    // Dead, the jaw hangs askew.
-    bones[2].quaternion.multiply(q.setFromAxisAngle(Z, now[1] * 0.12));
+    const sag = stunned * (0.305 + 0.024 * Math.sin(time * 2.2));
+    // With no bite pressure the joint seats high in the socket as the
+    // chin swings down. Preserve the attachment of the back of the head.
+    bones[2].position.y = s.pivot.y + 0.68 * stunned;
+    bones[1].quaternion.setFromAxisAngle(s.axis, upper + sag);
+    bones[2].quaternion.setFromAxisAngle(s.axis, lower + sag + 0.31 * stunned);
+    bones[1].quaternion.multiply(q.setFromAxisAngle(Z, stunned * 0.075 * sway));
+    bones[2].quaternion.multiply(
+      q.setFromAxisAngle(Z, now[1] * 0.12 + stunned * (0.09 + 0.017 * sway)),
+    );
   }
   return { group, mesh, draw, roar };
 }
