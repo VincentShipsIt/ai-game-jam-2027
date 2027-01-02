@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import "../e2e/faults/canvas";
-import type { Scene, Vector2, Vector4, WebGLRenderer } from "three";
+import type { Object3D, PointLight, Scene, Vector2, Vector4, WebGLRenderer } from "three";
 import { Ahead } from "../src/render/ahead";
 import type { Quality } from "../src/render/quality";
+import { Hollow } from "../src/sim/hollow";
 import { Inside } from "../src/sim/inside";
 
 const page = {
@@ -100,4 +101,22 @@ test("a hall for another picture is made again", async () => {
   ahead.step();
   expect(ahead.isReady).toBe(false);
   await wait(ahead);
+}, 30000);
+
+test("a small dungeon is made ready with the one light shaft that shines when you enter", async () => {
+  const { renderer, quality } = stage();
+  const ahead = new Ahead(renderer, quality, refuse);
+  const den = new Hollow(1);
+  ahead.start(den);
+  await wait(ahead);
+  let hidden = 0;
+  ahead.take(den).scene.traverse((o) => {
+    if (!(o as PointLight).isPointLight) return;
+    for (let up: Object3D | null = o; up; up = up.parent)
+      if (!up.visible) {
+        hidden++;
+        return;
+      }
+  });
+  expect(hidden).toBe(den.shafts.length - 1);
 }, 30000);
