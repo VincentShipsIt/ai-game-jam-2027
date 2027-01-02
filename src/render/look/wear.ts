@@ -247,7 +247,9 @@ export class Wear {
     if (isLoose) {
       m.rim.material.color.copy(LOOSE).multiplyScalar(pulse);
       // Enough to show the gap. Any brighter, and it washes out the hunter who cuts there.
-      m.light.material.color.copy(BEHIND).multiplyScalar(0.36 + 0.08 * Math.sin(time * 7));
+      m.light.material.color
+        .copy(BEHIND)
+        .multiplyScalar((1 - p.pressed) * (0.36 + 0.08 * Math.sin(time * 7)));
     }
 
     // While the arm is in the cut, the plate does not swing either.
@@ -290,7 +292,7 @@ export class Wear {
       group.position.add(v.set(0, 0, give).applyQuaternion(p.box.quat));
       hinge(group, v.set(0, -h.y, 0), X, m.off * (HANG.lean + sway) * (1 - p.pressed));
     }
-    const rock = m.angle * rocking(m.age, m.blow);
+    const rock = m.angle * rocking(m.age, m.blow) * (1 - p.pressed);
     if (rock) hinge(group, v.copy(m.struck), m.axis, rock);
     m.age += dt;
   }

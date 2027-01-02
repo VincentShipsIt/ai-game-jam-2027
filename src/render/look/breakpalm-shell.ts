@@ -1500,7 +1500,13 @@ const KINDS: Kind[] = ["leg", "shoulder", "chest", "hand"];
  * its lower edge. `show` never moves either: whoever swings a loose plate turns `group`, or turns
  * `hinge` about `axis` to carry the top edge out along `out`.
  */
-export function shell(p: { box: { half: Vector3 }; side: number; kind: string; name?: string }) {
+export function shell(p: {
+  box: { half: Vector3 };
+  side: number;
+  kind: string;
+  name?: string;
+  pressed: number;
+}) {
   const kind = (KINDS as string[]).includes(p.kind) ? (p.kind as Kind) : "chest";
   const variant = p.name?.startsWith("thigh") ? 1 : 0;
   const { geo, wound: wgeo, at, axis, out, marks } = build(kind, p.box.half, p.side, variant);
@@ -1560,7 +1566,8 @@ export function shell(p: { box: { half: Vector3 }; side: number; kind: string; n
       st.w = 0.6;
       heat = 0.45;
       behind = 1.0 + 0.25 * t;
-      if (chest) wmat.state.value.y = 1.4;
+      behind *= 1 - p.pressed;
+      if (chest) wmat.state.value.y = 1.4 * (1 - p.pressed);
     } else if (next === "gone") {
       wmat.state.value.y = chest ? 0 : 1 - 0.6 * t;
     } else if (next === "soft") {

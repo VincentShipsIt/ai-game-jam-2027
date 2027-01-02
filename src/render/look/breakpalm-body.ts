@@ -12,6 +12,7 @@ import {
 } from "three";
 import type { Box } from "../../sim/boxes";
 import type { Giant, Plate } from "../../sim/giant";
+import { stageOf } from "../../sim/stages";
 import { Form, ss } from "./breakpalm-form";
 import { grip, wrist } from "./breakpalm-grip";
 import { head, type Jaw } from "./breakpalm-head";
@@ -193,7 +194,7 @@ export class Breakpalm {
     for (const flex of this.wrists) flex();
     for (const s of this.streams) s.material.uniforms.time.value = time;
     const g = this.g;
-    this.rills.material.uniforms.time.value = time;
+    this.rills.draw(time, g.chest.pressed, stageOf(g.chest) === "loose");
     this.rills.mesh.visible = !g.lying;
     // Both arms can be up during a handover. The departing arm still
     // protects the chin until it has pulled clear of the wound.
