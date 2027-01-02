@@ -654,6 +654,70 @@ test("the word Privacy shows on the title while a first visit loads", async ({ p
   expect(seen.shown).toBeGreaterThan(0);
 });
 
+test("nothing pauses while loading, and a hunt that got ready unseen waits", async ({ page }) => {
+  await page.addInitScript(() => {
+    const tab = { hidden: false, held: true, locks: 0 };
+    Object.assign(window, { tab });
+    Object.defineProperty(document, "hidden", { get: () => tab.hidden });
+    HTMLCanvasElement.prototype.requestPointerLock = () => {
+      tab.locks++;
+      return Promise.resolve();
+    };
+    // Holds the loading back until the test lets it go.
+    const devtools = new EventTarget();
+    const wrapped = new WeakSet<object>();
+    devtools.addEventListener("observe", (e) => {
+      const r = (e as CustomEvent<WebGLRenderer>).detail;
+      if (!("compile" in r)) return;
+      const compile = r.compile.bind(r);
+      r.compile = (...args) => {
+        const result = compile(...args);
+        for (const p of (r.info.programs ?? []) as unknown as { isReady(): boolean }[]) {
+          if (wrapped.has(p)) continue;
+          wrapped.add(p);
+          const isReady = p.isReady.bind(p);
+          p.isReady = () => !tab.held && isReady();
+        }
+        return result;
+      };
+    });
+    Object.assign(window, { __THREE_DEVTOOLS__: devtools });
+  });
+  type Tab = { tab: { hidden: boolean; held: boolean; locks: number }; hunt: Hunt };
+  const hide = (hidden: boolean) =>
+    page.evaluate((hidden) => {
+      (window as unknown as Tab).tab.hidden = hidden;
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, hidden);
+  await page.goto("/?opening&seed=1&picture=light");
+  await page.waitForFunction(() => "hunt" in window, undefined, slow);
+
+  await page.keyboard.press("Escape");
+  await page.mouse.click(20, 20);
+  await page.evaluate(() => document.getElementById("pause")!.click());
+  await hide(true);
+  await hide(false);
+  await expect(page.locator("#title")).toHaveText("Goliath Falls");
+  await expect(page.getByRole("progressbar")).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as Tab).tab.locks)).toBe(0);
+
+  await hide(true);
+  await page.evaluate(() => {
+    (window as unknown as Tab).tab.held = false;
+  });
+  await page.waitForFunction(() => !document.getElementById("loading"), undefined, {
+    ...slow,
+    polling: 200,
+  });
+  await hide(false);
+  await expect(page.locator("#title")).toHaveText("Paused");
+  const time = () => page.evaluate(() => (window as unknown as Tab).hunt.world.time);
+  await page.waitForTimeout(1000);
+  expect(await time()).toBe(0);
+  await page.getByRole("button", { name: "Click to go on" }).click();
+  await expect.poll(time, slow).toBeGreaterThan(0);
+});
+
 test("the number is there before the scripts, and the links work meanwhile", async ({ page }) => {
   // The scripts never arrive.
   await page.route("**/*.js", () => {});

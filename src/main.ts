@@ -1443,5 +1443,7 @@ const game = { query, view, ahead, world, me, controls, hall, hallView, visit: v
 const mayOpen = hasOpening && !isTool && town.read().round.phase === "hunt";
 load({ ...game, hasBegun: () => begun, isDown: mapIsDown, mayOpen }, () => {
   if (!manual) last = performance.now();
+  // Ready while nobody looks: the hunt waits for them.
+  if (!manual && document.hidden) pause();
   next = requestAnimationFrame(frame);
 });

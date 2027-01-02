@@ -322,7 +322,7 @@ export interface Game {
   ahead: Ahead;
   world: World;
   me: Fighter;
-  controls: { look(out: Vector3): Vector3; readonly idle: number };
+  controls: { look(out: Vector3): Vector3; readonly idle: number; active: boolean };
   /** The hall and its view, when a tool opened the game inside one. */
   hall: Inside | null;
   hallView: InsideView | null;
@@ -582,6 +582,27 @@ function hold(el: HTMLElement, isHidden: boolean) {
   };
 }
 
+/** The same for the controls: a click while loading must not capture the mouse or turn the view. */
+function holdStill(controls: { active: boolean }) {
+  let wanted = controls.active;
+  Object.defineProperty(controls, "active", {
+    configurable: true,
+    enumerable: true,
+    get: () => false,
+    set: (value: boolean) => {
+      wanted = value;
+    },
+  });
+  return () => {
+    Object.defineProperty(controls, "active", {
+      value: wanted,
+      writable: true,
+      configurable: true,
+      enumerable: true,
+    });
+  };
+}
+
 function browserClock() {
   // A message comes back at once, also in a hidden tab, and without the 4 ms of a timer.
   const { port1, port2 } = new MessageChannel();
@@ -639,6 +660,7 @@ export function load(game: Game, begin: () => void) {
   const free = [
     hold(document.getElementById("menu")!, false),
     hold(document.getElementById("hud")!, true),
+    holdStill(game.controls),
   ];
   // Half-made pictures stay out of sight.
   canvas.style.visibility = "hidden";
