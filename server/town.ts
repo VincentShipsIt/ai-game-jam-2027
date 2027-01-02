@@ -23,6 +23,7 @@ import {
   type Town,
   walkOn,
 } from "../src/sim/town";
+import { type NumbersOptions, numbersBeside, openNumbers, writeTotals } from "./numbers";
 
 interface Options {
   /** A file path, or ":memory:" in tests. */
@@ -33,6 +34,7 @@ interface Options {
   /** True behind a gateway that sets X-Forwarded-For. Without one, anybody could write that header. */
   proxy?: boolean;
   now?: () => number;
+  numbers?: Partial<NumbersOptions>;
 }
 interface Row {
   id: number;
@@ -87,7 +89,14 @@ const no = (error: string, status = 400) => json({ error }, status);
  * Keeps towns online. The browser sends wishes ("build this"), never results: goods, times and
  * rewards are always worked out here. The key is the only way into a town, so only its hash is kept.
  */
-export function serveTowns({ data, dist, port = 0, proxy = false, now = Date.now }: Options) {
+export function serveTowns({
+  data,
+  dist,
+  port = 0,
+  proxy = false,
+  now = Date.now,
+  numbers: extra,
+}: Options) {
   const db = new Database(data, { create: true, strict: true });
   db.run("PRAGMA journal_mode = WAL");
   db.run(`CREATE TABLE IF NOT EXISTS towns (
@@ -262,11 +271,24 @@ export function serveTowns({ data, dist, port = 0, proxy = false, now = Date.now
     direct ||
     "unknown";
 
+  const numbers = openNumbers({
+    data: numbersBeside(data),
+    townsBefore: db.query<{ id: number }, []>("SELECT COALESCE(MAX(id), 0) AS id FROM towns").get()!
+      .id,
+    townOf: (key) => find.get(secret(key))?.id,
+    keyHash: process.env.NUMBERS_KEY_HASH,
+    now,
+    headers,
+    ...extra,
+  });
+
   const server = Bun.serve({
     port,
     maxRequestBodySize: 16_000,
     async fetch(request, self) {
       const { pathname } = new URL(request.url);
+      if (pathname === "/numbers" || pathname.startsWith("/numbers/"))
+        return numbers.page(request, visitor(request, self.requestIP(request)?.address));
       if (!pathname.startsWith("/api/")) {
         let path: string;
         try {
@@ -281,6 +303,8 @@ export function serveTowns({ data, dist, port = 0, proxy = false, now = Date.now
       if (request.method === "GET" && action === "health") return json({ ok: true, ...running });
       if (request.method === "GET" && action === "shore") return shore();
       if (request.method !== "POST") return no("Not found", 404);
+      if (action === "numbers")
+        return numbers.take(request, visitor(request, self.requestIP(request)?.address));
       if (action === "new") return create(visitor(request, self.requestIP(request)?.address));
       const key = request.headers.get("authorization")?.replace(/^Bearer /, "") ?? "";
       if (!key) return no("Unknown town", 401);
@@ -300,6 +324,7 @@ export function serveTowns({ data, dist, port = 0, proxy = false, now = Date.now
     url: server.url.href.replace(/\/$/, ""),
     stop() {
       server.stop(true);
+      numbers.stop();
       db.close();
     },
   };
@@ -336,6 +361,8 @@ if (import.meta.main && process.argv[2] === "check") {
   }
 } else if (import.meta.main && process.argv[2] === "copy") {
   await Bun.write(Bun.stdout, await copyTowns(data));
+} else if (import.meta.main && process.argv[2] === "totals") {
+  await writeTotals(numbersBeside(data), (line) => Bun.write(Bun.stdout, line));
 } else if (import.meta.main) {
   const port = Number(process.env.PORT ?? 4180);
   const { url } = serveTowns({ data, dist: "dist", port, proxy: process.env.TOWN_PROXY === "1" });

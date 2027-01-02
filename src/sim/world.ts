@@ -469,6 +469,11 @@ export class World {
     }
     if (this.outcome !== "fighting") {
       this.giant.step(dt);
+      // Nobody moves any more, so nobody hangs on a cable either.
+      for (const f of this.fighters) {
+        if (f.hook) f.letGo();
+        f.course = f.route = null;
+      }
       return;
     }
     this.time += dt;

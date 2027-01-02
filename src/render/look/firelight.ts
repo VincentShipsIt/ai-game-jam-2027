@@ -14,6 +14,7 @@ import type { Fighter } from "../../sim/fighter";
 import { Giant, type Plate } from "../../sim/giant";
 import { Hushbill } from "../../sim/hushbill";
 import type { World } from "../../sim/world";
+import { comesOn } from "../prepare";
 
 /** Keep one unshadowed source on the active seam. During the tear it
  * travels out of the wound, lighting the hunter as well as the stone.
@@ -71,6 +72,7 @@ export class Firelight {
       }),
     );
     this.mesh.frustumCulled = this.mesh.visible = this.light.visible = false;
+    comesOn(this.light, 1, true);
     scene.add(this.mesh, this.light);
   }
 

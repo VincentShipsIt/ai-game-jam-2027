@@ -1,3 +1,4 @@
+import { openNumbers } from "../numbers/open";
 import { TownScene } from "../render/town-scene";
 import { openTownSound } from "../render/town-sound";
 import { GOODS } from "../sim/goods";
@@ -22,6 +23,7 @@ import { openTown } from "./store";
 
 const $ = <E extends HTMLElement>(id: string) => document.getElementById(id) as E;
 const store = openTown();
+openNumbers(store, true);
 
 const sound = openTownSound();
 if (sound) {

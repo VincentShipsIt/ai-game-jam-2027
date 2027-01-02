@@ -34,3 +34,15 @@ jobs:
       - run: bun run build
       - run: bunx playwright install --with-deps --only-shell chromium
       - run: bun run e2e --grep @quick
+  cost:
+    name: Cost of a frame
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with: { bun-version: 1.4.5 }
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+      - run: bunx playwright install --with-deps --only-shell chromium
+      - run: bun run perf:guard

@@ -11,7 +11,7 @@ docker network create rehearsal >/dev/null
 docker run -d --name gateway --network rehearsal -p 443:443 \
   -v /etc/caddy/Caddyfile:/etc/caddy/Caddyfile:ro caddy:2-alpine >/dev/null
 
-put() { bash host.sh "$1" "file://$2" "$(sha256sum "$2" | cut -d ' ' -f 1)" gateway "${3:-$site}"; }
+put() { bash host.sh "$1" "file://$2" "$(sha256sum "$2" | cut -d ' ' -f 1)" gateway "${3:-$site}" ${4:+"$4"}; }
 ask() {
   local host="$1" path="$2"
   shift 2
@@ -41,6 +41,27 @@ must "the second version runs" "$(running)" "goliath-falls-town:two true"
 must "a town outlives the change" "$(ask $site /api/town -X POST -H "authorization: Bearer $key" -d '{}')" '"town"'
 must "the gateway's file is not written twice" "$(cat /etc/caddy/Caddyfile)" "$before"
 
+# The player numbers: a page that only opens with its key, and a file that may break alone.
+status() { curl -sk -o /dev/null -w '%{http_code}' --resolve "$site:443:127.0.0.1" "https://$site$1" "${@:2}"; }
+must "without a key there is no page with numbers" "$(status /numbers)" 404
+secret="$(head -c 32 /dev/urandom | sha256sum | cut -d ' ' -f 1)"
+hash="$(printf %s "$secret" | sha256sum | cut -d ' ' -f 1)"
+put two "$pack" "$site" "$hash"
+must "the page asks for the key" "$(ask $site /numbers)" 'type="password"'
+must "a wrong key stays outside" "$(status /numbers --data key=wrong)" 403
+must "the key opens it" "$(status /numbers --data "key=$secret")" 303
+docker exec goliath-falls-town sh -c 'rm -f /data/numbers.sqlite-*; echo damaged >/data/numbers.sqlite'
+put two "$pack" "$site" "$hash"
+must "a town outlives damaged numbers" "$(ask $site /api/town -X POST -H "authorization: Bearer $key" -d '{}')" '"town"'
+jar="$(mktemp)"
+must "the key still opens the page" "$(status /numbers -c "$jar" --data "key=$secret")" 303
+# This page answers 503, which `ask` takes for no answer.
+must "the page says what is wrong" \
+  "$(curl -sk --resolve "$site:443:127.0.0.1" "https://$site/numbers" -b "$jar")" "The file for the numbers is damaged"
+must "damaged numbers are kept for a look" "$(docker exec goliath-falls-town cat /data/numbers.sqlite)" damaged
+docker exec goliath-falls-town rm /data/numbers.sqlite
+put two "$pack"
+
 broken="$(mktemp -d)"
 tar -xzf "$pack" -C "$broken"
 echo 'process.exit(1)' >"$broken/town.js"
@@ -62,11 +83,24 @@ spoil "DELETE FROM towns WHERE secret = 'spoiled'"
 
 # The backup, restored into an empty server.
 kept="$(mktemp -d)"
+count() { docker exec goliath-falls-town bun -e "new (require('bun:sqlite').Database)('/data/numbers.sqlite').run(\"$1\")"; }
 bash backup.sh "$kept" env
-for day in $(seq 10 27); do echo old >"$kept/towns-2026-12-$day.sqlite.gz"; done
+count "INSERT INTO totals (day, kind, version, json) VALUES (1, 0, 'rehearsal', '{}'), (2, 0, 'rehearsal', '{}')"
+for day in $(seq 10 27); do
+  echo old >"$kept/towns-2026-12-$day.sqlite.gz"
+  echo old >"$kept/numbers-2026-12-$day.jsonl.gz"
+done
 bash backup.sh "$kept" env
-must "fourteen copies stay" "$(ls "$kept" | wc -l | tr -d ' ')" 14
-must "the oldest go first" "$(ls "$kept" | head -n 1)" towns-2026-12-15
+for what in towns numbers; do
+  must "fourteen copies of the $what stay" "$(ls "$kept" | grep -c "^$what-")" 14
+  must "the oldest of the $what go first" "$(ls "$kept" | grep -m 1 "^$what-")" "$what-2026-12-15"
+done
+must "the numbers are in the backup" "$(gunzip -c "$(ls "$kept"/numbers-* | tail -n 1)")" '"day":"1970-01-03"'
+count "UPDATE totals SET json = 'broken' WHERE day = 2"
+rm "$(ls "$kept"/towns-* | tail -n 1)"
+if bash backup.sh "$kept" env; then echo "FAILED: broken numbers looked fine" >&2; exit 1; fi
+must "broken numbers do not cost the towns" "$(ls "$kept"/towns-* | tail -n 1)" "towns-$(date +%F)"
+count "DELETE FROM totals"
 mkdir "$kept/restored"
 gunzip -c "$(ls "$kept"/towns-*.gz | tail -n 1)" >"$kept/restored/towns.sqlite"
 chmod -R a+rwX "$kept"
