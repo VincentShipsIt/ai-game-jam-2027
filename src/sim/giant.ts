@@ -113,12 +113,41 @@ export const smooth = (t: number) => {
   return c * c * (3 - 2 * c);
 };
 
+/**
+ * Rock steps that break the long edges: the centre on its parent and half the size. On a flank x
+ * counts outward, and the middle lane stays free to run along. On the ridge the way in stays free.
+ */
+const FLANK_STEPS = [
+  [new Vector3(-61, 12.5, -14.75), new Vector3(23, 3.5, 4.25)],
+  [new Vector3(12, 12.25, -14.75), new Vector3(18, 3.25, 4.25)],
+  [new Vector3(55, 12, 14.75), new Vector3(14, 3, 4.25)],
+];
+const RIDGE_STEPS = [
+  [new Vector3(-11.75, 8.5, -17), new Vector3(4.25, 2.5, 4)],
+  [new Vector3(13.125, 8.25, 1.5), new Vector3(2.875, 2.25, 10)],
+];
+
 /** A walking piece of coastline. It always heads for the town, toward +Z. */
 export class Giant extends Colossus {
   readonly torso = new Box("torso", new Vector3(12, 14, 17));
   readonly ridge = new Box("ridge", new Vector3(16, 8, 21));
   readonly flankAngle = 0.61;
   readonly flanks = [0, 1].map((i) => new Box(`flank${i}`, new Vector3(97, 11, 19)));
+  /** Each step is a solid of its own that moves with the box it stands on. */
+  readonly steps = [
+    ...this.flanks.flatMap((on, i) =>
+      FLANK_STEPS.map(([at, half], k) => ({
+        on,
+        at: new Vector3(i ? at.x : -at.x, at.y, at.z),
+        box: new Box(`step${3 * i + k}`, half),
+      })),
+    ),
+    ...RIDGE_STEPS.map(([at, half], k) => ({
+      on: this.ridge,
+      at,
+      box: new Box(`step${6 + k}`, half),
+    })),
+  ];
   readonly back = new Box("back", new Vector3(18, 6, 40));
   readonly haunches = [0, 1].map((i) => new Box(`haunch${i}`, new Vector3(14, 5, 35)));
   readonly shoulders = [0, 1].map((i) => new Box(`shoulder${i}`, new Vector3(13, 8, 12)));
@@ -233,6 +262,7 @@ export class Giant extends Colossus {
       ...this.arches,
       ...this.shoulders,
       ...this.haunches,
+      ...this.steps.map((s) => s.box),
     ];
     for (const i of [0, 1] as const) {
       this.toField(this.planted[i].set(i ? 37 : -37, PALM, i ? 2 : 14));
@@ -804,6 +834,10 @@ export class Giant extends Colossus {
       this.hand[i].pos.copy(wrist);
       this.hand[i].pos.z += FINGERS;
       this.hand[i].quat.identity();
+    }
+    for (const { on, at, box } of this.steps) {
+      on.toWorld(at, box.pos);
+      box.quat.copy(on.quat);
     }
     for (const p of this.plates) p.follow();
   }

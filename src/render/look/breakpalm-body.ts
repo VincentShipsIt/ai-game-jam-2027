@@ -1,9 +1,11 @@
 import {
   Bone,
+  BoxGeometry,
   type BufferGeometry,
   Group,
   Matrix4,
   Mesh,
+  MeshStandardMaterial,
   type Object3D,
   type Scene,
   Skeleton,
@@ -29,6 +31,7 @@ export interface Plates {
   draw(dt: number, time: number): void;
 }
 
+const plain = new MeshStandardMaterial({ color: "#5f5a50", roughness: 0.95 });
 let grown: ReturnType<typeof grow> | undefined;
 
 /** Shapes are grown once and shared by every Breakpalm on screen. */
@@ -167,6 +170,12 @@ export class Breakpalm {
         g.plates.filter((p) => p.part === part),
         g.shin.includes(part),
       );
+      if (g.steps.some((s) => s.box === part)) {
+        const { x, y, z } = part.half;
+        const block = new Mesh(new BoxGeometry(2 * x, 2 * y, 2 * z), plain);
+        block.castShadow = block.receiveShadow = true;
+        body.add(block);
+      }
       if (!body.children.length) continue;
       scene.add(body);
       this.parts.push([part, body]);
