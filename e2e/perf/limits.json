@@ -73,12 +73,12 @@
     "enter-keelpicker": {
       "calls": 240,
       "triangles": 522398,
-      "memory": 203
+      "memory": 225
     },
     "enter-hushbill": {
       "calls": 227,
       "triangles": 530111,
-      "memory": 208
+      "memory": 229
     }
   },
   "growth": {
