@@ -6,7 +6,7 @@ import { load, save } from "./town/save";
 /**
  * A hunt whose giant is down already, for somebody who reloads the page before the heart. It goes on
  * at the beginning of the country inside: the guards stand again, fallen hunters stay fallen, and the
- * time goes on counting. The town hears of it only once, at the end.
+ * time goes on counting. The town is told of its beginning again only if it never answered.
  */
 export interface Kept {
   seed: number;
@@ -21,6 +21,8 @@ export interface Kept {
   torn: number[];
   /** Logs from the first minute of a first hunt. */
   wood: number;
+  /** The number under which the town was told of this hunt, if it never answered. Otherwise 0. */
+  unheard: number;
 }
 
 const KEPT = "hunt-inside";
@@ -47,7 +49,11 @@ const paid = (): string[] => {
 };
 
 /** Call it once the giant is down, and then again and again until the heart. */
-export function keep(world: World, hall: Inside | null, seed: number, hunts: number, wood: number) {
+export function keep(
+  world: World,
+  hall: Inside | null,
+  { seed, hunts, wood, unheard }: Pick<Kept, "seed" | "hunts" | "wood" | "unheard">,
+) {
   const standing = world.fighters.filter((f) => f.alive).length;
   const left = hall
     ? hall.company - hall.fighters.filter((f) => f.state === "down").length
@@ -60,6 +66,7 @@ export function keep(world: World, hall: Inside | null, seed: number, hunts: num
     time: world.time + (hall?.time ?? 0),
     torn: world.giant.plates.flatMap((p, i) => (p.broken ? [i] : [])),
     wood,
+    unheard,
   };
   save(KEPT, JSON.stringify(kept));
 }
@@ -68,7 +75,7 @@ export function keep(world: World, hall: Inside | null, seed: number, hunts: num
 export function keptFor(town: Town): Kept | null {
   const k = parse(load(KEPT)) as Partial<Kept> | null;
   if (!k || typeof k !== "object") return null;
-  const { seed, map, hunts, company, time, torn, wood } = k;
+  const { seed, map, hunts, company, time, torn, wood, unheard } = k;
   const isWhole =
     isCount(seed) &&
     isCount(map) &&
@@ -76,6 +83,7 @@ export function keptFor(town: Town): Kept | null {
     isCount(company) &&
     isCounts(torn) &&
     isCount(wood) &&
+    isCount(unheard) &&
     typeof time === "number" &&
     Number.isFinite(time) &&
     time >= 0;
@@ -85,7 +93,7 @@ export function keptFor(town: Town): Kept | null {
   if (!company || round.phase !== "hunt" || round.map !== map || town.hunts !== hunts) return null;
   return paid().includes(nameOf(seed, hunts))
     ? null
-    : { seed, map, hunts, company, time, torn, wood };
+    : { seed, map, hunts, company, time, torn, wood, unheard };
 }
 
 /** Puts the hunt back to where the giant was down. Everyone inside starts at the first part. */

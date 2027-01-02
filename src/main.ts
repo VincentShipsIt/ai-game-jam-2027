@@ -942,7 +942,8 @@ const wood = () => resumed?.wood ?? world.opening?.logs.held ?? 0;
 /** From the fall of the giant to the heart, for whoever reloads the page. */
 function remember() {
   const isOnWay = falling > 0 || (hall === country && country.outcome === "fighting");
-  if (isOnWay && !ended && !isTool && !watching) keep(world, hall, seed, huntsBefore, wood());
+  if (isOnWay && !ended && !isTool && !watching)
+    keep(world, hall, { seed, hunts: huntsBefore, wood: wood(), unheard: town.unheard });
 }
 setInterval(remember, 1000);
 window.addEventListener("pagehide", remember);
@@ -1345,9 +1346,12 @@ function setOut() {
     const { round, hunts } = town.read();
     isFirstHunt = !isTool && hunts === 0;
     huntsBefore = hunts;
-    // The town knows of this hunt already. Another message would start its clock again.
-    if (resumed) enter();
-    else if (round.phase === "hunt") {
+    if (resumed) {
+      // Mostly the town knows of this hunt. Another message would then start its clock again.
+      const { unheard: number } = resumed;
+      if (number) void town.hunt({ number, hunts });
+      enter();
+    } else if (round.phase === "hunt") {
       // Who knows the hunt sets out from the camp. Links with a tool keep their own start.
       if (!isTool && !world.opening) world.startAtCamp();
       void town.hunt();

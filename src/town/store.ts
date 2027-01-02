@@ -38,6 +38,12 @@ interface Answer {
   now?: number;
 }
 
+/** A hunt that the town may not know of, and how many hunts the town had behind it then. */
+export interface Unheard {
+  number: number;
+  hunts: number;
+}
+
 /**
  * The one way in which pages read and change the town. All changes return an empty string, or the
  * reason they were refused.
@@ -54,7 +60,10 @@ export interface TownStore {
   hunter(name: string, dye: string): Promise<string>;
   /** Improves one part of the hook in hand. */
   improve(id: PartId): Promise<string>;
-  hunt(): Promise<string>;
+  /** `again`: a hunt from before a reload of which the town never confirmed the beginning. */
+  hunt(again?: Unheard): Promise<string>;
+  /** The number of the hunt under way as long as the town has not confirmed it, otherwise 0. */
+  readonly unheard: number;
   /** `felled`: how many small monsters of which kind fell. What they give is worked out from that. */
   finish(plates: number, ending: Ending, felled?: Felled): Promise<{ won?: Goods; error: string }>;
   /** Goods carried out of the giant's body. */
@@ -77,6 +86,7 @@ const KEY = "town-key";
 /** The town lives in this browser. Nothing leaves the computer. */
 class LocalTown implements TownStore {
   readonly online = false;
+  readonly unheard = 0;
   readonly isNew = !load(TOWN);
   readonly ready = Promise.resolve();
   /** Always reads the save, because the town page and the hunt may be open side by side. */
@@ -147,6 +157,7 @@ class OnlineTown implements TownStore {
   private next?: ReturnType<typeof setTimeout>;
   /** The number of the hunt under way, or 0. */
   private hunting = 0;
+  unheard = 0;
 
   constructor(private readonly server: string) {
     const invited = new URLSearchParams(location.hash.slice(1)).get("town");
@@ -230,17 +241,31 @@ class OnlineTown implements TownStore {
   async improve(id: PartId) {
     return (await this.ask("improve", { id })).error ?? "";
   }
-  async hunt() {
+  async hunt(again?: Unheard) {
     // Without this message the server pays nothing at the end, so it is repeated as long as the hunt
     // lasts. The number tells the server that it is still the same hunt.
-    const number = 1 + Math.floor(Math.random() * 2 ** 50);
-    this.hunting = number;
+    const number = again?.number ?? 1 + Math.floor(Math.random() * 2 ** 50);
+    this.hunting = this.unheard = number;
     for (;;) {
-      const { error = "" } = await this.ask("hunt", { number });
-      if (error !== LOST || this.hunting !== number) return error;
+      const { error = "" } = await this.tell(number, again?.hunts);
+      if (this.hunting !== number) return error;
+      if (error !== LOST) {
+        this.unheard = 0;
+        return error;
+      }
       await new Promise((go) => setTimeout(go, 3000));
       if (this.hunting !== number) return error;
     }
+  }
+  /** A restarted server has forgotten the numbers, and would begin a hunt that is over once more. */
+  private async tell(number: number, hunts?: number): Promise<Answer> {
+    if (hunts !== undefined) {
+      const { error } = await this.ask("town");
+      if (error) return { error };
+      if (this.town.hunts !== hunts) return { error: "That hunt is over" };
+      if (this.hunting !== number) return { error: LOST };
+    }
+    return this.ask("hunt", { number });
   }
   finish(plates: number, ending: Ending, felled: Felled = {}) {
     this.hunting = 0;

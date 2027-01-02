@@ -1,4 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { serveTowns } from "../server/town";
 import { openTown, type TownStore } from "../src/town/store";
 
@@ -8,6 +11,11 @@ const browser = globalThis as unknown as Record<string, unknown>;
 /** Other tests in the same run bring their own. */
 const before = new Map<string, PropertyDescriptor | undefined>();
 let server: ReturnType<typeof serveTowns>;
+let folder: string;
+/** Also a restart: the towns stay, and what the server only had in mind is gone. */
+const start = () => {
+  server = serveTowns({ data: join(folder, "towns.db"), now: () => clock, log: () => {} });
+};
 let clock: number;
 let timers: Set<{ go: () => void; at: number; unref: () => void }>;
 let time: number;
@@ -47,7 +55,8 @@ beforeEach(() => {
   asked = [];
   faults = [];
   hidden = false;
-  server = serveTowns({ data: ":memory:", now: () => clock, log: () => {} });
+  folder = mkdtempSync(join(tmpdir(), "towns-"));
+  start();
   const kept = new Map<string, string>();
   browser.localStorage = {
     getItem: (k: string) => kept.get(k) ?? null,
@@ -83,6 +92,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   server.stop();
+  rmSync(folder, { recursive: true, force: true });
   Object.assign(globalThis, real);
   for (const [name, was] of before) {
     delete browser[name];
@@ -166,4 +176,49 @@ test("after a reload the next hunt is a new one", async () => {
   expect(await store.hunt()).toBe("");
   await pass(10_000);
   expect((await store.finish(0, "take")).error).toBe("That hunt was too short");
+});
+
+/** A hunt whose page is closed before any answer came. Gives back what the next page needs. */
+async function unheard(lost: "request" | "answer") {
+  const store = await open();
+  const { hunts } = store.read();
+  faults = [lost];
+  void store.hunt();
+  await settled();
+  expect(store.unheard).toBeGreaterThan(0);
+  return { number: store.unheard, hunts };
+}
+const restart = () => {
+  server.stop();
+  start();
+};
+
+for (const isRestarted of [false, true])
+  for (const lost of ["request", "answer"] as const)
+    test(`a hunt that was never confirmed (${lost} lost${isRestarted ? ", server restarted" : ""}) is paid once after a reload`, async () => {
+      const again = await unheard(lost);
+      if (isRestarted) restart();
+      const store = await open();
+      expect(await store.hunt(again)).toBe("");
+      expect(store.unheard).toBe(0);
+      await pass(61_000);
+      expect((await store.finish(0, "take")).error).toBe("");
+      expect((await store.finish(0, "take")).error).toBe("No hunt is under way");
+      // A page that still holds the same hunt, also after another restart.
+      restart();
+      asked = [];
+      const late = await open();
+      expect(await late.hunt(again)).toBe("That hunt is over");
+      expect(count("hunt")).toBe(0);
+      await pass(61_000);
+      expect((await late.finish(0, "take")).error).toBe("No hunt is under way");
+      expect(late.read().hunts).toBe(1);
+    });
+
+test("a hunt told again keeps its first clock while the server remembers it", async () => {
+  const again = await unheard("answer");
+  clock += 61_000;
+  const store = await open();
+  expect(await store.hunt(again)).toBe("");
+  expect((await store.finish(0, "take")).error).toBe("");
 });

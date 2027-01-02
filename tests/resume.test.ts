@@ -57,7 +57,7 @@ for (const area of [0, 1, 2])
     for (const s of country.spirits) if (s.area < area) s.health = 0;
     country.area = area;
     country.company = 21;
-    keep(world, country, SEED, town.hunts, 4);
+    keep(world, country, { seed: SEED, hunts: town.hunts, wood: 4, unheard: 0 });
 
     const then = page(town);
     expect(then.back).toMatchObject({ seed: SEED, company: 21, torn: [0, 3], wood: 4 });
@@ -75,7 +75,7 @@ test("twice in a row nothing comes back and the clock never stops", () => {
   for (let again = 0; again < 2; again++) {
     play(country, 2);
     country.company -= 5;
-    keep(world, country, SEED, town.hunts, 0);
+    keep(world, country, { seed: SEED, hunts: town.hunts, wood: 0, unheard: 0 });
     ({ world, country } = page(town));
     expect(country.company).toBe(company - 5);
     expect(world.time).toBeCloseTo(time + 2, 1);
@@ -87,18 +87,18 @@ test("who lies on the ground when the page closes does not stand up again for it
   const town = newTown(0);
   const { world, country } = first(town);
   country.fighters[0].state = "down";
-  keep(world, country, SEED, town.hunts, 0);
+  keep(world, country, { seed: SEED, hunts: town.hunts, wood: 0, unheard: 0 });
   expect(page(town).country.company).toBe(29);
   // The last one: that hunt is lost.
   country.company = 1;
-  keep(world, country, SEED, town.hunts, 0);
+  keep(world, country, { seed: SEED, hunts: town.hunts, wood: 0, unheard: 0 });
   expect(keptFor(town)).toBeNull();
 });
 
 test("a reload while the giant still falls goes on too", () => {
   const town = newTown(0);
   const { world } = first(town);
-  keep(world, null, SEED, town.hunts, 0);
+  keep(world, null, { seed: SEED, hunts: town.hunts, wood: 0, unheard: 0 });
   const standing = world.fighters.filter((f) => f.alive).length;
   expect(page(town).country.company).toBe(standing + world.reserves);
 });
@@ -106,7 +106,7 @@ test("a reload while the giant still falls goes on too", () => {
 test("a hunt is paid once, in one tab and in two, and then there is nothing to go on with", () => {
   const town = newTown(0);
   const { world, country } = first(town);
-  keep(world, country, SEED, town.hunts, 0);
+  keep(world, country, { seed: SEED, hunts: town.hunts, wood: 0, unheard: 0 });
   const { hunts } = town;
   // Both tabs hold the same hunt, and both get to the heart.
   expect(claim(SEED, hunts)).toBe(true);
@@ -114,7 +114,7 @@ test("a hunt is paid once, in one tab and in two, and then there is nothing to g
   expect(claim(SEED, hunts)).toBe(false);
   expect(keptFor(town)).toBeNull();
   // The slower tab still writes down where it is, and the next land has come.
-  keep(world, country, SEED, hunts, 0);
+  keep(world, country, { seed: SEED, hunts: hunts, wood: 0, unheard: 0 });
   Object.assign(town.round, { phase: "hunt", map: 1 });
   expect(keptFor(town)).toBeNull();
   // Before the town knows of the end, the mark alone is enough.
@@ -130,7 +130,7 @@ test("broken or foreign records are no hunt", () => {
     expect(keptFor(town)).toBeNull();
   }
   const { world, country } = first(town);
-  keep(world, country, SEED, 3, 0);
+  keep(world, country, { seed: SEED, hunts: 3, wood: 0, unheard: 0 });
   expect(keptFor(town)).toBeNull();
 });
 
@@ -152,7 +152,7 @@ test("after a day the village server still pays this hunt, and only once", async
     const { key } = await post("new");
     const { town } = await post("hunt", key, { number: 5 });
     const { world, country } = first(town);
-    keep(world, country, SEED, town.hunts, 0);
+    keep(world, country, { seed: SEED, hunts: town.hunts, wood: 0, unheard: 0 });
     clock += DAY;
     const later = (await post("town", key)).town;
     expect(keptFor(later)?.company).toBe(30);
