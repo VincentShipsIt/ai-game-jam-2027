@@ -81,7 +81,7 @@ test("the inside can be played to the end, and the heart can be spared", async (
   for (const shot of ["shallows", "terrace", "guardian"]) {
     await page.evaluate(() => (window as unknown as { hunt: Hunt }).hunt.skip(22));
     await page.waitForTimeout(400);
-    await info.attach(shot, { body: await page.screenshot(), contentType: "image/png" });
+    await picture(page, info, shot);
   }
   await page.evaluate(() => (window as unknown as { hunt: Hunt }).hunt.skip(900));
   await expect(page.locator("#title")).toHaveText("You let it live", { timeout: 40_000 });
