@@ -39,6 +39,10 @@ before="$(cat /etc/caddy/Caddyfile)"
 put two "$pack"
 must "the second version runs" "$(running)" "goliath-falls-town:two true"
 must "a town outlives the change" "$(ask $site /api/town -X POST -H "authorization: Bearer $key" -d '{}')" '"town"'
+copies=/var/backups/goliath-falls-town
+must "the towns were copied before the change" \
+  "$(gunzip -c "$copies"/before-release-* >/tmp/before && sqlite3 /tmp/before 'SELECT COUNT(*) FROM towns')" 1
+must "only root reads that copy" "$(stat -c '%a %U' "$copies"/before-release-*)" "600 root"
 must "the gateway's file is not written twice" "$(cat /etc/caddy/Caddyfile)" "$before"
 
 # The player numbers: a page that only opens with its key, and a file that may break alone.
