@@ -2,10 +2,19 @@
  * Plays twelve hunts against Breakpalm with the human-handed computer player and prints how the
  * fight feels in numbers. `first` counts from the start of the hunt, `taps` is the longest row of
  * quick blows. Not a test: run it with `bun tests/measure.ts`, before and after a change.
+ * `bun tests/measure.ts sword` measures another weapon, `all` sets every weapon side by side.
  */
 import { T } from "../src/sim/tuning";
-import { MOVES, type Move } from "../src/sim/weapons";
+import { CUTTERS, MOVES, type Move, type WeaponId } from "../src/sim/weapons";
+import { compare } from "./compare";
 import { alone, good, hunt, oneButton, type Player, SEEDS } from "./players";
+
+const which = process.argv[2];
+if (which) {
+  const ids = Object.keys(CUTTERS) as WeaponId[];
+  compare(which === "all" ? ids : ids.filter((id) => id === which));
+  process.exit(0);
+}
 
 const all = SEEDS.map((seed) => hunt(seed, good()));
 for (const key of Object.keys(all[0].row) as (keyof (typeof all)[0]["row"])[]) {

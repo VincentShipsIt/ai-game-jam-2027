@@ -75,6 +75,9 @@ world.invite(
       : town.read().round.friends,
 );
 const outside = world.join()!;
+/** `?weapon=sword` tries out a weapon that cannot be owned yet. */
+const tried = query.get("weapon") === "sword" ? "sword" : null;
+if (tried && world.giant.isDirect) world.arm(outside, tried);
 /** The hunter you control now. Going inside gives you a fresh one. */
 let me: Fighter = outside;
 let hall: Inside | null = null;
@@ -163,7 +166,8 @@ function visitTown(now: number) {
   if (!watching) {
     world.supply(perks(state));
     outside.rig = me.rig = rig(state.gear);
-    outside.moves.cutter = me.moves.cutter = CUTTERS[state.gear.weapons[0].id];
+    if (!outside.wield) outside.moves.cutter = CUTTERS[state.gear.weapons[0].id];
+    if (!me.wield) me.moves.cutter = CUTTERS[state.gear.weapons[0].id];
     const { phase } = state.round;
     world.portalOpen = phase === "portal" && !isFilling;
     view.isWaiting = phase === "gather" || isFilling;
@@ -282,6 +286,8 @@ function react() {
         const { move, weight, feel } = e;
         sound.blow(move, true, weight, feel);
         if (e.seam) learn("seam");
+        if (e.isTrue && e.form === "fall") learn("fall");
+        if (e.isTrue && e.form === "hew") learn("beat");
         if (move === "arrive") {
           view.arrive(e.at, feel, me);
           stop(0.06);

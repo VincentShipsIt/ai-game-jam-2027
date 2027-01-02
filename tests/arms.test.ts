@@ -29,7 +29,22 @@ import {
   wedge,
 } from "../src/sim/lance";
 import { type Act, Moves, type Stance } from "../src/sim/moves";
-import { carriedOn, HEFT, release, SWING, SWORD, Sword, swept, windUp } from "../src/sim/sword";
+import {
+  atPeak,
+  BEAT,
+  carriedOn,
+  fallCut,
+  HEFT,
+  onBeat,
+  PEAK,
+  release,
+  SWING,
+  SWORD,
+  Sword,
+  swept,
+  wayDown,
+  windUp,
+} from "../src/sim/sword";
 import { T } from "../src/sim/tuning";
 import { CUTTERS } from "../src/sim/weapons";
 import type { Field, Hit, Target, Wield } from "../src/sim/wield";
@@ -101,7 +116,7 @@ function hands<W extends Wield<Target>>(make: (m: Moves) => W, ...targets: Targe
     return hits.at(-1)!;
   };
   const heavy = (share = 1) => {
-    tap(w.moves.cutter.heavy.full * share + 0.05);
+    tap(w.moves.full * share + 0.05);
     rest();
     return hits.at(-1)!;
   };
@@ -236,13 +251,59 @@ describe("sword", () => {
     h.blow();
     h.blow();
     expect(h.w.swing).toBeCloseTo(1);
-    expect(h.w.moves.cutter.heavy.full).toBeCloseTo(windUp(1));
-    expect(windUp(1)).toBeLessThan(SWORD.heavy.full * 0.7);
+    expect(h.w.moves.windScale).toBeCloseTo(windUp(1));
+    expect(h.w.moves.full).toBeLessThan(SWORD.heavy.full * 0.7);
     const warm = h.heavy();
     expect(warm.cut).toBeGreaterThan(cold.cut * 2.5);
     expect(h.w.swing).toBe(0);
-    // The shared numbers stay as they were.
-    expect(SWORD.heavy.full).toBe(windUp(0));
+    expect(h.w.moves.cutter).toBe(SWORD);
+  });
+
+  test("the second blow struck on the beat is worth far more than a rushed or a late one", () => {
+    const second = (off: number) => {
+      const h = sword(plate());
+      h.tap();
+      h.run(h.w.untilBeat + off);
+      const onBeatNow = h.w.isOnBeat;
+      h.tap();
+      h.run(Math.max(0, -off));
+      const isTrue = h.w.isTrue;
+      h.rest();
+      return { cut: h.hits[1].cut, swing: h.w.swing, isTrue, onBeatNow };
+    };
+    const good = second(0);
+    expect(good.isTrue && good.onBeatNow).toBe(true);
+    expect(good.swing).toBeCloseTo(1);
+    for (const off of [-0.55, 0.62]) {
+      const bad = second(off);
+      expect(bad.isTrue).toBe(false);
+      expect(bad.cut).toBeLessThan(good.cut * 0.65);
+      expect(bad.swing).toBeLessThan(0.65);
+    }
+    // Mashing on does not turn a rushed press into a good one.
+    const h = sword(plate());
+    h.tap();
+    for (let i = 0; i < 12 && h.hits.length < 2; i++) {
+      h.tap();
+      h.run(0.1);
+    }
+    expect(h.hits[1].cut).toBeLessThan(good.cut * 0.7);
+    expect(onBeat(BEAT.late / 2)).toBe(1);
+  });
+
+  test("a cleave let go at the top of its wind-up beats one let go early or held too long", () => {
+    const cleave = (extra: number) => {
+      const h = sword(plate(undefined, undefined, CRACKS + 0.01));
+      h.tap(SWORD.heavy.full + extra);
+      const isTrue = h.w.isTrue;
+      h.rest();
+      return { cut: h.hits[0].cut, isTrue };
+    };
+    const top = cleave(0.1);
+    expect(top.isTrue).toBe(true);
+    expect(top.cut).toBeGreaterThan(cleave(-0.4).cut * 1.8);
+    expect(top.cut).toBeGreaterThan(cleave(PEAK.lasts + PEAK.sags + 0.2).cut * 1.6);
+    expect(atPeak(1, 0)).toBe(PEAK.best);
   });
 
   test("the swing fades when one waits, survives a heave, and is kept if the cleave is broken off", () => {
@@ -262,30 +323,43 @@ describe("sword", () => {
     expect(h.w.swing).toBe(0);
   });
 
-  test("a fall with full swing is the biggest single blow there is", () => {
+  test("a fall from high up is the biggest single blow there is", () => {
     const at = CRACKS + 0.01;
     const h = sword(plate(undefined, undefined, at));
-    h.blow();
-    h.blow();
-    const fall = h.dive(15);
+    const fall = h.dive(40);
     expect(fall.form).toBe("fall");
-    const most = (c: typeof K | typeof LANCE) => {
+    expect(h.w.isTrue).toBe(true);
+    const most = (c: typeof K) => {
       const top = (m: keyof typeof c.bite) => Math.max(...c.bite[m]) * T.moves.seam * T.moves.mixed;
       return Math.max(
         c.heavy.cut * top("heavy"),
-        (c.dive.cut + 15 * c.dive.perMetre) * top("dive"),
+        (c.dive.cut + 40 * c.dive.perMetre) * top("dive"),
         c.counter.cut * c.counter.close * top("counter"),
         50 * c.pass.perSpeed * top("pass"),
       );
     };
     expect(fall.cut).toBeGreaterThan(most(K));
-    expect(fall.cut).toBeGreaterThan(most(LANCE));
+    expect(fall.cut).toBeGreaterThan(most({ ...LANCE, id: "knives" }));
     expect(fall.cut).toBeGreaterThan((THROW.cut + 40 * THROW.perMetre) * LANCE.bite.pass[0] * 2.2);
     const c = sword(plate(undefined, undefined, at));
     c.blow();
     c.blow();
     expect(fall.cut).toBeGreaterThan(c.heavy().cut);
-    expect(release("fall", 1)).toBeGreaterThan(2);
+    // Height is what pays: forty metres are worth several short drops.
+    expect(fallCut(40)).toBeGreaterThan(fallCut(10) * 3);
+    expect(release("fall", 10, 1)).toBe(10 + SWING.fall);
+  });
+
+  test("the way down goes round what stands between", () => {
+    const from = v(0, 50, 0);
+    const to = v(10, 0, 0);
+    const land = () => to.clone();
+    expect(wayDown(from, v(1, 0, 0), land, () => true)!.way).toEqual([]);
+    // A roof over the mark, open only far out.
+    const roofed = wayDown(from, v(1, 0, 0), land, (p, q) => p.x > 25 || q.x > 25)!;
+    expect(roofed.way.length).toBeGreaterThan(0);
+    expect(roofed.way[0].x).toBeGreaterThan(25);
+    expect(wayDown(from, v(1, 0, 0), land, () => false)).toBeNull();
   });
 
   test("it opens no seam itself and splits one that is open; flight gives it swing", () => {
@@ -765,12 +839,11 @@ describe("bench", () => {
     expect(rhythm).toBeLessThan(time("lance", cycle(8)));
   });
 
-  test("no blow on the bench is bigger than the sword's fall", () => {
-    let best = { cut: 0, form: "" };
-    for (const k of KINDS)
-      for (const run of r[k].all)
-        for (const e of run.log.slice(0, -1)) if (e.cut > best.cut) best = e;
-    expect(best.form).toBe("fall");
+  test("the sword's biggest blows on the bench outweigh any of the knives", () => {
+    const biggest = (k: Kind) =>
+      Math.max(...r[k].all.flatMap((run) => run.log.slice(0, -1).map((e) => e.cut)));
+    expect(biggest("sword")).toBeGreaterThan(biggest("knives"));
+    expect(biggest("sword")).toBeGreaterThan(biggest("lance"));
   });
 
   test("with blows to dodge the answer out of a dodge is used and the times stay close", () => {

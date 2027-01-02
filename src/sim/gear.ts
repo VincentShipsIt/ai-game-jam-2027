@@ -1,7 +1,7 @@
 /** What a hunter carries: a hook on a cable, and up to two weapons to cut with. Neither depends on the other. */
 import type { Goods } from "./goods";
 import { T } from "./tuning";
-import { CUTTERS, type WeaponId } from "./weapons";
+import { OWNED, type WeaponId } from "./weapons";
 
 /** Parts of the hook. Saves and the server know them by these names. */
 export type PartId = "barbs" | "cable" | "reel";
@@ -71,7 +71,7 @@ export function rig({ hook }: Gear): Rig {
   };
 }
 
-const isWeapon = (w: Weapon | null | undefined): w is Weapon => !!w && Object.hasOwn(CUTTERS, w.id);
+const isWeapon = (w: Weapon | null | undefined): w is Weapon => !!w && OWNED.includes(w.id);
 const areLevels = (b: Gear["hook"] | undefined): b is Gear["hook"] =>
   !!b && PART_IDS.every((p) => Number.isInteger(b[p]) && b[p] >= 0 && b[p] <= MAX_PART);
 

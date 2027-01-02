@@ -8,11 +8,13 @@ import { PLAIN_RIG } from "./gear";
 import { Giant, type GiantEvent, type Plate } from "./giant";
 import { Hushbill } from "./hushbill";
 import { Keelpicker } from "./keelpicker";
-import type { Act, Footing } from "./moves";
+import type { Act, Footing, Stance } from "./moves";
 import { bite, canWrench, type Feel, feelOf, hangOff, mark, type Stage, stageOf } from "./stages";
+import { carriedOn, FALL, Sword, wayDown } from "./sword";
 import { NO_PERKS, type Perks } from "./town";
 import { T } from "./tuning";
-import type { Move } from "./weapons";
+import { CUTTERS, type Move, type WeaponId } from "./weapons";
+import type { Field, Hit } from "./wield";
 
 export interface Ring {
   id: number;
@@ -52,6 +54,9 @@ export type WorldEvent =
       speed: number;
       /** Cut through an open seam. */
       seam: boolean;
+      /** What the sword calls this blow, and whether it was struck in time or fell from high. */
+      form?: string;
+      isTrue?: boolean;
     }
   /** A move hits nothing. */
   | { type: "whiff"; who: number; move: Move; at: Vector3 }
@@ -192,12 +197,21 @@ export class World {
     this.inputs.set(f.id, idle());
     return f;
   }
+  /** Puts a weapon into a fighter's hands. */
+  arm(f: Fighter, id: WeaponId) {
+    f.moves.drop();
+    f.moves.onDrop = null;
+    f.moves.windScale = 1;
+    f.moves.cutter = CUTTERS[id];
+    f.wield = id === "sword" ? new Sword<Plate>(f.moves) : null;
+  }
   /** The person leaves and the computer carries on with the same fighter. */
   leave(id: number) {
     const f = this.fighters[id];
     f.driver = "computer";
     f.rig = PLAIN_RIG;
     f.moves.drop();
+    if (f.wield) this.arm(f, "knives");
     f.course = null;
     f.release();
     if (f.state === "tether") f.state = "air";
@@ -880,7 +894,7 @@ export class World {
     const sweeps = footing === "air" && !!this.sweepAt(f, input.look);
     const wasDrawn = moves.isDrawn;
     const passes = moves.passes;
-    const landed = moves.step(
+    const landed = (f.wield ? this.wielding(f, f.wield, input, press) : moves).step(
       input.strike,
       leap,
       {
@@ -939,7 +953,8 @@ export class World {
         from: f.pos.y,
       };
     };
-    if (act.move === "dive") {
+    if (act.move === "dive" && f.wield && this.plunge(f, f.wield, input.look)) this.free(f);
+    else if (act.move === "dive") {
       const plate = this.ahead(f, input.look, w.dive.far, true) ?? this.under(f);
       // Down onto the lower half of it, so that the height counts.
       if (plate) {
@@ -1262,6 +1277,7 @@ export class World {
       return true;
     }
     if (!act.isCarried) return false;
+    if (f.wield?.isLed && this.bound(f, f.wield, dt)) return true;
     if (course.sweep && course.box && course.plate) {
       const { sweep, box, plate } = course;
       const to = box.toWorld(course.local, a).sub(f.pos);
@@ -1328,7 +1344,7 @@ export class World {
     } else this.cling(f, course);
     // A dive ends where it lands.
     f.vel.set(0, 0, 0);
-    const landed = f.moves.arrive(drop);
+    const landed = (f.wield ?? f.moves).arrive(drop);
     if (landed) {
       this.lands(f, landed, input);
       f.course = null;
@@ -1428,6 +1444,7 @@ export class World {
       if (move === "wrench" || at.distanceTo(from) <= reach + 4) near = { plate: aimed, at };
     }
     const aim = near ? null : this.aimAt(from, input.look, w.reach);
+    if (f.wield && this.hew(f, f.wield, act, input, near?.plate ?? null, aim?.box)) return;
     // A rise runs up the stone beside it, wherever you look.
     const wall = move === "rise" ? f.course?.box : null;
     const along = !near && !aim && wall ? this.edgeOf(wall, from, new Vector3()) : null;
@@ -1513,6 +1530,10 @@ export class World {
   }
 
   private cutPast(f: Fighter, p: Plate, at: Vector3, speed: number, arrives: boolean) {
+    if (f.wield) {
+      this.deal(f, arrives ? f.wield.come(p) : f.wield.pass(p, speed), at, speed);
+      return;
+    }
     const move = arrives ? "arrive" : "pass";
     const share = bite(p, move, f.cutter.bite);
     this.events.push({
@@ -1714,7 +1735,7 @@ export class World {
     if (this.cuts && h.plate) {
       const plate = h.plate;
       const speed = f.vel.length();
-      const kick = f.moves.kick();
+      const kick = (f.wield ?? f.moves).kick();
       if (kick && input) {
         this.events.push({
           type: "begin",
@@ -2315,6 +2336,220 @@ export class World {
     f.release();
     f.state = "air";
     f.airTime = 0;
+  }
+
+  // ---------------------------------------------------------------- the sword
+
+  /** Stands in for `moves` in one step of `cutting`. */
+  private wielding(f: Fighter, w: Sword<Plate>, input: Input, press: boolean) {
+    return {
+      step: (strike: boolean, leap: boolean, stance: Stance, dt: number) => {
+        const landed = w.step(strike, leap, this.field(f, input, stance, press), dt);
+        this.drag(f, input, dt);
+        return landed;
+      },
+    };
+  }
+
+  private field(f: Fighter, input: Input, stance: Stance, press: boolean): Field<Plate> {
+    const near = this.inReach(f, input.look)?.plate ?? null;
+    const w = f.wield!;
+    // Held on up on the body with no armour near: bound off the edge into a great fall.
+    if (!input.strike) w.aloft = null;
+    else if (f.state === "climb" && !near && f.moves.charge === 0) {
+      w.aloft ??=
+        !this.inReach(f, input.look, f.cutter.reach + 8) && !!this.markBelow(f, input.look);
+      stance.canPlunge = w.aloft;
+    }
+    // High above everything, with no armour beside, a leap and a held strike go down, not up.
+    if (
+      press &&
+      stance.canRise &&
+      f.moves.hasLeapt &&
+      !this.inReach(f, input.look, f.cutter.reach + 8) &&
+      this.markBelow(f, input.look)
+    )
+      stance.canRise = false;
+    const held = f.hook && f.hook.flight <= 0 ? f.hook.plate : null;
+    const isAfoot = f.state === "ground";
+    return {
+      stance,
+      eye: eye(f, new Vector3()),
+      look: input.look,
+      isAfoot,
+      near,
+      held,
+      aimed: null,
+    };
+  }
+
+  /** The weight of the blade drags its bearer along, never over an edge. */
+  private drag(f: Fighter, input: Input, dt: number) {
+    const v = f.wield!.carry(dt, new Vector3());
+    if (v.lengthSq() === 0 || input.brace) return;
+    if (f.state === "ground") {
+      f.pos.addScaledVector(carriedOn(v, input.look, UP, v), dt);
+      return;
+    }
+    if (f.state !== "climb" || !f.on) return;
+    const { box, face, local } = f.on;
+    const out = faceNormal(face, box, new Vector3());
+    carriedOn(v, input.look, out, v).multiplyScalar(dt);
+    box.toLocal(box.toWorld(local, new Vector3()).add(v), local);
+    for (const ax of [0, 1, 2] as const) {
+      const h = box.half.getComponent(ax);
+      local.setComponent(ax, Math.max(-h, Math.min(h, local.getComponent(ax))));
+    }
+  }
+
+  /** A blow of the sword lands. False hands what met no armour on to `lands` where that shows it. */
+  private hew(f: Fighter, w: Sword<Plate>, act: Act, input: Input, near: Plate | null, box?: Box) {
+    const from = eye(f, new Vector3());
+    const open = this.giant.plates.filter((p) => !p.broken && !this.giant.strikes(p.part));
+    const met = w
+      .meets(act, { eye: from, look: input.look, near }, open, near)
+      .filter(
+        (p) => p === near || this.isClear(from, this.edge(p, from, new Vector3()), p, f.on?.box),
+      );
+    const isStopped = met.length === 0 && box === this.giant.head;
+    const hits = w.land(act, met, isStopped);
+    if (act.move === "wrench") {
+      f.course = null;
+      if (f.hook) f.letGo();
+    }
+    if (hits.length === 0) {
+      if (isStopped || act.move === "dive" || (act.move === "rise" && f.course?.box)) return false;
+      const at = from.addScaledVector(input.look, f.cutter.reach * 0.5);
+      this.events.push({ type: "whiff", who: f.id, move: act.move, at });
+      return true;
+    }
+    this.noise(f.pos, T.noise.strike, f.id);
+    // The foremost last, so that it is the one remembered.
+    for (const hit of hits.reverse())
+      this.deal(f, hit, this.edge(hit.target, from, new Vector3()), f.vel.length());
+    return true;
+  }
+
+  private deal(f: Fighter, hit: Hit<Plate>, at: Vector3, speed: number) {
+    const { target: plate, move, form } = hit;
+    this.events.push({
+      type: "blow",
+      who: f.id,
+      move,
+      at,
+      on: "armour",
+      weight: hit.weight,
+      feel: feelOf(hit.share),
+      speed,
+      seam: hit.seam,
+      form,
+      isTrue: !!f.wield?.isTrue,
+    });
+    if (hit.tearsOff) {
+      f.cut = { plate, time: this.time };
+      this.tearOff(plate);
+    } else this.slice(f, plate, hit.cut * this.helped(f, plate, move));
+  }
+
+  /** The way for a great fall from where `f` is down onto the lower part of `plate`. */
+  private descent(f: Fighter, plate: Plate) {
+    const { pos, half } = plate.box;
+    const low = pos.y - Math.max(4, Math.max(half.x, half.y, half.z) * 0.7);
+    const face = faceOf(plate);
+    const isLid = face?.axis === 1;
+    // Round armour is best met from outside the body.
+    const out =
+      face && !isLid
+        ? faceNormal(face, plate.box, new Vector3())
+        : pos.clone().sub(this.giant.body).setY(0);
+    if (isLid) out.copy(f.pos).sub(pos).setY(0);
+    const start = f.pos.clone().setY(f.pos.y + 1.5);
+    const land = (side: Vector3) => {
+      const dir = face && !isLid ? out : side;
+      const probe = pos.clone().addScaledVector(dir, 30);
+      probe.y = isLid ? pos.y + 20 : low;
+      return this.seat(plate, probe, new Vector3());
+    };
+    return wayDown(start, out, land, (p, q, isLast) => {
+      if (!isLast && this.touching(q, 1.5)) return false;
+      const dir = q.clone().sub(p);
+      const d = dir.length() - (isLast ? 4 : 0);
+      if (d <= 0) return true;
+      dir.normalize();
+      return !this.giant.parts.some(
+        (part) =>
+          !(isLast && part === plate.part) &&
+          !this.giant.strikes(part) &&
+          rayBox(p, dir, part, d) >= 0,
+      );
+    });
+  }
+
+  /** The plate a great fall from here goes for: well below and near where one looks. */
+  private markBelow(f: Fighter, look: Vector3) {
+    const level = look.clone().setY(0).normalize();
+    const marks: { plate: Plate; score: number }[] = [];
+    for (const plate of this.giant.plates) {
+      if (plate.broken || this.giant.strikes(plate.part)) continue;
+      const to = plate.box.pos.clone().sub(f.pos);
+      const drop = -to.y + plate.box.half.y * 0.5;
+      if (drop < FALL.great || to.length() > f.cutter.dive.far) continue;
+      // Over an edge the mark is often hidden below, so the bearing counts as much as the aim.
+      const angle = 0.5 * (to.angleTo(look) + to.setY(0).normalize().angleTo(level));
+      if (angle > 1.3) continue;
+      // What was being cut comes first, then what is worn, then what lies deep.
+      const known = (f.cut?.plate === plate ? 0.6 : 0) + (plate.tear / plate.toughness) * 0.4;
+      const hard = plate === this.giant.chest && !this.giant.gives ? 0.4 : 0;
+      marks.push({ plate, score: angle - drop / 200 - known + hard });
+    }
+    marks.sort((p, q) => p.score - q.score);
+    for (const { plate } of marks) {
+      const found = this.descent(f, plate);
+      if (found) return { plate, ...found };
+    }
+    return null;
+  }
+
+  private plunge(f: Fighter, w: Sword<Plate>, look: Vector3) {
+    // Just above a plate the fall is the short, usual one.
+    const close = this.ahead(f, look, 40, true) ?? this.under(f);
+    if (close && f.pos.y - (close.box.pos.y - close.box.half.y * 0.7) < FALL.great) return false;
+    const mark = this.markBelow(f, look);
+    if (!mark) return false;
+    const { plate, to, way } = mark;
+    f.course = {
+      box: plate.part,
+      plate,
+      local: plate.part.toLocal(to, new Vector3()),
+      way: new Vector3(),
+      // The height that counts is the one leapt from.
+      from: f.pos.y,
+    };
+    w.way = way.map((p) => p.sub(to));
+    w.isLed = true;
+    return true;
+  }
+
+  /** Along the way of a great fall: out over the edge, then down. The way was found free. */
+  private bound(f: Fighter, w: Sword<Plate>, dt: number) {
+    const { box, local } = f.course!;
+    if (!box) return false;
+    const to = box.toWorld(local, new Vector3());
+    const isLast = w.way.length === 0;
+    if (!isLast) to.add(w.way[0]);
+    to.sub(f.pos);
+    const fall = f.cutter.dive.speed;
+    // The landing itself is left to `travel`.
+    if (isLast && to.length() < fall * dt + 1.2) return false;
+    const speed = isLast || to.y < -Math.hypot(to.x, to.z) ? fall : FALL.bound;
+    f.vel.copy(to).setLength(speed);
+    if (to.length() <= speed * dt) {
+      f.pos.add(to);
+      w.way.shift();
+    } else f.pos.addScaledVector(f.vel, dt);
+    f.airTime += dt;
+    if (Math.hypot(to.x, to.z) > 0.1) f.facing = Math.atan2(to.x, to.z);
+    return true;
   }
 
   // ---------------------------------------------------------------- computer fighters

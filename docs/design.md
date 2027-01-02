@@ -82,6 +82,16 @@ Breakpalm answers whoever clings to it, without stopping its walk. Each answer i
 - What is cut off changes the fight. One bare leg brings it to its knees. A bare hand can neither sweep nor slap. An arm without its shoulder plate moves slowly.
 - The chest plate can be cut at any time, at half strength while the giant stands and fully while it kneels or shudders. When you come near it, the giant lifts its head.
 
+### The great sword
+
+Rules built on January 2, 2027, in `src/sim/sword.ts`. `?weapon=sword` tries it on Breakpalm. It cannot be owned yet and has no model in the game yet.
+
+- Forged from a giant's plate and held in both hands. Every blow takes about a second, reaches 11 metres, cuts through whatever else is in its arc and drags the body along. A miss costs extra time.
+- Two blows in time fill the blade with swing. The second wants its press just as the blade comes round. Pressed too soon or too late it gives little.
+- A cleave (hold and let go) spends the swing. Let go at the top of the wind-up it cuts more than twice as deep as too early or held too long.
+- From 22 metres above a plate, holding Strike is a great fall: the hunter bounds out over the edge and comes down on the plate below. It works from the back and the shoulders, also where the body hides the plate. The higher, the harder, and it is the biggest blow in the game.
+- Best on cracked armour. It opens no seams.
+
 ### How Breakpalm hears
 
 Built on January 1, 2027, on the body of the first giant.

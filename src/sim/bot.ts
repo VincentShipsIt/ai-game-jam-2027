@@ -3,6 +3,7 @@ import { faceNormal, random } from "./boxes";
 import { type Fighter, type Input, idle } from "./fighter";
 import type { Giant, Plate } from "./giant";
 import { bite, canWrench, stageOf, within } from "./stages";
+import { BEAT, FALL } from "./sword";
 import { T } from "./tuning";
 import { eye, type World } from "./world";
 
@@ -33,7 +34,13 @@ export function createBot(bait = false) {
   /** Seconds the strike button stays down. */
   let hold = 0;
   /** What it leapt for, and how long ago. */
-  let plan: "" | "rise" | "dive" | "flee" | "fly" | "go" = "";
+  let plan: "" | "rise" | "dive" | "flee" | "fly" | "go" | "fall" = "";
+  /** With the sword: where up high it climbs to fall from, and how its next press is off. */
+  let perch: Vector3 | null = null;
+  let isRising = false;
+  let climbedAt = -99;
+  let off = 0;
+  let linger = 0;
   /** Sweeps still to make in this flight, which way, and the one counted last. */
   let sweeps = 0;
   let side = 1;
@@ -157,6 +164,40 @@ export function createBot(bait = false) {
       return input;
     }
 
+    const sword = me.wield;
+    if (sword && perch) {
+      // Up on the cable for a great fall.
+      if (me.hook) isRising = true;
+      if (
+        world.time - climbedAt > 5 ||
+        goal.broken ||
+        (isRising && !me.hook && me.state !== "climb")
+      )
+        perch = null;
+      else if (me.hook) {
+        if (me.state === "zip" && me.pos.y > perch.y - 8) leap("fall");
+        if (plan === "fall") perch = null;
+        return input;
+      } else if (isRising) {
+        perch = null;
+        leap("fall");
+        return input;
+      } else {
+        face(perch);
+        input.strike = false;
+        hook();
+        return input;
+      }
+    }
+    if (plan === "fall" && me.state === "air") {
+      face(aim);
+      if (since < 1) {
+        // Wait out the moment after a leap in which a strike would heave upward.
+        input.strike = since > (moves.hasLeapt ? T.moves.rise + 0.02 : 0.05);
+        return input;
+      }
+    }
+    if (plan === "fall") plan = "";
     if (
       me.state === "climb" ||
       (me.state === "ground" && world.gap(goal, me) < me.cutter.reach - 2)
@@ -208,7 +249,7 @@ export function createBot(bait = false) {
       if (
         canWrench(here) &&
         me.state === "climb" &&
-        (turn % 2 === 1 || !isCalm || within(here) > 0.3)
+        (sword || turn % 2 === 1 || !isCalm || within(here) > 0.3)
       ) {
         // Cable in, then kick off.
         input.strike = false;
@@ -223,6 +264,51 @@ export function createBot(bait = false) {
             pause = HANDS.pause;
           }
         } else hook();
+        return input;
+      }
+      if (sword) {
+        if (hold > 0) {
+          // Eyes on the wind-up: let go a moment after it tops out.
+          if (moves.charge >= 1) hold = Math.min(hold, linger);
+          return input;
+        }
+        const cleave = () => {
+          chains = 0;
+          linger = 0.04 + rand!() * 0.3;
+          // Now and then too soon.
+          press(rand!() < 0.12 ? moves.full * 0.8 : moves.full + 1);
+        };
+        const beat = () => {
+          chains++;
+          press();
+          off = (rand!() - 0.5) * 2 * (BEAT.early + 0.06);
+        };
+        const isFull = sword.swing > 0.95 || (chains >= 2 && sword.swing > 0.3);
+        if (!isFull && sword.untilBeat > -BEAT.late - BEAT.slack) {
+          if (sword.untilBeat <= off && !me.held.strike && pause <= 0) beat();
+          return input;
+        }
+        if (moves.busy > 0.05 || pause > 0) return input;
+        if (!isFull) {
+          chains = 0;
+          beat();
+          return input;
+        }
+        dives++;
+        if (isCalm && world.time - climbedAt > 8) {
+          climbedAt = world.time;
+          perch = perchAbove(world, me, here);
+          isRising = false;
+          if (perch) {
+            goal = here;
+            chains = 0;
+            return input;
+          }
+        }
+        const room = me.pos.y - (here.box.pos.y - here.box.half.y * 0.7);
+        if (isCalm && me.pos.y > 11 && room > -4 && dives % (now === "cracked" ? 2 : 3) === 0)
+          leap("dive");
+        else cleave();
         return input;
       }
       if (moves.busy > 0.12 || hold > 0 || pause > 0) return input;
@@ -378,6 +464,24 @@ export function createBot(bait = false) {
     }
     return input;
   };
+}
+
+/** The highest hold in reach of the hook above `goal`, to fall from. */
+function perchAbove(world: World, me: Fighter, goal: Plate) {
+  const eyeAt = eye(me, new Vector3());
+  const dir = new Vector3();
+  let best: Vector3 | null = null;
+  for (let i = 0; i < 16; i++)
+    for (const lift of [0.7, 1, 1.3]) {
+      const turn = (i / 16) * Math.PI * 2;
+      dir.set(Math.sin(turn) * Math.cos(lift), Math.sin(lift), Math.cos(turn) * Math.cos(lift));
+      const seen = me.on
+        ? world.aimPast(me.on.box, eyeAt, dir, me.rig.range)
+        : world.aimAt(eyeAt, dir, me.rig.range, 0);
+      if (!seen || seen.plate || seen.point.y - goal.box.pos.y < FALL.great) continue;
+      if (!best || seen.point.y > best.y) best = seen.point;
+    }
+  return best;
 }
 
 /** The chest when it gives, else one leg until it breaks. */

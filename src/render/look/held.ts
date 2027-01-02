@@ -45,7 +45,10 @@ function knife(material: Material) {
   return s.mesh(material);
 }
 
-const MODELS: Record<WeaponId, (material: Material) => Object3D> = { knives: knife };
+const MODELS: Record<WeaponId, (material: Material) => Object3D> = {
+  knives: knife,
+  sword: knife,
+};
 
 /** +x is the hunter's left, because the hunter faces +z. */
 export const sideOf = (hand: Hand) => (hand === "left" ? 1 : -1);

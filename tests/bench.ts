@@ -491,7 +491,7 @@ const nth = (m: Mind, ...all: Choice[]) => all[m.turn++ % all.length];
 /** Two blows to get the blade swinging, then all of it in a cleave or a fall. */
 const withSword: Pick = (b, m) => {
   if (m.stage === "loose") return "wrench";
-  if (b.sword!.swing < 0.99) return "tap";
+  if (b.sword!.swing < 0.95 && m.taps < 3) return "tap";
   return m.stage === "whole" ? nth(m, "hold", "hold", "dive") : nth(m, "dive", "hold");
 };
 
@@ -620,7 +620,9 @@ export function good(seed = 1, pick?: Pick): Hands {
           return press();
         case "hold":
           if (lance?.pin) m.taps++;
-          return press(b.w.heavy.full * (1 + (rand() - 0.6) * 2 * HUMAN.off) + 0.03);
+          // The sword is let go about at the top.
+          if (b.sword) return press(b.moves.full + (rand() - 0.2) * 0.3);
+          return press(b.moves.full * (1 + (rand() - 0.6) * 2 * HUMAN.off) + 0.03);
         case "rise":
         case "dive":
           return leap(choice);
@@ -696,7 +698,7 @@ export function single(how: "tap" | "hold"): Hands {
       return { strike: hold > 0 };
     }
     if (b.moves.busy > 0 || b.was.strike) return {};
-    hold = b.w.heavy.full + 0.05;
+    hold = b.moves.full + 0.05;
     return { strike: true };
   };
 }

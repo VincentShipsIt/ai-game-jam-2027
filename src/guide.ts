@@ -6,11 +6,14 @@ import type { Hushbill } from "./sim/hushbill";
 import type { Keelpicker } from "./sim/keelpicker";
 import { LANDS } from "./sim/round";
 import { bite, canWrench, feelOf, type Stage, stageOf } from "./sim/stages";
+import { BEAT, FALL } from "./sim/sword";
 import { T } from "./sim/tuning";
 import type { Move } from "./sim/weapons";
 
 /** How often each thing has been done. Its hint goes away once it is known. */
-export type Lessons = Partial<Record<Move | "stick" | "escape" | "brace" | "seam", number>>;
+export type Lessons = Partial<
+  Record<Move | "stick" | "escape" | "brace" | "seam" | "beat" | "fall", number>
+>;
 const KNOWN: Record<keyof Lessons, number> = {
   quick: 9,
   seam: 4,
@@ -24,6 +27,8 @@ const KNOWN: Record<keyof Lessons, number> = {
   stick: 3,
   escape: 4,
   brace: 2,
+  beat: 4,
+  fall: 2,
 };
 export const knows = (done: Lessons, what: keyof Lessons) => (done[what] ?? 0) >= KNOWN[what];
 
@@ -65,6 +70,7 @@ export function fightGuide(g: Giant, me: Fighter, near: Plate | null, done: Less
     if (me.state === "zip" && !moves.isDrawn && !moves.isFetching)
       return teach("arrive", "Left mouse to cut as you arrive");
   }
+  if (me.wield) return swordGuide(g, me, near, teach);
   if (moves.charge >= 1) return teach("heavy", "Let go!");
   if (me.state === "air" || me.state === "swing") {
     // Leapt clear of a blow that is still coming: the answer is to wait for it.
@@ -114,6 +120,42 @@ export function fightGuide(g: Giant, me: Fighter, near: Plate | null, done: Less
     return (done.wrench ?? 0) > (done.rise ?? 0) ? rise || wrench : wrench || rise;
   }
   return "";
+}
+
+/** The same with the great sword: its beat, the top of its wind-up, and the fall from high up. */
+function swordGuide(
+  g: Giant,
+  me: Fighter,
+  near: Plate | null,
+  teach: (what: keyof Lessons, hint: string) => string,
+) {
+  const sword = me.wield!;
+  const { moves } = me;
+  if (moves.charge > 0) return sword.isAtPeak ? teach("heavy", "Now! Let go of left mouse") : "";
+  const isHigh = (p: Plate) =>
+    !p.broken && p.kind !== "hand" && me.pos.y - p.box.pos.y > FALL.great;
+  if (me.state === "air" || me.state === "swing") {
+    if (moves.act || (moves.isFleeing && g.threatens(me))) return "";
+    if (g.plates.some(isHigh)) return teach("fall", "Hold left mouse: fall on the plate below");
+    return "";
+  }
+  if (!near) {
+    if (me.state !== "climb") return "";
+    const fall =
+      g.plates.some(isHigh) && teach("fall", "High up! Hold left mouse to fall on a plate");
+    return fall || teach("stick", "Climb to a plate, or hook one with right mouse");
+  }
+  if (stageOf(near) === "loose")
+    return me.state === "climb" ? teach("wrench", "Loose! Right mouse, then Space: wrench") : "";
+  if (sword.swing > 0.95)
+    return (
+      teach("heavy", "The blade swings! Hold left mouse, let go at the top") ||
+      (me.state === "climb" ? teach("dive", "Or Space, then hold left mouse to fall") : "") ||
+      teach("fall", "Hook somewhere high above, then hold left mouse to fall")
+    );
+  if (sword.untilBeat < 1 && sword.untilBeat > -BEAT.late)
+    return teach("beat", sword.isOnBeat ? "Now! Left mouse" : "Wait for the blade to come round");
+  return teach("quick", "Left mouse for a heavy swing, again as the blade comes round");
 }
 
 /** What the screen says on foot about a giant that hunts by sound. Empty when nothing is urgent. */

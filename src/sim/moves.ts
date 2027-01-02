@@ -25,6 +25,8 @@ export interface Stance {
   isAcross: boolean;
   /** The cable is drawing the hunter in to something that can be cut on arrival. */
   canArrive: boolean;
+  /** Standing high over a mark with nothing in reach: holding on leaps off into a dive. */
+  canPlunge?: boolean;
 }
 
 /** The move under way. */
@@ -88,7 +90,7 @@ export class Moves {
   /** How far the heavy blow is wound up, 0 to 1. Zero while there is none. */
   get charge() {
     if (!this.isWinding) return 0;
-    const { full } = this.cutter.heavy;
+    const { full } = this;
     return Math.max(0.01, Math.min(1, (this.held - T.moves.hold) / (full - T.moves.hold)));
   }
   get isOut() {
@@ -113,6 +115,17 @@ export class Moves {
   /** Leapt or dodged a moment ago. */
   get hasLeapt() {
     return this.sinceLeap < T.moves.flee * 1.5;
+  }
+  /** Share of the usual time that winding up takes. */
+  windScale = 1;
+  /** Seconds of holding until the heavy blow is full. */
+  get full() {
+    const { full } = this.cutter.heavy;
+    return this.windScale === 1 ? full : T.moves.hold + (full - T.moves.hold) * this.windScale;
+  }
+  /** A tap is waiting for the blow before it. */
+  get isWaiting() {
+    return this.waits > 0;
   }
   /** The edge is out on the way in, and cuts on arrival. */
   isDrawn = false;
@@ -161,8 +174,11 @@ export class Moves {
     this.out = 0;
     this.hasCut = true;
   }
+  /** Told when everything is dropped, for a weapon that keeps something of its own. */
+  onDrop: (() => void) | null = null;
   /** Knocked away: nothing carries over. */
   drop() {
+    this.onDrop?.();
     this.cancel();
     this.sinceLeap = this.sinceMiss = this.sinceBlow = this.sinceLast = 99;
     this.flees = false;
@@ -251,7 +267,7 @@ export class Moves {
       if (this.held >= M.hold) {
         this.wasLong = true;
         const flies = s.footing === "air" || s.footing === "cable";
-        if (flies && (s.canDive || this.isAtTop) && !this.isWinding) {
+        if ((s.canPlunge || (flies && (s.canDive || this.isAtTop))) && !this.isWinding) {
           this.let();
           this.out = this.waits = 0;
           this.hasCut = true;
@@ -286,7 +302,7 @@ export class Moves {
       else if (s.footing === "air" && s.canSweep) {
         if (this.act?.isCarried) this.isKept = true;
         else this.sweep();
-      } else this.waits = M.buffer;
+      } else this.waits = w.buffer ?? M.buffer;
     }
     if ((this.waits > 0 || this.isKept) && this.busy <= 0 && s.footing !== "pulled" && !isEarly) {
       this.waits = 0;

@@ -1,10 +1,14 @@
 /**
  * What a hunter cuts with. The hook is a tool of its own, so a weapon is only this: its version of
- * every move as data, and a model that the picture looks up by `id`. A new weapon needs no new rules.
+ * every move as data, and a model that the picture looks up by `id`. What the sword does
+ * beyond cutting is in `sword.ts`.
  */
 import { BITE, type Bite } from "./stages";
+import { SWORD } from "./sword";
 
-export type WeaponId = "knives";
+export type WeaponId = "knives" | "sword";
+/** The weapons a saved hunter can own. The others are tried out with `?weapon=`. */
+export const OWNED: readonly WeaponId[] = ["knives"];
 
 /** The moves every weapon has. */
 export type Move = "quick" | "heavy" | "arrive" | "pass" | "dive" | "rise" | "counter" | "wrench";
@@ -46,6 +50,8 @@ export interface Cutter {
   chain: readonly Blow[];
   /** Seconds after a blow in which the chain goes on. */
   window: number;
+  /** Seconds a tap is remembered during a blow, for a weapon with long blows. */
+  buffer?: number;
   /** Held and let go. `cut` is at full wind-up, `least` the share of it after the shortest hold. */
   heavy: Blow & { full: number; least: number };
   /**
@@ -67,6 +73,8 @@ export interface Cutter {
     far: number;
     speed: number;
     weight: number;
+    /** Thrown in flight instead of swept: seconds the throwing takes. */
+    thrown?: number;
   };
   /** Plunging down. Each metre of height adds `perMetre`. `far` is how far it can go. */
   dive: Blow & { speed: number; perMetre: number; reach: number; far: number };
@@ -117,4 +125,5 @@ export const CUTTERS: Record<WeaponId, Cutter> = {
     counter: { cut: 4.8, lands: 0.08, time: 0.4, weight: 0.75, close: 2.2, far: 40, speed: 64 },
     wrench: { lands: 0.12, time: 0.5, weight: 1, speed: 24 },
   },
+  sword: SWORD,
 };

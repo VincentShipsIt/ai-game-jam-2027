@@ -3,6 +3,7 @@ import type { Box, Face } from "./boxes";
 import { PLAIN_RIG, type Rig } from "./gear";
 import type { Plate } from "./giant";
 import { Moves } from "./moves";
+import type { Sword } from "./sword";
 import { T } from "./tuning";
 
 /** What a controller asks for. A person, a network player and a bot all send the same thing. */
@@ -59,6 +60,8 @@ export class Fighter {
   rig: Rig = PLAIN_RIG;
   /** What the hands hold and the move they make. */
   readonly moves = new Moves();
+  /** The sword, whose moves do more than `moves` says. Null for the knives. */
+  wield: Sword<Plate> | null = null;
   /** Plates cut on this fly-past, with the strike that cut them. Leaving a plate forgets it. */
   readonly passed = new Map<Plate, number>();
   /** Where a dive, a rising cut or an answer to a dodge carries the fighter. */

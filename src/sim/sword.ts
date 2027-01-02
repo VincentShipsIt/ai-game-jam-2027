@@ -7,19 +7,8 @@
 import { Vector3 } from "three";
 import { rayBox } from "./boxes";
 import type { Act, Moves } from "./moves";
-import { T } from "./tuning";
-import type { Move } from "./weapons";
-import {
-  type Arm,
-  type Field,
-  type Hit,
-  nearest,
-  strike,
-  type Target,
-  tearOff,
-  type Wield,
-  wieldable,
-} from "./wield";
+import type { Cutter, Move } from "./weapons";
+import { type Field, type Hit, nearest, strike, type Target, tearOff, type Wield } from "./wield";
 
 export type SwordForm =
   "sweep" | "hew" | "cleave" | "crash" | "reap" | "fall" | "heave" | "wheel" | "lever";
@@ -51,7 +40,7 @@ export interface Heft {
 const UPRIGHT = Math.PI / 2;
 const STILL = [0, 0, 0] as const;
 
-export const SWORD: Arm<"sword"> = {
+export const SWORD: Cutter = {
   id: "sword",
   name: "Great sword",
   about: "Forged from a giant's plate. Slow, wide and heavy, and it shatters cracked armour",
@@ -60,26 +49,27 @@ export const SWORD: Arm<"sword"> = {
   reach: 11,
   bite: {
     quick: [1, 0.6, 0.3],
-    heavy: [0.7, 1.5, 0.4],
+    heavy: [0.75, 1.4, 0.4],
     arrive: [1, 0.8, 0.4],
     pass: [0.9, 1.1, 0.5],
-    dive: [0.9, 1.4, 0.6],
+    dive: [1, 1.3, 0.7],
     rise: [0.4, 0.5, 1.3],
     counter: [1, 1.2, 0.8],
   },
   chain: [
-    { cut: 7.5, lands: 0.4, time: 0.75, weight: 0.8 },
-    // Comes round out of the first, so it needs less wind-up.
-    { cut: 10, lands: 0.3, time: 0.8, weight: 0.95 },
+    { cut: 9, lands: 0.5, time: 1, weight: 0.9 },
+    // Comes round out of the first, so it needs a little less wind-up.
+    { cut: 12, lands: 0.42, time: 1.05, weight: 1 },
   ],
-  window: 0.7,
-  heavy: { cut: 10.5, lands: 0.16, time: 0.6, weight: 1, full: 1.1, least: 0.35 },
+  window: 0.8,
+  buffer: 0.75,
+  heavy: { cut: 10, lands: 0.22, time: 0.85, weight: 1, full: 1.3, least: 0.35 },
   arrive: { perMetre: 0.4, weight: 1 },
-  pass: { reach: 11, from: 16, perSpeed: 0.32, open: 0.9, far: 34, speed: 38, weight: 1 },
-  dive: { cut: 9, lands: 0, time: 1.5, weight: 1, speed: 64, perMetre: 0.7, reach: 12, far: 60 },
-  rise: { cut: 6, lands: 0.26, time: 0.7, weight: 0.85, speed: 26 },
-  counter: { cut: 8, lands: 0.14, time: 0.6, weight: 1, close: 1.8, far: 36, speed: 56 },
-  wrench: { lands: 0.25, time: 0.7, weight: 1, speed: 20 },
+  pass: { reach: 11, from: 16, perSpeed: 0.36, open: 0.9, far: 34, speed: 38, weight: 1 },
+  dive: { cut: 6, lands: 0, time: 1.3, weight: 1, speed: 70, perMetre: 0.8, reach: 12, far: 120 },
+  rise: { cut: 6, lands: 0.3, time: 0.75, weight: 0.9, speed: 26 },
+  counter: { cut: 9, lands: 0.2, time: 0.75, weight: 1, close: 1.8, far: 36, speed: 56 },
+  wrench: { lands: 0.3, time: 0.8, weight: 1, speed: 20 },
 };
 
 export type Swung = Exclude<SwordForm, "crash" | "reap" | "lever">;
@@ -94,20 +84,20 @@ export const HEFT: Record<Swung, Heft> = {
   },
   // Back from high on the other side, steeply down.
   hew: {
-    arc: { reach: 13, wide: 1.4, tilt: Math.PI - 1.2, thick: 4, way: 1 },
+    arc: { reach: 13, wide: 1.6, tilt: Math.PI - 1.2, thick: 4, way: 1 },
     carry: [1.5, -1.5, 2.5],
     gains: 0.6,
     miss: 0.6,
   },
   cleave: {
-    arc: { reach: 14, wide: 1.4, tilt: UPRIGHT, thick: 4, way: 1 },
+    arc: { reach: 14, wide: 1.6, tilt: UPRIGHT, thick: 4, way: 1 },
     carry: [0, -2, 3.5],
     gains: 0,
     miss: 0.9,
   },
-  // It breaks everything around where it lands.
+  // It breaks what is around where it lands.
   fall: {
-    arc: { reach: 14, wide: Math.PI, tilt: 0, thick: 10, way: 1 },
+    arc: { reach: 12, wide: Math.PI, tilt: 0, thick: 8, way: 1 },
     carry: STILL,
     gains: 0,
     miss: 0.8,
@@ -130,17 +120,66 @@ export const SWING = {
   /** What coming in on the cable, or reaping past in flight, leaves in the blade. */
   flown: 0.5,
   /** Seconds the blade keeps its swing after a blow, and what it loses each second after that. */
-  keeps: 0.6,
-  fades: 0.8,
+  keeps: 0.9,
+  fades: 0.6,
+  /** In flight and on the cable it keeps it this many times as long. */
+  aloft: 4,
   /** With full swing a cleave cuts this much more and winds up in this share of the time. */
-  cleave: 1.7,
-  quicker: 0.55,
-  /** With full swing a dive cuts this much more. */
-  fall: 1.4,
+  cleave: 1.6,
+  quicker: 0.6,
+  /** What full swing adds to a fall, from whatever height. */
+  fall: 20,
   /** Share of the cut that each further target in the arc takes. */
-  through: 0.5,
+  through: 0.35,
   /** A blow that meets nothing drags the body on this many times as hard. */
   overreach: 2,
+};
+
+/**
+ * The beat of the blade. The next blow wants its press while the blade comes round, near the end
+ * of the follow-through. Seconds from that end.
+ */
+export const BEAT = {
+  early: 0.22,
+  late: 0.3,
+  /** Over this many seconds outside the beat the timing falls off to nothing. */
+  slack: 0.3,
+  /** What a blow out of time keeps of its cut and of the swing it would gain. */
+  cut: 0.6,
+  gain: 0.15,
+  /** What a blow in time adds to its cut. */
+  true: 1.25,
+};
+
+/** Letting a cleave go at the top of its wind-up. Held longer, the weight sags. */
+export const PEAK = {
+  /** The top is reached at this share of the wind-up, and nears from `nears` on. */
+  from: 0.92,
+  nears: 0.7,
+  /** Seconds the top lasts, and seconds over which it sags after that. */
+  lasts: 0.35,
+  sags: 0.8,
+  /** Times the cut at the top, and before it or long after. */
+  best: 1.6,
+  rest: 0.7,
+};
+
+export const FALL = {
+  /**
+   * What height is worth. Each metre up to `knee` adds the dive's `perMetre`; beyond it the
+   * gathered weight adds `gather` for each metre, easing off slowly over `ease` metres.
+   */
+  knee: 12,
+  gather: 2.2,
+  ease: 45,
+  /** From this height on a fall is a great one, and may lead round the body to its mark. */
+  great: 22,
+  /** How far out from the mark such a way runs, how high it bounds, how far above it turns in. */
+  out: [12, 22, 34, 46],
+  lift: [3, 12, 24],
+  turnIn: 10,
+  /** Speed of the bound out over the edge. */
+  bound: 55,
 };
 
 const FORMS: Record<Exclude<Move, "quick">, SwordForm> = {
@@ -158,13 +197,99 @@ export const swordForm = (move: Move, index = 0): SwordForm =>
 const heftOf = (form: SwordForm): Heft | null =>
   form === "crash" || form === "reap" || form === "lever" ? null : HEFT[form];
 
-/** Seconds a cleave takes to wind up with this much swing in the blade. */
-export const windUp = (swing: number) =>
-  T.moves.hold + (SWORD.heavy.full - T.moves.hold) * (1 - (1 - SWING.quicker) * swing);
+/** Share of the usual wind-up a cleave takes with this much swing in the blade. */
+export const windUp = (swing: number) => 1 - (1 - SWING.quicker) * swing;
 
-/** What letting `swing` go multiplies a blow by. */
-export const release = (form: SwordForm, swing: number) =>
-  form === "cleave" ? 1 + SWING.cleave * swing : form === "fall" ? 1 + SWING.fall * swing : 1;
+/** What a blow of `cut` becomes when `swing` is let go in it. */
+export const release = (form: SwordForm, cut: number, swing: number) =>
+  form === "cleave"
+    ? cut * (1 + SWING.cleave * swing)
+    : form === "fall"
+      ? cut + SWING.fall * swing
+      : cut;
+
+/** How well a press `off` seconds from the end of the last blow met the beat, 0 to 1. */
+export function onBeat(off: number) {
+  const miss = off < 0 ? -off - BEAT.early : off - BEAT.late;
+  return Math.max(0, Math.min(1, 1 - miss / BEAT.slack));
+}
+
+/** What the moment of letting go multiplies a cleave by. `over` is seconds held past full. */
+export function atPeak(charge: number, over: number) {
+  const k =
+    charge < 1
+      ? (charge - PEAK.nears) / (PEAK.from - PEAK.nears)
+      : 1 - (over - PEAK.lasts) / PEAK.sags;
+  return PEAK.rest + (PEAK.best - PEAK.rest) * Math.max(0, Math.min(1, k));
+}
+
+/** What a fall from `drop` metres cuts before swing and armour. */
+export const fallCut = (drop: number) => {
+  const d = Math.max(0, drop);
+  const low = Math.min(d, FALL.knee);
+  const high = d - low;
+  return (
+    SWORD.dive.cut +
+    low * SWORD.dive.perMetre +
+    FALL.gather * FALL.ease * Math.log1p(high / FALL.ease)
+  );
+};
+
+const TURNS = [0, 0.7, -0.7, 1.4, -1.4, 2.2, -2.2];
+const TRIES = FALL.lift
+  .flatMap((lift) => FALL.out.flatMap((r) => [1, 2].map((n) => [lift, r, n] as const)))
+  .sort((m, n) => m[0] * 2 + m[1] + m[2] * 15 - (n[0] * 2 + n[1] + n[2] * 15));
+
+/**
+ * The way down from high up onto a mark. `land(side)` gives the point to land on when coming from
+ * that side. Returns where it ends and the points to pass before: none on a free straight way,
+ * one out in the open, or two when the mark lies under an overhang. Null when there is no way.
+ */
+export function wayDown(
+  from: Vector3,
+  out: Vector3,
+  land: (side: Vector3) => Vector3,
+  isFree: (a: Vector3, b: Vector3, isLast: boolean) => boolean,
+): { to: Vector3; way: Vector3[] } | null {
+  const level = out.clone().setY(0);
+  if (level.lengthSq() < 1e-4) level.set(0, 0, 1);
+  level.normalize();
+  const to = land(level);
+  if (isFree(from, to, true)) return { to, way: [] };
+  const sides = TURNS.map((t) => {
+    const side = level.clone().applyAxisAngle(UP, t);
+    return { side, to: land(side) };
+  });
+  // The shortest ways first.
+  for (const [lift, r, bends] of TRIES)
+    for (const s of sides) {
+      const off = s.to.clone().addScaledVector(s.side, r);
+      const high = off.clone().setY(Math.max(from.y, to.y) + lift);
+      if (bends === 1) {
+        if (isFree(high, s.to, true) && isFree(from, high, false)) return { to: s.to, way: [high] };
+        continue;
+      }
+      const low = off.setY(s.to.y + FALL.turnIn);
+      if (isFree(low, s.to, true) && isFree(high, low, false) && isFree(from, high, false))
+        return { to: s.to, way: [high, low] };
+    }
+  // Hemmed in: first out to the side at this height, then round and down.
+  for (const r of FALL.out)
+    for (const t of [1.57, -1.57, 2.4, -2.4, 0.8, -0.8]) {
+      const ahead = to.clone().sub(from).setY(0).normalize().applyAxisAngle(UP, t);
+      const exit = from.clone().addScaledVector(ahead, r * 1.5);
+      exit.y += FALL.lift[0];
+      if (!isFree(from, exit, false)) continue;
+      for (const s of sides.slice(0, 5)) {
+        const high = s.to.clone().addScaledVector(s.side, FALL.out[2]).setY(exit.y);
+        const low = high.clone().setY(s.to.y + FALL.turnIn);
+        if (!isFree(low, s.to, true) || !isFree(high, low, false) || !isFree(exit, high, false))
+          continue;
+        return { to: s.to, way: [exit, high, low] };
+      }
+    }
+  return null;
+}
 
 // ---------------------------------------------------------------- the arc
 
@@ -290,32 +415,98 @@ export class Sword<P extends Target = Target> implements Wield<P> {
   swing = 0;
   /** The last blow met nothing. */
   hasMissed = false;
+  /** The blow under way, or the last one, was struck in time. */
+  isTrue = false;
+  /** Points still to pass on the way down, as offsets from where the fall ends. */
+  way: Vector3[] = [];
+  /** This fall follows a way that was laid out. */
+  isLed = false;
+  /** Whether a great fall was in sight below when this press began up on the body. */
+  aloft: boolean | null = null;
+  /** Metres the last fall dropped. */
+  dropped = 0;
   private since = 99;
-  /** Its own copy, because the swing in the blade changes how long a cleave takes to wind up. */
-  private readonly own: Arm<"sword"> = { ...SWORD, heavy: { ...SWORD.heavy } };
+  private clock = 0;
+  /** When the follow-through of the last blow of the chain ends. */
+  private due = -99;
+  private pressed = -99;
+  private isDown = false;
+  private timed = 1;
+  private follows = false;
+  private charge = 0;
+  private over = 0;
+  private peak = 1;
 
   constructor(readonly moves: Moves) {
-    moves.cutter = wieldable(this.own);
+    moves.cutter = SWORD;
+    moves.onDrop = () => this.lose();
+  }
+
+  /** Seconds until the beat for the next blow. Negative once it has passed. */
+  get untilBeat() {
+    return this.due - this.clock;
+  }
+  /** A press now would meet the beat. */
+  get isOnBeat() {
+    return onBeat(-this.untilBeat) >= 1;
+  }
+  /** Letting go now would loose the cleave at its top. */
+  get isAtPeak() {
+    return this.moves.charge >= PEAK.from && this.over <= PEAK.lasts;
   }
 
   step(strike: boolean, leap: boolean, f: Field<P>, dt: number) {
     const { moves } = this;
+    this.clock += dt;
+    // Of several presses during one blow the first counts. More haste does not mend haste.
+    if (strike && !this.isDown && !moves.isWaiting) this.pressed = this.clock;
+    this.isDown = strike;
     // A blow under way and a wind-up keep the swing. Standing about loses it.
     if (!moves.act && moves.charge === 0) {
-      this.since += dt;
+      this.since += f.stance.footing === "firm" ? dt : dt / SWING.aloft;
       if (this.since > SWING.keeps) this.swing = Math.max(0, this.swing - SWING.fades * dt);
     }
-    if (moves.charge === 0) this.own.heavy.full = windUp(this.swing);
-    const landed = moves.step(strike, leap, f.stance, dt);
-    if (moves.started) {
-      this.form = swordForm(moves.started.move, moves.started.index);
-      this.hasMissed = false;
+    if (moves.charge === 0) moves.windScale = windUp(this.swing);
+    else {
+      this.charge = moves.charge;
+      this.over = this.charge >= 1 ? this.over + dt : 0;
     }
+    const landed = moves.step(strike, leap, f.stance, dt);
+    const { started } = moves;
+    if (started) {
+      this.form = swordForm(started.move, started.index);
+      this.hasMissed = this.isTrue = false;
+      this.way = [];
+      this.isLed = this.follows = false;
+      this.timed = 1;
+      if (started.move === "quick") {
+        const off = this.pressed - this.due;
+        this.follows = started.index > 0 || off < SWORD.window;
+        if (this.follows) this.timed = onBeat(off);
+        this.isTrue = this.follows && this.timed >= 1;
+        this.due = this.clock + started.time;
+      } else {
+        this.due = -99;
+        if (started.move === "heavy") {
+          this.peak = atPeak(this.charge, this.over);
+          this.isTrue = this.peak > PEAK.best - 0.01;
+        }
+      }
+    }
+    if (moves.charge === 0) this.charge = this.over = 0;
     return landed;
   }
 
   arrive(drop = 0) {
-    return this.moves.arrive(drop);
+    const act = this.moves.arrive(drop);
+    if (act) {
+      this.dropped = Math.max(0, drop);
+      this.isTrue = drop >= FALL.great;
+      act.cut = fallCut(drop) * act.bonus;
+      this.way = [];
+      this.isLed = false;
+    }
+    return act;
   }
 
   kick() {
@@ -327,15 +518,33 @@ export class Sword<P extends Target = Target> implements Wield<P> {
   /** Knocked away: the swing is gone. */
   drop() {
     this.moves.drop();
+  }
+  private lose() {
     this.swing = 0;
+    this.due = -99;
+    this.way = [];
+    this.isLed = false;
   }
 
-  meets(act: Act, f: Field<P>, targets: readonly P[], aimed: P | null = f.near) {
+  meets(
+    act: Act,
+    f: Pick<Field<P>, "eye" | "look" | "near">,
+    targets: readonly P[],
+    aimed: P | null = f.near,
+  ) {
     const first = aimed && !aimed.broken ? [aimed] : [];
     const heft = heftOf(swordForm(act.move, act.index));
     if (!heft) return first;
-    // Centred on what is foremost, so that the arc runs true from beside a plate too.
-    const look = aimed ? nearest(aimed.box, f.eye, new Vector3()).sub(f.eye) : f.look.clone();
+    // Into what is foremost and kept level, so that an upright arc stays upright beside a plate
+    // and above or below its middle.
+    const look = f.look.clone();
+    if (aimed) {
+      look.subVectors(aimed.box.pos, f.eye);
+      const { x, y, z } = aimed.box.half;
+      // Armour that lies flat underfoot is struck downward.
+      if (y < Math.min(x, z) / 2) nearest(aimed.box, f.eye, look).sub(f.eye);
+      else if (Math.hypot(look.x, look.z) > 1) look.y = 0;
+    }
     if (look.lengthSq() < 1e-4) look.copy(f.look);
     const rest = swept(f.eye, look, heft.arc, targets).map((s) => s.target);
     return [...first, ...rest.filter((t) => t !== aimed)];
@@ -351,29 +560,35 @@ export class Sword<P extends Target = Target> implements Wield<P> {
       if (isStopped || heft.miss === 0) return [];
       // Nothing stopped the weight. It swings on, and getting it back takes time.
       this.hasMissed = true;
+      this.isTrue = false;
       this.swing = 0;
+      this.due = -99;
       act.time += heft.miss;
       return [];
     }
-    const more = release(form, this.swing);
-    if (more > 1) {
-      this.swing = 0;
-      act.weight = 1;
-    }
-    this.gain(heft.gains);
+    const cut = release(form, act.cut, this.swing);
+    if (form === "cleave" || form === "fall") this.swing = 0;
+    let more = 1;
+    if (form === "cleave") more *= this.peak;
+    if (this.follows && act.move === "quick")
+      more *= BEAT.cut + (BEAT.true - BEAT.cut) * this.timed;
+    const kept = this.follows ? BEAT.gain + (1 - BEAT.gain) * this.timed : 1;
+    this.gain(heft.gains * kept);
     return live.map((t, i) =>
-      this.cut(t, form, act.move, act.cut * more * (i === 0 ? 1 : SWING.through), act.weight),
+      this.cut(t, form, act.move, cut * more * (i === 0 ? 1 : SWING.through), act.weight),
     );
   }
 
   pass(target: P, speed: number) {
     this.form = "reap";
+    this.isTrue = false;
     this.gain(SWING.flown);
     return this.cut(target, "reap", "pass", this.moves.passCut(speed), SWORD.pass.weight);
   }
 
   come(target: P) {
     this.form = "crash";
+    this.isTrue = false;
     this.gain(SWING.flown);
     return this.cut(target, "crash", "arrive", this.moves.arriveCut(), SWORD.arrive.weight);
   }

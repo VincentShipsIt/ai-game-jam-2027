@@ -3,7 +3,7 @@ import { Vector3 } from "three";
 import { choose, createBot, enter } from "../src/sim/bot";
 import { type Fighter, type Input, idle } from "../src/sim/fighter";
 import type { Giant, Plate } from "../src/sim/giant";
-import type { Move } from "../src/sim/weapons";
+import type { Move, WeaponId } from "../src/sim/weapons";
 import { eye, World } from "../src/sim/world";
 
 export type Player = (world: World, me: Fighter) => Input;
@@ -17,12 +17,17 @@ export const good = (): Player => createBot();
  * Gets there with the hook like anyone, and then knows one button: held, or tapped six times a
  * second. With `flees` it also leaps clear of every blow and comes back to go on as before.
  */
-export function oneButton(how: "hold" | "tap", only: number | null = null, flees = false): Player {
+export function oneButton(
+  how: "hold" | "tap" | "charge",
+  only: number | null = null,
+  flees = false,
+): Player {
   let goal: Plate | null = null;
   let fled = -9;
   let step = 0;
   let tries = 0;
   let isThere = false;
+  let charging = false;
   return (world, me) => {
     const input = idle();
     const g = world.giant as Giant;
@@ -40,7 +45,9 @@ export function oneButton(how: "hold" | "tap", only: number | null = null, flees
       goal = choose(g, me);
     face(goal.box.pos);
     isThere ||= me.state === "climb";
-    const strike = how === "hold" ? isThere : step % 10 < 4;
+    // "charge" winds up fully, lets go, and winds up again.
+    if (how === "charge") charging = charging ? me.moves.charge < 1 : me.moves.busy <= 0;
+    const strike = how === "hold" ? isThere : how === "charge" ? charging : step % 10 < 4;
     if (how === "hold") input.strike = strike;
     const far = from.distanceTo(goal.box.pos);
     if (flees) {
@@ -95,9 +102,10 @@ export function oneButton(how: "hold" | "tap", only: number | null = null, flees
   };
 }
 
-export function hunt(seed: number, player: Player, most = 400) {
+export function hunt(seed: number, player: Player, most = 400, weapon: WeaponId = "knives") {
   const world = new World(seed);
   const me = world.join()!;
+  if (weapon !== "knives") world.arm(me, weapon);
   const own = world as unknown as {
     stepPerson(...a: unknown[]): void;
     tear(p: Plate, ...a: unknown[]): void;
@@ -117,11 +125,19 @@ export function hunt(seed: number, player: Player, most = 400) {
     const was = p.tear;
     tear(p, ...a);
     if (isMine && p.tear - was > 0.03) mine += p.tear - was;
+    if (isMine) more.biggest = Math.max(more.biggest, p.tear - was);
   };
   const used = new Map<Move, number>();
   let row = 0;
   let taps = 0;
+  /** For comparing weapons: the longest row of any one move, when a leg first broke, and more. */
+  const more = { run: 0, knees: -1, great: 0, timed: 0, biggest: 0 };
+  let same = 0;
+  let before: Move | null = null;
   const use = (m: Move) => {
+    same = m === before ? same + 1 : 1;
+    before = m;
+    more.run = Math.max(more.run, same);
     used.set(m, (used.get(m) ?? 0) + 1);
     row = m === "quick" ? row + 1 : 0;
     taps = Math.max(taps, row);
@@ -143,10 +159,20 @@ export function hunt(seed: number, player: Player, most = 400) {
     const was = mine;
     world.send(me.id, player(world, me));
     world.step();
+    let swung = false;
     for (const e of world.events) {
       if (e.type === "hurt" && e.who === me.id) hurts++;
       if (e.type === "takeover") fallen++;
-      if (e.type === "blow" && e.who === me.id) use(e.move);
+      if (e.type === "knees" && more.knees < 0) more.knees = world.time;
+      if (e.type !== "blow" || e.who !== me.id) continue;
+      // One swing through several plates is one move.
+      if (e.form && e.move !== "pass") {
+        if (swung) continue;
+        swung = true;
+        if (e.isTrue && e.form === "fall") more.great++;
+        else if (e.isTrue) more.timed++;
+      }
+      use(e.move);
     }
     const { body } = world.giant;
     if (first < 0 && mine > was) first = world.time;
@@ -173,6 +199,7 @@ export function hunt(seed: number, player: Player, most = 400) {
       taps,
     },
     used,
+    more,
   };
 }
 
@@ -180,9 +207,10 @@ export function hunt(seed: number, player: Player, most = 400) {
  * Seconds one player, put on a thigh plate, needs to take it off a giant that stands still and
  * never strikes. With `until` below 1, only until that share of it is cut.
  */
-export function alone(player: Player, most = 240, until = 1) {
+export function alone(player: Player, most = 240, until = 1, weapon: WeaponId = "knives") {
   const world = new World(1, 0, 1);
   const me = world.join()!;
+  if (weapon !== "knives") world.arm(me, weapon);
   const g = world.giant as Giant;
   Object.assign(world, { decide: () => {}, hurt: () => {} });
   g.step = () => {

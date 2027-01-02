@@ -119,7 +119,7 @@ export interface Wield<P extends Target> {
   /** What this act meets, the foremost first. */
   meets(act: Act, f: Field<P>, targets: readonly P[], aimed?: P | null): P[];
   /** The act landed on these. None means it met nothing. */
-  land(act: Act, targets: readonly P[]): Hit<P>[];
+  land(act: Act, targets: readonly P[], isStopped?: boolean): Hit<P>[];
   /** Flew past `target` with the edge out. */
   pass(target: P, speed: number): Hit<P> | null;
   /** The cable drew the hunter in to `target` with the edge out. */
