@@ -10,7 +10,6 @@ import {
   build,
   finishHunt,
   giveAll,
-  HEART_PAYS,
   improve,
   newTown,
   price,
@@ -60,7 +59,7 @@ test("a giant that goes down pays in bulk, on top of plates and heart", () => {
       }
       expect(t.fallen).toEqual(ending === "lost" ? {} : { [id]: 1 });
     }
-  expect(reward(3, "take")).toEqual({ ...noGoods(), bronze: 90 + HEART_PAYS.take });
+  expect(reward(3, "take")).toEqual({ ...noGoods(), bronze: 90 + 150 });
 });
 
 test("one bulk is worth a hunt, and does not open a portal by itself", () => {

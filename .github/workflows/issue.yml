@@ -1,0 +1,30 @@
+name: Issue
+# Every pull request belongs to an issue, so that all work can be followed on the board.
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+permissions:
+  contents: read
+  issues: read
+concurrency:
+  group: issue-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  issue:
+    name: Belongs to an issue
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BODY: ${{ github.event.pull_request.body }}
+        run: |
+          numbers=$(grep -oiE '(closes|fixes|resolves|part of) #[0-9]+' <<< "$BODY" | grep -oE '[0-9]+' | sort -u || true)
+          for n in $numbers; do
+            kind=$(gh api "repos/$GH_REPO/issues/$n" --jq 'if .pull_request then "pull request" else "issue" end' || echo "nothing")
+            if [ "$kind" = issue ]; then echo "Belongs to issue #$n"; exit 0; fi
+            echo "#$n is not an issue: $kind"
+          done
+          echo '::error::Name the issue in the description: "Closes #12" when this finishes it, "Part of #12" when more follows.'
+          exit 1
