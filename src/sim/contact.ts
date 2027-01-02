@@ -1,0 +1,183 @@
+/**
+ * Where a blade is at the moment a blow lands, and which part of the monster it meets there. The
+ * hit is decided by that, so the blade visibly meets the body.
+ */
+import { Vector3 } from "three";
+import type { Move } from "./weapons";
+
+type V = readonly [number, number, number];
+/**
+ * One blade at contact, measured from the ground between the hunter's boots: x to the hunter's
+ * left, y up, z ahead. `across` is how far to each side the cut sweeps around that moment.
+ */
+export interface Blade {
+  hand: V;
+  tip: V;
+  across: number;
+  /** The part this cut goes for when several are in its way. */
+  seeks?: Part;
+}
+
+export const BLADES = {
+  quick: [
+    // Down from the right shoulder onto the head.
+    { hand: [-0.2, 1.25, 0.6], tip: [0.2, 0.75, 2.1], across: 0.5, seeks: "head" },
+    // Low and level from the left hip, at the legs.
+    { hand: [0.3, 0.8, 0.65], tip: [-0.45, 0.3, 2.3], across: 0.8, seeks: "leg" },
+    // Both rising out of a crouch into the body.
+    { hand: [0, 0.8, 0.7], tip: [-0.3, 0.9, 2.4], across: 0.6, seeks: "body" },
+  ],
+  heavy: { hand: [0, 1.3, 0.7], tip: [0, 0.6, 2.3], across: 0.7, seeks: "body" },
+  counter: { hand: [-0.3, 1.1, 0.7], tip: [0.4, 0.7, 2.3], across: 0.8, seeks: "head" },
+  arrive: { hand: [-0.2, 1.1, 0.7], tip: [0.3, 0.7, 2.3], across: 0.8, seeks: "body" },
+  rise: { hand: [0.1, 0.9, 0.7], tip: [0, 1.6, 2.2], across: 0.7, seeks: "body" },
+  pass: { hand: [0.3, 1, 0.6], tip: [-0.5, 0.9, 2.2], across: 0.9, seeks: "body" },
+  dive: { hand: [0, 1.2, 0.6], tip: [0, 0.2, 2], across: 0.9, seeks: "body" },
+  wrench: { hand: [0, 1, 0.6], tip: [0, 0.8, 2], across: 0.6 },
+} satisfies Record<Move, Blade | Blade[]>;
+
+export function bladeOf(move: Move, index: number): Blade {
+  const b = BLADES[move];
+  return Array.isArray(b) ? b[index % b.length] : b;
+}
+
+export type Part = "head" | "body" | "leg" | "log";
+/** A part as a thick line, in the monster's own measure: x to its left, z ahead. */
+interface Piece {
+  part: Part;
+  from: V;
+  to: V;
+  r: number;
+  /** Which leg, front left first. */
+  leg?: number;
+}
+const LEGS: V[] = [
+  [0.75, 0.25, 0.55],
+  [-0.75, 0.25, 0.55],
+  [0.75, 0.25, -0.65],
+  [-0.75, 0.25, -0.65],
+];
+export const BODY: readonly Piece[] = [
+  { part: "head", from: [0, 0.6, 0.85], to: [0, 0.55, 1.35], r: 0.32 },
+  { part: "body", from: [0, 0.55, -1], to: [0, 0.55, 0.55], r: 0.55 },
+  ...LEGS.map(
+    ([x, y, z], leg): Piece => ({
+      part: "leg",
+      from: [x, y - 0.1, z],
+      to: [x, y + 0.1, z],
+      r: 0.25,
+      leg,
+    }),
+  ),
+  { part: "log", from: [-2, 0.95, 0.15], to: [2.3, 0.95, 0.15], r: 0.25 },
+];
+/** With the log held in front. */
+const GUARDED: readonly Piece[] = [
+  { part: "log", from: [-2, 0.7, 1.5], to: [2.3, 0.7, 1.5], r: 0.45 },
+  ...BODY.filter((p) => p.part !== "log"),
+];
+
+export interface Contact {
+  part: Part;
+  /** 1 on the monster's left, -1 on its right. */
+  side: number;
+  leg: number;
+  /** In the world. */
+  at: Vector3;
+}
+
+/** How much a blade may fall short and still count. */
+const SLACK = 0.45;
+const p = new Vector3();
+const q = new Vector3();
+const s = new Vector3();
+const e = new Vector3();
+const u = new Vector3();
+const w = new Vector3();
+const d = new Vector3();
+const clamp = (x: number) => Math.min(1, Math.max(0, x));
+
+/** The nearest points of two lines, in `p` and `q`. Returns how far apart they are. */
+function nearest(a0: Vector3, a1: Vector3, b0: Vector3, b1: Vector3) {
+  u.subVectors(a1, a0);
+  w.subVectors(b1, b0);
+  d.subVectors(a0, b0);
+  const A = u.dot(u);
+  const E = w.dot(w);
+  const F = w.dot(d);
+  const C = u.dot(d);
+  const B = u.dot(w);
+  const den = A * E - B * B;
+  let i = den > 1e-8 ? clamp((B * F - C * E) / den) : 0;
+  let j = (B * i + F) / E;
+  if (j < 0 || j > 1) {
+    j = clamp(j);
+    i = clamp((B * j - C) / A);
+  }
+  p.copy(a0).addScaledVector(u, i);
+  q.copy(b0).addScaledVector(w, j);
+  return p.distanceTo(q);
+}
+
+const hand = new Vector3();
+const tip = new Vector3();
+
+/**
+ * What the blade meets. `from` and `way` are where the hunter stands and the level way the blow
+ * goes; `pos` and `facing` are the monster's.
+ */
+export function contact(
+  blade: Blade,
+  from: Vector3,
+  way: Vector3,
+  pos: Vector3,
+  facing: number,
+  guards = false,
+): Contact | null {
+  const cos = Math.cos(facing);
+  const sin = Math.sin(facing);
+  // Into the monster's measure.
+  const into = ([x, y, z]: V, off: number, out: Vector3) => {
+    const lx = x + off;
+    const wx = from.x + way.z * lx + way.x * z - pos.x;
+    const wz = from.z - way.x * lx + way.z * z - pos.z;
+    return out.set(wx * cos - wz * sin, from.y + y - pos.y, wx * sin + wz * cos);
+  };
+  let best: Piece | null = null;
+  let least = Number.POSITIVE_INFINITY;
+  const met = new Vector3();
+  for (const off of [0, -1, 1, -0.5, 0.5]) {
+    into(blade.hand, off * blade.across * 0.4, hand);
+    into(blade.tip, off * blade.across, tip);
+    for (const piece of guards ? GUARDED : BODY) {
+      const gap = nearest(hand, tip, s.fromArray(piece.from), e.fromArray(piece.to)) - piece.r;
+      if (gap > SLACK) continue;
+      // The middle of the cut counts first, and what the blade meets first on its way.
+      let score = Math.max(0, gap) * 2 + Math.abs(off) * 0.2 + hand.distanceTo(p) * 0.4;
+      if (piece.part === "log") score += guards ? -3 : Math.abs(q.x) < 1 ? 1.5 : 0.3;
+      else if (piece.part === blade.seeks) score -= 0.9;
+      if (score >= least) continue;
+      least = score;
+      best = piece;
+      met.subVectors(p, q);
+      if (met.length() > piece.r) met.setLength(piece.r);
+      met.add(q);
+    }
+  }
+  if (!best) return null;
+  // A cut through the middle still comes from one side.
+  into(blade.hand, 0, hand);
+  into(blade.tip, 0, tip);
+  const lean = Math.abs(met.x) > 0.12 ? met.x : tip.x - hand.x;
+  const side = lean < 0 ? -1 : 1;
+  return {
+    part: best.part,
+    side,
+    leg: best.leg ?? -1,
+    at: new Vector3(
+      pos.x + met.x * cos + met.z * sin,
+      pos.y + met.y,
+      pos.z - met.x * sin + met.z * cos,
+    ),
+  };
+}

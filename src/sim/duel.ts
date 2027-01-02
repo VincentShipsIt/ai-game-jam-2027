@@ -1,11 +1,13 @@
 /**
  * One hunter against one small monster on flat ground. The hunter's moves are those of `moves.ts`,
  * the monster waits, warns, attacks and staggers by `brawl.ts`. This file adds parry, guard and
- * dodge, and what each attack of the monster does. The same seed and inputs give the same fight.
+ * dodge, the cable, the monster's guard and what each of its attacks does. The same seed and
+ * inputs give the same fight.
  */
 import { Vector3 } from "three";
-import { random } from "./boxes";
-import { Brawl, Brawler, type Move as BrawlMove, taken } from "./brawl";
+import { Box, random } from "./boxes";
+import { Brawl, Brawler, type Move as BrawlMove, taken, turnTo } from "./brawl";
+import { bladeOf, type Contact, contact, type Part } from "./contact";
 import { Fighter, type Input, idle } from "./fighter";
 import { type Hurt, kindOf, Wounds } from "./hurt";
 import { Lock } from "./lock";
@@ -14,9 +16,15 @@ import { T } from "./tuning";
 import { CUTTERS, type Cutter, type Move } from "./weapons";
 
 const D = T.duel;
-export type Attack = "rush" | "sweep" | "slam";
+export type Attack = "rush" | "sweep" | "slam" | "shove";
+/** The attacks it picks by itself. The shove only answers a blow into its guard. */
 export const ATTACKS: readonly Attack[] = ["rush", "sweep", "slam"];
-const MOVES: Record<Attack, BrawlMove> = { rush: "lunge", sweep: "sweep", slam: "slam" };
+const MOVES: Record<Attack, BrawlMove> = {
+  rush: "lunge",
+  sweep: "sweep",
+  slam: "slam",
+  shove: "lunge",
+};
 /** What the hunter did about the last attack. */
 export type Reply = "none" | "parry" | "guard" | "dodge" | "hit";
 
@@ -36,6 +44,8 @@ export const DUEL_CUTTER: Cutter = {
     { ...K.chain[2], cut: D.cut.quick[2], lands: 0.18, time: 0.46 },
   ],
   counter: { ...K.counter, cut: D.cut.counter, lands: 0.1, time: 0.4, close: D.parry.answer },
+  heavy: { ...K.heavy, cut: D.cut.heavy, lands: 0.14, time: 0.5, full: 0.55, least: 0.6 },
+  arrive: { perMetre: D.cut.perMetre, weight: 0.6 },
 };
 
 export type DuelEvent =
@@ -67,9 +77,23 @@ export type DuelEvent =
       cut: number;
       weight: number;
       answer: boolean;
+      /** Where the blade met it, and on which of its sides: 1 is its left. */
+      part: Part;
+      side: number;
+      /** A finisher at the end of a chain. */
+      finish: boolean;
     }
+  /** The cable goes out, and what it does once it holds. */
+  | { type: "throw"; caught: boolean }
+  | { type: "haul"; at: Vector3 }
+  | { type: "draw"; at: Vector3 }
+  /** It turns the log in front, takes a blow on it, or has it broken. */
+  | { type: "ward" }
+  | { type: "blocked"; at: Vector3; move: Move }
+  | { type: "broken"; at: Vector3 }
   | { type: "whiff"; move: Move }
-  | { type: "won"; seconds: number }
+  /** `finish` when a blow at the end of a chain did it: then the log flies off. */
+  | { type: "won"; seconds: number; finish: boolean }
   | { type: "lost"; seconds: number }
   | { type: "next" };
 
@@ -83,9 +107,22 @@ export class Beast extends Brawler {
   lasts = 0;
   /** Seconds since a blow met it. */
   sinceHit = 9;
-  /** How hard that blow was, and from which side: 1 is its left. */
+  /** How hard that blow was, where, and from which side: 1 is its left. */
   hitWeight = 0;
   hitSide = 1;
+  hitPart: Part = "body";
+  hitLeg = -1;
+  /** Seconds it still holds the log in front of itself. */
+  wards = 0;
+  /** The kind of blow it took last, and how long ago. */
+  lastKind: Move | null = null;
+  sinceKind = 99;
+  /** Laid open by a finisher since its last attack: the next one only shakes it. */
+  wasFelled = false;
+  /** Felled at the end of a chain. */
+  isBroken = false;
+  /** What the cable holds on to. */
+  readonly box = new Box("beast", new Vector3(0.8, 0.4, 1.1));
   hasLanded = false;
   /** Staggered once already since its last attack: it holds firm now. */
   isFirm = false;
@@ -166,6 +203,14 @@ export class Duel extends Brawl<Beast> {
   readonly wounds = new Wounds(this.me);
   /** The strike back that is ready follows a parry. */
   private owes = false;
+  /** What the cable does: flies out, hauls the monster in, or draws the hunter to it. */
+  cable: "" | "fly" | "haul" | "draw" = "";
+  private cableAge = 0;
+  private pulls = false;
+  private cableWait = 0;
+  private readonly cableFrom = new Vector3();
+  /** The present blow is a finisher at the end of a chain. */
+  isFinishing = false;
   /** A parry or dodge asked for in the last moment of a blow. */
   private kept: "" | "parry" | "dodge" = "";
   reply: Reply = "none";
@@ -196,6 +241,9 @@ export class Duel extends Brawl<Beast> {
     me.state = "ground";
     this.wounds.reset();
     this.owes = false;
+    me.release();
+    this.cable = "";
+    this.cableWait = 0;
     me.facing = Math.PI;
     me.dodge = me.dodgeWait = me.strike = me.downFor = 0;
     me.sinceHurt = 99;
@@ -207,6 +255,8 @@ export class Duel extends Brawl<Beast> {
       this.dice() < 0.5 ? 1 : -1,
     );
     this.beast.facing = Math.atan2(-side, D.apart);
+    this.beast.box.pos.copy(this.beast.pos).setY(0.7);
+    this.beast.box.remember();
     this.beast.set("rise");
     this.beast.patience = 0.6 + this.dice() * 0.6;
     this.one[0] = this.beast;
@@ -243,6 +293,8 @@ export class Duel extends Brawl<Beast> {
     this.hunter(this.input, dt);
     const s = this.beast;
     s.sinceHit += dt;
+    s.sinceKind += dt;
+    s.wards = Math.max(0, s.wards - dt);
     if (s.mood === "fall") {
       s.clock += dt;
       s.age += dt;
@@ -250,6 +302,8 @@ export class Duel extends Brawl<Beast> {
       s.pos.addScaledVector(s.vel, dt);
     } else this.think(s, dt);
     this.apart();
+    s.box.remember();
+    s.box.pos.copy(s.pos).setY(s.pos.y + 0.7);
     if (this.outcome === "won" && this.over >= D.again) {
       this.begin();
       this.events.push({ type: "next" });
@@ -278,6 +332,9 @@ export class Duel extends Brawl<Beast> {
     const pressParry = input.brace && !this.wasBraced;
     const pressUp = input.up && !this.wasUp;
     const pressTarget = input.target && !this.wasTarget;
+    const pressHook = input.hook && !me.held.hook;
+    me.held.hook = input.hook;
+    this.cableWait = Math.max(0, this.cableWait - dt);
     this.wasUp = input.up;
     this.wasTarget = input.target;
     me.held.dodge = input.dodge;
@@ -313,7 +370,7 @@ export class Duel extends Brawl<Beast> {
     // Held on, forward is toward the target, wherever the camera stands.
     push(had ? toward(me.pos, had.pos, c) : fwd);
     // A dodge or a blow is no running away.
-    const walks = me.dodge <= 0 && !me.moves.act && this.reels <= 0;
+    const walks = me.dodge <= 0 && !me.moves.act && this.reels <= 0 && !this.cable;
     this.lock.step(me.pos, fwd, walks ? steer : STILL, pressTarget, this.one, dt);
     const locked = this.lock.on;
     if (locked !== had) push(locked ? toward(me.pos, locked.pos, c) : fwd);
@@ -337,21 +394,44 @@ export class Duel extends Brawl<Beast> {
       if (wants && this.reels < 0.2) this.kept = wants;
       wants = "";
     }
+    if (wants && this.cable) this.unhook();
     if (wants === "parry") this.raise();
     if (wants === "dodge" && me.dodgeWait <= 0 && me.state === "ground") this.dodge(steer);
-    else if (pressUp && this.reels <= 0 && me.state === "ground" && me.dodge <= 0) {
+    else if (pressHook && !wants && this.reels <= 0 && !this.cable) this.throwCable(input);
+    else if (pressUp && this.reels <= 0 && me.state === "ground" && me.dodge <= 0 && !this.cable) {
       if (!act || act.hasLanded) this.jump(steer);
     }
 
     this.isGuarding =
-      input.brace && me.state === "ground" && me.dodge <= 0 && !moves.act && this.reels <= 0;
+      input.brace &&
+      me.state === "ground" &&
+      me.dodge <= 0 &&
+      !moves.act &&
+      this.reels <= 0 &&
+      !this.cable;
 
-    const canStrike = this.reels <= 0 && me.state === "ground" && this.outcome === "fighting";
+    const isDrawn = this.cable === "draw" || this.cable === "fly";
+    this.stance.footing = isDrawn ? "pulled" : "firm";
+    this.stance.speed = isDrawn ? D.cable.draw : 0;
+    this.stance.canArrive = isDrawn;
+    if (this.cable || moves.charge > 0) moves.keep();
+    const canStrike =
+      this.reels <= 0 && (me.state === "ground" || isDrawn) && this.outcome === "fighting";
+    const linked = moves.linked;
     const landed = moves.step(canStrike && input.strike && !this.isRaised, false, this.stance, dt);
     if (!canStrike && input.strike) moves.spend();
     const { started } = moves;
     if (started) {
       if (started.isCarried) moves.arrive();
+      this.isFinishing = started.move === "heavy" && linked >= D.finish.after;
+      if (this.isFinishing) {
+        started.cut *= D.finish.more;
+        started.lands = D.finish.lands;
+        started.time = D.finish.time;
+        started.weight = 1;
+        started.isFinish = true;
+      } else if (started.move === "quick" ? started.index === 0 : !started.isClose)
+        this.foresee(started.move);
       me.dodge = 0;
       this.isGuarding = false;
       if (locked) toward(me.pos, locked.pos, this.aimWay);
@@ -366,7 +446,8 @@ export class Duel extends Brawl<Beast> {
     const to = toward(me.pos, beast.pos, c);
     const d = this.gap;
     const now = moves.act;
-    if (me.state === "air") {
+    if (this.cable) this.reelIn(dt);
+    else if (me.state === "air") {
       me.airTime += dt;
       me.vel.y -= F.gravity * dt;
       me.pos.addScaledVector(me.vel, dt);
@@ -393,12 +474,15 @@ export class Duel extends Brawl<Beast> {
         const way = this.aimWay;
         if (locked) toward(me.pos, beast.pos, way);
         let close = 5;
-        if (locked && d < D.lunge + (isAnswer ? 6 : 0))
+        const far = isAnswer ? D.lunge + 6 : this.isFinishing ? D.finish.lunge : D.lunge;
+        if (locked && d < far)
           close = Math.min(
-            Math.max(0, d - (D.room + 0.5)) / Math.max(dt, left),
-            isAnswer ? 40 : 16,
+            Math.max(0, d - D.close) / Math.max(dt, left),
+            isAnswer || this.isFinishing ? 40 : 22,
           );
-        const side = isAnswer ? 0 : [3, -3, 0][now.index % 3];
+        // A heavy blow alone draws back first.
+        if (now.move === "heavy" && !this.isFinishing && left > 0.07) close = -3;
+        const side = now.move === "quick" ? D.steps[now.index % 3].side : 0;
         me.vel.copy(way).multiplyScalar(close);
         me.vel.addScaledVector(a.set(-way.z, 0, way.x), side);
       }
@@ -425,7 +509,8 @@ export class Duel extends Brawl<Beast> {
       me.vel.add(a).setY(0);
       me.pos.addScaledVector(me.vel, dt);
     }
-    if (now) me.facing = Math.atan2(this.aimWay.x, this.aimWay.z);
+    if (this.cable) me.facing = Math.atan2(to.x, to.z);
+    else if (now) me.facing = Math.atan2(this.aimWay.x, this.aimWay.z);
     else if (locked || (beast.alive && (this.isRaised || this.isGuarding) && d < D.lunge))
       me.facing = Math.atan2(to.x, to.z);
     else if (Math.hypot(me.vel.x, me.vel.z) > 1) me.facing = Math.atan2(me.vel.x, me.vel.z);
@@ -480,23 +565,192 @@ export class Duel extends Brawl<Beast> {
     this.events.push({ type: "dodge" });
   }
 
+  // ---------------------------------------------------------------- the cable
+
+  private throwCable(input: Input) {
+    const { me, beast } = this;
+    const C = D.cable;
+    const act = me.moves.act;
+    if (this.cableWait > 0 || this.outcome !== "fighting" || me.state !== "ground") return;
+    if (act && !act.hasLanded) return;
+    const d = this.gap;
+    const seen = this.lock.on || toward(me.pos, beast.pos, a).dot(fwd) > 0.6;
+    if (!seen || d > C.far || beast.mood === "rise") {
+      this.cableWait = 0.3;
+      this.events.push({ type: "throw", caught: false });
+      return;
+    }
+    me.moves.keep();
+    me.moves.cancel();
+    this.isRaised = false;
+    me.dodge = 0;
+    this.cable = "fly";
+    this.cableAge = 0;
+    this.cableWait = C.wait;
+    this.pulls = input.y < -0.3;
+    me.hook = {
+      flight: Math.max(0.06, d / C.speed),
+      box: beast.box,
+      plate: null,
+      local: new Vector3(),
+      length: d,
+      hanging: false,
+    };
+    this.events.push({ type: "throw", caught: true });
+  }
+
+  private unhook() {
+    const { me } = this;
+    if (this.cable === "draw") me.vel.multiplyScalar(0.3);
+    this.cable = "";
+    me.release();
+    if (me.state === "zip") me.state = "ground";
+    me.pos.y = 0;
+  }
+
+  private reelIn(dt: number) {
+    const { me, beast } = this;
+    const C = D.cable;
+    const h = me.hook!;
+    this.cableAge += dt;
+    const d = this.gap;
+    toward(me.pos, beast.pos, c);
+    h.length = d;
+    if (!beast.alive) return this.unhook();
+    if (this.cable === "fly") {
+      me.vel.multiplyScalar(Math.exp(-10 * dt));
+      h.flight -= dt;
+      if (h.flight > 0) return;
+      h.flight = 0;
+      this.cableAge = 0;
+      this.cableFrom.copy(me.pos);
+      const at = beast.box.pos.clone();
+      // Off its feet, or with the hunter leaning back, it comes. Braced, it draws the hunter in.
+      if (beast.wards > 0) this.breakWard(at);
+      const loose = beast.mood === "stagger" || beast.mood === "recover";
+      const again = beast.lastKind === "arrive" && beast.sinceKind < D.ward.remembers;
+      if (!again && (loose || (this.pulls && beast.mood === "drift"))) {
+        this.cable = "haul";
+        if (beast.isOpen) beast.reel(Math.max(C.open, beast.build.stagger - beast.clock), true);
+        else beast.reel(C.open, false);
+        beast.vel.set(0, 0, 0);
+        beast.lastKind = "arrive";
+        beast.sinceKind = 0;
+        this.events.push({ type: "haul", at });
+        return;
+      }
+      this.cable = "draw";
+      me.state = "zip";
+      me.moves.draw();
+      this.events.push({ type: "draw", at });
+      return;
+    }
+    const left = d - D.close;
+    if (this.cable === "haul") {
+      me.vel.set(0, 0, 0);
+      if (left <= 0.05 || this.cableAge > 0.6) return this.unhook();
+      beast.pos.addScaledVector(c, -Math.min(left, C.haul * dt));
+      beast.vel.set(0, 0, 0);
+      return;
+    }
+    const go = C.draw * dt;
+    if (left > go && this.cableAge < 0.8) {
+      me.vel.copy(c).multiplyScalar(C.draw);
+      me.pos.addScaledVector(c, go);
+      return;
+    }
+    const run = flat(this.cableFrom, me.pos);
+    this.unhook();
+    me.vel.multiplyScalar(0.5);
+    toward(me.pos, beast.pos, this.aimWay);
+    this.stance.footing = "firm";
+    const act = me.moves.arrived(D.cut.arrive + run * D.cut.perMetre, 0.32);
+    this.isFinishing = false;
+    this.foresee("arrive");
+    this.lands(act);
+  }
+
+  // ---------------------------------------------------------------- its guard
+
+  /** Whether the hunter stands before its face. */
+  private isBefore(s: Beast) {
+    toward(s.pos, this.me.pos, a);
+    return a.x * Math.sin(s.facing) + a.z * Math.cos(s.facing) > D.ward.front;
+  }
+
+  /** The same kind of blow once more: it turns the log in front. */
+  private foresee(kind: Move) {
+    const s = this.beast;
+    if (s.wards > 0 || s.lastKind !== kind || s.sinceKind > D.ward.remembers) return;
+    if (s.mood !== "drift" && s.mood !== "recover") return;
+    if (this.gap > D.lunge + 1 || !this.isBefore(s)) return;
+    if (s.mood === "recover") s.set("drift");
+    s.wards = D.ward.holds;
+    s.patience = Math.max(s.patience, 0.8);
+    this.events.push({ type: "ward" });
+  }
+
+  private breakWard(at: Vector3) {
+    const s = this.beast;
+    s.wards = 0;
+    s.lastKind = null;
+    s.reel(D.ward.broken, true);
+    s.isFirm = true;
+    s.vel.copy(toward(this.me.pos, s.pos, a)).multiplyScalar(8);
+    this.events.push({ type: "broken", at });
+  }
+
+  // ---------------------------------------------------------------- blows
+
   private lands(act: Act) {
     const { me, beast } = this;
-    const faces = toward(me.pos, beast.pos, a).dot(this.aimWay) > 0.5;
-    if (!beast.alive || beast.mood === "rise" || this.gap > D.reach || !faces) {
+    const guards = beast.wards > 0 && this.isBefore(beast);
+    const met: Contact | null =
+      beast.alive && beast.mood !== "rise"
+        ? contact(
+            bladeOf(act.move, act.index),
+            me.pos,
+            this.aimWay,
+            beast.pos,
+            beast.facing,
+            guards,
+          )
+        : null;
+    if (!met) {
       this.events.push({ type: "whiff", move: act.move });
       return;
     }
     const answer = act.move === "counter" && act.isClose;
-    // The answer cuts double. Other blows cut deeper while it lies open.
-    const plain = act.cut / act.bonus;
-    const cut = answer ? plain : taken(beast, plain);
-    beast.health -= cut;
+    const heavy = act.move === "heavy";
+    const finish = heavy && this.isFinishing;
+    const { at } = met;
     beast.sinceHit = 0;
     beast.hitWeight = act.weight;
-    beast.hitSide = act.index % 2 ? -1 : 1;
-    toward(me.pos, beast.pos, a);
-    const at = beast.pos.clone().addScaledVector(a, -0.9).setY(0.8);
+    beast.hitSide = met.side;
+    beast.hitPart = met.part;
+    beast.hitLeg = met.leg;
+    if (beast.wards > 0) {
+      if (guards && !heavy && !answer) {
+        beast.health = Math.max(1, beast.health - (act.cut / act.bonus) * D.ward.share);
+        beast.vel.copy(this.aimWay).multiplyScalar(3);
+        beast.wards = D.ward.holds;
+        this.events.push({ type: "blocked", at, move: act.move });
+        // Into the log once too often.
+        me.moves.drop();
+        this.provoke("shove");
+        return;
+      }
+      // A heavy blow, an answer or its back open it. The cable does too, where it takes hold.
+      this.breakWard(at);
+    }
+    // The answer cuts double. Other blows cut deeper while it lies open.
+    const plain = act.cut / act.bonus;
+    const cut = answer ? plain : taken(beast, act.cut);
+    beast.health -= cut;
+    if (!answer) {
+      beast.lastKind = act.move;
+      beast.sinceKind = 0;
+    }
     this.events.push({
       type: "blow",
       move: act.move,
@@ -505,29 +759,54 @@ export class Duel extends Brawl<Beast> {
       cut,
       weight: act.weight,
       answer,
+      part: met.part,
+      side: met.side,
+      finish,
     });
     if (answer && this.owes) this.heal(T.hurt.heal.answer);
+    if (finish) this.heal(T.hurt.heal.finish);
     if (answer) this.owes = false;
+    toward(me.pos, beast.pos, a);
     if (beast.health <= 0) {
       beast.health = 0;
+      beast.wards = 0;
       beast.set("fall");
-      beast.vel.copy(a).multiplyScalar(4 + 8 * act.weight);
+      beast.isBroken = act.isFinish || answer;
+      beast.vel.copy(a).multiplyScalar(beast.isBroken ? 16 : 4 + 8 * act.weight);
       this.wins++;
       this.end("won");
       return;
     }
+    const slams = beast.attack === "slam" && beast.landsIn !== null;
     const busy = beast.mood === "windup" || beast.mood === "attack";
-    if (busy) return;
+    if (finish && !slams && !(beast.wasFelled && busy)) {
+      beast.reel(beast.wasFelled ? D.flinch : D.finish.open, !beast.wasFelled);
+      beast.wasFelled = true;
+      beast.isFirm = true;
+      beast.vel.copy(a).multiplyScalar(D.finish.push);
+      return;
+    }
+    if (busy) {
+      // Only a heavy blow stops a warning, and never that of a slam.
+      if (heavy && beast.mood === "windup" && beast.attack !== "slam" && !beast.isFirm) {
+        beast.reel(D.flinch, false);
+        beast.isFirm = true;
+        beast.vel.copy(a).multiplyScalar(10);
+      }
+      return;
+    }
     if (beast.isOpen) {
       beast.vel.addScaledVector(a, 3);
       return;
     }
-    if ((act.isFinish || act.move === "counter") && !beast.isFirm) {
+    const push = act.move === "quick" ? D.steps[act.index % 3].push : heavy ? 14 : 6;
+    const shakes = act.isFinish || act.move === "counter" || heavy;
+    if (shakes && !beast.isFirm && beast.mood !== "recover") {
       beast.reel(D.flinch, false);
       beast.isFirm = true;
-      beast.vel.copy(a).multiplyScalar(9);
+      beast.vel.copy(a).multiplyScalar(Math.max(push, 9));
     } else {
-      beast.vel.addScaledVector(a, 4);
+      beast.vel.addScaledVector(a, met.part === "log" ? push * 1.5 : push);
       // Struck again and again, it answers sooner.
       beast.patience -= D.provoked;
     }
@@ -542,7 +821,9 @@ export class Duel extends Brawl<Beast> {
     this.outcome = outcome;
     this.took = this.clock;
     this.over = 0;
-    this.events.push({ type: outcome, seconds: this.clock });
+    if (outcome === "won")
+      this.events.push({ type: "won", seconds: this.clock, finish: this.beast.isBroken });
+    else this.events.push({ type: "lost", seconds: this.clock });
   }
 
   // ---------------------------------------------------------------- the monster
@@ -567,17 +848,22 @@ export class Duel extends Brawl<Beast> {
   }
   protected override mayAttack() {
     // Never while the hunter is still thrown.
-    return this.outcome === "fighting" && this.reels <= 0 && !this.wounds.isSpared;
+    return (
+      this.outcome === "fighting" &&
+      this.reels <= 0 &&
+      !this.wounds.isSpared &&
+      this.beast.wards <= 0
+    );
   }
 
   /** By distance, and by what the hunter did about the last one. */
   protected override choose(s: Beast, far: number) {
     const w: Record<Attack, number> =
       far > D.attacks.slam.far
-        ? { rush: 1, sweep: 0, slam: 0 }
+        ? { rush: 1, sweep: 0, slam: 0, shove: 0 }
         : far > D.attacks.sweep.far
-          ? { rush: 0.7, sweep: 0, slam: 0.3 }
-          : { rush: 0.2, sweep: 0.55, slam: 0.25 };
+          ? { rush: 0.7, sweep: 0, slam: 0.3, shove: 0 }
+          : { rush: 0.2, sweep: 0.55, slam: 0.25, shove: 0 };
     if (this.reply === "parry") w.slam += 0.5;
     if (this.reply === "guard" || this.isGuarding) w.slam += 0.8;
     if (this.reply === "dodge") {
@@ -610,6 +896,9 @@ export class Duel extends Brawl<Beast> {
   }
   protected warn(s: Beast) {
     s.isFirm = false;
+    s.wards = 0;
+    // Once it has answered, it forgets.
+    s.lastKind = null;
     this.aim(s);
     this.events.push({ type: "warn", attack: s.attack, at: s.pos.clone() });
   }
@@ -629,13 +918,24 @@ export class Duel extends Brawl<Beast> {
   override think(s: Beast, dt: number) {
     // It follows until shortly before it goes.
     if (s.mood === "windup" && s.warned < (s.attack === "slam" ? 0.45 : 0.7)) this.aim(s);
+    if (s.wards > 0 && s.mood === "drift") {
+      // Behind the log it stands and turns slowly, so that one can get round it.
+      s.clock += dt;
+      s.age += dt;
+      s.vel.multiplyScalar(Math.exp(-8 * dt));
+      s.pos.addScaledVector(s.vel, dt);
+      turnTo(s, 1.2, dt, toward(s.pos, this.me.pos, c));
+      return;
+    }
     super.think(s, dt);
   }
 
   protected override loose(s: Beast) {
     s.hasLanded = false;
-    toward(s.pos, s.attack === "sweep" ? this.me.pos : s.spot, a);
-    if (s.attack === "sweep" || flat(s.pos, s.spot) > 0.1) s.facing = Math.atan2(a.x, a.z);
+    s.wasFelled = false;
+    const stands = s.attack === "sweep" || s.attack === "shove";
+    toward(s.pos, stands ? this.me.pos : s.spot, a);
+    if (stands || flat(s.pos, s.spot) > 0.1) s.facing = Math.atan2(a.x, a.z);
     s.heading = s.facing;
     s.vel.set(0, 0, 0);
     this.events.push({ type: "loose", attack: s.attack, at: s.pos.clone() });
@@ -670,6 +970,7 @@ export class Duel extends Brawl<Beast> {
     const { reach } = s.numbers;
     if (s.attack === "slam") return flat(me.pos, s.spot) < reach;
     if (s.attack === "sweep") return this.gap < reach && me.pos.y < 0.9;
+    if (s.attack === "shove") return this.gap < reach && this.isBefore(s);
     // Along the last stretch of the rush.
     a.set(Math.sin(s.heading), 0, Math.cos(s.heading));
     const x = me.pos.x - s.pos.x;
@@ -710,7 +1011,8 @@ export class Duel extends Brawl<Beast> {
       if (dodging && near) {
         land("dodge");
         this.reply = "dodge";
-        if (this.sinceDodge <= D.dodge.late + EPS) {
+        // A shove it was provoked into opens nothing.
+        if (this.sinceDodge <= D.dodge.late + EPS && attack !== "shove") {
           me.moves.missed();
           this.owes = false;
           this.events.push({ type: "evaded", attack });
@@ -743,6 +1045,7 @@ export class Duel extends Brawl<Beast> {
   private take(push: number) {
     const { me, beast } = this;
     this.owes = false;
+    if (this.cable) this.unhook();
     me.moves.drop();
     me.dodge = 0;
     this.kept = "";

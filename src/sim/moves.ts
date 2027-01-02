@@ -140,6 +140,15 @@ export class Moves {
     this.isAtTop = true;
   }
 
+  /** How many blows of the chain lie behind, while it is still alive. */
+  get linked() {
+    if (this.act?.move === "quick") return this.next;
+    return this.sinceBlow > this.cutter.window ? 0 : this.next;
+  }
+  /** Keeps a living chain alive through something else, such as a pull on the cable. */
+  keep() {
+    if (this.linked > 0) this.sinceBlow = 0;
+  }
   /** The hunter leapt. `airborne` off a surface into the air, `fleeing` away from a coming blow. */
   leapt(airborne: boolean, fleeing = false) {
     this.cancel();
@@ -360,6 +369,17 @@ export class Moves {
     const { dive } = this.cutter;
     act.cut = (dive.cut + Math.max(0, drop) * dive.perMetre) * act.bonus;
     return this.land(act);
+  }
+
+  /** The cut on arrival as a move of its own that has just landed. The chain goes on after it. */
+  arrived(cut: number, time: number) {
+    const kept = this.linked;
+    const a = this.begin("arrive", { cut, lands: 0, time, weight: this.cutter.arrive.weight });
+    this.next = kept;
+    this.sinceBlow = 0;
+    this.run = 0;
+    this.isDrawn = false;
+    return this.land(a);
   }
 
   /** What the cut at the end of a flight in takes. */

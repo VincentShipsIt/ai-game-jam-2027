@@ -236,8 +236,11 @@ export class Sound {
     this.tone(big ? 330 : 660, big ? 495 : 990, big ? 0.6 : 0.4, big ? 0.2 : 0.07, "triangle");
   }
   /** The warnings of a duel, each its own voice. */
-  threat(attack: "rush" | "sweep" | "slam") {
-    if (attack === "rush") {
+  threat(attack: "rush" | "sweep" | "slam" | "shove") {
+    if (attack === "shove") {
+      this.tone(180, 150, 0.12, 0.3, "square");
+      this.burst(500, 0.25, 0.4, "lowpass");
+    } else if (attack === "rush") {
       this.tone(500, 900, 0.18, 0.12, "triangle");
       this.burst(1800, 0.2, 0.15, "bandpass");
     } else if (attack === "sweep") {
@@ -247,6 +250,12 @@ export class Sound {
       this.tone(110, 260, 0.7, 0.3, "sawtooth");
       this.tone(156, 370, 0.7, 0.12, "square");
     }
+  }
+  /** A blade on wood. */
+  wood(hard: number) {
+    this.tone(320, 190, 0.1, 0.35 * hard, "square");
+    this.tone(510, 420, 0.07, 0.15 * hard, "triangle");
+    this.burst(1200, 0.1, 0.4 * hard, "bandpass");
   }
   /** A blow turned aside on the blades. */
   parry() {

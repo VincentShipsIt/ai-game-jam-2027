@@ -269,9 +269,29 @@ export class DuelView {
         break;
       case "blow":
         this.hunters.hit(e.move, false);
-        this.chips.burst(e.at, 4 + Math.round(10 * e.weight), 5 + 4 * e.weight, 0.09, 0.2);
-        if (e.answer) this.sparks.strike(e.at, true, false);
-        this.bump(0.04 + 0.1 * e.weight);
+        if (e.part === "log")
+          this.chips.burst(e.at, 8 + Math.round(12 * e.weight), 6 + 4 * e.weight, 0.1, 0.2);
+        else this.sparks.strike(e.at, e.answer || e.finish, false);
+        if (e.finish) this.chips.burst(e.at, 16, 9, 0.1, 0.4);
+        this.bump(e.finish ? 0.28 : 0.04 + 0.1 * e.weight);
+        break;
+      case "blocked":
+        this.hunters.hit(e.move, true);
+        this.chips.burst(e.at, 14, 7, 0.1, 0.3);
+        this.bump(0.08);
+        break;
+      case "broken":
+        this.chips.burst(e.at, 26, 10, 0.13, 0.8);
+        this.bump(0.2);
+        break;
+      case "won":
+        if (e.finish) {
+          const at = this.beast.root.position.clone().setY(1);
+          this.chips.burst(at, 40, 13, 0.16, 1.5);
+          this.wave.position.copy(at).setY(0.06);
+          this.waveAge = 0;
+          this.bump(0.4);
+        }
         break;
       case "parry":
         this.sparks.strike(e.at, true, false);

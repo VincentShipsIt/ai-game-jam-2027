@@ -4,6 +4,7 @@ import { DuelTape, replayDuel } from "../src/duel-tape";
 import { ACTIONS, actionOfKey, actionOfMouse, KEYS } from "../src/keys";
 import { edgeOf, Lag } from "../src/render/wounds";
 import { readReplay } from "../src/replay";
+import { bladeOf, contact } from "../src/sim/contact";
 import { ATTACKS, type Attack, Duel, type DuelEvent } from "../src/sim/duel";
 import { createDuelBot } from "../src/sim/duel-bot";
 import { type Input, idle } from "../src/sim/fighter";
@@ -410,4 +411,166 @@ test("lost health waits on the bar, and the mark sits on the side of the blow", 
   const at = { x: 0, y: 0 };
   expect(edgeOf(2, 0.5, at)).toEqual({ x: 1, y: 0.25 });
   expect(edgeOf(0, -3, at).y).toBe(-1);
+});
+
+const blows = (f: ReturnType<typeof duel>) =>
+  f.events.flatMap((e) => (e.type === "blow" ? [e] : []));
+const chain = (f: ReturnType<typeof duel>, n: number) => {
+  for (let i = 0; i < n; i++) {
+    f.play(0.05, { strike: true });
+    f.play(0.3);
+  }
+};
+const heavy = (f: ReturnType<typeof duel>) => {
+  f.play(0.5, { strike: true });
+  f.play(0.4);
+};
+
+test("each blow of a chain moves the hunter its own way and meets its own place", () => {
+  const f = duel();
+  const xs: number[] = [];
+  for (let i = 0; i < 3; i++) {
+    const x = f.me.pos.x;
+    chain(f, 1);
+    xs.push(f.me.pos.x - x);
+  }
+  expect(xs[0]).toBeGreaterThan(0.1);
+  expect(xs[1]).toBeLessThan(-0.1);
+  expect(blows(f).map((b) => b.part)).toEqual(["head", "leg", "body"]);
+});
+
+test("the hit is decided where the blade is", () => {
+  const o = new Vector3();
+  const ahead = new Vector3(0, 0, 1);
+  const blade = bladeOf("quick", 0);
+  // Facing the hunter the head is met, turned away the back.
+  expect(contact(blade, o, ahead, new Vector3(0, 0, 2.6), Math.PI)?.part).toBe("head");
+  expect(contact(blade, o, ahead, new Vector3(0, 0, 2.6), 0)?.part).not.toBe("head");
+  // Beside the blade nothing is met, though it is just as near.
+  expect(contact(blade, o, ahead, new Vector3(2.6, 0, 0), Math.PI / 2)).toBeNull();
+  // From its left side the blow lands on its left.
+  expect(contact(blade, o, ahead, new Vector3(0, 0, 2.2), -Math.PI / 2)?.side).toBe(1);
+  expect(contact(blade, o, ahead, new Vector3(0, 0, 2.2), Math.PI / 2)?.side).toBe(-1);
+  // Only the end of the log is in the way.
+  expect(contact(blade, o, ahead, new Vector3(1.9, 0, 1.8), Math.PI)?.part).toBe("log");
+});
+
+/** One blow, a pause, and the same again: it guards. */
+function warded() {
+  const f = duel();
+  f.tap();
+  f.play(0.5);
+  f.play(0.05, { strike: true });
+  f.play(T.step);
+  expect(f.count("ward")).toBe(1);
+  return f;
+}
+
+test("it guards against the same blow twice, and a tap into the log gets a shove", () => {
+  const f = warded();
+  const health = f.beast.health;
+  f.play(0.3);
+  expect(f.count("blocked")).toBe(1);
+  expect(health - f.beast.health).toBeLessThan(D.cut.quick[0] / 2);
+  expect(f.events).toContainEqual(expect.objectContaining({ type: "warn", attack: "shove" }));
+  expect(D.attacks.shove.warn).toBeGreaterThanOrEqual(0.45);
+  f.play(0.6);
+  expect(f.count("hurt")).toBe(1);
+  // A different blow is not guarded.
+  const g = duel();
+  g.tap();
+  g.play(0.5);
+  heavy(g);
+  expect(g.count("ward")).toBe(0);
+  expect(blows(g)[1].move).toBe("heavy");
+});
+
+test("a heavy blow, the cable and its back open its guard", () => {
+  const open = () => {
+    const f = duel();
+    f.beast.wards = 5;
+    return f;
+  };
+  const a = open();
+  heavy(a);
+  expect(a.count("broken")).toBe(1);
+  expect(a.beast.isOpen).toBe(true);
+  const b = open();
+  b.play(T.step, { hook: true });
+  b.play(0.3);
+  expect(b.count("broken")).toBe(1);
+  expect(b.beast.isOpen).toBe(true);
+  const c = open();
+  c.beast.facing = Math.PI;
+  c.tap();
+  expect(c.count("blocked")).toBe(0);
+  expect(c.count("broken")).toBe(1);
+});
+
+test("the cable draws the hunter in with a cut, or hauls a shaken monster over", () => {
+  const f = duel(12);
+  f.play(T.step, { hook: true });
+  f.play(0.6);
+  expect(f.count("draw")).toBe(1);
+  expect(blows(f)[0].move).toBe("arrive");
+  expect(f.me.pos.z).toBeLessThan(-6);
+  expect(f.me.hook).toBeNull();
+
+  const g = duel(8);
+  g.beast.reel(1, false);
+  g.play(T.step, { hook: true });
+  g.play(0.6);
+  expect(g.count("haul")).toBe(1);
+  expect(g.me.pos.z).toBeCloseTo(0);
+  expect(g.d.gap).toBeLessThan(3.5);
+
+  const far = duel(D.cable.far + 4);
+  far.play(T.step, { hook: true });
+  expect(far.events).toContainEqual({ type: "throw", caught: false });
+});
+
+test("the cable keeps a chain alive", () => {
+  const f = duel();
+  chain(f, 2);
+  f.beast.pos.z -= 8;
+  f.play(T.step, { hook: true });
+  f.play(0.9);
+  expect(blows(f).at(-1)?.move).toBe("arrive");
+  f.play(0.05, { strike: true });
+  f.play(T.step);
+  expect(f.me.moves.act?.index).toBe(2);
+});
+
+test("tap, tap, hold is the finisher: it cuts deeper, opens it and heals more", () => {
+  const plain = duel();
+  heavy(plain);
+  expect(blows(plain)[0].finish).toBe(false);
+  const f = duel();
+  f.me.health = 50;
+  chain(f, 2);
+  heavy(f);
+  const last = blows(f)[2];
+  expect(last.finish).toBe(true);
+  expect(last.cut).toBeGreaterThan(blows(plain)[0].cut * 1.5);
+  expect(f.beast.isOpen).toBe(true);
+  expect(f.me.health).toBe(50 + T.hurt.heal.finish);
+
+  const g = duel();
+  chain(g, 2);
+  g.beast.wards = 5;
+  heavy(g);
+  expect(g.count("broken")).toBe(1);
+});
+
+test("a killing blow at the end of a chain breaks the log off", () => {
+  const f = duel();
+  chain(f, 2);
+  f.beast.health = 1;
+  heavy(f);
+  expect(f.events).toContainEqual(expect.objectContaining({ type: "won", finish: true }));
+  expect(f.beast.isBroken).toBe(true);
+  const g = duel();
+  g.beast.health = 1;
+  g.tap();
+  expect(g.events).toContainEqual(expect.objectContaining({ type: "won", finish: false }));
 });

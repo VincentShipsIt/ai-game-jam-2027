@@ -512,6 +512,7 @@ export const T = {
       rush: { damage: 20, kind: "thrown" },
       sweep: { damage: 18, kind: "stagger" },
       slam: { damage: 25, kind: "thrown" },
+      shove: { damage: 17, kind: "stagger" },
     },
     /** The picture: seconds the mark at the edge stays, lost health waits, and runs off a second. */
     mark: 0.7,
@@ -558,13 +559,39 @@ export const T = {
       /** Dodged at most this long before the blow lands, the strike back is ready. */
       late: 0.15,
     },
+    /** How near a blow carries the hunter, so that the blade meets the body. */
+    close: 2.5,
     /** What each blow takes. The answer after a parry or a late dodge takes double. */
-    cut: { quick: [5, 5, 8], counter: 7 },
+    cut: { quick: [5, 5, 8], counter: 7, heavy: 14, arrive: 6, perMetre: 0.5 },
+    /**
+     * Tap, tap, hold: the finisher on the ground. It cuts `more` times as deep as a heavy blow,
+     * carries further, stops any warning but that of a slam and lays the monster open.
+     */
+    finish: { after: 2, more: 1.8, lands: 0.2, time: 0.65, lunge: 8, open: 1.2, push: 18 },
+    /**
+     * How each quick blow moves the hunter: metres a second sideways (right is positive) and how
+     * hard it drives the monster back.
+     */
+    steps: [
+      { side: 3.5, push: 4 },
+      { side: -4.5, push: 5 },
+      { side: 0, push: 16 },
+    ],
+    /**
+     * The cable. Up to `far` metres. It hauls a monster that is off balance to the hunter, or
+     * draws the hunter in. `wait` seconds until the next throw.
+     */
+    cable: { far: 18, speed: 90, draw: 30, haul: 24, wait: 1.2, open: 0.9 },
+    /**
+     * Its guard against the same kind of blow again. `holds` seconds, `remembers` how long it
+     * remembers the last kind, `share` of a blow gets through the log, `broken` seconds open.
+     */
+    ward: { holds: 2.2, remembers: 3, share: 0.1, broken: 1.3, front: 0.1 },
     /** Seconds the third blow of a chain staggers it, and how much sooner each blow makes it attack. */
     flinch: 0.7,
-    provoked: 0.3,
+    provoked: 0.7,
     beast: {
-      health: 150,
+      health: 190,
       speed: 6.5,
       near: 4.2,
       windup: 0.6,
@@ -575,7 +602,7 @@ export const T = {
       rush: 0.3,
       reach: 2.4,
       stagger: 1.5,
-      rest: 0.3,
+      rest: 0.1,
       rise: 0.5,
       far: 9,
       turns: 6,
@@ -588,9 +615,11 @@ export const T = {
      * in metres from its middle, or for the slam from the middle of the ring.
      */
     attacks: {
-      rush: { warn: 0.5, lands: 0.25, reach: 2.3, recover: 0.9, far: 14 },
-      sweep: { warn: 0.65, lands: 0.1, reach: 3.9, recover: 0.8, far: 4.6 },
-      slam: { warn: 0.85, lands: 0.15, reach: 3.4, recover: 1.3, far: 7 },
+      rush: { warn: 0.5, lands: 0.25, reach: 2.3, recover: 0.7, far: 14 },
+      sweep: { warn: 0.65, lands: 0.1, reach: 3.9, recover: 0.65, far: 4.6 },
+      slam: { warn: 0.85, lands: 0.15, reach: 3.4, recover: 1.1, far: 7 },
+      /** Only as the answer to a blow into its guard. */
+      shove: { warn: 0.45, lands: 0.1, reach: 3.6, recover: 0.7, far: 4 },
     },
   },
   /**

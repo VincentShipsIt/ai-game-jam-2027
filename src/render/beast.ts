@@ -34,6 +34,8 @@ interface Pose {
   /** The log against the body. */
   tilt: number;
   swing: number;
+  /** The log held out in front. */
+  fore: number;
 }
 const KEYS = [
   "lift",
@@ -47,6 +49,7 @@ const KEYS = [
   "look",
   "tilt",
   "swing",
+  "fore",
 ] as const;
 const rest = (): Pose => ({
   lift: 0,
@@ -60,6 +63,7 @@ const rest = (): Pose => ({
   look: 0,
   tilt: 0.08,
   swing: 0,
+  fore: 0,
 });
 const clamp = (x: number) => Math.min(1, Math.max(0, x));
 const ease = (x: number) => {
@@ -94,6 +98,14 @@ export function poseOf(s: Beast, out: Pose, time: number) {
       out.spread = 0.8 * k;
       out.look = -1 * k;
       out.tilt = 0.08 - 0.3 * k;
+    } else if (s.attack === "shove") {
+      // The log drawn in to the chest, the body coiled behind it.
+      out.fore = 0.8 - 0.6 * k;
+      out.ahead = -0.5 * k + shake * 2;
+      out.lift = -0.15 * k;
+      out.pitch = -0.2 * k;
+      out.spread = 0.5;
+      out.tilt = 0;
     } else {
       // Up on its hind legs, front feet and log high in the air.
       out.lift = 0.9 * k;
@@ -123,6 +135,11 @@ export function poseOf(s: Beast, out: Pose, time: number) {
       out.spread = 0.5 * on;
       out.tilt = 0.08 - 0.3 * on;
       out.look = -0.8 * on;
+    } else if (s.attack === "shove") {
+      out.fore = 1.4 * go * on;
+      out.ahead = 0.8 * go * on;
+      out.pitch = 0.15 * on;
+      out.tilt = 0.08 * back;
     } else {
       out.lift = (0.9 - 1.1 * go) * on;
       out.pitch = (-1.05 + 1.2 * go) * on;
@@ -150,9 +167,10 @@ export function poseOf(s: Beast, out: Pose, time: number) {
     }
     const on = ease((s.build.stagger - s.clock) / 0.3);
     out.twist = 0.5 * s.hitSide * on;
+    if (s.hitPart === "leg") out.lift = -0.2 * on;
     out.roll = -0.25 * s.hitSide * on;
     out.nod = -0.4 * on;
-    out.lift = -0.1 * on;
+    out.lift -= 0.1 * on;
     return 25;
   }
   if (s.mood === "fall") {
@@ -161,6 +179,16 @@ export function poseOf(s: Beast, out: Pose, time: number) {
     out.lift = 0.25 * on - 1.6 * ease((s.age - 1.3) / 0.6);
     out.spread = 0.3;
     return 30;
+  }
+  if (s.wards > 0) {
+    // Crouched behind the log, which it holds across its face.
+    const on = ease(s.wards / 0.25);
+    out.fore = on;
+    out.lift = -0.15 * on;
+    out.nod = 0.4 * on;
+    out.spread = 0.5 * on;
+    out.tilt = 0.08 * (1 - on);
+    return 25;
   }
   // Circling.
   const pace = Math.min(1, Math.hypot(s.vel.x, s.vel.z) / 5);
@@ -194,6 +222,9 @@ export class BeastLook {
   private readonly pose = rest();
   private readonly want = rest();
   private stride = 0;
+  /** The log flying off a monster felled at the end of a chain. */
+  private readonly loose = new Group();
+  private readonly fly = { x: 0, y: 0, z: 0, vy: 0, vx: 0, vz: 0, spin: 0, on: false };
 
   constructor() {
     const part = (
@@ -234,6 +265,7 @@ export class BeastLook {
 
     this.log.position.set(0, S.high - 0.55, 0.15);
     this.hips.add(this.log);
+    this.root.add(this.loose);
     const middle = S.left - S.log / 2;
     const trunk = new CylinderGeometry(S.thick / 2, S.thick / 2.3, S.log, 7).rotateZ(-Math.PI / 2);
     part(this.log, trunk, this.wood, middle, 0, 0);
@@ -268,30 +300,79 @@ export class BeastLook {
     const k = 1 - Math.exp(-rate * dt);
     const p = this.pose;
     for (const key of KEYS) p[key] += (this.want[key] - p[key]) * k;
-    // A blow jolts the body to the side it came from.
-    const jolt = Math.exp(-s.sinceHit * 12) * (0.4 + s.hitWeight);
+    // The body answers where it was struck.
+    const jolt = Math.exp(-s.sinceHit * 9) * (0.5 + s.hitWeight);
+    const on = (part: Beast["hitPart"]) => (s.hitPart === part ? jolt : 0);
+    const [head, body, leg, log] = [on("head"), on("body"), on("leg"), on("log")];
+    const side = s.hitSide;
     this.root.visible = s.mood !== "gone";
     this.root.position.copy(s.pos);
     this.root.rotation.y = s.facing;
-    this.hips.position.set(0, 0.55 + p.lift, p.ahead - jolt * 0.15);
-    this.hips.rotation.set(p.pitch - jolt * 0.15, p.twist + jolt * 0.25 * s.hitSide, p.roll, "YXZ");
-    this.head.rotation.set(p.nod - jolt * 0.4, p.look, 0, "YXZ");
-    this.log.rotation.set(0, p.swing, p.tilt);
+    const legZ = s.hitLeg < 2 ? 1 : -1;
+    this.hips.position.set(
+      -side * log * 0.25,
+      0.55 + p.lift - leg * 0.22,
+      p.ahead - (body + log) * 0.2,
+    );
+    this.hips.rotation.set(
+      p.pitch - body * 0.12 - head * 0.06 + leg * 0.2 * legZ,
+      p.twist + body * 0.45 * side + log * 0.2 * side,
+      p.roll + body * 0.2 * side - leg * 0.35 * side,
+      "YXZ",
+    );
+    this.head.rotation.set(p.nod - head * 0.9, p.look + head * 0.6 * side, 0, "YXZ");
+    this.carry(s, dt);
+    if (!this.fly.on) {
+      this.log.position.set(0, SHAPE.high - 0.55 - p.fore * 0.15, 0.15 + p.fore * 1.35);
+      this.log.rotation.set(0, p.swing + log * 0.3 * side, p.tilt + log * 0.25 * side);
+    }
     const pace = Math.min(1, Math.hypot(s.vel.x, s.vel.z) / 5);
     this.stride += dt * 11 * pace;
-    for (const [i, leg] of this.legs.entries()) {
-      const side = leg.userData.side as number;
+    for (const [i, l] of this.legs.entries()) {
+      const x = l.userData.side as number;
       const front = i < 2;
       const step = Math.sin(this.stride + (i === 0 || i === 3 ? 0 : Math.PI)) * 0.6 * pace;
+      const buckles = i === s.hitLeg ? Math.min(1.2, leg * 1.4) : 0;
       // Hind legs stay under a reared body.
-      leg.rotation.set(
-        step + (front ? -1.3 * p.paws : -p.pitch),
+      l.rotation.set(
+        step + (front ? -1.3 * p.paws : -p.pitch) + buckles * 0.8,
         0,
-        side * (0.45 + p.spread * 0.6),
+        x * (0.45 + p.spread * 0.6 + buckles),
       );
     }
-    const flash = s.sinceHit < 0.07 ? 0.6 : 0;
-    this.hide.emissive.copy(HOT).multiplyScalar(flash);
-    this.wood.emissive.copy(HOT).multiplyScalar(flash);
+    const flash = s.sinceHit < 0.07 ? 0.5 : 0;
+    this.hide.emissive.copy(HOT).multiplyScalar(s.hitPart === "log" ? 0 : flash);
+    this.wood.emissive.copy(HOT).multiplyScalar(s.hitPart === "log" ? flash : flash * 0.4);
+  }
+
+  private carry(s: Beast, dt: number) {
+    const f = this.fly;
+    if (s.isBroken && !f.on) {
+      f.on = true;
+      this.loose.add(this.log);
+      // Away from the hunter, in its own measure.
+      const cos = Math.cos(s.facing);
+      const sin = Math.sin(s.facing);
+      f.vx = (s.vel.x * cos - s.vel.z * sin) * 0.3;
+      f.vz = (s.vel.x * sin + s.vel.z * cos) * 0.3;
+      Object.assign(f, { x: 0, y: SHAPE.high, z: 0.15, vy: 11, spin: 0 });
+    } else if (!s.isBroken && f.on) {
+      f.on = false;
+      this.hips.add(this.log);
+    }
+    if (!f.on) return;
+    f.vy -= 24 * dt;
+    f.x += f.vx * dt;
+    f.y += f.vy * dt;
+    f.z += f.vz * dt;
+    if (f.y < 0.25) {
+      f.y = 0.25;
+      f.vy = Math.abs(f.vy) > 3 ? -f.vy * 0.3 : 0;
+      f.vx *= 0.8;
+      f.vz *= 0.8;
+      f.spin += (Math.round(f.spin / Math.PI) * Math.PI - f.spin) * Math.min(1, dt * 12);
+    } else f.spin += dt * 11;
+    this.log.position.set(f.x, f.y - 1.5 * ease((s.age - 1.4) / 0.6), f.z);
+    this.log.rotation.set(f.spin, f.spin * 0.4, f.spin * 0.5);
   }
 }

@@ -6,7 +6,7 @@ import { type Action, AGAIN, KEYS } from "./keys";
 import { Sound } from "./render/audio";
 import { DuelView } from "./render/duel";
 import type { DuelEvent } from "./sim/duel";
-import { createDuelBot, type Style } from "./sim/duel-bot";
+import { createDuelBot, STYLES } from "./sim/duel-bot";
 import { T } from "./sim/tuning";
 
 const $ = <E extends HTMLElement>(id: string) => document.getElementById(id) as E;
@@ -15,7 +15,7 @@ const isBot = query.has("bot");
 const manual = query.has("manual");
 let seed = Number(query.get("seed")) || (Math.random() * 1e9) | 0;
 const asked = query.get("bot");
-const style: Style = asked === "taps" || asked === "dodges" ? asked : "parries";
+const style = STYLES.find((s) => s === asked) ?? "parries";
 
 let tape = new DuelTape(seed);
 let bot = createDuelBot(style, seed);
@@ -93,14 +93,34 @@ function hear(e: DuelEvent) {
       if (e.attack === "slam") sound.impact(0.7);
       break;
     case "blow":
-      sound.knock(0.5 + e.weight * 0.5);
-      if (e.answer) sound.blow(e.move, true, e.weight, "deep");
+      if (e.part === "log") sound.wood(0.6 + e.weight * 0.4);
+      else sound.knock(0.5 + e.weight * 0.5);
+      sound.blow(e.move, true, e.weight, e.answer || e.finish ? "deep" : "fair");
+      if (e.finish) sound.impact(0.5);
+      break;
+    case "throw":
+      sound.throwing();
+      break;
+    case "haul":
+    case "draw":
+      sound.hook(true);
+      break;
+    case "ward":
+      sound.wood(0.5);
+      break;
+    case "blocked":
+      sound.wood(1);
+      sound.blow(e.move, true, 0.3, "dull");
+      break;
+    case "broken":
+      sound.crack(0);
       break;
     case "whiff":
       sound.blow(e.move, false, 0, "fair");
       break;
     case "won":
-      sound.crack(1);
+      sound.crack(e.finish ? 2 : 1);
+      if (e.finish) sound.impact(0.8);
       said = `Beaten in ${e.seconds.toFixed(1)} s`;
       break;
     case "lost":
@@ -120,6 +140,7 @@ function advance() {
   wasStruck = input.strike;
   tape.step(input);
   for (const e of tape.duel.events) hear(e);
+  if (tape.duel.me.moves.isFilled) sound.wound();
 }
 
 const say = (id: string, text: string) => {
@@ -130,7 +151,8 @@ const scale = (id: string, k: number) => {
   $(id).style.transform = `scaleX(${Math.min(1, Math.max(0, k))})`;
 };
 const HINTS: [Action, string][] = [
-  ["attack", "attack"],
+  ["attack", "tap three times, or tap, tap, hold"],
+  ["cable", "cable in, or pull it to you"],
   ["parry", "parry just before it hits, hold to guard"],
   ["dodge", "dodge"],
   ["up", "jump over a sweep"],
@@ -140,11 +162,12 @@ const list = (by: "name" | "padName") =>
   [
     ...HINTS.map(([a, what]) => `${KEYS[a][by]}: ${what}`),
     "Leave the white ring",
+    "Mix your blows, or it guards with the log",
     `${AGAIN[by]}: start over`,
   ].join("\n");
 const BY_KEYS = list("name");
 const BY_PAD = list("padName");
-const BY_THUMB = `${KEYS.parry.touch} just before it hits, hold to guard. ${KEYS.dodge.touch}, or ${KEYS.up.touch} over a sweep. Leave the white ring.`;
+const BY_THUMB = `${KEYS.parry.touch} just before it hits, hold to guard. ${KEYS.dodge.touch}, or ${KEYS.up.touch} over a sweep. Leave the white ring. Mix your blows.`;
 const keys = () => (isTouch() ? BY_THUMB : controls.usesPad ? BY_PAD : BY_KEYS);
 
 const turn = { x: 0, y: 0 };

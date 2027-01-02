@@ -42,7 +42,7 @@ import {
 } from "./look/outfit";
 import { Sculpt } from "./look/sculpt";
 import { Arc, FAINT, Slash } from "./look/slash";
-import { along, CHAIN, STROKES, strokeOf, takesPart } from "./look/strokes";
+import { along, CHAIN, FINISH, STROKES, strokeOf, takesPart } from "./look/strokes";
 import { reflect } from "./look/tide";
 import {
   CARRY,
@@ -423,6 +423,7 @@ export class HunterLook {
           this.forget();
           blow.move = act.move;
           blow.stroke = strokeOf(act.move, act.index, chain.length);
+          if (this.isCalm && act.move === "heavy" && act.isFinish) blow.stroke = FINISH;
           for (const t of this.tools) t.slash.tint(blow.stroke.tint);
           this.layArcs();
         }
