@@ -68,6 +68,8 @@ export const MAX_LEVEL = RULES.maxLevel;
 /** What each choice at the heart brings home, besides the bronze of the plates. */
 export const HEART_PAYS = { take: RULES.take, spare: RULES.spare };
 export const QUEUE = RULES.queue;
+/** Every plate that the giant with the most of them wears. tests/town.test.ts compares it with the giants. */
+export const MOST_PLATES = 9;
 
 export const BUILDINGS: Record<BuildingId, Building> = {
   sawmill: {
@@ -266,7 +268,7 @@ export function setHunter(t: Town, name: string, dye: string): string {
 
 /** What a finished hunt brings home. Plates count even when the hunt is lost. */
 export function reward(plates: number, ending: Ending): Goods {
-  const bronze = Math.max(0, Math.min(7, Math.floor(plates))) * RULES.plate;
+  const bronze = Math.max(0, Math.min(MOST_PLATES, Math.floor(plates))) * RULES.plate;
   if (ending === "take") return { timber: 0, stone: 0, bronze: bronze + RULES.take };
   if (ending === "spare") return { timber: RULES.spare, stone: RULES.spare, bronze };
   return { timber: 0, stone: 0, bronze };
