@@ -30,7 +30,7 @@ import { reflect } from "../tide";
 import { Brace } from "./brace";
 import { finish } from "./cloth";
 import { Pin, rigEnabled } from "./contact";
-import { closePose, type Duel, defend, stepTarget } from "./duel";
+import { closePose, type Duel, defend, rollFrame, stepTarget } from "./duel";
 import { cutPose, Gear, sweep } from "./gear";
 import { clamp, Motion, smooth } from "./motion";
 
@@ -243,13 +243,34 @@ export class Player {
         blend: parry ? 0.025 : 0.085,
       });
     }
+    if (
+      duel?.reply === "hit" &&
+      duel.wounds &&
+      duel.reels > 0 &&
+      me.alive &&
+      !close &&
+      !me.dodge &&
+      !moves.act
+    ) {
+      pose.name = duel.wounds.kind === "thrown" ? "Hit_Knockback" : "Hit_Chest";
+      pose.progress = 1 - duel.wounds.strength;
+    }
     const { flame, shine, light } = this.lantern;
     light.intensity = duel ? 0 : 0.46;
     shine.visible = !duel;
     flame.material.color.set("#ffdf81").multiplyScalar(duel ? 0.72 : 3.2);
     this.skin.userData.wick.value = duel ? 0 : 1;
+    const roll = duel && pose.name === "Roll" ? rollFrame(me, pose.progress) : undefined;
+    if (roll) pose.progress = roll.sample;
     const { name, progress: p } = pose;
     const weight = this.sample(pose, dt);
+    if (duel?.wounds?.isLow && name === "Idle_Loop" && !close) {
+      const breath = reduced ? 0 : Math.sin(time * 2.2);
+      j.spine_01.rotateX((0.31 + 0.07 * breath) * weight);
+      j.spine_02.rotateY(0.18 * weight);
+      j.Head.rotateX(-0.15 * weight);
+    }
+    if (roll) j.pelvis.quaternion.premultiply(new Quaternion().setFromAxisAngle(forward, roll.yaw));
     const flying = state === "air" || state === "zip" || state === "swing" || !!hook?.hanging;
     const ground = state === "ground" || (state === "tether" && !hook?.hanging);
     const line = hook ? hook.box.toWorld(hook.local, v()).sub(pos) : null;
@@ -380,7 +401,7 @@ export class Player {
           weight,
       );
     }
-    if (wide && cut.move === "counter") {
+    if (wide && !close && cut.move === "counter") {
       const fold = Math.sin(Math.PI * through);
       j.spine_01.rotateX(0.27 * fold);
       j.spine_02.rotateY(0.37 * fold);
@@ -504,8 +525,10 @@ export class Player {
           axis = v();
         if (close?.stroke) {
           along(close.stroke, s, through, target, axis);
-          target.z += 0.36 * Math.sin(Math.PI * through);
+          const meet = Math.sin(Math.PI * through);
+          target.z += 0.36 * meet;
           target.y += close.height + 0.07;
+          target.y += (close.contact - target.y) * meet;
         } else {
           sweep(cut, s, through, target, axis);
           target.y += 0.95;
@@ -529,13 +552,15 @@ export class Player {
           new Matrix4().makeBasis(x, v().crossVectors(axis, x), axis),
         );
         orient(hand, q.premultiply(body.quaternion), blend);
-      } else if (wide && cut.move === "quick") {
+      } else if (wide && (cut.move === "quick" || close?.stroke)) {
         // The free hand counterbalances the cut, away from its silhouette.
         const target = body.localToWorld(v(s * 0.69, 1.22, -0.12));
         plant(upper, j[`lowerarm_${side}`], hand, world(hand).lerp(target, weight), pole);
         orient(
           hand,
-          knifeFrame(s, v(s * 0.72, -0.63, -0.25).normalize()).premultiply(body.quaternion),
+          knifeFrame(s, v(s * 0.72, close ? -0.38 : -0.63, -0.25).normalize()).premultiply(
+            body.quaternion,
+          ),
           weight,
         );
       } else if (climbing && planted) {
@@ -596,7 +621,9 @@ export class Player {
           );
           orient(upper, q.multiply(rotation(upper)), 1);
         }
-        const axis = v(s * 0.76, -0.3, line ? -0.72 : 0.69).normalize();
+        const axis = roll
+          ? v(s, 0.16, -0.22).normalize().applyAxisAngle(up, roll.yaw)
+          : v(s * 0.76, -0.3, line ? -0.72 : 0.69).normalize();
         orient(hand, knifeFrame(s, axis).premultiply(body.quaternion), weight);
       }
       const foot = j[`foot_${side}`];
