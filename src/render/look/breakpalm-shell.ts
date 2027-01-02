@@ -925,38 +925,39 @@ function woundOf(fr: Frame, seed: number) {
     // The way in: a throat of torn flesh and broken ribs around a deep gold light.
     const W = fr.W,
       H = fr.H;
-    const at = (a: number, t: number, lift = 0): P => {
-      const rag =
-        1 + 0.07 * Math.sin(a * 5 + 1) + 0.05 * noise(Math.sin(a) * 3, Math.cos(a) * 3, t * 2);
-      const k = (1 - t) ** 0.9 * rag + 0.04;
-      const sx = Math.sin(a) * W * k * (1 - t * 0.45),
-        sy = Math.cos(a) * H * k;
-      return [sx, sy - t * 0.8, 0.9 - t * 10 + lift + Math.sin(t * 30 + a * 3) * 0.25 * (1 - t)];
-    };
+    // Torn bundles fan from the throat to the lip. The grooves cross
+    // the edge of the wound rather than following its circumference.
     f.grid(
-      56,
-      26,
+      84,
+      17,
       (u, v) => {
         const a = u * tau;
-        const t = v < 0.15 ? 0 : (v - 0.15) / 0.85;
-        let p = at(a, t);
-        if (v < 0.15) {
-          const k = v / 0.15;
-          const o = 1.18 - 0.18 * k;
-          p = [p[0] * o, p[1] * o, mix(-2.5, 0.9, k) + Math.sin(k * Math.PI) * 0.9];
-        }
-        const vein = Math.max(0, Math.sin(a * 11 + t * 9 + noise(a * 2, t * 4) * 3)) ** 6;
+        const x = Math.sin(a),
+          y = Math.cos(a);
+        const grain = noise(x * 6, y * 6, seed + v * 3);
+        const split = a * 25 + 1.6 * Math.sin(5 * a + v * 3) + grain;
+        const strand = 0.5 + 0.5 * Math.sin(split);
+        const valley = ss(0.55, 0.08, strand);
+        const t = ss(0.34, 1, v);
+        const flare = ss(0, 0.31, v);
+        const rip = 0.05 * Math.sin(a * 5 + 1) + 0.04 * grain + 0.045 * strand;
+        const k = (1 - t) * (1.042 - 0.145 * flare + rip) + 0.04;
+        const stone = ss(0, 0.1, v) * ss(0.28, 0.1, v) * ss(0.2, 0.67, grain + strand * 0.55);
+        const rag = 0.64 * grain + 0.9 * strand - 0.53 * valley;
+        const depth = mix(-3.3, 0.26, flare) - 9.5 * t + (1 - t) * rag;
+        const pulp = blend("#311419", "#803b32", strand);
+        const skin = blend(HIDE, pulp, ss(0, 0.12, v + grain * 0.08));
         return [
-          p,
+          [x * W * k * (1 - t * 0.45), y * H * k - t * 0.8, depth],
           {
-            c: blend(blend(HIDE, RAW, ss(0.03, 0.15, v)), "#3a1210", ss(0.1, 0.5, t) * 0.6),
-            raw: ss(0.05, 0.15, v),
-            wet: 1,
-            ao: mix(1, 0.5, t),
-            glow: ss(0.25, 1, t) ** 1.5 * 1.6 + vein * 0.5 * ss(0.05, 0.4, t),
-            // While the plate hangs loose, light also pours around its upper rim.
-            ring:
-              ss(-0.3, 0.6, p[1] / H) * ss(0.02, 0.12, v) * (1 - ss(0.3, 0.6, t)) * (1.2 + vein),
+            c: blend(skin, "#ae9e86", stone),
+            bone: stone,
+            raw: ss(0, 0.14, v) * (1 - stone) * 0.48,
+            wet: 0.24 + 0.63 * valley,
+            ao: (0.54 + 0.44 * strand - 0.22 * valley) * (1 - t * 0.65),
+            glow: t ** 3 * 1.6 + valley * ss(0.25, 0.65, v) * 0.22,
+            ring: valley * ss(0.17, 0.44, v) * 0.24,
+            uv: [u * 65, v * 19 + 2 * grain],
           },
         ];
       },
@@ -977,8 +978,8 @@ function woundOf(fr: Frame, seed: number) {
             [x0 * (1 - reach * 0.7), y - 0.8, z0 + 0.4 - reach * 2, 0.55, 0.4],
             [x0 * (1 - reach), y - 1.6, z0 - reach * 3, 0.2, 0.15],
           ],
-          7,
-          8,
+          5,
+          5,
           (t) => ({
             c: blend(RAW, "#b09a80", ss(0.1, 0.6, t)),
             bone: ss(0.1, 0.5, t),
@@ -987,6 +988,34 @@ function woundOf(fr: Frame, seed: number) {
             wet: 1,
           }),
           { up: [0, 0, 1] },
+        );
+      }
+    // Remnants of the attachment lie across the torn edge.
+    for (const side of [-1, 1])
+      for (let i = 0; i < 10; i++) {
+        const a = (i - 4.5 + r() * 0.57) * 0.16;
+        const x = side * Math.cos(a) * W,
+          y = Math.sin(a) * H;
+        const chip = i === 1 || i === 4 || i === 8;
+        const w = 0.42 + r() * 0.5;
+        const draw = 0.997 + r() * 0.072;
+        f.tube(
+          [
+            [x * 1.03, y * 1.23, -2.85, 0.04],
+            [x * (draw + 0.06), y * 1.1 + 0.27, -0.75, w, w * 0.77],
+            [x * draw, y + 0.14, 0.41, w * 0.76, w * 0.54],
+            [x * (draw - 0.16), y * 0.88 - 0.34, 0.18, w * 0.32],
+          ],
+          5,
+          3,
+          (t, angle) => ({
+            c: chip ? blend("#483933", "#bcaa8f", t) : blend("#391318", "#9d5944", t * t),
+            raw: chip ? 0 : 0.54,
+            bone: chip ? 0.92 : 0,
+            wet: chip ? 0.18 : 0.44,
+            ao: 0.68 + 0.25 * Math.sin(angle),
+          }),
+          { up: [0, 1, 0] },
         );
       }
     return f;
@@ -1333,10 +1362,10 @@ function marksOf(fr: Frame, panels: Panel[], seed: number): Marks {
       ];
     });
   else {
-    const d = fr.kind === "chest" ? 0.2 : back;
+    const d = fr.kind === "chest" ? -3.1 : back;
     bed.strip(48, 10, (u, v) => {
       const a = u * tau;
-      const t = v * 1.3;
+      const t = v * (fr.kind === "chest" ? 0.95 : 1.3);
       const x = Math.sin(a) * t * fr.W,
         y = Math.cos(a) * t * fr.H + 0.12 * fr.H;
       const up = 0.09 + 0.25 * clamp(y / fr.H / 2 + 0.5);
@@ -1350,7 +1379,7 @@ function marksOf(fr: Frame, panels: Panel[], seed: number): Marks {
       for (let k = -3; k <= 3; k++) s += edge[(i + k + N) % N];
       return s / 7;
     });
-    const front = fr.kind === "hand" ? 0.1 : fr.kind === "chest" ? 1.6 : 0.6;
+    const front = fr.kind === "hand" ? 0.1 : fr.kind === "chest" ? -3.1 : 0.6;
     bed.strip(N, 6, (u, v) => {
       const i = Math.round(u * N) % N;
       const a = (i / N) * tau;
@@ -1363,7 +1392,7 @@ function marksOf(fr: Frame, panels: Panel[], seed: number): Marks {
           Math.cos(a) * t * fr.H,
           mix(front - 1.2, front, ss(0, 0.4, v)),
         ),
-        k * (0.06 + 0.22 * up),
+        k * (fr.kind === "chest" ? 0.08 * up : 0.06 + 0.22 * up),
       ];
     });
   }

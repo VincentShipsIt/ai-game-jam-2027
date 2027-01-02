@@ -250,12 +250,20 @@ export function buildHead({ shut, slack }: Hold): Built {
             const H = 4.2 - layer * 0.7;
             const R = (3.6 - layer * 0.7) * span;
             const close = clamp(shut * 1.15 - layer * 0.1 + 0.1);
-            const reach = mix((leaf < 0 ? -0.3 : 0.1) + layer * 0.15, 1.15, close);
+            const reach = mix((leaf < 0 ? -0.3 : 0.1) + layer * 0.15, layer ? 1.05 : 0.98, close);
             const t = leaf * mix(R * 1.1, R * (1 - reach), v);
             const flare =
               (1 - close) * (5.5 * (leaf < 0 ? 1 : 0.35)) * (1 - layer * 0.38) * (1 - slack * 0.7);
+            // The dark outer leaf rolls over the red lining. Crease the
+            // closed flap across its width, with a valley down the join.
+            const outer = layer === 0;
+            const channel = v + 0.04 * Math.sin(w * 4 + leaf);
+            const pleat = bell(channel - 0.33, 0.14) + 0.9 * bell(channel - 0.76, 0.14);
+            const fold = outer ? close * span * (0.65 * pleat - 0.46 * v ** 5) : 0;
             const d =
-              -0.3 -
+              fold +
+              (layer === 1 ? 1.65 * (1 - close) * span : 0) -
+              0.3 -
               layer * 1.1 +
               v * v * flare * (0.4 + span * 0.6) +
               Math.sin(v * Math.PI) * 0.6 * close +
@@ -264,15 +272,12 @@ export function buildHead({ shut, slack }: Hold): Built {
             return [
               ear(t + rib + slack * v, w * H + slack * v * 1.5, d + rib),
               {
-                c: blend(
-                  blend(HIDE, OLD_BONE, layer ? 0 : 0.5 * (1 - v)),
-                  "#7a4a46",
-                  v * 0.6 + layer * 0.25,
-                ),
-                bone: layer ? 0 : 0.5 * (1 - v),
-                ao: 1.0 - layer * 0.22,
-                wet: 0.7,
-                raw: layer * 0.25,
+                c: outer
+                  ? blend(HIDE, GAP, ss(0.7, 1, v))
+                  : blend("#933e36", DEEP, 0.33 * (layer - 1)),
+                ao: outer ? 0.65 + 0.27 * pleat - 0.48 * v ** 5 : 1 - layer * 0.24,
+                wet: outer ? 0.55 : 0.8,
+                raw: outer ? 0 : 0.45,
               },
             ];
           },
