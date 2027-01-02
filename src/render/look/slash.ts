@@ -100,7 +100,7 @@ export class Slash {
   }
 
   /** `bright` is 0 while the weapon only moves along with the body. */
-  draw(tip: Vector3, root: Vector3, bright: number, dt: number) {
+  draw(tip: Vector3, root: Vector3, bright: number, dt: number, fadeDistance = Infinity) {
     if (tip.distanceToSquared(this.tips[0]) > 400) this.isFresh = true;
     if (this.isFresh) {
       for (let i = 0; i < LENGTH; i++) {
@@ -125,6 +125,9 @@ export class Slash {
     }
     this.mesh.visible = sum + bright > 0.02;
     if (!this.mesh.visible) return;
+    // A close camera can see several metres of travel between samples in a
+    // dive. Fade by distance as well as time to keep the light at the tip.
+    let travel = 0;
     for (let r = 0; r < ROWS; r++) {
       const i = Math.min(LENGTH - 2, Math.floor(r / BETWEEN));
       const t = r / BETWEEN - i;
@@ -138,7 +141,11 @@ export class Slash {
       this.mid.set(this.mid.x - x, this.mid.y - y, this.mid.z - z).setLength(span);
       this.mid.set(this.mid.x + x, this.mid.y + y, this.mid.z + z).toArray(this.at, r * 6);
       const h = (this.heat[i] * (1 - t) + this.heat[i + 1] * t) * (1 - r / (ROWS - 1));
-      this.fade[r * 2] = this.fade[r * 2 + 1] = h;
+      if (r > 0 && fadeDistance < Infinity) {
+        const sample = Math.floor((r - 1) / BETWEEN);
+        travel += this.tips[sample].distanceTo(this.tips[sample + 1]) / BETWEEN;
+      }
+      this.fade[r * 2] = this.fade[r * 2 + 1] = h * Math.max(0, 1 - travel / fadeDistance);
     }
     this.mesh.geometry.attributes.position.needsUpdate = true;
     this.mesh.geometry.attributes.fade.needsUpdate = true;

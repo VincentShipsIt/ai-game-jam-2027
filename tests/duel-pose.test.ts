@@ -104,3 +104,56 @@ test("the ground finisher lands low with both edges and lets go on cancellation"
   expect(closePose(me, open)).toBeUndefined();
   expect(closePose(me, { ...open, isParrying: true })?.guard).toBe("parry");
 });
+
+test("the air chain rises, alternates hands and suspends the knives above the shoulders", () => {
+  const me = new Fighter(1);
+  me.state = "air";
+  const up = { ...open, aloft: 0.3 };
+  expect(closePose(me, open)).toBeUndefined();
+  expect(closePose(me, up)?.lift).toBeGreaterThan(0.3);
+  tap(me, 0);
+  const act = me.moves.act!;
+  act.move = "rise";
+  const rise = closePose(me, up)!;
+  expect(rise.stroke?.by).toBe("all");
+  // The target is still below the hunter on contact. Lift through it.
+  expect(rise.stroke!.from.to[1]).toBeLessThan(rise.stroke!.via[1]);
+  expect(rise.stroke!.via[1]).toBeLessThan(0);
+  expect(rise.stroke!.end.to[1]).toBeGreaterThan(0);
+  act.move = "pass";
+  for (const index of [0, 1, 2]) {
+    act.index = index;
+    const pass = closePose(me, up)!;
+    expect(pass.progress).toBe(0.5);
+    expect(pass.stroke?.by).toBe(index === 1 ? "lead" : "next");
+  }
+  me.moves.cancel();
+  expect(closePose(me, up)?.progress).toBe(0);
+  expect(closePose(me)).toBeUndefined();
+});
+
+test("dive follows remaining flight and plants on arrival even after a short drop", () => {
+  const me = new Fighter(1);
+  me.state = "air";
+  tap(me, 0);
+  const act = me.moves.act!;
+  Object.assign(act, me.cutter.dive, { move: "dive", age: 0, isCarried: true, hasLanded: false });
+  me.vel.y = -32;
+  me.pos.y = 1.6;
+  const falling = closePose(me, open)!;
+  expect(falling.progress).toBeCloseTo(0.25);
+  expect(falling.lift).toBeGreaterThan(0);
+  me.pos.y = me.vel.y = 0;
+  me.state = "ground";
+  me.moves.arrive(1.6);
+  const hit = closePose(me, open)!;
+  expect(hit.progress).toBe(0.5);
+  expect(hit.height).toBeLessThan(0.6);
+  expect(hit.stroke?.by).toBe("all");
+  expect(hit.stroke!.via[1]).toBeLessThan(-0.5);
+  for (const side of [-1, 1]) expect(stepTarget(hit, side).y).toBeCloseTo(0.104);
+  act.age = act.time;
+  expect(closePose(me, open)!.height).toBeGreaterThan(0.8);
+  me.moves.cancel();
+  expect(closePose(me, open)).toBeUndefined();
+});

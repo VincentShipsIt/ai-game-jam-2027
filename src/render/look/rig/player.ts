@@ -234,6 +234,15 @@ export class Player {
     const stride = Math.floor(2 * motion.stride);
     const close = closePose(me, duel);
     const pose = motion.next(me, dt, time, wall, shaking, reduced, direct || !!duel);
+    if (close && "air" in close) {
+      // Keep a stable base for the airborne pair. The long-distance diving
+      // clip turns head first, which would take the edges past a close target.
+      pose.name = "Idle_Loop";
+      pose.progress = (time / 2.5) % 1;
+      pose.id = moves.act?.id ?? -3;
+      pose.blend = moves.act?.hasLanded ? 0 : 0.065;
+      pose.plunge = false;
+    }
     if (close?.guard) {
       const parry = close.guard === "parry";
       Object.assign(pose, {
@@ -275,7 +284,7 @@ export class Player {
     const ground = state === "ground" || (state === "tether" && !hook?.hanging);
     const line = hook ? hook.box.toWorld(hook.local, v()).sub(pos) : null;
     const aimAt =
-      flying && Math.hypot(vel.x, vel.z) > 2
+      flying && !close && Math.hypot(vel.x, vel.z) > 2
         ? vel
         : (line ?? (!duel && (moves.act || moves.charge) ? look : null));
     const yaw = aimAt ? Math.atan2(aimAt.x, aimAt.z) : me.facing;
@@ -375,7 +384,7 @@ export class Player {
     } else if (this.cast > 0.01) {
       j.spine_02.rotateY(0.46 * this.cast);
       j.spine_02.rotateX(0.21 * this.cast);
-    } else if (leap) {
+    } else if (leap && !close) {
       body.rotateX(0.27 * leap);
       j.spine_02.rotateX(-0.29 * leap);
     }
@@ -387,11 +396,13 @@ export class Player {
       j.spine_02.rotateY(close.twist * weight);
       j.Head.rotateX(-close.lean * weight * 0.7);
       if (close.stroke) {
+        cut.arcing = !!moves.act;
         cut.stroke = close.stroke;
         cut.progress = close.progress;
       } else cut.arcing = false;
     }
-    const wide = (cut.arcing && cut.move !== "dive") || moves.isDrawn || !!moves.charge;
+    const wide =
+      !!close?.stroke || (cut.arcing && cut.move !== "dive") || moves.isDrawn || !!moves.charge;
     const through = cut.progress;
     if (wide && !close) {
       const [from, to] = cut.stroke.twist;
@@ -526,6 +537,8 @@ export class Player {
         if (close?.stroke) {
           along(close.stroke, s, through, target, axis);
           const meet = Math.sin(Math.PI * through);
+          // Bring the pair together at the centre of the descending blow.
+          if (cut.move === "dive") target.x *= 1 - 0.48 * meet;
           target.z += 0.36 * meet;
           target.y += close.height + 0.07;
           target.y += (close.contact - target.y) * meet;
