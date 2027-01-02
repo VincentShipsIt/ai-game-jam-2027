@@ -101,7 +101,10 @@ jobs:
       GATEWAY: ${{ secrets.TOWN_GATEWAY }}
     steps:
       - uses: actions/checkout@v7
-        with: { ref: "${{ inputs.what == 'release' && needs.plan.outputs.commit || github.sha }}", fetch-depth: 0, persist-credentials: false }
+        with:
+          ref: ${{ inputs.what == 'release' && needs.plan.outputs.commit || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/download-artifact@v8
         if: inputs.what == 'release'
         with: { name: town }
