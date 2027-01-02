@@ -22,6 +22,7 @@ Strike, haul           Left mouse
 Call the company       Q
 Change the music       M
 Pause                  Esc
+Save the hunt          K, when something looks wrong
 
 CONTROLLER (standard layout)
 Move and look          Sticks
@@ -33,3 +34,7 @@ Call the company       Y
 
 SAVING
 Your town and your progress are kept in this browser on this computer.
+
+WHEN SOMETHING LOOKS WRONG
+Press K. The game saves a small file with the moves of this hunt, without your
+name. Nothing is sent. If you send us that file, we can watch the same hunt.
