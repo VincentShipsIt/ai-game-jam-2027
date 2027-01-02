@@ -258,7 +258,9 @@ export class View {
     this.chase.bump((0.12 + 0.6 * weight) * k, 1);
     if (plate && this.giant instanceof GiantLook) this.giant.jolt(plate, weight * k);
     // No wider than the hunter is tall: the blow is theirs, and the ring only marks it.
-    if (weight > 0.5 && move !== "quick") this.burst(spot, 0.6 + 0.7 * weight, STROKES[move].tint);
+    // The counter gets more, because its ring is the sign that it worked.
+    const ring = move === "counter" ? 0.9 + 1.25 * weight : 0.6 + 0.7 * weight;
+    if (weight > 0.5 && move !== "quick") this.burst(spot, ring, STROKES[move].tint);
   }
   private burst(at: Vector3, size: number, tint: { r: number; g: number; b: number }) {
     let b = this.bursts.find((x) => x.age >= 1);
