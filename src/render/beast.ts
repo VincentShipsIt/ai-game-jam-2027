@@ -219,6 +219,9 @@ const HOT = new Color("#ffffff");
 export class BeastLook {
   readonly root = new Group();
   private readonly hips = new Group();
+  /** The body that holds the log, and the body without it. Only one shows. */
+  readonly laden = new Group();
+  readonly bare = new Group();
   private readonly head = new Group();
   private readonly log = new Group();
   private readonly legs: Group[] = [];
@@ -263,18 +266,24 @@ export class BeastLook {
     // The body turns about its middle.
     this.hips.position.y = 0.55;
     this.root.add(this.hips);
-    part(this.hips, ball, this.hide, 0, 0, -0.15, 0.7, 0.36, 1.05);
-    part(this.hips, ball, this.hide, 0, 0.02, -1.05, 0.4, 0.26, 0.4);
-    // Folds that hold the log.
-    for (const x of [-0.42, 0.42]) part(this.hips, ball, this.hide, x, 0.3, 0.15, 0.16, 0.36, 0.4);
+    // From the tail at -1.25 to the nose at 1.25.
+    this.hips.add(this.laden, this.bare);
+    this.bare.visible = false;
+    for (const to of [this.laden, this.bare]) {
+      part(to, ball, this.hide, 0, 0, -0.2, 0.7, 0.36, 0.9);
+      part(to, ball, this.hide, 0, 0.02, -0.9, 0.4, 0.26, 0.35);
+    }
+    // Folds that hold the log, and the low ridges left when it is taken.
+    for (const x of [-0.42, 0.42]) part(this.laden, ball, this.hide, x, 0.3, 0.15, 0.16, 0.36, 0.4);
+    for (const z of [0.3, -0.1, -0.5]) part(this.bare, ball, this.hide, 0, 0.3, z, 0.4, 0.12, 0.14);
 
-    this.head.position.set(0, 0, 0.7);
+    this.head.position.set(0, 0, 0.5);
     this.hips.add(this.head);
-    part(this.head, ball, this.hide, 0, 0.02, 0.3, 0.4, 0.24, 0.45);
-    part(this.head, new BoxGeometry(0.42, 0.16, 0.3), this.hide, 0, -0.04, 0.68);
+    part(this.head, ball, this.hide, 0, 0.02, 0.28, 0.4, 0.24, 0.4);
+    part(this.head, new BoxGeometry(0.42, 0.16, 0.3), this.hide, 0, -0.04, 0.6);
     const eye = new MeshBasicMaterial({ color: "#ffcf6a" });
     for (const x of [-0.28, 0.28])
-      part(this.head, new BoxGeometry(0.1, 0.07, 0.12), eye, x, 0.1, 0.5);
+      part(this.head, new BoxGeometry(0.1, 0.07, 0.12), eye, x, 0.1, 0.45);
 
     this.log.position.set(0, S.high - 0.55, 0.15);
     this.hips.add(this.log);
@@ -282,7 +291,7 @@ export class BeastLook {
     const middle = S.left - S.log / 2;
     const trunk = new CylinderGeometry(S.thick / 2, S.thick / 2.3, S.log, 7).rotateZ(-Math.PI / 2);
     part(this.log, trunk, this.wood, middle, 0, 0);
-    const stub = part(this.log, new CylinderGeometry(0.08, 0.13, 0.55, 5), this.wood, 1.3, 0.33, 0);
+    const stub = part(this.log, new CylinderGeometry(0.08, 0.13, 0.45, 5), this.wood, 1.3, 0.25, 0);
     stub.rotation.z = -0.4;
     const dark = new MeshStandardMaterial({ color: "#6e563c", flatShading: true });
     part(
@@ -306,6 +315,13 @@ export class BeastLook {
         this.hips.add(leg);
         this.legs.push(leg);
       }
+  }
+
+  /** Set from outside to show the body without its log. */
+  logTaken = false;
+  /** True while the body shows without its log. */
+  get isBare() {
+    return this.bare.visible;
   }
 
   draw(s: Beast, dt: number, time: number) {
@@ -335,6 +351,9 @@ export class BeastLook {
     );
     this.head.rotation.set(p.nod - head * 0.9, p.look + head * 0.6 * side, 0, "YXZ");
     this.carry(s, dt);
+    this.bare.visible = this.logTaken || this.fly.on;
+    this.laden.visible = !this.bare.visible;
+    this.log.visible = !this.logTaken;
     if (!this.fly.on) {
       this.log.position.set(0, SHAPE.high - 0.55 - p.fore * 0.15, 0.15 + p.fore * 1.35);
       this.log.rotation.set(0, p.swing + log * 0.3 * side, p.tilt + log * 0.25 * side);

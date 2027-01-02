@@ -58,8 +58,8 @@ const LEGS: V[] = [
   [-0.75, 0.25, -0.65],
 ];
 export const BODY: readonly Piece[] = [
-  { part: "head", from: [0, 0.6, 0.85], to: [0, 0.55, 1.35], r: 0.32 },
-  { part: "body", from: [0, 0.55, -1], to: [0, 0.55, 0.55], r: 0.55 },
+  { part: "head", from: [0, 0.6, 0.7], to: [0, 0.55, 1.05], r: 0.32 },
+  { part: "body", from: [0, 0.55, -0.75], to: [0, 0.55, 0.4], r: 0.55 },
   ...LEGS.map(
     ([x, y, z], leg): Piece => ({
       part: "leg",
