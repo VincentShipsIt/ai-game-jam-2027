@@ -118,6 +118,7 @@ let last = performance.now();
 let behind = 0;
 /** Shows movement between two rule steps. Pictures made by hand, and calm ones, show the steps. */
 const between = new Between();
+const isCalm = matchMedia("(prefers-reduced-motion: reduce)");
 let freeze = 0;
 let flash = 0;
 /** Golden light that fills the screen when you pass through the wound. */
