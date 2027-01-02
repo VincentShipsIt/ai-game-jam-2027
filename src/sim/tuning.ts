@@ -445,7 +445,7 @@ export const T = {
     hookDamage: 20,
     /** Share you keep when you fall. */
     saved: 0.5,
-    /** Share of the bronze a spared giant lets you take. */
+    /** Share of its own good that a spared giant lets you take. */
     spared: 0.75,
   },
 } as const;

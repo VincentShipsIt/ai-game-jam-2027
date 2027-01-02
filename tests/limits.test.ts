@@ -3,7 +3,7 @@ import { serveTowns } from "../server/town";
 import { GOODS } from "../src/sim/goods";
 import { Hollow } from "../src/sim/hollow";
 import { createHollowBot } from "../src/sim/hollow-bot";
-import { LANDS } from "../src/sim/round";
+import { bodyGood, bulkOf, LANDS } from "../src/sim/round";
 import { HAUL_SPEED, MOST_HAUL, MOST_PLATES } from "../src/sim/town";
 import { World } from "../src/sim/world";
 
@@ -32,18 +32,19 @@ for (const [map, name] of LANDS.entries())
     clock += 120_000;
     const { status, won, town } = await post("finish", key, { plates, ending: "take" });
     expect(status).toBe(200);
-    expect(won.bronze).toBe(plates * 30 + 150);
+    expect(won.bronze).toBe(plates * 30 + 150 + (bulkOf(0).bronze ?? 0));
     expect(town.round.phase).toBe("gather");
   });
 
 test("no trip into the body holds more than the server lets through", () => {
-  for (let seed = 1; seed <= 200; seed++) {
-    const { deposits } = new Hollow(seed, 1, 1);
-    for (const good of GOODS) {
-      const all = deposits.filter((d) => d.good === good).reduce((sum, d) => sum + d.amount, 0);
-      expect(all).toBeLessThanOrEqual(MOST_HAUL);
+  for (const map of LANDS.keys())
+    for (let seed = 1; seed <= 200; seed++) {
+      const { deposits } = new Hollow(seed, 1, 1, false, bodyGood(map));
+      for (const good of GOODS) {
+        const all = deposits.filter((d) => d.good === good).reduce((sum, d) => sum + d.amount, 0);
+        expect(all).toBeLessThanOrEqual(MOST_HAUL);
+      }
     }
-  }
 });
 
 test("nobody comes out of the body sooner than the server believes", () => {

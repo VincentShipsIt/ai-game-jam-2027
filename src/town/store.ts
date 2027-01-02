@@ -1,5 +1,6 @@
 import type { PartId } from "../sim/gear";
 import type { Goods } from "../sim/goods";
+import type { Felled } from "../sim/monsters";
 import {
   type BuildingId,
   bringHaul,
@@ -8,6 +9,7 @@ import {
   finishHunt,
   giveAll,
   improve,
+  mendTown,
   newTown,
   readTown,
   setHunter,
@@ -51,7 +53,8 @@ export interface TownStore {
   /** Improves one part of the hook in hand. */
   improve(id: PartId): Promise<string>;
   hunt(): Promise<string>;
-  finish(plates: number, ending: Ending): Promise<{ won?: Goods; error: string }>;
+  /** `felled`: how many small monsters of which kind fell. What they give is worked out from that. */
+  finish(plates: number, ending: Ending, felled?: Felled): Promise<{ won?: Goods; error: string }>;
   /** Goods carried out of the giant's body. */
   haul(goods: Goods): Promise<{ won?: Goods; error: string }>;
   /** Gives the portal what it still needs, as far as the stock goes. */
@@ -96,8 +99,9 @@ class LocalTown implements TownStore {
   async hunt() {
     return this.change((t) => setOut(t, Date.now()));
   }
-  async finish(plates: number, ending: Ending) {
-    return { won: this.change((t) => finishHunt(t, plates, ending, Date.now())), error: "" };
+  async finish(plates: number, ending: Ending, felled: Felled = {}) {
+    const won = this.change((t) => finishHunt(t, plates, ending, Date.now(), felled));
+    return { won, error: "" };
   }
   async haul(goods: Goods) {
     return { won: this.change((t) => bringHaul(t, goods, Date.now())), error: "" };
@@ -187,11 +191,13 @@ class OnlineTown implements TownStore {
       this.key = key;
       save(KEY, key);
     }
-    if (!town || now === undefined) return;
-    this.town = town;
+    // While versions change, the answer can be from a server that does not know every field yet.
+    const mended = town && mendTown(town);
+    if (!mended || now === undefined) return;
+    this.town = mended;
     this.others = mates ?? [];
     this.ahead = now - Date.now();
-    save(TOWN, JSON.stringify(town));
+    save(TOWN, JSON.stringify(mended));
   }
 
   async build(id: BuildingId) {
@@ -206,8 +212,8 @@ class OnlineTown implements TownStore {
   async hunt() {
     return (await this.ask("hunt")).error ?? "";
   }
-  finish(plates: number, ending: Ending) {
-    return this.insist("finish", { plates, ending });
+  finish(plates: number, ending: Ending, felled: Felled = {}) {
+    return this.insist("finish", { plates, ending, felled });
   }
   haul(goods: Goods) {
     return this.insist("haul", { goods });

@@ -94,7 +94,7 @@ test("the unpacked ZIP plays from the first page to the end, without internet", 
     await page.waitForFunction(() => "hunt" in window, undefined, { timeout: 60_000 });
     const now = (await title.textContent())!;
     told.push(`${Math.floor(seconds / 60)} min ${Math.floor(seconds % 60)} s: ${now}`);
-    if (now === "The three lands are free") break;
+    if (now === "Every land is free") break;
     const isNewPage = /^(Hunt again|Step out)$/.test((await page.locator("#play").textContent())!);
     await page.locator("#play").click();
     if (isNewPage) {
@@ -133,6 +133,6 @@ test("the unpacked ZIP plays from the first page to the end, without internet", 
   }
   await info.attach("the way through", { body: told.join("\n"), contentType: "text/plain" });
   process.stdout.write(`${told.join("\n")}\n`);
-  await expect(title).toHaveText("The three lands are free");
+  await expect(title).toHaveText("Every land is free");
   expect(wrong).toEqual([]);
 });

@@ -1,5 +1,6 @@
 import { Vector3 } from "three";
 import type { Fighter } from "./sim/fighter";
+import { GOOD_NAMES } from "./sim/goods";
 import type { Hollow } from "./sim/hollow";
 import { HEART, type Inside } from "./sim/inside";
 import { LANDS, type Phase } from "./sim/round";
@@ -153,7 +154,7 @@ export function hollowStep(hall: Hollow, me: Fighter, land: number): Step {
       hint: d.high
         ? "This one is high up. Look at it and press right mouse"
         : "Left mouse to strike",
-      marks: [{ at: d.box.pos.clone(), label: d.good }],
+      marks: [{ at: d.box.pos.clone(), label: GOOD_NAMES[d.good] }],
     };
   }
   if (!bud)

@@ -32,6 +32,12 @@ html:has(.page) {
   gap: 6px 26px;
   font-variant-numeric: tabular-nums;
 }
+/* On a phone the button stands beside the name, so that two rows of goods leave room for the town. */
+@media (max-width: 700px) {
+  #goods {
+    order: 1;
+  }
+}
 #goods div {
   display: block;
 }
