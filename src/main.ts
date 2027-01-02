@@ -20,7 +20,7 @@ import { forSpeed, mark, withSpeed } from "./marks";
 import { openNumbers } from "./numbers/open";
 import { hasTools } from "./numbers/origin";
 import { Ahead } from "./render/ahead";
-import { bestLook, watchLook } from "./render/camera";
+import { watchLook } from "./render/camera";
 import { PageSound } from "./render/ears";
 import Forge from "./render/forge.worker?worker&inline";
 import type { InsideView } from "./render/inside";
@@ -1232,12 +1232,7 @@ function frame(now: number) {
     goal.y = Math.min(goal.y, 0.35);
     shown.lerp(goal.normalize(), 1 - Math.exp(-2.5 * dt)).normalize();
     look.copy(shown);
-  } else {
-    const isDirect = !hall && world.giant.isDirect && world.outcome === "fighting";
-    const better = live && bestLook(me, from, isDirect ? controls.look(look) : undefined);
-    if (better) controls.guide(better, dt);
-    controls.look(look);
-  }
+  } else controls.look(look);
   tape.frame(behind / T.step);
   if (hall && hallView) {
     hallView.draw(hall, me, look, dt, time);
