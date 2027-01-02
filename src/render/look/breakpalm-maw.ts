@@ -88,7 +88,7 @@ export function maw(f: Form, m: MawSpec) {
     const s = at(z);
     const sa = Math.sin(a),
       ca = Math.max(0, Math.cos(a));
-    const wd = m.wedge ?? 0;
+    const wd = (m.wedge ?? 0) * ss(15, 9, z);
     const X = mix(sq(sa, e), sa, wd),
       Y = mix(sq(ca, e), 1 - Math.abs(sa) ** 1.3, wd);
     return [X * s.w + sa * lift, s.y + s.up * Y + ca * lift, z];
@@ -112,6 +112,18 @@ export function maw(f: Form, m: MawSpec) {
     ao: mix(0.8, 0.25, deep(z)) * (0.7 + 0.4 * k),
   });
 
+  // Both sides of the lip share the same broken edge.
+  const lip = (p: P) => {
+    const x = Math.abs(p[0]),
+      y = p[1],
+      z = p[2];
+    const front = ss(z1 - 2, z1 - 0.5, z);
+    p[2] += front * 0.18 * noise(p[0] * 1.3, 1.3);
+    p[1] +=
+      front * ss(0.15, -2, y) * (0.4 * noise(x * 1.1, 1.3) - 0.44 * bell(x - 3.5, 1.35) - 0.31);
+    p[1] -= ss(5, 6.65, x) * bell(z - 13.8, 2.6) * ss(0.1, -1.7, y) * 1.12;
+    return p;
+  };
   const outside = (isUp: boolean) => {
     f.bone = isUp ? UPPER : LOWER;
     f.grid(
@@ -120,12 +132,26 @@ export function maw(f: Form, m: MawSpec) {
       (u, v) => {
         // Wrap the last rows down onto a broad lip. Collapsing the entire
         // section to one vertex leaves a fan of creases when the jaws meet.
-        const turn = Math.max(0, (v - 0.9) * 10);
-        const z = mix(z0, z1, v) + 1.8 * turn * (1 - turn);
+        const turn = Math.max(0, (v - 0.72) / 0.28);
+        const z = v <= 0.72 ? mix(z0, z1 - 3.1, v / 0.72) : z1 - 3.1 * (1 - turn) ** 1.62;
         const a = (u - 0.5) * Math.PI;
         const fn = isUp ? upperAt : lowerAt;
         const [d, s] = (isUp ? m.upper : m.lower)(z, a, fn(z, a));
         const p = fn(z, a, d * ss(z1, z1 - 1.5, z));
+        if (isUp && z > 9) {
+          // A ragged overhang, then two deep slits rolled into the front face.
+          const x = Math.abs(p[0]),
+            y = p[1];
+          const front = ss(z1 - 2, z1 - 0.5, z);
+          const nostril = Math.hypot((x - 4.33 + 0.25 * y) / 0.78, (y - 1.36) / 2.16);
+          const hole = ss(1, 0.38, nostril) * front;
+          const ridge = bell(nostril - 1.14, 0.32) * front;
+          p[2] += 0.4 * ridge - 1.18 * hole;
+          lip(p);
+          s.wet = 0.51 - 0.39 * hole;
+          s.ao = (s.ao ?? 1) * (1 - 0.96 * hole);
+          s.l = 1 - 0.94 * hole;
+        }
         return [p, { uv: [mix(a * 8, p[0], turn), z + turn * (6 - Math.abs(p[1] + 1.2))], ...s }];
       },
       { inside: (p) => [0, at(p[2]).y + (isUp ? -3 : 3), Math.min(p[2], z1 - 3)] },
@@ -144,10 +170,24 @@ export function maw(f: Form, m: MawSpec) {
         const vault = (1 - ak ** 3) * Math.min(isUp ? s.up : s.dn, 5) * 0.5;
         const rib = isUp ? Math.max(0, Math.sin(z * 2.4 - ak * 4)) * 0.3 : 0;
         const h = (vault - rib - gum) * ss(z1, z1 - 3, z) * ss(1, 0.95, ak);
-        return [[k * w, s.y + (isUp ? h : -h), z], flesh(z, rib * 2 + gum)];
+        const p: P = [k * w, s.y + (isUp ? h : -h), z];
+        return [isUp ? lip(p) : p, flesh(z, rib * 2 + gum)];
       },
       { inside: (p) => [0, at(p[2]).y + (isUp ? 10 : -10), p[2]] },
     );
+    // Short, worn teeth across the flat front of the mouth.
+    for (const x of [-3.3, -1.2, 0.9, 3.1]) {
+      const t = isUp ? 1 : -1;
+      tooth(
+        f,
+        [x, -2 + t * 0.35, z1 - 1],
+        [0.04, -t, 0.14],
+        [0, 0, -1],
+        1.7 + 0.32 * Math.sin(x * 4),
+        0.58,
+        m.rand,
+      );
+    }
     // Teeth, spaced evenly along the gum so that the front is as full as the sides.
     const line: [number, number][] = [[m.from, 0]];
     let run = 0;

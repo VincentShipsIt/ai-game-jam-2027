@@ -1,7 +1,7 @@
 import { random } from "../../sim/boxes";
 import { bell, blend, clamp, crease, Form, fbm, mix, ss } from "./breakpalm-form";
-import { DEEP, GAP, GUM, HIDE, OLD_BONE, SCAR, SLATE, TAUT } from "./breakpalm-hide";
-import { blade, ridge, scar } from "./breakpalm-kit";
+import { DEEP, GAP, GUM, HIDE, OLD_BONE, SCAR, SLATE, TAUT, TOOTH } from "./breakpalm-hide";
+import { blade } from "./breakpalm-kit";
 import { barnacles, folds } from "./breakpalm-limbs";
 import {
   type Built,
@@ -37,27 +37,31 @@ export function buildHead({ shut, slack }: Hold): Built {
   const M = maw(f, {
     rows: [
       [-11, 6.5, 0.5, 7, 3],
-      [-8, 10, 0.5, 10, 6.5],
-      [-3, 10.6, 0, 10.4, 8.2],
-      [2, 9.6, 0.5, 9.2, 7.6],
-      [6, 8.4, 1.2, 8.0, 7.0],
-      [10, 7.8, 0.6, 7.4, 7.0],
-      [13, 7.0, 0, 7.0, 6.8],
-      [14.6, 6.0, -0.5, 6.2, 6.0],
-      [15.5, 4.2, -0.9, 4.6, 4.4],
-      [16, 3.6, -1.2, 0, 0],
+      [-8, 10.1, 0.5, 10.6, 6.9],
+      [-3, 10.8, 0.1, 11.6, 9.0],
+      [1, 10.2, 1.15, 10.4, 9.2],
+      [4.5, 9.2, 0.45, 10.1, 7.9],
+      [7, 8.1, -0.25, 9.5, 6.9],
+      [9, 7.45, -0.9, 7.9, 6.16],
+      [11, 7.15, -1.37, 7.1, 6],
+      [13, 7.05, -1.78, 6.9, 6.15],
+      [15.8, 6.95, -1.86, 7.25, 6.4],
+      [17, 6.25, -2, 6.7, 5.85],
+      [17.85, 5.5, -2.16, 5.4, 5.1],
+      [18.3, 5.0, -2.16, 3.2, 3.8],
+      [18.6, 4.65, -2.24, 0, 0],
     ],
-    box: 0.75,
-    wedge: 0.35,
+    box: 0.69,
+    wedge: 0.25,
     detail: 1.25,
     from: 0.5,
     teeth: 10,
     size: (t, up) => (up ? 2.8 : 2.4) * (0.6 + t * 0.6),
     fangs: [
-      [0.7, 7.0, true],
-      [0.38, 4.8, true],
-      [0.8, 5.6, false],
-      [0.52, 4.2, false],
+      [0.57, 2.8, true],
+      [0.35, 3.4, true],
+      [0.8, 2.45, false],
+      [0.48, 2.85, false],
     ],
     glow: 0.6,
     cheek: 0.42,
@@ -75,12 +79,18 @@ export function buildHead({ shut, slack }: Hold): Built {
           ? rakes(z, aa * 9, 3.5, 9.8, 0.9, 3.6, 1.3)
           : rakes(z, aa * 9, 2.5, 10, -0.5, 2.6, 5);
       const n = fbm(p[0] * 0.4, p[1] * 0.4, z * 0.4);
-      const lip = ss(1.35, 1.57, aa) * 0.5;
-      const d = -blind * 1.0 - pit * 4.5 + rim + n * 0.35 * (1 - blind) + lip - marks * 0.3;
+      // The lip hangs over the tusk, with a second roll drawn back into the cheek.
+      const root = bell(z - 13.8, 2.35);
+      const lip =
+        bell(aa - 1.35, 0.29) * (0.42 + 0.74 * ss(9, 14, z)) -
+        0.38 * ss(1.46, 1.57, aa) +
+        root * (1.38 * bell(aa - 1.12, 0.42) - 0.31 * bell(aa - 0.83, 0.1)) +
+        0.53 * bell(z - 10.7 + aa * 1.1, 1.02) * bell(aa - 1.15, 0.42);
+      const d = -blind * 1.0 - pit * 4.5 + rim + n * 0.35 * (1 - blind) + lip - marks * 0.48;
       const skinK = ss(0.25, 0.6, blind);
       const gumK = ss(1.42, 1.56, aa);
       let c = blend(blend(SLATE, GAP, 0.45 + n * 0.4), TAUT, skinK);
-      c = blend(c, SCAR, marks);
+      c = blend(c, SCAR, marks * 0.26);
       c = blend(c, gumC, gumK * 0.8);
       c = blend(c, blend(GUM, DEEP, pit), ss(0.05, 0.5, pit));
       const hard = (1 - skinK) * (1 - pit) * (1 - gumK);
@@ -104,7 +114,9 @@ export function buildHead({ shut, slack }: Hold): Built {
       const aa = Math.abs(a);
       const n = fbm(p[0] * 0.4, p[1] * 0.4, z * 0.4);
       const chin = crease(aa, 0.25) * 1.2 * ss(0, 8, z);
-      const edge = bell(aa - 1.25, 0.12) * 0.8;
+      const edge = bell(aa - 1.21, 0.3) * 0.75 - 0.52 * ss(1.38, 1.57, aa);
+      const joint = 2.1 * bell(z + 4.4, 4.2) * bell(aa - 1.23, 0.54);
+      const mass = 1.6 * bell(z - 9, 8) * bell(aa - 0.85, 0.52);
       const soft = ss(0.8, 0.5, aa) * ss(8, 3, z);
       const pleat = folds(aa * 7, 2) * 0.5 * soft;
       const gumK = ss(1.42, 1.56, aa);
@@ -114,7 +126,7 @@ export function buildHead({ shut, slack }: Hold): Built {
         gumK * 0.8,
       );
       return [
-        chin + edge + n * 0.3 + pleat,
+        chin + edge + joint + mass + n * 0.13 + pleat,
         {
           c,
           shell: -(1 - soft) * (1 - gumK),
@@ -145,17 +157,15 @@ export function buildHead({ shut, slack }: Hold): Built {
     return [p[0], p[1] + dy, p[2] - dz, w, h];
   };
   for (const [i, [z, len, w, lift]] of [
-    [15.6, 6, 3.6, 1.0],
-    [11.5, 7, 4.8, 1.5],
-    [6.5, 8, 5.6, 2.0],
-    [1, 9, 6.2, 2.6],
+    [9.5, 10.4, 6.7, 0.77],
+    [1, 9, 6.2, 1.35],
   ].entries())
     blade(
       f,
       [
         U(z, 0, -0.8, w * 0.7, 0.8),
         U(z - len * 0.4, 0, lift * 0.5, w, 1.1),
-        U(z - len * 0.8, 0, lift, w * 0.75, 1.0),
+        U(z - len * 0.8, 0, lift, w * 0.75, 1.74),
         back(z - len * 0.8, 0, lift, len * 0.4, lift * 0.5, 0.1, 0.1),
       ],
       [0, 1, 0],
@@ -179,9 +189,9 @@ export function buildHead({ shut, slack }: Hold): Built {
     blade(
       f,
       [
-        U(14.5, s * 0.3, -0.2, 1.0, 0.8),
-        U(11, s * 0.62, 1.0, 2.4, 1.4),
-        U(6, s * 0.84, 1.8, 3.4, 1.8),
+        U(12.1, s * 0.38, -1.1, 1.1, 0.6),
+        U(8.9, s * 0.52, 0.58, 2.15, 1.35),
+        U(5, s * 0.78, 1.8, 4.4, 2.4),
         U(0.5, s * 0.82, 1.8, 3.4, 1.8),
         U(-5, s * 0.76, 2.4, 2.8, 1.6),
         back(-8, s * 0.72, 3.2, L * 0.5, 1.5, 1.6, 1.1),
@@ -208,34 +218,27 @@ export function buildHead({ shut, slack }: Hold): Built {
       [s * 0.5, 1, 0],
       { seed: s + 8, steps: 10 },
     );
-    const on = (z: number, a: number) => M.upperAt(z, s * a, -0.85);
-    if (s > 0)
-      for (const k of [-1, 0, 1])
-        scar(
-          f,
-          [
-            on(0.8 + k * 1.6, 0.98 + Math.abs(k) * 0.05),
-            on(2.4 + k * 1.6, 1.1),
-            on(3.6 + k * 1.7, 1.2),
-            on(5.4 + k * 1.5, 1.34 - Math.abs(k) * 0.05),
-          ],
-          0.2,
-          [s, 0.3, 0],
-        );
-    else scar(f, [on(0, 1.2), on(2, 1.08), on(4.5, 1.16), on(7, 1.06)], 0.24, [s, 0.3, 0]);
-    // Armour along the snout.
-    blade(
-      f,
+    // A single hooked tusk grows from beneath the heavy upper lip.
+    f.tube(
       [
-        U(15.2, s * 1.2, -0.3, 1, 0.6),
-        U(12.5, s * 1.2, 0.5, 2.0, 0.8),
-        U(9.5, s * 1.25, 0.9, 1.5, 0.7),
-        U(8, s * 1.3, 1.3, 0.1, 0.1),
+        [s * 5.6, 1.3, 13.2, 1.3, 1.3],
+        [s * 6.45, 0.15, 13.55, 1.74, 1.53],
+        [s * 7.26, -1.34, 14, 1.37, 1.25],
+        [s * 7.83, -5.15, 14.63, 1.04, 0.98],
+        [s * 7.54, -8.65, 14.31, 0.64, 0.59],
+        [s * 6.57, -11.65, 12.95, 0.036, 0.03],
       ],
-      [s, 0.3, 0.3],
-      { seed: 40 + s },
+      12,
+      12,
+      (t, a) => ({
+        c: blend(GUM, TOOTH, ss(0.1, 0.45, t)),
+        bone: 1,
+        ao: mix(0.3, 1.06, ss(0.06, 0.48, t)),
+        wet: 0.6,
+        uv: [a * 1.3, t * 13],
+      }),
+      { up: [0, 0, 1], shape: (t, a) => 1 + 0.026 * Math.sin(a * 7 + t * 4) },
     );
-
     // Ear: folds of skin around a deep pit. They flare to listen and clamp shut.
     const ear = (t: number, bb: number, d: number) =>
       M.upperAt(EARZ + t - bb * 0.4, s * (EARA + bb * 0.1), d);
@@ -283,72 +286,51 @@ export function buildHead({ shut, slack }: Hold): Built {
           },
           { inside: ear(leaf * 8, 0, -4) },
         );
-    // Horns guarding the ear from behind.
-    for (const [a, l0, r] of [
-      [1.0, 6, 1.5],
-      [1.4, 5.5, 1.4],
-    ]) {
-      const p = M.upperAt(-9.5, s * a, -0.5);
-      const l = l0 * (s < 0 ? 0.75 : 1);
-      ridge(
-        f,
-        [
-          [p[0] - s, p[1], p[2] + 2, r, r],
-          [p[0] + s * 1.2, p[1] + 0.3, p[2] - 1, r * 0.9, r * 0.8],
-          [p[0] + s * 2.2, p[1] + 1, p[2] - l * 0.6, r * 0.55, r * 0.5],
-          [p[0] + s * 2.4, p[1] + 2.4, p[2] - l, 0.06, 0.06],
-        ],
-        [0, 1, 0],
-        { seed: a * 9 + s, steps: 10 },
-      );
-    }
   }
 
   f.bone = LOWER;
-  const D = (z: number, a: number, lift: number, w: number, h: number) => [
-    ...M.lowerAt(z, a, lift),
-    w,
-    h,
-  ];
+  // The hinge swells below the ear and runs into the cheek behind the tusk.
   for (const s of [-1, 1]) {
-    for (let i = 0; i < 2; i++) {
-      const z = 13.5 - i * 9;
-      blade(
-        f,
-        [
-          D(z, s * 1.15, -0.6, 1.5, 0.7),
-          D(z - 4, s * 1.12, 0.5, 3.2 + i * 0.5, 1.1),
-          D(z - 9, s * 1.05, 1.1, 2.4, 1.0),
-          D(z - 11, s * 1.0, 2.2, 0.1, 0.1),
-        ],
-        [s, -0.4, 0],
-        { seed: 60 + i + s * 10, steps: 12 },
-      );
-    }
-    const p = M.lowerAt(-6, s * 0.9, -0.5);
-    ridge(
+    const D = (z: number, a: number, d: number, w: number, h: number) => [
+      ...M.lowerAt(z, s * a, d),
+      w,
+      h,
+    ];
+    blade(
       f,
       [
-        [p[0], p[1] + 1, p[2] + 2, 1.8, 1.5],
-        [p[0] + s, p[1] - 0.8, p[2] - 1, 1.4, 1.2],
-        [p[0] + s * 1.8, p[1] - 2, p[2] - 4.5, 0.8, 0.7],
-        [p[0] + s * 2, p[1] - 2.2, p[2] - 8, 0.06, 0.06],
+        D(8, 0.8, -1.4, 1, 0.4),
+        D(4, 0.78, 0.7, 1.6, 0.68),
+        D(-2, 0.81, 1.3, 1.9, 1.04),
+        D(-6, 0.96, 1.9, 1.4, 0.84),
+        D(-9, 1.05, 2, 0.1, 0.1),
       ],
-      [s, 0, 0],
-      { seed: 5 + s, steps: 10 },
+      [s, -0.45, 0],
+      { seed: 55 + s, steps: 14 },
+    );
+    f.tube(
+      [
+        [s * 8.45, 1.35, -7, 1.35],
+        [s * 10.3, -1.45, -5.7, 1.84],
+        [s * 10.5, -3.3, -4.1, 1.81],
+        [s * 9.3, -4.4, -0.14, 1.27],
+        [s * 8, -4.7, 2.4, 0.22],
+      ],
+      12,
+      12,
+      (t, a) => ({
+        c: blend(HIDE, SLATE, ss(0.15, 0.55, t)),
+        ao: 0.45 + 0.42 * Math.sin(t * Math.PI),
+        wet: 0.6,
+        uv: [t * 9, a * 2],
+      }),
+      { up: [0, 1, 0] },
     );
   }
-  blade(
-    f,
-    [
-      D(15.6, 0, -0.4, 2, 0.8),
-      D(13, 0, 0.8, 3.6, 1.2),
-      D(9, 0, 1.2, 2.6, 1),
-      D(5, 0, 1.8, 0.1, 0.1),
-    ],
-    [0, -1, 0.2],
-    { bone: 1, seed: 80, c: blend(OLD_BONE, "#55565a", 0.35) },
-  );
+  // Recess the chin and all the lower teeth together beneath the muzzle.
+  for (let i = 0; i < f.count; i++) {
+    if (f.bones[i * 3] === LOWER) f.pos[i * 3 + 2] -= 1.38 * ss(10, 18.6, f.pos[i * 3 + 2]);
+  }
   f.bone = ROOT;
 
   const frame = frameFor(0.15, 1.0, [0, -3.5, -1.5]);
