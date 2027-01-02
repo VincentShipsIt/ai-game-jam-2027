@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { copyTowns, serveTowns, unreadable } from "../server/town";
-import type { Town } from "../src/sim/town";
+import { MOST_PLATES, type Town } from "../src/sim/town";
 
 let clock = 0;
 let server: ReturnType<typeof serveTowns>;
@@ -57,6 +57,17 @@ test("the server decides what a hunt brings home", async () => {
   expect((await post("town", key)).town.goods.bronze).toBe(300);
 });
 
+test("a hunt that tore off every plate pays and brings the giant down", async () => {
+  const { key } = await post("new");
+  await post("hunt", key);
+  clock += 120_000;
+  const clean = { plates: MOST_PLATES, ending: "take" };
+  expect((await post("finish", key, { ...clean, plates: MOST_PLATES + 1 })).status).toBe(400);
+  const { won, town } = await post("finish", key, clean);
+  expect(won?.bronze).toBe(30 * MOST_PLATES + 150);
+  expect(town.round.phase).toBe("gather");
+});
+
 test("goods come out of a fallen giant only, and not faster than people can carry", async () => {
   const { key } = await post("new");
   const goods = { timber: 60, stone: 50, bronze: 40 };
@@ -69,7 +80,7 @@ test("goods come out of a fallen giant only, and not faster than people can carr
   clock += 110_000;
   for (const bad of [{ ...goods, bronze: -5 }, { ...goods, bronze: 0.5 }, { timber: 5 }, null])
     expect((await post("haul", key, { goods: bad })).status).toBe(400);
-  expect((await post("haul", key, { goods })).won).toEqual(goods);
+  expect((await post("haul", key, { goods })).won).toEqual({ ...goods, hide: 0, oil: 0 });
   // The same goods cannot be sent twice.
   expect((await post("haul", key, { goods })).status).toBe(409);
   expect((await post("town", key)).town.goods.bronze).toBe(60 + 150 + 40);
@@ -159,7 +170,7 @@ test("towns on the same map share one portal, and anyone's trip opens it for all
   expect((await see(ash)).given).toEqual(won!);
   expect((await see(ash)).phase).toBe("gather");
   const back = await trip(ren);
-  expect(back.won).toEqual({ timber: 3, stone: 0, bronze: 2 });
+  expect(back.won).toEqual({ timber: 3, stone: 0, bronze: 2, hide: 0, oil: 0 });
   expect(back.town.round.phase).toBe("portal");
   expect((await see(ash)).phase).toBe("portal");
   expect((await post("onward", ren)).town.round).toMatchObject({ map: 1, phase: "hunt" });

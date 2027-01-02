@@ -13,6 +13,7 @@ import { surface } from "./look/rig/contact";
 import { paint } from "./look/sculpt";
 import { reflect } from "./look/tide";
 import { FLAT, Warning, Wear } from "./look/wear";
+import type { Weight } from "./look/weight";
 import { glow } from "./shapes";
 
 const w = new Vector3();
@@ -94,6 +95,9 @@ export class GiantLook {
   }
   jolt(plate: Plate, amount: number, hold = 0) {
     this.wear?.jolt(plate, amount, hold);
+  }
+  rock(plate: Plate, at: Vector3, from: Vector3, weight: Weight) {
+    this.wear?.rock(plate, at, from, weight);
   }
 
   draw(dt: number, time: number) {

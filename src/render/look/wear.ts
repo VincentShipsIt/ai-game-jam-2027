@@ -16,15 +16,18 @@ import { random } from "../../sim/boxes";
 import type { Giant, Plate } from "../../sim/giant";
 import { HANG, type Stage, stageOf, within } from "../../sim/stages";
 import { T } from "../../sim/tuning";
-import { glow as glowMap } from "../shapes";
+import { glow as glowMap, UP } from "../shapes";
 import { shapeOf } from "./armour";
 import { coastRadius, halo } from "./coast";
 import { type Point, Sculpt } from "./sculpt";
+import { GLANCE, rocking, smooth, type Weight } from "./weight";
 
 const HOT = new Color(1.15, 0.3, 0.04);
 const LOOSE = new Color(1.5, 1.25, 0.95);
 const BEHIND = new Color(2.2, 1.5, 0.7);
 const SEAM = new Color(0.5, 1.6, 2.2);
+/** The edge of a struck plate moves no further than this, in metres, or it would leave the giant. */
+const SWEEP = 1.1;
 /** How flat the plate on a hand is pressed. */
 export const FLAT = 0.45;
 const X = new Vector3(1, 0, 0);
@@ -123,13 +126,7 @@ function marks(p: Plate) {
     }
   }
   outline(p, rim);
-  const make = (s: Sculpt) => {
-    const mesh = s.mesh(new MeshBasicMaterial({ side: DoubleSide, fog: false }));
-    mesh.castShadow = mesh.receiveShadow = false;
-    mesh.visible = false;
-    return mesh;
-  };
-  return { splits: make(splits), rim: make(rim) };
+  return { splits: onPlate(splits), rim: onPlate(rim) };
 }
 
 /** A bright band along the real edges of a plate. */
@@ -185,26 +182,70 @@ function bed(p: Plate) {
   return mesh;
 }
 
-/** One long bright gash: the seam a full chain opens. */
-function gash(p: Plate) {
-  const { faces, at } = surface(p);
-  const s = new Sculpt();
-  for (let f = 0; f < faces; f++)
-    s.grid(1, 10, (a, b) => {
-      const w = 0.035 * Math.sin(Math.PI * b) * (a * 2 - 1);
-      const zig = (Math.round(b * 10) % 2 ? 0.05 : -0.05) * Math.sin(Math.PI * b);
-      return [at(f, -0.7 + 1.4 * b + w + zig, 0.6 - 1.2 * b + w, 0.5), "#ffffff"];
-    });
-  const mesh = s.mesh(new MeshBasicMaterial({ side: DoubleSide, fog: false }));
-  mesh.castShadow = mesh.receiveShadow = false;
-  mesh.visible = false;
+/**
+ * Light that lies on a plate. It is drawn after the armour and leaves no depth behind, so that
+ * whoever clings there is drawn over it, however far the light stands off the metal.
+ */
+function onPlate(s: Sculpt) {
+  const mesh = s.mesh(new MeshBasicMaterial({ side: DoubleSide, fog: false, depthWrite: false }));
+  mesh.castShadow = mesh.receiveShadow = mesh.visible = false;
+  // After the giant, before the hunters.
+  mesh.renderOrder = 3;
   return mesh;
+}
+
+/** The seam a full chain opens: a bright gash that dims at once and closes to a narrow line. */
+export const GASH = { wide: 0.02, narrow: 0.009, bright: 1, calm: 0.5, dims: 0.1, closes: 0.2 };
+/** How bright it is at this age, and how far it has closed, 0 to 1. */
+export const gashAt = (age: number) => ({
+  bright: GASH.calm + (GASH.bright - GASH.calm) * (1 - smooth(age / GASH.dims)),
+  closed: smooth((age - GASH.dims / 2) / (GASH.closes - GASH.dims / 2)),
+});
+
+class Gash {
+  readonly mesh;
+  private readonly wide: ArrayLike<number>;
+  private readonly narrow: ArrayLike<number>;
+  private age = 9;
+  private closed = -1;
+
+  constructor(p: Plate) {
+    const { faces, at } = surface(p);
+    const cut = (width: number) => {
+      const s = new Sculpt();
+      for (let f = 0; f < faces; f++)
+        s.grid(1, 10, (a, b) => {
+          const w = width * Math.sin(Math.PI * b) * (a * 2 - 1);
+          const zig = (Math.round(b * 10) % 2 ? 0.05 : -0.05) * Math.sin(Math.PI * b);
+          return [at(f, -0.7 + 1.4 * b + w + zig, 0.6 - 1.2 * b + w, 0.5), "#ffffff"];
+        });
+      return s;
+    };
+    this.wide = cut(GASH.wide).geometry().attributes.position.array;
+    this.narrow = cut(GASH.narrow).geometry().attributes.position.array;
+    this.mesh = onPlate(cut(GASH.wide));
+  }
+
+  draw(isOpen: boolean, dt: number, time: number) {
+    if (isOpen && !this.mesh.visible) this.age = 0;
+    this.mesh.visible = isOpen;
+    if (!isOpen) return;
+    const { bright, closed } = gashAt(this.age);
+    this.age += dt;
+    this.mesh.material.color.copy(SEAM).multiplyScalar(bright * (1 + 0.15 * Math.sin(time * 12)));
+    if (closed === this.closed) return;
+    this.closed = closed;
+    const position = this.mesh.geometry.attributes.position;
+    for (let i = 0; i < position.array.length; i++)
+      position.array[i] = this.wide[i] + (this.narrow[i] - this.wide[i]) * closed;
+    position.needsUpdate = true;
+  }
 }
 
 interface Worn {
   splits: Mesh<BufferGeometry, MeshBasicMaterial>;
   rim: Mesh<BufferGeometry, MeshBasicMaterial>;
-  seam: Mesh<BufferGeometry, MeshBasicMaterial>;
+  seam: Gash;
   bed: Group;
   light: Mesh<BufferGeometry, MeshBasicMaterial>;
   glow: ReturnType<typeof halo>;
@@ -220,6 +261,12 @@ interface Worn {
   rate: number;
   last: Vector3;
   speed: Vector3;
+  /** The last blow: how heavy, how long ago, where in the frame of the plate, and how far it rocks. */
+  blow: Weight;
+  age: number;
+  readonly struck: Vector3;
+  readonly axis: Vector3;
+  angle: number;
 }
 
 /**
@@ -232,8 +279,8 @@ export class Wear {
 
   add(p: Plate, group: Object3D, body: Object3D) {
     const m = marks(p);
-    const seam = gash(p);
-    group.add(m.splits, m.rim, seam);
+    const seam = new Gash(p);
+    group.add(m.splits, m.rim, seam.mesh);
     const holder = new Group();
     const light = bed(p);
     const glow = halo(glowMap(), 34, "#ffd9a0");
@@ -260,7 +307,27 @@ export class Wear {
       rate: 0,
       last: p.box.pos.clone(),
       speed: new Vector3(),
+      blow: GLANCE,
+      age: 9,
+      struck: new Vector3(),
+      axis: new Vector3(1, 0, 0),
+      angle: 0,
     });
+  }
+
+  /** It rocks about the point that was struck, so that it never swings into whoever struck it. */
+  rock(p: Plate, at: Vector3, from: Vector3, weight: Weight) {
+    const m = this.plates.get(p);
+    if (!m) return;
+    m.blow = weight;
+    m.age = 0;
+    p.box.toLocal(at, m.struck);
+    p.outward(from, v);
+    m.axis.crossVectors(UP, v);
+    if (m.axis.lengthSq() < 0.01) m.axis.copy(X);
+    else m.axis.normalize().applyQuaternion(q.copy(p.box.quat).invert());
+    const { x, y, z } = p.box.half;
+    m.angle = Math.min(weight.rock, SWEEP / Math.max(x, y, z));
   }
 
   /** A blow landed on it. */
@@ -276,7 +343,7 @@ export class Wear {
   drop(p: Plate) {
     const m = this.plates.get(p);
     if (!m) return;
-    for (const o of [m.splits, m.rim, m.seam, m.bed]) o.removeFromParent();
+    for (const o of [m.splits, m.rim, m.seam.mesh, m.bed]) o.removeFromParent();
     this.plates.delete(p);
   }
 
@@ -308,8 +375,7 @@ export class Wear {
     m.splits.visible = isCracked || isLoose;
     m.rim.visible = isLoose;
     m.bed.visible = isLoose;
-    m.seam.visible = p.seam;
-    if (p.seam) m.seam.material.color.copy(SEAM).multiplyScalar(0.8 + 0.3 * Math.sin(time * 12));
+    m.seam.draw(p.seam, dt, time);
     const pulse = 0.75 + 0.25 * Math.sin(time * (isLoose ? 7 : 4));
     if (m.splits.visible) {
       const count = m.splits.geometry.index!.count;
@@ -326,6 +392,8 @@ export class Wear {
       m.glow.material.opacity = 0.35 + 0.15 * Math.sin(time * 7);
     }
 
+    // While the arm is in the cut, the plate does not swing either.
+    const isStill = m.age < m.blow.hold;
     m.off += ((isLoose ? 1 : 0) - m.off) * (1 - Math.exp(-7 * springStep));
     if (dt > 0) {
       // Whatever jolts the body sets the plate swinging on its hinge.
@@ -337,7 +405,7 @@ export class Wear {
       }
       m.last.copy(p.box.pos);
       m.rate += (-m.swing * 30 - m.rate * 2.2) * springStep;
-      m.swing = Math.max(-0.07, Math.min(0.07, m.swing + m.rate * springStep));
+      if (!isStill) m.swing = Math.max(-0.07, Math.min(0.07, m.swing + m.rate * springStep));
     }
 
     group.position.copy(p.box.pos);
@@ -365,6 +433,9 @@ export class Wear {
       group.position.add(v.set(0, 0, give).applyQuaternion(p.box.quat));
       hinge(group, v.set(0, -h.y, 0), X, m.off * (HANG.lean + sway));
     }
+    const rock = m.angle * rocking(m.age, m.blow);
+    if (rock) hinge(group, v.copy(m.struck), m.axis, rock);
+    m.age += dt;
   }
 }
 
