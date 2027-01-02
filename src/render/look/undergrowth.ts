@@ -253,8 +253,7 @@ const clearLens = `
 
 /** Instance the silhouettes and bend the tips only, so the roots never slide. */
 export function undergrowth(scene: Scene, time: { value: number }) {
-  const lean = { value: 0 },
-    place = new Object3D();
+  const place = new Object3D();
   const trees: Matrix4[] = [],
     pads: Matrix4[] = [],
     plants: Matrix4[] = [];
@@ -274,14 +273,14 @@ export function undergrowth(scene: Scene, time: { value: number }) {
       flatShading: true,
     });
     material.onBeforeCompile = (shader) => {
-      Object.assign(shader.uniforms, { time, lean });
+      Object.assign(shader.uniforms, { time });
       shader.vertexShader =
-        "uniform float time,lean;\n" +
+        "uniform float time;\n" +
         shader.vertexShader.replace(
           "#include <begin_vertex>",
           `
         #include <begin_vertex>
-        float wind = .024*sin(time*1.6+instanceMatrix[3].z*.6+position.x*4.)-lean*.23;
+        float wind = .024*sin(time*1.6+instanceMatrix[3].z*.6+position.x*4.);
         transformed.x+=wind*max(0.,position.y);
         transformed.y+=.012*sin(time*2.4+instanceMatrix[3].x)*position.y;`,
         );
@@ -353,8 +352,7 @@ export function undergrowth(scene: Scene, time: { value: number }) {
           mesh.instanceMatrix.needsUpdate = true;
         }
       }
-      return (roll: number, detail: boolean, eye: Vector3) => {
-        lean.value = roll;
+      return (detail: boolean, eye: Vector3) => {
         visible(trees, crowns, eye, detail ? 154 : 86);
         visible(pads, lilies, eye, detail ? 46 : 20);
         visible(plants, flowers, eye, detail ? 68 : 32);

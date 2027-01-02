@@ -100,8 +100,6 @@ export class ChaseCamera {
   private want = 7;
   /** Extra height while you stand on a part, so its edge does not hide you. */
   private lift = 0;
-  /** Sideways roll, for when the ground leans. */
-  roll = 0;
   /** The way around the hunter that it is turning to, and where it is now. */
   private readonly goal = { side: 0, up: 0 };
   private side = 0;
@@ -282,6 +280,6 @@ export class ChaseCamera {
         .addScaledVector(right, 1.1)
         .addScaledVector(look, 60),
     );
-    lens.rotateZ(this.roll + (Math.random() - 0.5) * s * 0.03);
+    lens.rotateZ((Math.random() - 0.5) * s * 0.03);
   }
 }

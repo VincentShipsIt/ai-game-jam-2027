@@ -1,12 +1,68 @@
 import { Color, Group, type MeshBasicMaterial, type Scene, type Vector3 } from "three";
 import { type Street, TUBE } from "../sim/street";
+import { T } from "../sim/tuning";
 import { lanterns } from "./look/axle";
 import { harbour } from "./look/fronts";
+import { paint, Sculpt, tau } from "./look/sculpt";
 
 const evening = new Color("#435c70");
 const gold = new Color("#ffb856");
 
+/** The great wheel stands at the open end of the street. It is why the street turns. */
+const RIM = 13.4;
+const END = TUBE.back - 1.6;
+
+function wheel() {
+  const s = new Sculpt();
+  const ring = (r: number, thick: number, color: string) =>
+    s.sweep(
+      color,
+      Array.from({ length: 49 }, (_, i) => {
+        const a = (i / 48) * tau;
+        return [r * Math.cos(a), r * Math.sin(a), END, thick];
+      }),
+      7,
+    );
+  ring(RIM, 0.6, "#548179");
+  ring(RIM - 0.9, 0.2, "#dba75e");
+  ring(3, 0.5, "#dba75e");
+  const ray = (a: number, from: number, to: number, a0: number, a1: number, color: string) =>
+    s.sweep(
+      color,
+      [
+        [Math.cos(a) * from, Math.sin(a) * from, END, a0],
+        [Math.cos(a) * to, Math.sin(a) * to, END, a1],
+      ],
+      6,
+    );
+  for (let i = 0; i < 24; i++) ray((i / 24) * tau, RIM, RIM + 1.7, 0.62, 0.34, "#dba75e");
+  // Every second spoke goes on to a corner of the street and carries the houses.
+  for (let i = 0; i < 8; i++)
+    ray((i / 8) * tau, 3, i % 2 ? TUBE.half * Math.SQRT2 : RIM, 0.5, 0.36, "#548179");
+  return s.mesh(paint());
+}
+
+/** Falls between two teeth and holds the wheel. Lifts when the wheel is about to slip. */
+function latch() {
+  const s = new Sculpt();
+  s.sweep(
+    "#ffc46b",
+    [
+      [0, 0, 0, 0.9],
+      [3.4, 1.3, 0, 0.75],
+      [6.6, -1.5, 0, 0.4],
+    ],
+    6,
+  );
+  const mesh = s.mesh(paint());
+  mesh.position.set(-6.6, TUBE.y + RIM + 2.6, END + 0.9);
+  return mesh;
+}
+
 export class StreetLook {
+  private readonly latch = latch();
+  private lifted = 0;
+  private readonly still = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)");
   private readonly houses = new Group();
   private readonly windows: MeshBasicMaterial[] = [];
   private readonly lit = [0, 0, 0, 0];
@@ -26,13 +82,20 @@ export class StreetLook {
       this.houses.add(wall);
     }
     this.houses.position.y = TUBE.y;
-    scene.add(this.houses);
+    this.houses.add(wheel());
+    scene.add(this.houses, this.latch);
     this.fixtures = lanterns(scene, street);
   }
 
   draw(time: number, dt: number, me: Vector3, detail: boolean) {
     const { street } = this;
-    this.houses.rotation.z = street.angle;
+    // It trembles more and more until the latch lets go.
+    const ready = street.isWarning ? 1 - street.turnIn / T.inside.street.warn : 0;
+    const shiver = this.still?.matches ? 0 : Math.sin(time * 41) * 0.006 * ready;
+    this.houses.rotation.z = street.angle + shiver;
+    const up = street.isWarning || street.isTurning ? 1 : 0;
+    this.lifted += (up - this.lifted) * (1 - Math.exp(-(up ? 5 : 14) * dt));
+    this.latch.rotation.z = this.lifted * 0.55;
     const { hunter, haloes } = this.fixtures;
     hunter.set(me.x, me.y + 1.4, me.z);
     for (let i = 0; i < haloes.length; i++) haloes[i].visible = detail;
