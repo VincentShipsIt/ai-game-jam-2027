@@ -1,201 +1,163 @@
-import { DoubleSide, Group, type Material, MeshBasicMaterial, type Vector3 } from "three";
+import {
+  Bone,
+  type BufferGeometry,
+  Group,
+  Matrix4,
+  Quaternion,
+  Skeleton,
+  SkinnedMesh,
+  Vector3,
+} from "three";
 import type { Mood } from "../../sim/giant";
-import { Sculpt, tau } from "./sculpt";
+import { dish } from "./breakpalm-dish";
+import { skin } from "./breakpalm-hide";
+import type { Built, Hold } from "./breakpalm-maw";
+import { skull } from "./breakpalm-skull";
+import { split } from "./breakpalm-split";
 
-/** A single facial disc. Its two folds meet over the sound canal when the animal goes deaf. */
-export function listeningHead(h: Vector3, hide: Material) {
+export type HeadKind = "split" | "skull" | "dish";
+
+const HEADS: Record<HeadKind, (h: Hold) => Built> = { split, skull, dish };
+const ALIAS: Record<string, HeadKind> = { a: "split", b: "skull", c: "dish" };
+/** The head the game shows unless `?head=a|b|c` (or split, skull, dish) asks for another. */
+export const HEAD: HeadKind = "skull";
+
+export function chosenHead(): HeadKind {
+  const q =
+    typeof location === "undefined" ? null : new URLSearchParams(location.search).get("head");
+  const k = (q ?? "").toLowerCase();
+  return Object.hasOwn(HEADS, k) ? (k as HeadKind) : Object.hasOwn(ALIAS, k) ? ALIAS[k] : HEAD;
+}
+
+interface Shape {
+  geo: BufferGeometry;
+  pivot: Vector3;
+  axis: Vector3;
+  gape: Built["gape"];
+}
+const made = new Map<HeadKind, Shape>();
+function shape(kind: HeadKind): Shape {
+  const had = made.get(kind);
+  if (had) return had;
+  const build = HEADS[kind];
+  const open = build({ shut: 0, slack: 0 });
+  const geo = open.form.geometry(true);
+  const others = [build({ shut: 1, slack: 0 }), build({ shut: 0, slack: 1 })].map((b) =>
+    b.form.geometry(),
+  );
+  geo.morphAttributes.position = others.map((o) => o.attributes.position);
+  geo.morphAttributes.normal = others.map((o) => o.attributes.normal);
+  const s = {
+    geo,
+    pivot: new Vector3(...open.pivot),
+    axis: new Vector3(1, 0, 0).transformDirection(open.frame),
+    gape: open.gape,
+  };
+  made.set(kind, s);
+  return s;
+}
+
+/** shut, slack, light, gape (0 closed, 1 tense, 2 roaring). */
+const MOODS: Record<string, [number, number, number, number]> = {
+  listen: [0, 0, 1, 1],
+  asleep: [0.55, 0.15, 0.35, 0.35],
+  blind: [1, 0, 0.05, 0],
+  dead: [0.15, 1, 0, 1.45],
+  roar: [0, 0, 1.35, 2],
+  strike: [0, 0, 1.3, 1.95],
+  hurt: [0.2, 0.2, 0.8, 1.5],
+};
+const OF: Partial<Record<Mood, string>> = {
+  asleep: "asleep",
+  blind: "blind",
+  dead: "dead",
+  shake: "roar",
+  arrived: "roar",
+  stomp: "strike",
+  slam: "strike",
+  sweep: "strike",
+  bite: "roar",
+  kneel: "hurt",
+  rest: "hurt",
+  open: "hurt",
+};
+
+const q = new Quaternion();
+const Z = new Vector3(0, 0, 1);
+
+/** Breakpalm has no eyes. Its head is built around the ear it hunts with and the jaws it kills with. */
+export function head(half: Vector3, kind: HeadKind = chosenHead()) {
   const group = new Group();
-  group.scale.set(h.x / 10, h.y / 14, h.z / 10);
-  const skull = new Sculpt();
-  skull.loft(
-    "#88918b",
-    [
-      [-12, 0, 0, 0, -1],
-      [-10, 5, 5, 0, -1],
-      [-6, 8.4, 6.4, 0, -2],
-      [-1, 9.3, 6.5, 0, -3],
-      [5, 9.4, 6.6, 0, -3.6],
-      [10, 8.1, 6.7, 0, -3.6],
-      [13, 6.2, 5.1, 0, -4],
-      [14, 3, 3, 0, -4],
-      [14, 0, 0, 0, -4],
-    ],
-    32,
-  );
-  skull.loft(
-    "#aca997",
-    [
-      [-14, 0, 0, 0, 2],
-      [-13.6, 4.2, 4.5, 0, 2],
-      [-12.3, 6.7, 6, 0, 1.9],
-      [-10, 8, 7.8, 0, 1],
-      [-8.8, 7.6, 7.7, 0, 1],
-      [-7.6, 6.8, 5.5, 0, -0.8],
-      [-6, 0, 0],
-    ],
-    26,
-  );
-  skull.oval("#211e29", [0, -8.1, 2.4], 7.7, 2, 6.5, 28);
-  for (const s of [-1, 1]) {
-    skull.sweep(
-      "#818a87",
-      [
-        [s * 6, 5, -4, 2.8],
-        [s * 7, 1, -1, 3],
-        [s * 7, -3, 1, 3],
-        [s * 6, -6, 3, 2.6],
-        [s * 4, -7, 4, 0],
-      ],
-      14,
-    );
-    skull.oval("#a4a493", [s * 3.1, -5.7, 5.2], 4.4, 3.65, 4.7, 20);
-    skull.oval("#181b21", [s * 1.7, -4.75, 10.22], 0.64, 0.37, 0.31, 12);
-    for (let i = 0; i < 18; i++) {
-      const a = i * 0.88;
-      const x = 3.55 + 1.6 * Math.cos(a),
-        y = -6.1 + 1.35 * Math.sin(a);
-      skull.sweep(
-        i % 3 ? "#dfd0a6" : "#6c6860",
-        [
-          [s * x, y, 8.2, 0.15],
-          [s * (x + 0.74), y - 0.24, 9.95, 0.104],
-          [s * (x + 2.25), y - 1.28, 10, 0.06],
-          [s * (x + 3.46), y - 3.1 - (i % 4) * 0.52, 9, 0.01],
-        ],
-        4,
-      );
-    }
-    skull.sweep(
-      "#e3d4b0",
-      [
-        [s * 6.2, -9.6, 5, 1.32],
-        [s * 7, -8, 6.5, 1.36],
-        [s * 7.9, -6.2, 7.4, 1.01],
-        [s * 8.6, -4.3, 7.6, 0.6],
-        [s * 8.85, -2, 7, 0],
-      ],
-      12,
-    );
+  const { material, light } = skin();
+  light.value.z = 0.25;
+  light.value.w = 1;
+  const s = shape(kind);
+  const mesh = new SkinnedMesh(s.geo, material);
+  mesh.castShadow = mesh.receiveShadow = true;
+  mesh.frustumCulled = false;
+  const bones = [0, 1, 2].map(() => new Bone());
+  for (const b of bones) {
+    b.position.copy(s.pivot);
+    mesh.add(b);
   }
-  skull.loft(
-    "#363c42",
-    [
-      [-6.3, 0, 0, 0, 9],
-      [-5.7, 2.2, 1.3, 0, 9],
-      [-4.7, 3.6, 1.7, 0, 8.9],
-      [-3.4, 2.8, 1.5, 0, 8.5],
-      [-3, 0, 0, 0, 8.4],
-    ],
-    20,
+  const inv = new Matrix4().makeTranslation(-s.pivot.x, -s.pivot.y, -s.pivot.z);
+  mesh.bind(
+    new Skeleton(
+      bones,
+      bones.map(() => inv.clone()),
+    ),
+    new Matrix4(),
   );
-  group.add(skull.mesh(hide));
+  group.add(mesh);
+  group.scale.set(half.x / 10, half.y / 14, half.z / 10);
+  const now = [0, 0, 1, 1];
+  let fresh = true;
+  let fury = 0;
+  let tilt = 0;
+  /** Something hurt it: it roars for a while. */
+  const roar = (seconds = 1.8) => {
+    fury = Math.max(fury, seconds);
+  };
+  /** `angry` opens the jaws whatever the mood, for blows the fight deals without one. */
+  function draw(mood: Mood, dt: number, time: number, angry = false) {
+    fury = Math.max(0, fury - dt);
+    let name = OF[mood] ?? "listen";
+    if ((name === "listen" || name === "strike" || name === "hurt") && (fury > 0 || angry))
+      name = "roar";
+    const goal = MOODS[name];
+    const k =
+      fresh || dt <= 0 ? 1 : 1 - Math.exp(-dt * (mood === "blind" ? 14 : name === "roar" ? 7 : 4));
+    fresh = false;
+    for (let i = 0; i < 4; i++) now[i] += (goal[i] - now[i]) * k;
+    const awake = name === "listen" || name === "roar" || name === "strike";
+    const breath =
+      name === "listen"
+        ? 0.06 * (0.5 + 0.5 * Math.sin(time * 1.7)) + 0.03 * Math.sin(time * 5.3)
+        : 0;
+    const doze = mood === "asleep" ? 0.05 * Math.sin(time * 0.8) : 0;
+    const inf = mesh.morphTargetInfluences!;
+    inf[0] = Math.max(0, now[0] + breath + doze);
+    inf[1] = now[1];
+    light.value.x = now[2] * (awake ? 0.92 + 0.08 * Math.sin(time * 3) : 1 + doze * 3);
 
-  // A cut from the inner membrane over the rolled lip and around to the back of the skull.
-  const rings: [number, number, string][] = [
-    [0, 3.9, "#281e27"],
-    [0.23, 4, "#582e32"],
-    [0.36, 5.6, "#955242"],
-    [0.4, 6, "#bf8563"],
-    [0.46, 5.2, "#5a3739"],
-    [0.58, 5.9, "#8d584d"],
-    [0.65, 7.7, "#daaa80"],
-    [0.69, 7.4, "#ac765d"],
-    [0.74, 6.2, "#59383a"],
-    [0.83, 6.6, "#926454"],
-    [0.88, 8.4, "#e7cf9f"],
-    [0.93, 8.8, "#d1c5a6"],
-    [1, 7.5, "#afafa0"],
-    [1.035, 5, "#8c958e"],
-    [1.01, 2, "#868e88"],
-    [0.92, -2, "#6e7977"],
-    [0.65, -6, "#666e70"],
-    [0, -6, "#53595c"],
-  ];
-  const ear = new Sculpt();
-  ear.grid(64, rings.length - 1, (u, _v, _i, j) => {
-    const a = u * tau;
-    const [r, z, c] = rings[j];
-    const y = Math.cos(a),
-      x = Math.sin(a);
-    const ripple = Math.sin(9 * a + r * 3) * 0.17 + Math.cos(5 * a - r * 4) * 0.26;
-    const spread = 9.6 + 1.25 * y;
-    const notch = 4.75 * Math.max(0, y) ** 12;
-    return [
-      [
-        x * r * spread + 1.25 * Math.sin(a * 2 + 4 * r) * r * (1 - r) + 0.63 * (1 - r),
-        1.2 + r * (y * (9.6 + 3.1 * y) - notch + ripple),
-        z + r * (0.9 * y - 1.6 * x * x + ripple) + 1.4 * Math.sin(a * 2 + r * 6) * r * (1 - r),
-      ],
-      c,
-      1 + 0.12 * Math.sin(a * 19 + r * 4),
-    ];
-  });
-  ear.sweep(
-    "#b68768",
-    [
-      [-5, -2, 5, 0.1],
-      [-3.4, 0.4, 6.52, 0.89],
-      [-2.8, 2.4, 6.9, 0.98],
-      [-1.28, 4.2, 7.27, 0.83],
-      [1.3, 4.7, 7, 0.68],
-      [3.6, 4.1, 6.76, 0.49],
-      [4.3, 2.7, 5.92, 0],
-    ],
-    12,
-  );
-  ear.sweep(
-    "#976655",
-    [
-      [4.8, 2, 6, 0],
-      [3.15, 0.42, 6.12, 1.21],
-      [1.6, -0.51, 6.78, 1.42],
-      [0.44, -1.76, 7.2, 1.22],
-      [-1.1, -2.85, 7.4, 0.5],
-      [-3.1, -3, 6, 0],
-    ],
-    12,
-  );
-  const disc = ear.mesh(hide);
-  const rest = disc.geometry.attributes.position;
-  const shut = rest.clone(),
-    slack = rest.clone();
-  for (let i = 0; i < rest.count; i++) {
-    const x = rest.getX(i),
-      y = rest.getY(i),
-      z = rest.getZ(i);
-    const lip = Math.max(0, Math.min(1, (z - 1) / 5));
-    shut.setXYZ(i, x * (1 - 0.98 * lip), y - 1.6 * lip, z + 0.53 * lip);
-    slack.setXYZ(i, x * (1 - 0.23 * lip), y - lip * (2 + 0.28 * y), z - 0.9 * lip);
+    const g = now[3];
+    const wide = Math.max(0, g - 1);
+    let a = s.gape.tense * Math.min(1, g) + (s.gape.roar - s.gape.tense) * wide;
+    if (name === "listen") a *= 0.85 + 0.25 * Math.sin(time * 1.3) * Math.sin(time * 0.7 + 1);
+    if (name === "roar" || name === "strike") a += 0.025 * Math.sin(time * 31) * wide;
+    a += doze * 0.3;
+    bones[1].quaternion.setFromAxisAngle(s.axis, -a * s.gape.lift * wide);
+    bones[2].quaternion.setFromAxisAngle(s.axis, a * (1 - s.gape.lift * wide));
+    // The whole skull sinks when asleep or dead and draws back when deaf.
+    const nod =
+      now[1] * 0.22 +
+      (name === "asleep" ? 0.1 : 0) * now[0] * 1.8 -
+      (name === "blind" ? 0.08 : 0) * now[0];
+    tilt += (nod - tilt) * k;
+    bones[1].quaternion.premultiply(q.setFromAxisAngle(s.axis, tilt));
+    bones[2].quaternion.premultiply(q);
+    // Dead, the jaw hangs askew.
+    bones[2].quaternion.multiply(q.setFromAxisAngle(Z, now[1] * 0.12));
   }
-  disc.geometry.morphAttributes.position = [shut, slack];
-  disc.updateMorphTargets();
-  const heart = new Sculpt();
-  heart.sweep(
-    "#ffac47",
-    [
-      [-1.58, -0.52, 5.32, 0],
-      [-1.21, 0.65, 5.6, 0.59],
-      [-0.18, 1.83, 5.48, 0.78],
-      [1.45, 2.1, 5.32, 0.56],
-      [2.5, 1.36, 5.45, 0],
-    ],
-    12,
-  );
-  const light = heart.mesh(
-    new MeshBasicMaterial({ side: DoubleSide, transparent: true, color: "#ffac4a" }),
-  );
-  light.castShadow = false;
-  group.add(disc, light);
-  function draw(mood: Mood, time: number) {
-    const dead = mood === "dead",
-      deaf = mood === "blind",
-      asleep = mood === "asleep";
-    const closed = dead ? 0 : deaf ? 1 : asleep ? 0.55 : 0.035 * (1 + Math.sin(time * 2));
-    disc.morphTargetInfluences![0] = closed;
-    disc.morphTargetInfluences![1] = dead ? 1 : 0;
-    light.visible = !dead;
-    light.scale.x = 1 - closed;
-    light.material.opacity = deaf ? 0.04 : asleep ? 0.34 : 0.95 + 0.05 * Math.sin(time * 3);
-  }
-  return { group, draw };
+  return { group, mesh, kind, draw, roar };
 }
