@@ -2,6 +2,8 @@
  * Every monster is a source of goods. This one list says what each gives, and what is possible in a
  * hunt. The game, the town and the server all read it. Saves and reports know a monster by its id,
  * so an id never changes, and a giant that leaves the game stays in this list for the towns it fell for.
+ * The id of a small kind begins with `small-` and that of a giant never does. So a version that does
+ * not know an id can still tell which of the two it was.
  */
 import { GOODS, type Good, type Goods } from "./goods";
 import { CUTTERS } from "./weapons";
@@ -44,6 +46,8 @@ export const SOURCES: readonly Source[] = [
 export const sourceOf = (id: string | undefined): Source | undefined =>
   SOURCES.find((s) => s.id === id);
 export const isSmall = (s: Source | undefined): s is SmallKind => s?.isGiant === false;
+/** Also right for an id that only a later version knows. */
+export const isGiantId = (id: string) => !id.startsWith("small-");
 
 /** What a giant holds most of. Its body is full of the same. */
 export function mainGood(id: string | undefined): Good {

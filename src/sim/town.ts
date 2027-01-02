@@ -4,7 +4,7 @@
  */
 import { fromLance, type Gear, isGear, MAX_PART, newGear, type PartId, partPrice } from "./gear";
 import { addGoods, COST_GOODS, type Cost, GOODS, type Good, type Goods, noGoods } from "./goods";
-import { type Felled, sourceOf } from "./monsters";
+import { type Felled, isGiantId, sourceOf } from "./monsters";
 import {
   bulkOf,
   fillUp,
@@ -140,7 +140,7 @@ export interface Town {
   /** How far this town is on its way to the next map. */
   round: Round;
   gear: Gear;
-  /** How often each giant has fallen for this town, by id. It may hold ids this version does not know. */
+  /** How often each monster has fallen for this town, by id. It may hold ids this version does not know. */
   fallen: Record<string, number>;
   /** All that ever came in, with what the town began with. Spending takes nothing off it. */
   ever: Goods;
@@ -161,6 +161,20 @@ export const progressOf = ({ ever }: Town): Goods => {
   for (const g of GOODS) steps[g] = STEPS[g].filter((from) => ever[g] >= from).length;
   return steps;
 };
+
+const fell = (t: Town) => Object.keys(t.fallen).filter((id) => t.fallen[id] > 0);
+/** The goods that bring the village on. The last one that a fallen monster gave is its stage. */
+const STAGES: readonly Good[] = ["timber", "stone", "bronze"];
+/**
+ * What the village is built of: 0 nothing yet, 1 wood, 2 stone, 3 bronze. What fell decides, not how
+ * much came in: plates pay bronze from the first hunt on. Nothing leaves the list of what fell, so
+ * the stage never goes down.
+ */
+export const villageStage = (t: Town) =>
+  STAGES.findLastIndex((good) => fell(t).some((id) => sourceOf(id)?.gives[good])) + 1;
+/** How many different giants ever fell, with those that only a later version knows. */
+export const giantsFallen = (t: Town) => fell(t).filter(isGiantId).length;
+
 /** Goods come in. Everything that does passes here, so nothing is missing from `ever`. */
 function bringIn(t: Town, more: Partial<Goods>) {
   addGoods(t.goods, more);
@@ -315,7 +329,10 @@ export function finishHunt(
 ): Goods {
   settle(t, now);
   const won = reward(plates, ending);
-  for (const [id, n] of Object.entries(felled)) addGoods(won, sourceOf(id)?.gives ?? {}, n);
+  for (const [id, n] of Object.entries(felled)) {
+    addGoods(won, sourceOf(id)?.gives ?? {}, n);
+    if (n > 0) t.fallen[id] = (t.fallen[id] ?? 0) + n;
+  }
   const giant = GIANTS[t.round.map];
   if (ending !== "lost" && giant) {
     addGoods(won, bulkOf(t.round.map));
@@ -394,8 +411,9 @@ function recall(t: Town) {
   const here = Math.min(giants.length, t.round.map) + (t.round.phase === "hunt" ? 0 : 1);
   const hasBeenThrough = won - here >= giants.length;
   // The way here proves a fallen giant too, should a town have lost count of its hunts.
-  let missing =
-    (isOld ? Math.max(won, here) : won) - Object.values(t.fallen).reduce((sum, n) => sum + n, 0);
+  let missing = isOld ? Math.max(won, here) : won;
+  // Small kinds are in the list too, and no won hunt stands for them.
+  for (const [id, n] of Object.entries(t.fallen)) if (isGiantId(id)) missing -= n;
   const add = (id: string, n = 1) => {
     t.fallen[id] = (t.fallen[id] ?? 0) + n;
     missing -= n;

@@ -330,7 +330,7 @@ test("the server works out what fallen monsters give", async () => {
   clock += 120_000;
   const { won, town } = await post("finish", key, { plates: 2, ending: "take", felled });
   expect(won).toEqual({ timber: 5 * small[0].most, stone: 400, bronze: 210, hide: 15, oil: 0 });
-  expect(town.fallen).toEqual({ breakpalm: 1 });
+  expect(town.fallen).toEqual({ breakpalm: 1, ...felled });
   expect(town.ever.hide).toBe(15);
 });
 
