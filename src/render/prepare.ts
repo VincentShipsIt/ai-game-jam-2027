@@ -113,22 +113,28 @@ function* pieces<T>(list: T[], size: number) {
 function lend(renderer: WebGLRenderer, target: WebGLRenderTarget | null, work: () => void) {
   const was = renderer.getRenderTarget();
   const shadows = renderer.shadowMap.autoUpdate;
+  const checks = renderer.debug?.checkShaderErrors;
   const viewport = renderer.getViewport(new Vector4());
   try {
     renderer.setRenderTarget(target);
     work();
   } finally {
     renderer.shadowMap.autoUpdate = shadows;
+    if (renderer.debug) renderer.debug.checkShaderErrors = checks;
     renderer.setViewport(viewport);
     renderer.setRenderTarget(was);
   }
 }
 
-/** Whether the driver is still at work on a shader. Asking does not wait for it. */
-function isBuilding(renderer: WebGLRenderer) {
+/** Asks the driver about one shader at a time, until all are built. Asking does not wait for it. */
+function* built(renderer: WebGLRenderer): Generator<"work" | "wait", void> {
   // The types of Three.js leave `isReady` out.
-  const programs = renderer.info.programs as { isReady(): boolean }[] | null;
-  return !!programs?.some((p) => !p.isReady());
+  const now = () => (renderer.info.programs ?? []) as unknown as { isReady(): boolean }[];
+  for (const p of [...now()]) {
+    // One that was thrown away meanwhile never gets ready.
+    while (now().includes(p) && !p.isReady()) yield "wait";
+    yield "work";
+  }
 }
 
 /** Draws everything in a scene once, all in one go. See `drawInPieces`. */
@@ -225,11 +231,11 @@ export function* drawInPieces(
     const asked = views.map(() => new Set<Material>());
     for (const set of sets) {
       for (const [k, view] of views.entries()) {
-        const built = asked[k];
+        const had = asked[k];
         const seen = all.filter(
           (o) =>
             o.layers.test(view.camera.layers) &&
-            (Array.isArray(o.material) || !built.has(o.material) || followsLights(o.material)),
+            (Array.isArray(o.material) || !had.has(o.material) || followsLights(o.material)),
         );
         for (const some of pieces(seen, size)) {
           // `compile` would also take parts that no camera ever draws.
@@ -241,14 +247,14 @@ export function* drawInPieces(
           } as unknown as Object3D;
           shine(set);
           lend(renderer, view.target, () => {
-            for (const m of renderer.compile(only, view.camera, scene)) built.add(m);
+            for (const m of renderer.compile(only, view.camera, scene)) had.add(m);
           });
           yield "work";
         }
       }
     }
     // Without pieces there is no later moment to come back in.
-    if (size < all.length) while (isBuilding(renderer)) yield "wait";
+    if (size < all.length) yield* built(renderer);
     // A draw builds what it needs however small it is. Without a graphics card, whole pictures
     // would take seconds here.
     for (const [i, set] of sets.entries()) {
@@ -258,6 +264,8 @@ export function* drawInPieces(
         for (const o of all) o.layers.mask = now.has(o) ? masks.get(o)! : 0;
         shine(set);
         lend(renderer, target, () => {
+          // Reading the error log of a shader takes 2 to 3 ms. In one go it is still read.
+          if (size < all.length) renderer.debug.checkShaderErrors = false;
           const small = views.flatMap((view) => view.target ?? []);
           const were = small.map((t) => t.viewport.clone());
           for (const t of small) t.viewport.set(0, 0, 1, 1);
