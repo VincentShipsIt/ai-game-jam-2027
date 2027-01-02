@@ -32,6 +32,10 @@ const GIVE = 14;
 const ELSEWHERE = 30;
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+/** The least air around the lens where it had to move for the hunter. */
+const TIGHT = 0.3;
+/** Air a place gets that lay inside stone. */
+const CLEAR = 0.15;
 const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, x));
 
 /** One axis that travels to a goal with limited speed and acceleration. */
@@ -508,9 +512,35 @@ export class Boom {
     return here < 0.4 ? 1 : 0.5;
   }
 
-  /** How far a way from the hunter is free of stone, with air for the lens at its end. */
-  free(from: Vector3, way: Vector3, far: number) {
-    return this.stones.free(from, way, far + 0.6, 0.5) - 0.6;
+  /** A place has too little air around it for the lens. */
+  isTight(at: Vector3) {
+    return this.stones.air(at) < TIGHT;
+  }
+
+  /**
+   * How far from the hunter the lens may stand on this way. 0 where there is no place for it.
+   */
+  room(from: Vector3, way: Vector3, far: number) {
+    const { stones } = this;
+    let r = stones.free(from, way, far + 0.1, TIGHT) - 0.1;
+    // Stone that holds the hunter stops no way, but the lens may not stand in it either.
+    for (; r > 0.8; r *= 0.8)
+      if (stones.air(push.copy(from).addScaledVector(way, r)) >= TIGHT) return r;
+    return 0;
+  }
+
+  /** The same a moment later, when the stone and the hunter have moved on. Further in counts as free. */
+  roomSoon(from: Vector3, way: Vector3, far: number) {
+    push.copy(from).add(soon).sub(this.at);
+    const r = this.stones.free(push, way, far + 0.1, TIGHT, SOON) - 0.1;
+    return r < NEAREST ? far : r;
+  }
+
+  /** Moves a place that lies just inside stone out of it, by less than `deep`, never into the water. */
+  clear(at: Vector3, deep: number) {
+    if (this.stones.air(at) >= CLEAR) return;
+    this.stones.out(at, CLEAR, push);
+    if (push.length() < deep && at.y + push.y >= LOW) at.add(push);
   }
 
   /** Goes on from here: something else had to move the lens. */
