@@ -6,7 +6,7 @@ import { Vector3 } from "three";
 import { Box } from "./boxes";
 import type { Fighter } from "./fighter";
 import type { Spirit, SpiritMood } from "./inside";
-import { LEVELS, type Place, ROOM, Shaft } from "./shaft";
+import { CORE, LEVELS, type Place, ROOM, Shaft } from "./shaft";
 import { type Armour, type Bite, bite, stageOf } from "./stages";
 import { T } from "./tuning";
 import type { Move } from "./weapons";
@@ -80,17 +80,25 @@ const SIZES: Record<Breed, [number, number]> = {
   shell: [1.6, 1.9],
   crust: [1.8, 1.9],
 };
-/** Who guards where, from the bottom up. */
+/** Who guards where, from the bottom up. The hardest fight waits at the top. */
 export const GUARDS: [Breed, string, number, number][] = [
-  ["leaper", "left shelf", -14, -121],
-  ["spitter", "front shelf", -15, -102],
-  ["shell", "root", 0, -141],
-  ["flier", "", 2, -126],
-  ["crust", "crown", 0, -156],
+  ["shell", "left shelf", -11, -117],
+  ["leaper", "far shelf", 13, -141],
+  ["spitter", "high shelf", -15, -130],
+  ["flier", "", 2, -124],
+  ["crust", "anvil", 9, -135],
 ];
+/** The height each guard keeps to while others still hold the ledges below it. */
+const POSTS: Record<Breed, number> = {
+  shell: LEVELS[1],
+  leaper: LEVELS[2],
+  spitter: LEVELS[3],
+  flier: LEVELS[3],
+  crust: LEVELS[4],
+};
 
 /** What a guard is doing besides the moods every defender has. */
-export type Doing = "" | "hop" | "crouch" | "fall" | "lob" | "shake";
+export type Doing = "" | "hop" | "crouch" | "fall" | "lob" | "shake" | "quake";
 
 export interface Spit {
   pos: Vector3;
@@ -123,6 +131,8 @@ export interface Arena {
 
 const a = new Vector3();
 const b = new Vector3();
+const a2 = new Vector3();
+const UP = new Vector3(0, 1, 0);
 const flat = (p: Vector3, q: Vector3) => Math.hypot(p.x - q.x, p.z - q.z);
 const turnBy = (from: number, to: number) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
 
@@ -145,6 +155,8 @@ export class Guard implements Armour {
   prey: Fighter | null = null;
   /** Who last clung to it. */
   rider: Fighter | null = null;
+  /** Where beside it the rider holds on. */
+  readonly held = new Vector3();
   hasHit = false;
   /** How long the present flight, wind-up or rest lasts. */
   span = 1;
@@ -159,6 +171,14 @@ export class Guard implements Armour {
   sinceCut = 99;
   /** Seconds it stays near after arriving somewhere, before it leaves again. */
   settled = 0;
+  /** Heavy blows taken in a row. */
+  struck = 0;
+  /** Seconds until a flier may slip aside again, and how far into that slip it is. */
+  wary = 0;
+  slip = -1;
+  readonly aside = new Vector3();
+  /** Blows it has dealt, to vary them. */
+  dealt = 0;
   orbit: number;
   readonly goal = new Vector3();
   home: Place | null;
@@ -172,6 +192,7 @@ export class Guard implements Armour {
   ) {
     const [w, h] = SIZES[breed];
     this.box = new Box("guard", new Vector3(w, h, w));
+    this.core = new Box("core", new Vector3(w * 0.7, h * 0.8, w * 0.7));
     this.pos = spirit.pos;
     this.vel = spirit.vel;
     this.aim = spirit.aim;
@@ -227,7 +248,7 @@ export class Guard implements Armour {
     return (
       this.doing === "hop" ||
       this.doing === "fall" ||
-      (this.breed === "leaper" && this.mood === "attack") ||
+      ((this.breed === "leaper" || this.doing === "quake") && this.mood === "attack") ||
       this.flies
     );
   }
@@ -247,8 +268,11 @@ export class Guard implements Armour {
   follow() {
     this.box.remember();
     this.box.pos.copy(this.pos).setY(this.pos.y + this.box.half.y);
+    this.core.pos.copy(this.box.pos);
     this.spirit.health = this.spirit.full * Math.max(0, 1 - this.tear / this.toughness);
   }
+  /** The solid core of its body, which hides what is behind it. */
+  readonly core: Box;
   /** The point of its body nearest to `p`. */
   edge(p: Vector3, out: Vector3) {
     const { pos, half } = this.box;
@@ -292,12 +316,12 @@ export function spotOn(place: Place, p: Vector3, out: Vector3, inset = 2.5) {
   );
 }
 /** Guards keep this far off the walls, so there is room to fight around them. */
-const ELBOW = 4.5;
-const offWalls = (p: Vector3) =>
+const ELBOW = 8;
+const offWalls = (p: Vector3, keep = ELBOW) =>
   p.set(
-    Math.max(-ROOM.half + ELBOW, Math.min(ROOM.half - ELBOW, p.x)),
+    Math.max(-ROOM.half + keep, Math.min(ROOM.half - keep, p.x)),
     p.y,
-    Math.max(ROOM.back + ELBOW, Math.min(ROOM.front - ELBOW, p.z)),
+    Math.max(ROOM.back + keep, Math.min(ROOM.front - keep, p.z)),
   );
 export const middle = (place: Place, out: Vector3) =>
   out.set((place.x0 + place.x1) / 2, place.top, (place.z0 + place.z1) / 2);
@@ -305,7 +329,7 @@ export const middle = (place: Place, out: Vector3) =>
 /** The spot on the rim of a place that faces the open middle. */
 export function rimOf(place: Place, out: Vector3) {
   middle(place, out);
-  const toward = new Vector3(0, place.top, -122);
+  const toward = new Vector3(0, place.top, CORE);
   return spotOn(place, out.lerp(toward, 0.8), out, 1.3);
 }
 
@@ -337,7 +361,7 @@ export function arcTo(shaft: Shaft, from: Vector3, to: Vector3): Vector3[] | nul
     if (ok) return path;
   }
   const up = (p: Vector3) => p.clone().setY(p.y + 1.5);
-  const way = shaft.route(up(from), up(to), 0.8);
+  const way = shaft.route(up(from), up(to));
   return way.length ? [from.clone(), up(from), ...way, to.clone()] : null;
 }
 function hop(g: Guard, to: Vector3, span: number, path: Vector3[]) {
@@ -415,8 +439,8 @@ function resume(arena: Arena, g: Guard) {
 
 /** Each roamer keeps mostly to its own side of the shaft. */
 const ROAMS: Partial<Record<Breed, string[]>> = {
-  leaper: ["left shelf", "right shelf", "knuckle", "far shelf", "high shelf"],
-  spitter: ["front shelf", "right shelf", "far shelf", "upper shelf", "step", "high shelf"],
+  leaper: ["right shelf", "knuckle", "far shelf", "front shelf", "high shelf", "upper shelf"],
+  spitter: ["front shelf", "knuckle", "far shelf", "high shelf", "upper shelf"],
 };
 
 /** Another perch to go to: away from `away`, and rather above it. */
@@ -426,6 +450,8 @@ function elsewhere(arena: Arena, g: Guard, away: Vector3, least: number, most: n
   const here = placeUnder(arena.shaft, g.pos);
   for (const p of perches(arena.shaft)) {
     if (p === here || !ROAMS[g.breed]?.includes(p.name)) continue;
+    // Never far below whoever it fights. It would rather be level or above.
+    if (p.top < away.y - 4) continue;
     middle(p, b);
     const d = b.distanceTo(away);
     if (d < least) continue;
@@ -433,7 +459,8 @@ function elsewhere(arena: Arena, g: Guard, away: Vector3, least: number, most: n
     const s =
       -Math.abs(d - (least + most) / 2) -
       (taken ? 30 : 0) +
-      (b.y > away.y ? 8 : 0) +
+      (b.y >= away.y - 1 ? 10 : 0) -
+      Math.max(0, b.y - away.y - 12) * 2 +
       arena.rand() * 8;
     if (s > score) {
       score = s;
@@ -448,6 +475,9 @@ function leave(arena: Arena, g: Guard, to: Place | null, span: number) {
   at.x += (arena.rand() - 0.5) * 4;
   at.z += (arena.rand() - 0.5) * 4;
   spotOn(to, offWalls(at), at, 3);
+  // Unwary, they like the shade under a hanging pillar.
+  const shade = arena.shaft.pillars.find((p) => p.state === "hangs" && p.under === to.top);
+  if (shade && arena.rand() < 0.6) at.set(shade.home.x, to.top, shade.home.z);
   // The spitter stands at the rim, where it overlooks the open middle.
   if (g.breed === "spitter") rimOf(to, at);
   const path = arcTo(arena.shaft, g.pos, at);
@@ -471,7 +501,7 @@ export function think(arena: Arena, g: Guard, dt: number) {
     const met = shaft.move(g.pos, g.vel, dt, b, 0.6, 2);
     if (met && b.y > 0 && before <= 0) {
       // Only a foot on the edge, or the top of a pillar: it slides off.
-      if (!shaft.footing(met, g.pos, g.vel, 0.6, true)) return;
+      if (!shaft.footing(met, g.pos, g.vel, 0.6)) return;
       const drop = g.fellFrom - g.pos.y;
       const crust = shaft.crustOf(met);
       // Thrown onto cracked salt it goes through, as ever.
@@ -501,15 +531,25 @@ export function think(arena: Arena, g: Guard, dt: number) {
     return;
   }
   const prey = nearest(arena, g);
+  if (g.flies) slipping(arena, g, dt);
   if (g.mood === "wait") {
     if (prey) g.set("drift");
     return;
   }
   if (g.mood === "recover" || g.mood === "stagger") {
-    if (g.clock > g.span) resume(arena, g);
+    // After a swoop the flier drifts back up into the open middle.
+    if (g.flies && !arena.rider(g)) {
+      air(a2.copy(g.pos).setY(Math.max(g.pos.y + 1, LEVELS[2] + 4)));
+      a.subVectors(a2, g.pos);
+      const d = a.length();
+      if (d > 0.1) glide(arena, g, a.multiplyScalar(Math.min(5, d * 2) / d), dt);
+    }
+    // Pressed hard, the brute gathers itself sooner to get away.
+    if (g.clock > g.span || (g.struck >= 2 && g.clock > 0.5)) resume(arena, g);
     return;
   }
   if (!prey && g.mood === "drift") return;
+  if (g.mood === "drift" && !g.doing && prey && keeps(arena, g, prey)) return;
   switch (g.breed) {
     case "spitter":
       return spit(arena, g, prey!, dt);
@@ -524,16 +564,40 @@ export function think(arena: Arena, g: Guard, dt: number) {
   }
 }
 
-/** Down on the floor, or far from home, a guard on foot climbs back. */
+/** Whether another guard still holds a lower post, so that this one is not next. */
+export const waits = (arena: Pick<Arena, "guards">, g: Guard) =>
+  arena.guards.some((o) => o !== g && o.alive && POSTS[o.breed] < POSTS[g.breed]);
+export const postOf = (g: Guard) => POSTS[g.breed];
+
+/**
+ * While lower guards live, one higher up keeps to its own height and leaves alone whoever is
+ * well below it. So the fight climbs.
+ */
+function keeps(arena: Arena, g: Guard, prey: Fighter) {
+  if (g.sinceCut < 6 || !waits(arena, g)) return false;
+  // The brute only wakes for whoever sets foot on its ground.
+  if (
+    g.breed === "crust"
+      ? prey.pos.y > g.pos.y - 2 && prey.state === "ground"
+      : prey.pos.y > POSTS[g.breed] - 5
+  )
+    return false;
+  g.face(prey.pos, 3, T.step);
+  g.vel.set(0, 0, 0);
+  if (g.flies) circle(arena, g, prey, LEVELS[3] + 6, T.step);
+  return true;
+}
+
+/** Down on the floor, a guard on foot climbs back. */
 function astray(arena: Arena, g: Guard, prey: Fighter) {
   const here = placeUnder(arena.shaft, g.pos);
   if (here && here.top > ROOM.floor) return false;
   if (g.settled < 1.5) return false;
   const home =
     g.breed === "crust"
-      ? arena.shaft.named("crown")
+      ? arena.shaft.named("anvil")
       : g.breed === "shell"
-        ? arena.shaft.named("root")
+        ? arena.shaft.named("left shelf")
         : elsewhere(arena, g, prey.pos, 14, 34);
   return leave(arena, g, home, 1.1);
 }
@@ -603,7 +667,7 @@ function spit(arena: Arena, g: Guard, prey: Fighter, dt: number) {
 function mark(shaft: Shaft, f: Fighter, out: Vector3) {
   const s = shaft.under(f.pos.x, f.pos.z, f.pos.y, 0.8);
   if (!s?.place || f.pos.y - s.top > 6) return null;
-  spotOn(s.place, offWalls(out.copy(f.pos)), out, 1.5);
+  spotOn(s.place, offWalls(out.copy(f.pos), 4), out, 1.5);
   if (shaft.floorAt(out.x, out.z, out.y) !== out.y) return null;
   return s.place;
 }
@@ -622,6 +686,7 @@ function leap(arena: Arena, g: Guard, prey: Fighter, dt: number) {
       onto &&
       b.distanceTo(g.pos) < K.far &&
       (!low || g.settled > 8) &&
+      (b.y > g.pos.y - 4 || g.settled > 6) &&
       arcTo(shaft, g.pos, b.clone())
     ) {
       begin(arena, g, prey, K.windup);
@@ -639,6 +704,7 @@ function leap(arena: Arena, g: Guard, prey: Fighter, dt: number) {
     const here = placeUnder(shaft, g.pos);
     for (const p of perches(shaft)) {
       if (p === here || !ROAMS.leaper!.includes(p.name)) continue;
+      if (p.top < prey.pos.y - 4) continue;
       middle(p, b);
       if (b.distanceTo(g.pos) > 40) continue;
       const d = b.distanceTo(prey.pos) + arena.rand() * 6;
@@ -682,10 +748,69 @@ function leap(arena: Arena, g: Guard, prey: Fighter, dt: number) {
 
 /** Keeps a flier in the open air of the middle. */
 function air(p: Vector3) {
-  p.x = Math.max(-ROOM.half + 8, Math.min(ROOM.half - 8, p.x));
-  p.z = Math.max(ROOM.back + 10, Math.min(ROOM.front - 10, p.z));
-  p.y = Math.max(LEVELS[1] + 3, Math.min(LEVELS[4] + 2, p.y));
+  p.x = Math.max(-ROOM.half + 10, Math.min(ROOM.half - 10, p.x));
+  p.z = Math.max(ROOM.back + 14, Math.min(ROOM.front - 14, p.z));
+  p.y = Math.max(LEVELS[1] + 4, Math.min(LEVELS[5] + 6, p.y));
   return p;
+}
+
+/** Moves a flier, and stops where whoever holds on to it would meet stone. */
+function glide(arena: Arena, g: Guard, vel: Vector3, dt: number) {
+  const { shaft } = arena;
+  if (arena.rider(g)) {
+    a2.copy(g.pos).addScaledVector(vel, dt).add(g.held);
+    if (!shaft.isOpen(a2, 0.5)) {
+      vel.set(0, 0, 0);
+      return true;
+    }
+  }
+  return !!shaft.move(g.pos, vel, dt, b, 1.2, 2.4);
+}
+
+function circle(arena: Arena, g: Guard, prey: Fighter, y: number, dt: number) {
+  g.orbit += dt * 0.45;
+  g.goal.set(
+    Math.sin(g.orbit) * 7 + prey.pos.x * 0.3,
+    y + Math.sin(g.orbit * 1.7) * 3,
+    CORE + Math.cos(g.orbit) * 10,
+  );
+  air(g.goal);
+  a.subVectors(g.goal, g.pos);
+  const d = a.length();
+  a.multiplyScalar(Math.min(T.shaft.flier.speed, d * 1.5) / (d || 1));
+  g.vel.lerp(a, 1 - Math.exp(-2 * dt));
+  glide(arena, g, g.vel, dt);
+  g.face(prey.pos, 4, dt);
+}
+
+/** Someone comes at the flier: it beats its wings and slips aside. */
+export function startle(arena: Arena, g: Guard, from: Vector3) {
+  if (!g.flies || g.wary > 0 || g.slip >= 0 || g.mood !== "drift" || arena.rider(g)) return;
+  const K = T.shaft.flier.slip;
+  g.aside.set(g.pos.z - from.z, 0, from.x - g.pos.x).normalize();
+  // Toward the open middle.
+  if (g.aside.x * -g.pos.x + g.aside.z * (CORE - g.pos.z) < 0) g.aside.negate();
+  a2.copy(g.pos).addScaledVector(g.aside, K.far);
+  if (arena.shaft.body(a2, 1.2, 2.4)) g.aside.negate();
+  g.slip = 0;
+  g.wary = K.again;
+}
+
+function slipping(arena: Arena, g: Guard, dt: number) {
+  const K = T.shaft.flier.slip;
+  g.wary = Math.max(0, g.wary - dt);
+  if (g.slip < 0) return;
+  if (g.mood !== "drift" || arena.rider(g)) {
+    g.slip = -1;
+    return;
+  }
+  g.slip += dt;
+  if (g.slip < K.warn) return;
+  if (g.slip > K.warn + K.time) {
+    g.slip = -1;
+    return;
+  }
+  glide(arena, g, a.copy(g.aside).multiplyScalar(K.far / K.time), dt);
 }
 
 function swoop(arena: Arena, g: Guard, prey: Fighter, dt: number) {
@@ -703,19 +828,15 @@ function swoop(arena: Arena, g: Guard, prey: Fighter, dt: number) {
       }
       return;
     }
-    g.orbit += dt * 0.45;
-    g.goal.set(
-      Math.sin(g.orbit) * 7 + prey.pos.x * 0.3,
-      Math.max(LEVELS[2], prey.pos.y + 5) + Math.sin(g.orbit * 1.7) * 3,
-      -124 + Math.cos(g.orbit) * 10,
-    );
-    air(g.goal);
-    a.subVectors(g.goal, g.pos);
-    const d = a.length();
-    a.multiplyScalar(Math.min(K.speed, d * 1.5) / (d || 1));
-    g.vel.lerp(a, 1 - Math.exp(-2 * dt));
-    shaft.move(g.pos, g.vel, dt, b, 1.2, 2.4);
-    g.face(prey.pos, 4, dt);
+    if (prey.pos.distanceTo(g.pos) < K.slip.near && prey.state !== "ground")
+      startle(arena, g, prey.pos);
+    if (g.slip >= 0) {
+      g.vel.set(0, 0, 0);
+      g.face(prey.pos, 6, dt);
+      return;
+    }
+    // A little above whoever it fights, and never down in the deep of the shaft.
+    circle(arena, g, prey, Math.max(LEVELS[2] + 4, prey.pos.y + 4), dt);
     if (
       g.rest <= 0 &&
       prey.pos.distanceTo(g.pos) < K.far &&
@@ -741,8 +862,10 @@ function swoop(arena: Arena, g: Guard, prey: Fighter, dt: number) {
     } else g.isSet = true;
     if (g.clock < g.span) return;
     g.from.copy(g.pos);
-    // Through the spot and a little beyond.
-    g.goal.subVectors(g.aim, g.from).normalize().multiplyScalar(6).add(g.aim);
+    // Through the spot and a little beyond, but never into the walls.
+    g.goal.subVectors(g.aim, g.from).normalize().multiplyScalar(4).add(g.aim);
+    const low = g.goal.y;
+    air(g.goal).y = Math.max(low, LEVELS[1] + 2);
     g.set("attack", "", K.swoop);
     g.isSet = true;
     return;
@@ -753,7 +876,7 @@ function swoop(arena: Arena, g: Guard, prey: Fighter, dt: number) {
   }
   const k = Math.min(1, g.clock / g.span);
   a.lerpVectors(g.from, g.goal, k).sub(g.pos).divideScalar(dt);
-  const met = shaft.move(g.pos, a, dt, b, 1.2, 2.4);
+  const met = glide(arena, g, a, dt);
   g.vel.copy(a);
   if (!g.hasHit) arena.strike(g, g.box.pos, K.radius, K.damage, false);
   if (k >= 1 || met) {
@@ -763,14 +886,16 @@ function swoop(arena: Arena, g: Guard, prey: Fighter, dt: number) {
 }
 
 /** Walks on its own ground and never off it. */
-function walk(shaft: Shaft, g: Guard, dir: Vector3, speed: number, dt: number) {
+function walk(shaft: Shaft, g: Guard, dir: Vector3, speed: number, dt: number, keep = ELBOW - 1) {
   g.vel.copy(dir).setY(0).multiplyScalar(speed);
   const x = g.pos.x + g.vel.x * dt;
   const z = g.pos.z + g.vel.z * dt;
   const ok = (px: number, pz: number) =>
     shaft.floorAt(px, pz, g.pos.y) === g.pos.y &&
-    Math.abs(px) < ROOM.half - ELBOW + 1.6 &&
-    pz > ROOM.back + ELBOW - 1.6 &&
+    // Back from the wall is always allowed.
+    (Math.abs(px) < ROOM.half - keep || Math.abs(px) < Math.abs(g.pos.x)) &&
+    (pz > ROOM.back + keep || pz > g.pos.z) &&
+    (pz < ROOM.front - keep || pz < g.pos.z) &&
     !shaft.body(b.set(px, g.pos.y + 0.1, pz), 1, 2.5);
   const look = 1.6;
   if (ok(x + Math.sign(g.vel.x) * look, g.pos.z) && ok(x, g.pos.z)) g.pos.x = x;
@@ -810,13 +935,54 @@ function rush(arena: Arena, g: Guard, prey: Fighter, dt: number) {
     return;
   }
   const ahead = new Vector3(Math.sin(g.facing), 0, Math.cos(g.facing));
-  const moved = walk(shaft, g, ahead, K.dash, dt);
+  // A charge carries it on toward the wall.
+  const moved = walk(shaft, g, ahead, K.dash, dt, 2.5);
   // The shell is held out in front, and that is what hits.
   if (!g.hasHit) arena.strike(g, ahead.multiplyScalar(1.8).add(g.pos), K.radius, K.damage);
   if (g.clock >= g.span || !moved) {
     arena.spent(g, g.pos);
     recover(g, K.recover);
   }
+}
+
+/** A blow landed on a guard. Two heavy ones in a row drive the brute on. */
+export function took(g: Guard, move: Move) {
+  if (g.breed !== "crust") return;
+  if (move === "heavy" || move === "dive" || move === "counter") g.struck++;
+  else if (move !== "quick") g.struck = 0;
+}
+
+/** Away from whoever presses it: up to the next ledge where there is one, else a few steps. */
+function shift(arena: Arena, g: Guard, prey: Fighter) {
+  const K = T.shaft.crust;
+  const here = placeUnder(arena.shaft, g.pos);
+  g.struck = 0;
+  const higher = perches(arena.shaft)
+    .filter((p) => p.top > g.pos.y + 4)
+    .sort((p, q) => p.top - q.top)[0];
+  if (higher && leave(arena, g, higher, K.shift)) return true;
+  if (!here) return false;
+  const away = new Vector3(g.pos.x - prey.pos.x, 0, g.pos.z - prey.pos.z).normalize();
+  let best: Vector3 | null = null;
+  let most = 0;
+  for (const turn of [0, 0.8, -0.8, 1.6, -1.6, 2.4, -2.4]) {
+    const to = spotOn(
+      here,
+      g.pos.clone().addScaledVector(a.copy(away).applyAxisAngle(UP, turn), K.step),
+      new Vector3(),
+      3,
+    );
+    const d = to.distanceTo(g.pos) + to.distanceTo(prey.pos) * 0.3;
+    if (d > most) {
+      most = d;
+      best = to;
+    }
+  }
+  if (!best || best.distanceTo(g.pos) < 2) return false;
+  const mid = g.pos.clone().lerp(best, 0.5);
+  mid.y += 2;
+  hop(g, best, K.shift * 0.6, [g.pos.clone(), mid, best.clone()]);
+  return true;
 }
 
 function pound(arena: Arena, g: Guard, prey: Fighter, dt: number) {
@@ -826,42 +992,58 @@ function pound(arena: Arena, g: Guard, prey: Fighter, dt: number) {
     g.face(prey.pos, 3, dt);
     g.rest -= dt;
     if (astray(arena, g, prey)) return;
+    if (g.struck >= 2 && shift(arena, g, prey)) return;
     const level = Math.abs(prey.pos.y - g.pos.y) < 4;
     const d = flat(prey.pos, g.pos);
     a.subVectors(prey.pos, g.pos).setY(0).normalize();
-    if (level && d > 4) walk(shaft, g, a, K.speed, dt);
+    let held = false;
+    if (level && d > 4) held = !walk(shaft, g, a, K.speed, dt);
     else g.vel.set(0, 0, 0);
     if (g.rest > 0) return;
-    if (level && d < K.near) {
-      begin(arena, g, prey, K.windup);
-      g.aim.copy(g.pos);
-    } else if (!level && prey.pos.distanceTo(g.pos) < K.far && mark(shaft, prey, b)) {
+    // Out of reach of its fists, it throws.
+    if (level && d < (held ? K.radius : K.near)) {
+      g.dealt++;
+      // Once cracked, every other blow is a leap that brings salt down around it.
+      const quakes = g.stage !== "whole" && g.dealt % 2 === 0;
+      begin(arena, g, prey, K.windup, quakes ? "quake" : "");
+      if (!quakes || !mark(shaft, prey, g.aim)) g.aim.copy(g.pos);
+    } else if (prey.pos.distanceTo(g.pos) < K.far && mark(shaft, prey, b)) {
       begin(arena, g, prey, K.windup, "lob");
       mark(shaft, prey, g.aim);
     }
     return;
   }
   if (g.mood === "windup") {
-    if (g.doing === "lob" && g.clock < g.span * K.lock && mark(shaft, g.prey!, b)) g.aim.copy(b);
+    const follows = g.doing === "lob" || g.doing === "quake";
+    if (follows && g.clock < g.span * K.lock && mark(shaft, g.prey!, b)) {
+      if (g.doing === "lob") g.aim.copy(b);
+      else {
+        const here = placeUnder(shaft, g.pos);
+        if (here && b.y === g.pos.y) spotOn(here, b, g.aim, 3);
+      }
+    }
     g.isSet = g.clock >= g.span * K.lock;
-    g.face(g.prey!.pos, 3, dt);
+    g.face(g.aim.distanceTo(g.pos) > 0.5 ? g.aim : g.prey!.pos, 3, dt);
     if (g.clock < g.span) return;
     const doing = g.doing;
+    if (doing === "quake") {
+      const mid = g.pos.clone().lerp(g.aim, 0.5);
+      mid.y += 4;
+      g.path = [g.pos.clone(), mid, g.aim.clone()];
+      g.from.copy(g.pos);
+      g.set("attack", "quake", K.quake);
+      g.isSet = true;
+      return;
+    }
     g.set("attack", doing, 0.3);
     if (doing === "lob") {
-      const from = g.box.pos.clone().setY(g.pos.y + 3.5);
-      const t = K.lob;
-      const vel = g.aim.clone().sub(from).divideScalar(t);
-      vel.y += 0.5 * T.fighter.gravity * t;
-      arena.spits.push({
-        pos: from,
-        vel,
-        life: t,
-        by: g,
-        isLob: true,
-        near: Infinity,
-        at: g.aim.clone(),
-      });
+      lob(arena, g, g.aim, K.lob);
+      // Cracked, it throws a second lump beside the first.
+      if (g.stage !== "whole") {
+        const s = shaft.under(g.aim.x, g.aim.z, g.aim.y, 0.5);
+        if (s?.place)
+          lob(arena, g, spotOn(s.place, b.copy(g.aim).setX(g.aim.x + 5), b, 1.5), K.lob + 0.4);
+      }
     } else {
       arena.landed(g.pos, 18);
       arena.strike(g, g.pos, K.radius, K.damage);
@@ -869,9 +1051,31 @@ function pound(arena: Arena, g: Guard, prey: Fighter, dt: number) {
     }
     return;
   }
+  if (g.doing === "quake") {
+    if (!fly(g)) return;
+    arena.landed(g.pos, 22);
+    arena.strike(g, g.pos, K.radius, K.damage);
+    arena.spent(g, g.pos);
+    const here = placeUnder(shaft, g.pos);
+    if (here)
+      for (let i = 0; i < 3; i++) {
+        const t = g.facing + i * 2.1;
+        b.set(g.pos.x + Math.sin(t) * 7, g.pos.y, g.pos.z + Math.cos(t) * 7);
+        lob(arena, g, spotOn(here, b, b, 1), K.lob + i * 0.25);
+      }
+    recover(g, K.recover);
+    return;
+  }
   if (g.clock <= g.span) return;
   if (g.doing === "lob") {
     recover(g, K.recover * 0.6);
     g.doing = "lob";
   } else recover(g, K.recover);
+}
+
+function lob(arena: Arena, g: Guard, at: Vector3, t: number) {
+  const from = g.box.pos.clone().setY(g.pos.y + 3.5);
+  const vel = at.clone().sub(from).divideScalar(t);
+  vel.y += 0.5 * T.fighter.gravity * t;
+  arena.spits.push({ pos: from, vel, life: t, by: g, isLob: true, near: Infinity, at: at.clone() });
 }

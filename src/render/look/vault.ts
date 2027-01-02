@@ -136,7 +136,7 @@ export function vault(
       .translate(0, 0, (from + to) / 2 + 103);
   const roof = new Mesh(
     gap
-      ? mergeGeometries([tube(83, gap.front, 1), tube(gap.back, -289, 1)])
+      ? mergeGeometries([tube(83, gap.front, 1), tube(gap.back, -289, 24)])
       : new CylinderGeometry(63, 63, 372, 48, street ? 24 : 1, true).rotateX(Math.PI / 2),
     skin,
   );
@@ -151,6 +151,14 @@ export function vault(
   }
   roof.position.set(0, 0, -103);
   roof.scale.y = 0.74;
+  if (gap) {
+    const p = roof.geometry.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const y = p.getY(i);
+      const z = p.getZ(i) + roof.position.z;
+      if (y > 0 && z < gap.back + 1) p.setY(i, y * (1 + gap.lift(z)));
+    }
+  }
   if (street) {
     const p = roof.geometry.attributes.position;
     for (let i = 0; i < p.count; i++) {
@@ -233,7 +241,9 @@ export function vault(
           const depth = z + angle * t * 32 + Math.sin(t * 11 + arm * 2) * 5 * t;
           const y =
             15 * clearance(depth) +
-            42 * Math.sqrt(1 - (x / 63) ** 2) +
+            42 *
+              Math.sqrt(1 - (x / 63) ** 2) *
+              (gap && depth < gap.back ? 1 + gap.lift(depth) : 1) +
             Math.cos(t * 13 + i + arm) * 2.2;
           branch.push([x, y, depth, (arm === 1 ? 3.05 : 1.55) * (1 - t ** 1.5)]);
           if (j > 2 && j % 3 === 0)

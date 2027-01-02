@@ -29,6 +29,8 @@ export const drowned = new Color("#587079");
 export interface Gap {
   front: number;
   back: number;
+  /** How much higher the roof arches behind it, as a share of its height. */
+  lift(z: number): number;
   /** The walls that close the hall on both sides of it. */
   walls(): BufferGeometry;
 }

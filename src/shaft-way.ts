@@ -5,7 +5,7 @@ import type { Fighter } from "./sim/fighter";
 import type { Inside } from "./sim/inside";
 import { ROOM } from "./sim/shaft";
 import type { ShaftFight } from "./sim/shaft-fight";
-import type { Breed, Guard } from "./sim/shaft-guards";
+import { type Breed, type Guard, postOf } from "./sim/shaft-guards";
 import { canWrench, feelOf } from "./sim/stages";
 import type { Move } from "./sim/weapons";
 import type { Step } from "./way";
@@ -29,8 +29,9 @@ export function barText(g: Guard) {
 
 const eye = new Vector3();
 
-/** The guard the pointer shows: the nearest one in sight, lower ones first. */
+/** The guard the pointer shows: the one you fight, else the next on the way up. */
 export function nextGuard(fight: ShaftFight, me: Fighter): Guard | null {
+  if (fight.herald) return fight.herald.guard;
   const recent = fight.recent(me);
   if (recent && recent.pos.distanceTo(me.pos) < 25) return recent;
   eye.copy(me.pos).setY(me.pos.y + 1.7);
@@ -38,8 +39,8 @@ export function nextGuard(fight: ShaftFight, me: Fighter): Guard | null {
   let least = Infinity;
   for (const g of fight.guards) {
     if (!g.alive) continue;
-    let s = g.pos.distanceTo(me.pos) + Math.max(0, g.pos.y - me.pos.y - 14);
-    if (!fight.sees(eye, g.box)) s += 20;
+    let s = g.pos.distanceTo(me.pos) * 0.5 + postOf(g) * 2;
+    if (!fight.sees(eye, g.box)) s += 8;
     if (s < least) {
       least = s;
       best = g;
@@ -135,7 +136,7 @@ export function shaftStep(hall: Inside, me: Fighter, where: string, done: Lesson
   const goal = `Beat the guards to open the way at the top: ${left} left`;
   const mark = {
     at: g.box.pos.clone().setY(g.box.pos.y + g.box.half.y + 1),
-    label: NAMES[g.breed],
+    label: fight.herald ? `Next: ${NAMES[g.breed]}` : NAMES[g.breed],
   };
   const marks = [mark];
   const { moves } = me;
@@ -153,9 +154,11 @@ export function shaftStep(hall: Inside, me: Fighter, where: string, done: Lesson
     return say(
       foe.doing === "shake"
         ? "It shakes you off. Space to leap clear"
-        : foe.doing === "lob"
-          ? "Salt falls on the mark. Space to get off it"
-          : WARN[foe.breed],
+        : foe.doing === "quake"
+          ? "It leaps at the mark. Space to get off it"
+          : foe.doing === "lob"
+            ? "Salt falls on the mark. Space to get off it"
+            : WARN[foe.breed],
     );
   if (moves.isClose)
     return say(knows(done, "counter") ? "" : "It missed! Left mouse to strike back");

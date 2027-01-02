@@ -48,7 +48,12 @@ if (wants("good")) {
 if (wants("view"))
   for (const aim of [false, true]) {
     const v = SEEDS.map((seed) => watch(seed, aim));
+    const mean = (of: keyof (typeof v)[0]) =>
+      (v.reduce((s, x) => s + x[of], 0) / v.length).toFixed(3);
     console.log(
-      `view ${aim ? "aimed " : "alone "} seen ${spread(v.map((x) => x.seen))}; mean ${(v.reduce((s, x) => s + x.seen, 0) / v.length).toFixed(3)}; lens in stone ${spread(v.map((x) => x.inStone))}`,
+      `view ${aim ? "aimed " : "alone "} hunter ${spread(v.map((x) => x.seen))}; mean ${mean("seen")}`,
+    );
+    console.log(
+      `           with guard ${spread(v.map((x) => x.both))}; mean ${mean("both")}; looking steeply down ${mean("down")}; lens in stone ${mean("inStone")}`,
     );
   }

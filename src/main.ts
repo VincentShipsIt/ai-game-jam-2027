@@ -15,7 +15,7 @@ import { Sound } from "./render/audio";
 import { bestLook, watchLook } from "./render/camera";
 import { InsideView } from "./render/inside";
 import { View } from "./render/scene";
-import { watchShaft } from "./render/shaft-camera";
+import { watchRate, watchShaft } from "./render/shaft-camera";
 import { reactShaft, shaftBar } from "./shaft-hud";
 import { createBot } from "./sim/bot";
 import { calmBot } from "./sim/calm-bot";
@@ -707,6 +707,7 @@ function hudInside(hall: Inside, view: InsideView) {
   step.hint = urgent || step.hint || lesson;
   if (inShaft() && document.body.classList.contains("touched")) step.hint = forThumbs(step.hint);
   $("hint").classList.toggle("shaft", inShaft());
+  if (!inShaft()) $("hint").classList.remove("herald");
   show(step, view.camera);
 }
 
@@ -1056,7 +1057,8 @@ function frame(now: number) {
       goal.copy(world.mouth(new Vector3())).sub(me.pos).normalize();
     else watchLook(world, me, goal.copy(shown));
     if (!inShaft()) goal.y = Math.min(goal.y, 0.35);
-    shown.lerp(goal.normalize(), 1 - Math.exp(-2.5 * dt)).normalize();
+    const rate = hall && inShaft() ? watchRate(hall, me) : 2.5;
+    shown.lerp(goal.normalize(), 1 - Math.exp(-rate * dt)).normalize();
     look.copy(shown);
   } else {
     const isDirect = inShaft() || (!hall && world.giant.isDirect && world.outcome === "fighting");

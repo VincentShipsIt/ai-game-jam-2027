@@ -599,3 +599,16 @@ a:focus-visible {
     font-size: 16px;
   }
 }
+/* After a guard falls, the pointer to the next one stands out for a moment. */
+#hud:has(#hint.herald) .mark {
+  font-size: 20px;
+}
+#hud:has(#hint.herald) .mark i {
+  scale: 1.8;
+  background: #fff3c4;
+}
+#hud:has(#hint.herald) .mark b {
+  top: 24px;
+  width: 220px;
+  margin-left: -110px;
+}

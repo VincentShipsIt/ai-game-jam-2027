@@ -1,7 +1,7 @@
 /** Plays the salt shaft and notes how it went, for `measure-shaft.ts` and the tests. */
 import { Vector3 } from "three";
 import { ChaseCamera } from "../src/render/camera";
-import { shaftSolid, watchShaft } from "../src/render/shaft-camera";
+import { shaftSolid, watchRate, watchShaft } from "../src/render/shaft-camera";
 import { rayBox } from "../src/sim/boxes";
 import { type Fighter, type Input, idle } from "../src/sim/fighter";
 import { Inside } from "../src/sim/inside";
@@ -42,8 +42,9 @@ export function oneButton(how: "hold" | "heave" | "tap"): Climber {
     const from = me.pos.clone().setY(me.pos.y + 1.7);
     const alive = fight.guards.filter((g) => g.alive);
     if (!alive.length) return bot(hall, me);
-    if (!goal?.alive)
-      goal = alive.sort((p, q) => p.pos.distanceTo(me.pos) - q.pos.distanceTo(me.pos))[0];
+    const cost = (g: Guard) => g.pos.distanceTo(me.pos) + Math.max(0, g.pos.y - me.pos.y) * 2;
+    const next = alive.sort((p, q) => cost(p) - cost(q))[0];
+    if (!goal?.alive || (!me.hook && cost(next) < cost(goal) - 15)) goal = next;
     input.look.subVectors(goal.box.pos, from).normalize();
     const d = goal.edge(from, new Vector3()).distanceTo(from);
     const strike = how === "hold" ? true : how === "heave" ? step % 70 < 50 : step % 10 < 4;
@@ -163,24 +164,44 @@ function canClimb(hall: Inside, eye: Vector3, me: Fighter) {
   return fight.shaft.holds(eye, me.rig.range, fight.placeOf(me)).length > 0;
 }
 
-/** Share of frames in which the hunter can be seen, as `camera.test.ts` counts it outside. */
+/**
+ * Share of frames in which the hunter can be seen, as `camera.test.ts` counts it outside, and in
+ * which the guard being fought is in the picture with them.
+ */
 export function watch(seed: number, aim: boolean, most = 120) {
   const { hall, me, fight } = enterShaft(seed);
   const bot = good();
   const chase = new ChaseCamera();
-  chase.lens.aspect = 16 / 9;
+  chase.lens.aspect = 16 / 10;
   const solid = shaftSolid(fight, () => me);
   const look = new Vector3(0, 0, -1);
   const goal = new Vector3();
   const chest = new Vector3();
   const dir = new Vector3();
+  const at = new Vector3();
   let frames = 0;
   let seen = 0;
+  let fought = 0;
+  let both = 0;
   let inStone = 0;
+  let down = 0;
+  const clearTo = (p: Vector3, skip?: Guard) => {
+    const lens = chase.lens.position;
+    dir.subVectors(p, lens);
+    const far = dir.length();
+    dir.divideScalar(far);
+    return (
+      !fight.shaft.cast(lens, dir, far - 0.7) &&
+      !fight.guards.some((g) => g !== skip && g.alive && rayBox(lens, dir, g.core, far - 0.7) >= 0)
+    );
+  };
   while (hall.area === 1 && !fight.isCarried(me) && hall.time < most) {
     const input = bot(hall, me);
     if (aim) look.lerp(input.look, 0.125).normalize();
-    else look.lerp(watchShaft(hall, me, goal.copy(look)), 0.04).normalize();
+    else
+      look
+        .lerp(watchShaft(hall, me, goal.copy(look)), 1 - Math.exp(-watchRate(hall, me) * T.step))
+        .normalize();
     hall.send(me.id, input);
     hall.step();
     chase.follow(solid, me, look, T.step);
@@ -189,16 +210,23 @@ export function watch(seed: number, aim: boolean, most = 120) {
     const lens = chase.lens.position;
     if (fight.shaft.touching(lens, 0.1)) inStone++;
     chest.copy(me.pos).setY(me.pos.y + 1.3);
-    dir.subVectors(chest, lens);
-    const far = dir.length();
-    dir.divideScalar(far);
-    const hidden =
-      !!fight.shaft.touching(chest, 0) ||
-      !!fight.shaft.cast(lens, dir, far - 0.7) ||
-      fight.guards.some((g) => g.alive && rayBox(lens, dir, g.box, far - 0.7) >= 0);
-    const at = chest.project(chase.lens);
+    const far = chest.distanceTo(lens);
+    at.copy(chest).project(chase.lens);
     const framed = Math.abs(at.x) < 0.95 && at.y > -0.92 && at.y < 0.95 && at.z < 1;
-    if (framed && !hidden && far > 1.5) seen++;
+    const sees = framed && far > 1.5 && !fight.shaft.touching(chest, 0) && clearTo(chest);
+    if (sees) seen++;
+    if (chase.seen.y < -0.6) down++;
+    const g = fight.fighting(me);
+    if (!g) continue;
+    fought++;
+    at.copy(g.box.pos).project(chase.lens);
+    if (sees && Math.abs(at.x) < 1 && Math.abs(at.y) < 1 && at.z < 1 && clearTo(g.box.pos, g))
+      both++;
   }
-  return { seen: seen / frames, inStone: inStone / frames };
+  return {
+    seen: seen / frames,
+    both: both / Math.max(1, fought),
+    inStone: inStone / frames,
+    down: down / frames,
+  };
 }

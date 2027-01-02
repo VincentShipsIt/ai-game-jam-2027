@@ -412,10 +412,14 @@ export const T = {
     kick: { out: 15, up: 17 },
     /** Leaping clear of a blow: how fast sideways and up. */
     flee: { out: 17, up: 8 },
-    /** A rising cut looks this far for a ledge above and lifts you this high at most. */
-    rise: { near: 11, high: 13 },
+    /** A rising cut looks this far for a ledge above and lifts you this high at most. Along a guard it ends this far out. */
+    rise: { near: 11, high: 13, out: 8 },
     /** How soon the speed of the crossing dies away behind the mouth. */
     arrive: 2.5,
+    /** Seconds the next guard and its ledge are lit after one falls. */
+    herald: 0.5,
+    /** How fast you go over the edge of a ledge. */
+    vault: 16,
     /** How fast a blow drives someone on their feet back over the ground. */
     knock: 16,
     /** How near a blow has to miss to count as just missed. */
@@ -426,11 +430,11 @@ export const T = {
     /** How far a guard has to fall to be hurt, in metres. */
     high: 7,
     /** Seconds a cut pillar trembles before it falls, and how far around it crushes. */
-    pillar: { tremble: 0.35, reach: 4.5 },
+    pillar: { tremble: 0.35, reach: 5.5 },
     /** How much more gets through while a guard is open after its blow. */
     open: 1.35,
     spitter: {
-      health: 125,
+      health: 170,
       windup: 1.2,
       /** Share of the wind-up after which its aim stands still. */
       lock: 0.6,
@@ -457,7 +461,7 @@ export const T = {
       far: 30,
     },
     flier: {
-      health: 170,
+      health: 240,
       speed: 8,
       windup: 1.2,
       lock: 0.6,
@@ -468,6 +472,8 @@ export const T = {
       rest: 2.6,
       /** How long it bears someone clinging to it. */
       bears: 2.4,
+      /** It slips aside from whoever comes near: the beat of wings before, how far, how long. */
+      slip: { near: 14, warn: 0.3, far: 4, time: 0.3, again: 4 },
       far: 28,
     },
     shell: {
@@ -488,7 +494,7 @@ export const T = {
       near: 13,
     },
     crust: {
-      health: 220,
+      health: 360,
       speed: 3,
       windup: 1.2,
       lock: 0.6,
@@ -500,6 +506,11 @@ export const T = {
       /** From afar it throws salt onto a marked spot. */
       far: 26,
       lob: 1.1,
+      /** After two heavy blows in a row: how long its bound takes, and how far on the same ledge. */
+      shift: 1,
+      step: 4.5,
+      /** Seconds in the air for the leap that shakes salt down. */
+      quake: 0.8,
     },
   },
   /** Seconds to watch the giant go down, before you are inside. */

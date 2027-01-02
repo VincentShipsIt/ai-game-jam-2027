@@ -55,7 +55,7 @@ test("in the salt shaft the hook carries you up and the moves cut", async ({ pag
   await aim();
   await page.keyboard.press("KeyE");
   expect(await draw(90)).toBeGreaterThan(low + 8);
-  await expect(page.locator("#cable-text")).toContainText("Leaper");
+  await expect(page.locator("#cable-text")).toContainText("Shell guard");
   await aim();
   await page.keyboard.press("Space");
   await draw(6);

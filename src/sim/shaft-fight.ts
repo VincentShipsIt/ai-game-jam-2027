@@ -10,17 +10,31 @@ import type { Fighter, Input } from "./fighter";
 import { along, brake, drift, pace, steer, tick, walkOn } from "./footing";
 import type { Bud, InsideEvent, Kind, Spirit } from "./inside";
 import type { Act } from "./moves";
-import { LEVELS, OUTLET, PASSAGE, type Pillar, type Place, ROOM, Shaft, type Solid } from "./shaft";
+import {
+  CORE,
+  LEVELS,
+  MOUTH,
+  OUTLET,
+  PASSAGE,
+  type Pillar,
+  type Place,
+  ROOM,
+  Shaft,
+  type Solid,
+} from "./shaft";
 import {
   type Arena,
   GUARDS,
   Guard,
   placeUnder,
+  postOf,
   rimOf,
   type Spit,
   spotOn,
   stagger,
+  startle,
   think,
+  took,
   toss,
 } from "./shaft-guards";
 import { feelOf, type Stage } from "./stages";
@@ -54,7 +68,6 @@ interface Course {
   to: Vector3;
   way: Vector3;
   from: number;
-  start: Vector3;
   /** The ledge a rise ends on, or the wall. */
   onto: Solid | null;
   path: Vector3[];
@@ -76,9 +89,13 @@ interface Hand {
   fled: Guard | null;
   /** Clinging to a flier: where beside it. */
   grip: { guard: Guard; off: Vector3 } | null;
-  /** Where a straight pull ends, and the way there around whatever is between. */
+  /** Where a pull ends, the ground there, where the cable lets go, and the way to that. */
   seat: Vector3;
+  onto: Solid | null;
+  stop: Vector3;
   path: Vector3[];
+  /** On the way over an edge. */
+  vault: { path: Vector3[]; speed: number } | null;
   /** The side of a guard the pull was aimed at, kept for the whole pull. */
   side: Vector3;
   /** Carried out by the bud, along this path. */
@@ -97,6 +114,28 @@ const fwd = new Vector3();
 const look = new Vector3();
 const low = new Vector3();
 const src = new Vector3();
+const anchor = new Vector3();
+const hip = new Vector3();
+const n2 = new Vector3();
+const probe = new Vector3();
+const length = (from: Vector3, path: readonly Vector3[]) => {
+  let sum = 0;
+  let at = from;
+  for (const p of path) {
+    sum += at.distanceTo(p);
+    at = p;
+  }
+  return sum;
+};
+const TURNS = [0, 0.8, -0.8, 1.6, -1.6, 2.4, -2.4, Math.PI];
+const BENDS = [
+  [0, 1],
+  [1, 0],
+  [-1, 0],
+  [0, -1],
+  [0.7, 0.7],
+  [-0.7, 0.7],
+];
 const right = new Vector3();
 const eye = (f: Fighter, out: Vector3) => out.copy(f.pos).setY(f.pos.y + 1.7);
 const chest = (f: Fighter, out: Vector3) => out.copy(f.pos).setY(f.pos.y + 1.1);
@@ -109,6 +148,8 @@ export class ShaftFight implements Arena {
   private readonly hands = new Map<number, Hand>();
   /** Seconds since the first hunter came in. */
   clock = 0;
+  /** The guard shown as next after one fell, and for how long still. */
+  herald: { guard: Guard; left: number } | null = null;
 
   constructor(
     private readonly host: Host,
@@ -118,7 +159,7 @@ export class ShaftFight implements Arena {
   ) {
     for (const [breed, home, x, z] of GUARDS) {
       const place = home ? this.shaft.named(home) : null;
-      const at = new Vector3(x, place ? place.top : LEVELS[3], z);
+      const at = new Vector3(x, place ? place.top : LEVELS[3] + 6, z);
       if (breed === "spitter" && place) rimOf(place, at);
       this.guards.push(
         new Guard(make(breed === "spitter" ? "singer" : "dancer", at), breed, place, at, rand),
@@ -143,6 +184,9 @@ export class ShaftFight implements Arena {
         fled: null,
         grip: null,
         seat: new Vector3(),
+        onto: null,
+        stop: new Vector3(),
+        vault: null,
         path: [],
         side: new Vector3(),
         out: null,
@@ -160,7 +204,9 @@ export class ShaftFight implements Arena {
       this.host.area === 0 &&
       this.host.buds[0].open &&
       f.pos.z < ROOM.front &&
-      f.pos.y > ROOM.floor - 1
+      f.pos.y > ROOM.floor - 1 &&
+      Math.abs(f.pos.x) < MOUTH.half - 0.4 &&
+      f.pos.y < MOUTH.top - 1.8
     );
   }
   get isOn() {
@@ -177,6 +223,15 @@ export class ShaftFight implements Arena {
     const last = this.hands.get(f.id)?.last;
     return last?.guard.alive && this.host.time - last.time < 3 ? last.guard : null;
   }
+  /** The guard this hunter is fighting now: held, flown to, or cut a moment ago and still near. */
+  fighting(f: Fighter) {
+    const h = this.hands.get(f.id);
+    const now = this.guardOf(f.hook?.box) ?? this.gripped(f) ?? h?.course?.guard;
+    if (now?.alive) return now;
+    const last = h?.last;
+    if (!last?.guard.alive || this.host.time - last.time > 1.5) return null;
+    return last.guard.pos.distanceTo(f.pos) < 16 ? last.guard : null;
+  }
   rider(g: Guard) {
     return g.rider && this.gripped(g.rider) === g ? g.rider : null;
   }
@@ -186,7 +241,7 @@ export class ShaftFight implements Arena {
   /** A fresh hunter, or one who was knocked away. */
   reset(f: Fighter) {
     const h = this.hand(f);
-    h.course = h.grip = h.out = h.fled = null;
+    h.course = h.grip = h.out = h.fled = h.vault = null;
     h.passed.clear();
     f.on = null;
     f.course = null;
@@ -201,6 +256,10 @@ export class ShaftFight implements Arena {
     shaft.outlet.isThere = !this.host.buds[1].open;
     if (this.isOn) {
       this.clock += dt;
+      if (this.herald) {
+        this.herald.left -= dt;
+        if (this.herald.left <= 0 || !this.herald.guard.alive) this.herald = null;
+      }
       // The fold behind you closes once everybody is in.
       if (!shaft.mouth.isThere) {
         // Company still on the way is carried in after the first.
@@ -328,7 +387,15 @@ export class ShaftFight implements Arena {
     // On your feet a blow drives you back over the ground. It gives you no flight to cut from.
     if (stood && f.alive) {
       f.state = "ground";
-      f.vel.setY(0).setLength(S.knock);
+      f.vel.setY(0);
+      // Along the wall and back toward the open, never pinned against it.
+      const wall = Math.min(
+        ROOM.half - Math.abs(f.pos.x),
+        f.pos.z - ROOM.back,
+        ROOM.front - f.pos.z,
+      );
+      if (wall < 8) f.vel.normalize().lerp(b.set(-f.pos.x, 0, CORE - f.pos.z).normalize(), 0.7);
+      f.vel.setLength(S.knock);
       f.isSliding = true;
     }
   }
@@ -369,6 +436,12 @@ export class ShaftFight implements Arena {
       g.spirit.set("gone");
       g.follow();
       this.emit({ type: "gone", spirit: g.spirit, at: g.box.pos.clone() });
+      const next = this.guards
+        .filter((o) => o.alive)
+        .sort(
+          (p, q) => postOf(p) - postOf(q) || p.pos.distanceTo(g.pos) - q.pos.distanceTo(g.pos),
+        )[0];
+      this.herald = next ? { guard: next, left: S.herald } : null;
       return;
     }
     if (now !== was) this.emit({ type: "worn", guard: g, to: now });
@@ -412,7 +485,7 @@ export class ShaftFight implements Arena {
       if (d > range || angle > help || angle >= least) return;
       if (!this.sees(from, box)) return;
       least = angle;
-      best = { box, plate: null, face: hit, point: box.pos.clone(), distance: d };
+      best = { box, plate: null, face: hit, point: this.seenOn(from, box), distance: d };
     };
     for (const g of this.guards) if (g.alive) consider(g.box, assist * 1.3);
     const bud = this.host.buds[1];
@@ -427,10 +500,15 @@ export class ShaftFight implements Arena {
       distance: stone.t,
     };
   }
+  /** The point of a body that the hook goes into: its middle, or its top when that is hidden. */
+  private seenOn(from: Vector3, box: Box) {
+    const at = box.pos.clone();
+    return this.shaft.clear(from, at, 0.05) ? at : at.setY(at.y + box.half.y * 0.9);
+  }
   /** Some part of a body can be seen from here. */
   sees(from: Vector3, box: Box) {
-    if (this.shaft.clear(from, box.pos, 0.5)) return true;
-    return this.shaft.clear(from, a.copy(box.pos).setY(box.pos.y + box.half.y), 0.5);
+    if (this.shaft.clear(from, box.pos, 0.05)) return true;
+    return this.shaft.clear(from, a.copy(box.pos).setY(box.pos.y + box.half.y * 0.9), 0.05);
   }
   /** For the camera: only stone is in the way. */
   sight(from: Vector3, dir: Vector3, range: number): Aim | null {
@@ -486,7 +564,7 @@ export class ShaftFight implements Arena {
     }
     if (press.hook && !(f.hook && f.hook.flight > 0)) {
       f.moves.cancel();
-      h.course = null;
+      h.course = h.vault = null;
       this.throwHook(f, input);
     }
     if (f.hook && f.hook.flight > 0) {
@@ -495,7 +573,7 @@ export class ShaftFight implements Arena {
     }
     if (this.cutting(f, h, input, press.dodge, dt)) press.dodge = false;
     f.strike = f.moves.busy;
-    if (this.travel(f, h, input, dt)) return;
+    if (this.travel(f, h, input, dt) || this.vaulting(f, h, dt)) return;
     switch (f.state) {
       case "ground":
         this.walk(f, input, press.dodge, dt);
@@ -582,6 +660,7 @@ export class ShaftFight implements Arena {
     if (link(f)) this.flow(f, "chain");
     if (g) {
       h.bitten = g;
+      startle(this, g, f.pos);
       // The light one comes off its ledge. Everything heavier pulls you in.
       if (g.yields(f.pos)) {
         this.yank(f, g);
@@ -622,6 +701,23 @@ export class ShaftFight implements Arena {
     this.hand(f).last = { guard: g, time: this.host.time };
     this.harm(g, 4 * f.rig.haul);
   }
+  /** Where the cable leaves the hunter. */
+  private hip(p: Vector3, out: Vector3) {
+    return out.set(p.x, p.y + 1, p.z);
+  }
+  /** Whether the cable from a body at `p` to the hook runs through open air. */
+  isTaut(p: Vector3, hook: NonNullable<Fighter["hook"]>) {
+    const at = hook.box.toWorld(hook.local, anchor);
+    const solid = this.shaft.of(hook.box);
+    const from = this.hip(p, hip);
+    if (solid) {
+      // Off the face it sits in.
+      faceNormal(this.faceAt(solid, at), solid.box, n2);
+      at.addScaledVector(n2, 0.05);
+    }
+    return this.shaft.clear(from, at, 0.05);
+  }
+
   private pull(f: Fighter, h: Hand) {
     const hook = f.hook!;
     this.unhold(f, h);
@@ -629,38 +725,86 @@ export class ShaftFight implements Arena {
     f.airTime = 0;
     const solid = this.shaft.of(hook.box);
     const g = this.guardOf(hook.box);
-    if (solid) this.seatOn(solid, hook.box.toWorld(hook.local, new Vector3()), f.pos, h.seat);
-    else if (g) h.side.subVectors(this.beside(g, f.pos, h.seat), g.pos);
-    else h.seat.copy(hook.box.pos).setY(hook.box.pos.y - 1);
-    h.path = this.shaft.route(f.pos, h.seat, 0.38);
-    if (!h.path.length) h.path = [h.seat.clone()];
+    h.onto = null;
+    if (solid) {
+      const at = hook.box.toWorld(hook.local, new Vector3());
+      const seat = this.seatOn(solid, at, f.pos, h.seat);
+      h.onto = seat;
+      // Straight to the hook, so that the cable stays clear of stone.
+      if (seat && seat.stuff !== "floor") this.lipOf(solid, at, f.pos, h.stop);
+      else h.stop.copy(h.seat);
+      if (seat && this.shaft.open(f.pos, h.seat) && this.cableHolds(f.pos, h.seat, hook))
+        h.stop.copy(h.seat);
+    } else if (g) {
+      h.side.subVectors(this.beside(g, f.pos, h.seat), g.pos);
+      h.stop.copy(h.seat);
+    } else h.stop.copy(hook.box.pos).setY(hook.box.pos.y - 1);
+    h.path = this.straight(f.pos, h.stop, hook);
   }
-  /** Where a pull to a point of stone ends: on top of a ledge when that is near, else beside it. */
-  seatOn(s: Solid, at: Vector3, from: Vector3, out: Vector3) {
-    const stands = s.place && s.top - at.y < 4.5 && s.stuff !== "floor";
-    if (s.stuff === "salt" && !stands) return out.set(s.box.pos.x, s.top, s.box.pos.z);
-    if (stands) {
-      const p = s.place!;
-      spotOn(p, at, out, 1.6);
-      if (
-        this.shaft.floorAt(out.x, out.z, out.y, 0.1) !== out.y ||
-        this.shaft.body(b.copy(out).setY(out.y + 0.05))
-      )
-        out.set(s.box.pos.x, s.top, s.box.pos.z);
-      return out;
+  /** Whether the cable stays in the open all the way between two spots. */
+  private cableHolds(from: Vector3, to: Vector3, hook: NonNullable<Fighter["hook"]>) {
+    for (let i = 1; i <= 8; i++)
+      if (!this.isTaut(probe.lerpVectors(from, to, i / 8), hook)) return false;
+    return true;
+  }
+  /** The way of a pull: straight, or by one point near the line from which the hook is seen. */
+  private straight(from: Vector3, to: Vector3, hook: NonNullable<Fighter["hook"]>) {
+    if (this.shaft.open(from, to)) return [to.clone()];
+    const dir = to.clone().sub(from);
+    const side = new Vector3().crossVectors(dir, UP).normalize();
+    for (const r of [1, 2, 3.5, 5])
+      for (const k of [0.15, 0.5, 0.85])
+        for (const [x, y] of BENDS) {
+          const via = from
+            .clone()
+            .addScaledVector(dir, k)
+            .addScaledVector(side, x * r);
+          via.y += y * r;
+          if (!this.shaft.isOpen(via) || !this.shaft.isWay(from, [via, to])) continue;
+          if (this.cableHolds(from, via, hook) && this.cableHolds(via, to, hook))
+            return [via, to.clone()];
+        }
+    // As far along the line as the body gets.
+    return [to.clone()];
+  }
+  /**
+   * Where a pull to a point of stone ends: on top of a ledge when that is near, else beside it.
+   * Returns the ground it ends on.
+   */
+  seatOn(s: Solid, at: Vector3, from: Vector3, out: Vector3): Solid | null {
+    if (s.stuff === "floor") {
+      this.shaft.nearest(at, out);
+      out.y = s.top;
+      return s;
     }
-    if (s.stuff === "floor") return out.copy(at).setY(s.top);
-    const face = this.faceAt(s, at);
-    faceNormal(face, s.box, n);
-    out.copy(at).addScaledVector(n, 0.7);
-    out.y -= n.y < 0 ? 2.2 : 1;
+    // Whatever can be stood on is hooked to get on top of it.
+    if (s.place) {
+      spotOn(s.place, at, out, 1.6);
+      if (at.y < s.min.y + 0.01 && s.stuff !== "salt") {
+        const edge = this.outFrom(s.place, at, new Vector3());
+        spotOn(s.place, edge, out, 1.6);
+      }
+      if (s.stuff === "salt") out.set(s.box.pos.x, s.top, s.box.pos.z);
+      const under = this.shaft.under(out.x, out.z, out.y, 0.1);
+      if (under?.top === out.y && !this.shaft.body(out)) return under;
+      out.set(s.box.pos.x, s.top, s.box.pos.z);
+      if (!this.shaft.body(out)) return s;
+    }
+    this.lipOf(s, at, from, out);
+    return null;
+  }
+  /** The spot beside a point of stone where a body can be. */
+  private lipOf(s: Solid, at: Vector3, from: Vector3, out: Vector3) {
     if (s.stuff === "pillar") {
       out.copy(s.box.pos).addScaledVector(b.subVectors(from, s.box.pos).setY(0).normalize(), 2.6);
       out.y = Math.max(s.min.y, Math.min(s.max.y - 2.5, at.y - 1));
+      return this.shaft.nearest(out, out);
     }
-    out.y = Math.max(ROOM.floor, out.y);
-    this.shaft.free(out, 0.45);
-    return out;
+    faceNormal(this.faceAt(s, at), s.box, n);
+    out.copy(at).addScaledVector(n, n.y ? 0 : T.cut.off + 0.05);
+    out.y = n.y < 0 ? at.y - 2.2 : n.y > 0 ? at.y : at.y - 1;
+    if (n.y === 0 && s.place) out.y = Math.max(out.y, Math.min(s.top - 1.6, at.y + 3));
+    return this.shaft.nearest(out, out);
   }
   private faceAt(s: Solid, at: Vector3): Face {
     let best: Face = { axis: 0, sign: 1 };
@@ -692,12 +836,8 @@ export class ShaftFight implements Arena {
       this.keepSide(g, h.side, f.pos, h.seat);
       h.path[h.path.length - 1].copy(h.seat);
     }
-    while (h.path.length > 1 && f.pos.distanceTo(h.path[0]) < 1.2) h.path.shift();
-    const target = h.seat.clone();
-    a.subVectors(h.path[0], f.pos);
-    const d = a.length();
-    const left = f.pos.distanceTo(target);
-    a.divideScalar(d || 1);
+    const left = f.pos.distanceTo(h.path[h.path.length - 1]);
+    a.subVectors(h.path[0], f.pos).normalize();
     if (Math.hypot(a.x, a.z) > 0.1) f.facing = Math.atan2(a.x, a.z);
     f.airTime += dt;
     if (leap && hook.box.name !== "bud") {
@@ -707,42 +847,51 @@ export class ShaftFight implements Arena {
       return;
     }
     const speed = haste(f.vel, a, dt);
-    if (h.path.length === 1 && left < speed * dt + 0.8) {
-      this.arrive(f, h, target, input);
+    const met = this.shaft.follow(f.pos, f.vel, h.path, speed, dt, n);
+    if (!h.path.length) {
+      f.vel.copy(a).multiplyScalar(speed);
+      this.arrive(f, h, input);
+      return;
+    }
+    if (g && (left < 1 || (met && g.edge(f.pos, b).distanceTo(f.pos) < f.cutter.reach))) {
+      // Close enough to fight from here.
+      f.vel.copy(a).multiplyScalar(speed);
+      this.arrive(f, h, input);
+      return;
+    }
+    if (met) {
+      const out = n.clone();
+      if (solid && h.onto && left < 6 && this.vault(f, h, h.onto, h.seat)) return;
+      f.vel.copy(a).multiplyScalar(speed * 0.5);
+      this.touch(f, met, out);
+      if (f.state === "zip") f.letGo();
       return;
     }
     f.vel.copy(a).multiplyScalar(speed);
-    const step = a.clone().multiplyScalar(Math.min(speed, d / dt));
-    const met = this.shaft.move(f.pos, step, dt, n);
-    if (met && g && left < 6 && (left < 2 || step.length() < speed * 0.3)) {
-      // Close enough to fight from here.
-      this.arrive(f, h, left < 2 || g.flies ? target : f.pos.clone(), input);
-      return;
-    }
-    if (met && step.length() < speed * 0.3) {
-      // Something moved into the way, or there was none: hold on where you are.
-      if (left < 3.5) this.arrive(f, h, target, input);
-      else this.touch(f, met, n.clone());
-    }
+    this.mind(f);
+  }
+  /** Stone came between the hunter and the hook: the cable lets go. */
+  private mind(f: Fighter) {
+    if (!f.hook || this.isTaut(f.pos, f.hook)) return false;
+    f.moves.cancel();
+    f.letGo();
+    this.flow(f, "release");
+    return true;
   }
   /** The nearest open air beside a place. */
   private outFrom(p: Place, from: Vector3, out: Vector3) {
-    const ways: [number, number, number][] = [
-      [from.x - p.x0, p.x0 - 1.5, from.z],
-      [p.x1 - from.x, p.x1 + 1.5, from.z],
-      [from.z - p.z0, from.x, p.z0 - 1.5],
-      [p.z1 - from.z, from.x, p.z1 + 1.5],
+    const ways: [number, number][] = [
+      [p.x0 - 1.2, from.z],
+      [p.x1 + 1.2, from.z],
+      [from.x, p.z0 - 1.2],
+      [from.x, p.z1 + 1.2],
     ];
-    ways.sort((m, k) => m[0] - k[0]);
-    for (const [, x, z] of ways) {
+    ways.sort(
+      (m, k) => Math.hypot(m[0] - from.x, m[1] - from.z) - Math.hypot(k[0] - from.x, k[1] - from.z),
+    );
+    for (const [x, z] of ways) {
       out.set(x, from.y, z);
-      if (
-        Math.abs(x) < ROOM.half - 0.5 &&
-        z < ROOM.front - 0.5 &&
-        z > ROOM.back + 0.5 &&
-        !this.shaft.body(out)
-      )
-        return out;
+      if (this.shaft.isOpen(out)) return out;
     }
     return out.copy(from);
   }
@@ -753,54 +902,61 @@ export class ShaftFight implements Arena {
       ? this.shaft.isOpen(out)
       : this.shaft.floorAt(out.x, out.z, g.pos.y, 0.1) === g.pos.y &&
         Math.abs(side.y) < 0.01 &&
-        !this.shaft.body(b.copy(out).setY(out.y + 0.05));
+        !this.shaft.body(out);
     if (!good) side.subVectors(this.beside(g, from, out), g.pos);
     return out;
   }
-  /** Where to be to fight a guard, coming from `from`. */
+  /** Where to be to fight a guard, coming from `from`. Always a spot with room for a body. */
   private beside(g: Guard, from: Vector3, out: Vector3) {
     const off = new Vector3(from.x - g.pos.x, 0, from.z - g.pos.z);
     if (off.lengthSq() < 0.01) off.set(0, 0, 1);
     off.normalize();
+    // Near a wall, come at it from the open side, where there is air behind you.
+    const wall = Math.min(ROOM.half - Math.abs(g.pos.x), g.pos.z - ROOM.back, ROOM.front - g.pos.z);
+    if (wall < 14) {
+      b.set(-g.pos.x, 0, (CORE - g.pos.z) * 0.5).normalize();
+      off.lerp(b, Math.min(0.8, (14 - wall) / 8)).normalize();
+    }
     const r = g.box.half.x + 1.6;
     if (g.isAirborne) {
       for (const lift of [-0.6, 0.1, 1.5])
-        for (const turn of [0, 0.8, -0.8, 1.6, -1.6, 2.4, -2.4, Math.PI]) {
+        for (const turn of TURNS) {
           out
             .copy(off)
             .applyAxisAngle(UP, turn)
             .multiplyScalar(r + 0.6)
             .add(g.pos);
           out.y = g.pos.y + lift;
-          if (this.shaft.isOpen(out, 0.5)) return out;
+          if (this.shaft.isOpen(out, 0.6)) return out;
         }
-      return this.shaft.free(out.copy(g.pos).addScaledVector(off, r));
+      return this.shaft.nearest(out.copy(g.pos).addScaledVector(off, r), out);
     }
     // Not squeezed in between the guard and a wall, when there is another side.
     for (const room of [3, 0.4])
-      for (const turn of [0, 0.8, -0.8, 1.6, -1.6, 2.4, -2.4, Math.PI]) {
+      for (const turn of TURNS) {
         out.copy(off).applyAxisAngle(UP, turn).multiplyScalar(r).add(g.pos);
         if (
           this.shaft.floorAt(out.x, out.z, g.pos.y, 0.1) === g.pos.y &&
-          !this.shaft.body(b.copy(out).setY(out.y + 0.05), room)
+          !this.shaft.body(out, room)
         )
           return out;
       }
-    return this.shaft.free(out.copy(g.pos).addScaledVector(off, r));
+    return this.shaft.nearest(out.copy(g.pos).addScaledVector(off, r), out);
   }
 
-  private arrive(f: Fighter, h: Hand, at: Vector3, input: Input) {
+  /** The pull is over. The hunter stays where the body really is. */
+  private arrive(f: Fighter, h: Hand, input: Input) {
     const hook = f.hook!;
     const g = this.guardOf(hook.box);
-    const kick = g && cut.arrived(this.ground, f, g, g.edge(f.pos, new Vector3()));
-    if (g && kick) {
-      this.settle(f, h, g, at);
-      f.hook = hook;
-      this.set(f, h, kick, input);
-      return;
-    }
     if (hook.box.name === "bud") {
       this.leave(f, h);
+      return;
+    }
+    const kick = g && cut.arrived(this.ground, f, g, g.edge(f.pos, new Vector3()));
+    if (g && kick) {
+      this.settle(f, h, g);
+      f.hook = hook;
+      this.set(f, h, kick, input);
       return;
     }
     const solid = this.shaft.of(hook.box);
@@ -808,45 +964,80 @@ export class ShaftFight implements Arena {
     f.release();
     f.vel.set(0, 0, 0);
     if (g) {
-      if (g.alive) this.settle(f, h, g, at);
+      if (g.alive) this.settle(f, h, g);
       else this.drop(f);
       return;
     }
     if (!solid) return;
-    if (solid.place && at.y === solid.top) {
-      f.pos.copy(at);
-      this.stand(f);
-      return;
+    if (h.onto?.isThere) {
+      if (this.shaft.support(f.pos)) {
+        this.stand(f);
+        return;
+      }
+      if (this.vault(f, h, h.onto, h.seat)) return;
     }
     const face = this.faceAt(solid, point);
-    if (face.axis === 1 || solid.stuff === "pillar") {
+    if (face.axis === 1 || solid.stuff === "pillar" || solid.stuff === "salt") {
       // Under a ledge or at a pillar there is nothing to hold: hang in the air a moment.
       f.state = "air";
       f.airTime = 0;
       f.vel.set(0, 6, 0);
       return;
     }
-    this.cling(f, solid, point, face);
+    this.cling(f, solid, face);
   }
-  private settle(f: Fighter, h: Hand, g: Guard, at: Vector3) {
+  /** Over an edge onto `to`, along a way tested first. False when there is none. */
+  private vault(f: Fighter, h: Hand, onto: Solid, to: Vector3) {
+    let path = this.shaft.over(f.pos, to);
+    if (!path && onto.place) {
+      // From underneath: out to the edge first.
+      const side = this.outFrom(onto.place, f.pos, new Vector3());
+      const up = this.shaft.over(side, to);
+      if (up && this.shaft.open(f.pos, side)) path = [side, ...up];
+    }
+    path ??= this.shaft.route(f.pos, to);
+    if (!path.length) return false;
+    f.release();
+    this.unhold(f, h);
+    f.state = "air";
+    f.airTime = 0;
+    h.vault = { path, speed: Math.min(T.swing.fast, Math.max(S.vault, length(f.pos, path) / 0.5)) };
+    this.flow(f, "vault");
+    return true;
+  }
+  private vaulting(f: Fighter, h: Hand, dt: number) {
+    const v = h.vault;
+    if (!v) return false;
+    if (f.state !== "air" || h.course) {
+      h.vault = null;
+      return false;
+    }
+    const met = this.shaft.follow(f.pos, f.vel, v.path, v.speed, dt, n);
+    if (v.path.length && !met) return true;
+    h.vault = null;
+    f.vel.set(0, 0, 0);
+    const under = this.shaft.support(f.pos);
+    if (under) this.land(f, under);
+    return true;
+  }
+  /** At the end of a flight to a guard: on the ground here, or holding on to a flier. */
+  private settle(f: Fighter, h: Hand, g: Guard) {
     f.facing = Math.atan2(g.pos.x - f.pos.x, g.pos.z - f.pos.z);
     f.vel.set(0, 0, 0);
     if (g.flies) {
-      h.grip = { guard: g, off: at.clone().sub(g.pos) };
+      const off = f.pos.clone().sub(g.pos);
+      h.grip = { guard: g, off };
       g.rider = f;
-      f.pos.copy(at);
-      this.shaft.free(f.pos);
+      g.held.copy(off);
       const face: Face =
-        Math.abs(h.grip.off.x) > Math.abs(h.grip.off.z)
-          ? { axis: 0, sign: h.grip.off.x > 0 ? 1 : -1 }
-          : { axis: 2, sign: h.grip.off.z > 0 ? 1 : -1 };
+        Math.abs(off.x) > Math.abs(off.z)
+          ? { axis: 0, sign: off.x > 0 ? 1 : -1 }
+          : { axis: 2, sign: off.z > 0 ? 1 : -1 };
       f.on = { box: g.box, face, local: new Vector3() };
       f.state = "climb";
       return;
     }
-    const floor = this.shaft.floorAt(at.x, at.z, at.y, 0.5);
-    if (!g.isAirborne && Math.abs(floor - at.y) < 0.5) {
-      f.pos.copy(at).setY(floor);
+    if (this.shaft.support(f.pos)) {
       this.stand(f);
       return;
     }
@@ -861,20 +1052,15 @@ export class ShaftFight implements Arena {
     f.vel.y = 0;
     this.hand(f).grip = null;
   }
-  private cling(f: Fighter, s: Solid, at: Vector3, face: Face) {
-    const p = at.clone().clamp(s.min, s.max);
-    p.setComponent(face.axis, (face.sign > 0 ? s.max : s.min).getComponent(face.axis));
+  /** Holds on to a face from where the body is. */
+  private cling(f: Fighter, s: Solid, face: Face) {
+    faceNormal(face, s.box, n);
+    const p = f.pos.clone().addScaledVector(n, -T.cut.off);
     f.on = { box: s.box, face, local: s.box.toLocal(p, new Vector3()) };
     f.state = "climb";
     f.vel.set(0, 0, 0);
     f.links = 0;
     if (f.hook && f.hook.flight <= 0) f.release();
-    this.perch(f);
-  }
-  private perch(f: Fighter) {
-    const on = f.on!;
-    on.box.toWorld(on.local, f.pos).addScaledVector(faceNormal(on.face, on.box, n), T.cut.off);
-    f.pos.y = Math.max(ROOM.floor, Math.min(ROOM.roof - 2, f.pos.y));
   }
   /** Flew into something. */
   private touch(f: Fighter, s: Solid, out: Vector3) {
@@ -890,30 +1076,30 @@ export class ShaftFight implements Arena {
       return;
     }
     // The lip of a ledge: over it and on.
-    if (s.place && s.top - f.pos.y < 2.6) {
-      const to = f.pos.clone().addScaledVector(out, -1.2).setY(s.top);
-      if (!this.shaft.body(b.copy(to).setY(to.y + 0.05))) {
-        f.pos.copy(to);
-        f.release();
-        f.vel.multiplyScalar(0.4);
-        this.land(f, s);
-        return;
-      }
-    }
+    if (s.place && s.top - f.pos.y < 2.6 && this.overLip(f, s, out)) return;
     const face: Face = out.x
       ? { axis: 0, sign: out.x > 0 ? 1 : -1 }
       : { axis: 2, sign: out.z > 0 ? 1 : -1 };
     f.release();
-    this.cling(f, s, f.pos, face);
+    this.cling(f, s, face);
+  }
+  private overLip(f: Fighter, s: Solid, out: Vector3) {
+    const to = f.pos.clone().addScaledVector(out, -1.4).setY(s.top);
+    to.clamp(s.min, s.max);
+    to.x = Math.max(s.min.x + 0.5, Math.min(s.max.x - 0.5, to.x));
+    to.z = Math.max(s.min.z + 0.5, Math.min(s.max.z - 0.5, to.z));
+    if (this.shaft.body(to)) return false;
+    const path = this.shaft.over(f.pos, to);
+    if (!path) return false;
+    const h = this.hand(f);
+    h.course = null;
+    return this.vault(f, h, s, to);
   }
   private land(f: Fighter, s: Solid) {
-    f.pos.y = s.top;
-    if (!this.shaft.footing(s, f.pos, f.vel, 0.4, false)) {
-      if (f.state !== "air") {
-        const v = f.vel.clone();
-        f.letGo();
-        f.vel.copy(v);
-      }
+    if (!s.place) {
+      // The top of a pillar or a knot: slide off.
+      if (f.state !== "air") f.letGo();
+      this.shaft.footing(s, f.pos, f.vel, 0.4);
       return;
     }
     f.release();
@@ -946,8 +1132,8 @@ export class ShaftFight implements Arena {
         f.pos.clone(),
         this.host.buds[1].box.pos.clone().setY(this.host.buds[1].box.pos.y - 4),
         ...PASSAGE.map((p) => p.clone().setY(p.y - 1)),
-        new Vector3(end.x + 6, 16, PASSAGE[4].z - 8),
-        new Vector3(end.x + 4, end.y, PASSAGE[4].z - 14),
+        new Vector3(end.x + 6, 20, PASSAGE[4].z - 2),
+        new Vector3(end.x + 4, end.y, end.z - 8),
       ],
     };
   }
@@ -1012,11 +1198,11 @@ export class ShaftFight implements Arena {
     f.pos.copy(was);
     const met = this.shaft.move(f.pos, step, dt, n);
     if (f.pos.distanceTo(at) < 2.6) {
-      this.seatOn(solid, at, f.pos, h.seat);
-      this.arrive(f, h, h.seat.clone(), input);
+      h.onto = this.seatOn(solid, at, f.pos, h.seat);
+      this.arrive(f, h, input);
       return;
     }
-    if (!met) return;
+    if (this.mind(f) || !met) return;
     const normal = n.clone();
     const into = f.vel.dot(normal);
     if (into < 0) f.vel.addScaledVector(normal, -into);
@@ -1053,12 +1239,9 @@ export class ShaftFight implements Arena {
           Math.min(8, (room - d) * 10) - Math.min(0, f.vel.dot(c)),
         );
     }
-    f.pos.y += 0.02;
-    const y = f.pos.y - 0.02;
     this.shaft.move(f.pos, f.vel, dt, n);
-    f.pos.y = y;
-    const under = this.shaft.under(f.pos.x, f.pos.z, y, 0.1);
-    if (!under || under.top < y - 0.3) {
+    const under = this.shaft.support(f.pos);
+    if (!under) {
       f.state = "air";
       f.airTime = 0;
       return;
@@ -1071,7 +1254,7 @@ export class ShaftFight implements Arena {
     const h = this.hand(f);
     const foe = this.threat(f);
     f.moves.leapt(true, !!foe);
-    h.course = null;
+    h.course = h.vault = null;
     h.fled = foe;
     if (f.hook?.isSet) f.release();
     if (foe) {
@@ -1085,7 +1268,6 @@ export class ShaftFight implements Arena {
       f.vel.copy(wall).multiplyScalar(S.kick.out).addScaledVector(want, 5).setY(S.kick.up);
       if (h.grip) f.vel.multiplyScalar(0.6);
     } else f.vel.copy(want).multiplyScalar(T.fighter.run).setY(S.leap);
-    if (wall) f.pos.addScaledVector(wall, 0.3);
     this.unhold(f, h);
     if (foe) f.dodge = T.fighter.dodgeTime;
     cut.takeOff(f);
@@ -1127,8 +1309,9 @@ export class ShaftFight implements Arena {
         this.leap(f, want, off.clone().setY(0).normalize());
         return;
       }
-      f.pos.copy(guard.pos).add(off);
-      this.shaft.free(f.pos);
+      // The flier only goes where there is room for whoever holds on.
+      f.vel.addVectors(guard.pos, off).sub(f.pos).divideScalar(dt);
+      this.shaft.move(f.pos, f.vel, dt, n);
       f.vel.set(0, 0, 0);
       f.facing = Math.atan2(-off.x, -off.z);
       return;
@@ -1150,30 +1333,22 @@ export class ShaftFight implements Arena {
     }
     pace(f, along(input, normal, fwd, right, want), normal, dt);
     const next = f.pos.clone().addScaledVector(f.vel, dt);
-    if (next.y <= ROOM.floor) {
-      f.pos.y = ROOM.floor;
-      this.stand(f);
-      return;
-    }
     // Over the top.
-    if (input.y > 0 && s.place && next.y > s.top - 1.6) {
-      const to = next.clone().addScaledVector(normal, -1.3).setY(s.top);
-      if (!this.shaft.body(b.copy(to).setY(to.y + 0.05))) {
-        f.pos.copy(to);
-        f.vel.set(0, 0, 0);
-        this.stand(f);
-        this.flow(f, "vault");
+    if (input.y > 0 && s.place && next.y > s.top - 1.6 && this.overLip(f, s, normal)) return;
+    if (this.shaft.body(next) && !(next.y < f.pos.y && this.shaft.support(f.pos))) {
+      const below = this.shaft.move(next.copy(f.pos), b.copy(f.vel), dt, n);
+      if (below && n.y > 0) {
+        f.pos.copy(next);
+        this.land(f, below);
         return;
       }
-    }
-    if (this.shaft.body(next, 0.3, 1.8)) {
       f.vel.set(0, 0, 0);
       return;
     }
     // Is there still wall behind the hands?
     const probe = next
       .clone()
-      .addScaledVector(normal, -0.8)
+      .addScaledVector(normal, -0.9)
       .setY(next.y + 1);
     const behind = this.shaft.touching(probe, 0.05);
     if (!behind || behind.stuff === "salt" || behind.stuff === "pillar") {
@@ -1247,6 +1422,20 @@ export class ShaftFight implements Arena {
     return false;
   }
 
+  /** The body of a guard at `p`, for the camera. One the hunter is inside of does not count. */
+  bodyAt(p: Vector3, pad: number, f: Fighter) {
+    for (const g of this.guards) {
+      if (!g.alive) continue;
+      const { pos, half } = g.core;
+      const within = (q: Vector3, r: number) =>
+        Math.abs(q.x - pos.x) < half.x + r &&
+        Math.abs(q.y - pos.y) < half.y + r &&
+        Math.abs(q.z - pos.z) < half.z + r;
+      if (within(p, Math.min(pad, 0.9)) && !within(chest(f, low), 0.3)) return g.core;
+    }
+    return null;
+  }
+
   /** The guard a blow would meet. */
   inReach(f: Fighter, dir: Vector3, reach = f.cutter.reach): Guard | null {
     return cut.inReach(this.ground, f, dir, reach)?.target ?? null;
@@ -1278,7 +1467,7 @@ export class ShaftFight implements Arena {
       const to = from.clone().clamp(p.solid.min, p.solid.max);
       to.lerp(p.solid.box.pos, 0.5).sub(from);
       const d = to.length();
-      if (d > f.cutter.pass.far * 0.6 || to.divideScalar(d || 1).angleTo(dir) > 0.3) continue;
+      if (d > f.cutter.pass.far || to.divideScalar(d || 1).angleTo(dir) > 0.25) continue;
       if (this.shaft.clear(from, p.solid.box.pos, 2.5)) return p;
     }
     return null;
@@ -1310,7 +1499,6 @@ export class ShaftFight implements Arena {
       to: new Vector3(),
       way: new Vector3(),
       from: f.pos.y,
-      start: f.pos.clone(),
       onto: null,
       path: [],
       side: new Vector3(),
@@ -1319,7 +1507,7 @@ export class ShaftFight implements Arena {
   }
   private aimCourse(f: Fighter, g: Guard, k: Course) {
     k.side.subVectors(this.beside(g, f.pos, k.to), g.pos);
-    return this.shaft.route(f.pos, k.to, 0.38);
+    return this.shaft.route(f.pos, k.to);
   }
   private loose(f: Fighter, h: Hand) {
     cut.letLoose(f);
@@ -1401,49 +1589,63 @@ export class ShaftFight implements Arena {
     const flank = at.clone().addScaledVector(across, off);
     if (this.isBlocked(flank)) flank.copy(at).addScaledVector(across, -off);
     if (this.isBlocked(flank)) flank.copy(at).addScaledVector(toward, -off);
+    this.shaft.nearest(flank, flank);
     k.way.copy(across);
     k.to.copy(flank);
     k.side.subVectors(flank, box.pos);
-    k.path = this.shaft.route(f.pos, flank, 0.38);
+    k.path = this.shaft.route(f.pos, flank);
     h.course = k;
     this.loose(f, h);
   }
 
-  /** Where a rising cut goes: up along a guard, onto a ledge above, or up the nearest wall. */
+  /**
+   * Where a rising cut goes. What you look at decides between a guard and a ledge above. With
+   * neither there, it goes up along whatever is nearest, or straight up.
+   */
   riseFor(f: Fighter, input: Input): Course {
     const g = cut.riseAt(this.ground, f, input.look);
-    const k = this.course(f, g);
-    if (g) {
-      this.beside(g, f.pos, k.to);
-      // As high as a rise carries outside, so that a dive can follow.
-      k.to.y =
-        Math.max(f.pos.y, g.pos.y) + f.cutter.rise.speed * f.cutter.rise.time * cut.RISE * 0.8;
-      // Clear of whatever is overhead.
-      if (!this.open(f.pos, k.to)) {
-        k.to.copy(f.pos).setY(k.to.y);
-        while (k.to.y > f.pos.y + 1 && !this.open(f.pos, k.to)) k.to.y -= 1;
-      }
-      return k;
-    }
     const ledge = this.ledgeAbove(f, input.look);
-    if (ledge) {
+    const from = eye(f, new Vector3());
+    const off = (p: Vector3) => p.clone().sub(from).normalize().angleTo(input.look);
+    const toGuard = g ? off(g.edge(from, new Vector3()).lerp(g.box.pos, 0.5)) : Infinity;
+    const toLedge = ledge ? off(ledge.at) : Infinity;
+    const k = this.course(f, null);
+    if (g && (toGuard <= toLedge || toGuard < 0.5)) {
+      k.guard = g;
+      // As high as a rise carries outside, so that a dive can follow.
+      const high = f.cutter.rise.speed * f.cutter.rise.time * cut.RISE * 0.8;
+      this.beside(g, f.pos, k.to);
+      k.to.y = Math.max(f.pos.y, g.pos.y) + high;
+      // Up and away from it, so that it stays in front and the dive comes in at a slant.
+      const back = new Vector3(k.to.x - g.pos.x, 0, k.to.z - g.pos.z).normalize();
+      const base = k.to.clone();
+      for (const turn of [0, 0.7, -0.7, 1.4, -1.4]) {
+        k.to.copy(base).addScaledVector(b.copy(back).applyAxisAngle(UP, turn), S.rise.out);
+        if (this.shaft.isOpen(k.to, 2, 3) && this.shaft.open(f.pos, k.to) && this.sees(k.to, g.box))
+          break;
+        k.to.copy(base);
+      }
+      // Clear of whatever is overhead.
+      while (k.to.y > f.pos.y + 3 && !this.shaft.open(f.pos, k.to)) k.to.y -= 1;
+      if (!this.shaft.open(f.pos, k.to) || !this.shaft.isOpen(k.to)) this.up(f, k.to, high);
+    } else if (ledge) {
       k.onto = ledge.solid;
       k.to.copy(ledge.at);
+      k.path = ledge.path;
       return k;
-    }
-    k.to.copy(f.pos).setY(f.pos.y + 9);
-    while (k.to.y > f.pos.y + 1 && !this.open(f.pos, k.to)) k.to.y -= 1;
+    } else this.up(f, k.to, 9);
+    k.path = [k.to.clone()];
     return k;
   }
-  private open(from: Vector3, to: Vector3) {
-    return (
-      !this.shaft.body(to) &&
-      this.shaft.clear(a.copy(from).setY(from.y + 1), b.copy(to).setY(to.y + 1.7), 0)
-    );
+  /** As far straight up as there is air. */
+  private up(f: Fighter, out: Vector3, high: number) {
+    out.copy(f.pos).setY(f.pos.y + high);
+    while (out.y > f.pos.y && !this.shaft.open(f.pos, out)) out.y = Math.max(f.pos.y, out.y - 0.5);
+    return out;
   }
-  /** The ledge a rising cut from here would end on. */
+  /** The ledge a rising cut from here would end on, and the way there. */
   ledgeAbove(f: Fighter, look: Vector3) {
-    let best: { solid: Solid; at: Vector3 } | null = null;
+    let best: { solid: Solid; at: Vector3; path: Vector3[] } | null = null;
     let least = Infinity;
     const lx = look.x;
     const lz = look.z;
@@ -1462,32 +1664,26 @@ export class ShaftFight implements Arena {
       const facing = d > 0.5 ? (dx * lx + dz * lz) / (d * ll) : 1;
       if (facing < -0.2 && d > 4) continue;
       const score = d - facing * 5 + up * 0.3;
-      if (score >= least || this.shaft.body(b.copy(at).setY(at.y + 0.05))) continue;
-      // There has to be a way up beside it.
-      const side = this.riseSide(f.pos, at, s);
-      if (!side) continue;
+      if (score >= least || this.shaft.body(at)) continue;
+      const path = this.riseWay(f.pos, at, s);
+      if (!path) continue;
       least = score;
-      best = { solid: s, at };
+      best = { solid: s, at, path };
     }
     return best;
   }
-  /** The point beside a ledge from which a rise steps over its edge. */
-  private riseSide(from: Vector3, at: Vector3, s: Solid) {
+  /** Out from under a ledge, up beside its edge and over it. */
+  private riseWay(from: Vector3, at: Vector3, s: Solid) {
     const p = s.place!;
     const side = from.clone();
+    const path: Vector3[] = [];
     if (p.x0 - 0.6 < from.x && from.x < p.x1 + 0.6 && p.z0 - 0.6 < from.z && from.z < p.z1 + 0.6) {
       this.outFrom(p, from, side);
       if (side.distanceTo(from) < 0.01) return null;
+      path.push(side);
     }
-    const top = side.clone().setY(at.y + 1);
-    if (
-      this.shaft.body(top) ||
-      !this.shaft.clear(side.clone().setY(side.y + 1), top.clone().setY(top.y + 1.7), 0)
-    )
-      return null;
-    if (!this.shaft.clear(from.clone().setY(from.y + 1), side.clone().setY(side.y + 1), 0))
-      return null;
-    return top;
+    path.push(side.clone().setY(at.y + 0.8), at.clone().setY(at.y + 0.8), at.clone());
+    return this.shaft.isWay(from, path) ? path : null;
   }
 
   private travel(f: Fighter, h: Hand, input: Input, dt: number) {
@@ -1495,26 +1691,17 @@ export class ShaftFight implements Arena {
     const k = h.course;
     if (!act || !k || f.state !== "air") return false;
     if (act.move === "rise") {
-      const u = cut.isRisen(act) ? 1 : Math.min(1, act.age / (act.time * cut.RISE));
-      const prev = f.pos.clone();
-      if (k.onto) {
-        // Out, up beside the edge, and over it.
-        const side = k.way.lengthSq()
-          ? k.way
-          : k.way.copy(this.riseSide(k.start, k.to, k.onto) ?? k.to);
-        const e = 1 - (1 - u) * (1 - u);
-        if (u < 0.7) {
-          const v = Math.min(1, u / 0.25);
-          f.pos.lerpVectors(k.start, side, v);
-          f.pos.y = k.start.y + (side.y - k.start.y) * Math.min(1, e / 0.91);
-        } else f.pos.lerpVectors(side, k.to, (u - 0.7) / 0.3);
-      } else {
-        const e = 1 - (1 - u) * (1 - u);
-        f.pos.lerpVectors(k.start, k.to, e);
-      }
-      f.vel.subVectors(f.pos, prev).divideScalar(dt);
+      const left = Math.max(dt, act.time * cut.RISE - act.age + dt);
+      // Quick off the mark and slower at the top, over the whole way in the time of the rise.
+      const rest = length(f.pos, k.path);
+      const ease = 1.5 - Math.min(1, act.age / (act.time * cut.RISE));
+      const speed = Math.min(T.swing.most, (rest / left) * ease);
+      const met = this.shaft.follow(f.pos, f.vel, k.path, speed, dt, n);
       if (k.guard) f.facing = Math.atan2(k.guard.pos.x - f.pos.x, k.guard.pos.z - f.pos.z);
-      if (u < 1) return true;
+      if (!cut.isRisen(act) && !met) return true;
+      // A long way takes a moment more than the rise.
+      if (k.path.length && !met && k.onto?.isThere && !input.strike)
+        h.vault = { path: k.path, speed: T.swing.fast * 0.6 };
       h.course = null;
       f.airTime = 0;
       if (input.strike && this.canDive(f)) {
@@ -1523,12 +1710,11 @@ export class ShaftFight implements Arena {
         else f.vel.copy(fwd).negate().setY(0.3);
         cut.openWay(f, f.vel, this.isBlocked).multiplyScalar(12);
         cut.followUp(f);
-      } else if (k.onto?.isThere) {
-        f.pos.copy(k.to);
+      } else if (this.shaft.support(f.pos)) {
         f.vel.set(0, 0, 0);
-        this.land(f, k.onto);
-      } else if (k.guard?.alive && k.guard.flies) {
-        this.settle(f, h, k.guard, this.beside(k.guard, f.pos, new Vector3()));
+        this.land(f, this.shaft.support(f.pos)!);
+      } else if (k.guard?.alive && k.guard.flies && k.guard.pos.distanceTo(f.pos) < 6) {
+        this.settle(f, h, k.guard);
       } else f.vel.set(f.vel.x * 0.3, 5, f.vel.z * 0.3);
       return true;
     }
@@ -1541,27 +1727,28 @@ export class ShaftFight implements Arena {
       f.vel.multiplyScalar(0.2);
       return false;
     }
-    while (k.path.length > 1 && f.pos.distanceTo(k.path[0]) < 1.2) k.path.shift();
-    const bends = k.path.length > 1;
-    const to = g ? this.keepSide(g, k.side, f.pos, k.to) : null;
-    const d = cut.carryOn(f, act.move, bends ? k.path[0] : to, k.way, dt);
-    let there = !bends && cut.isThere(f, act.move, d, dt);
-    if (bends && f.vel.length() * dt > d) f.vel.setLength(d / dt);
     let met: Solid | null = null;
-    if (!there) {
+    let there = false;
+    if (g) {
+      this.keepSide(g, k.side, f.pos, k.to);
+      if (!k.path.length) k.path.push(k.to.clone());
+      k.path[k.path.length - 1].copy(k.to);
+      cut.carryOn(f, act.move, k.path[0], k.way, dt);
+      const speed = f.vel.length();
+      met = this.shaft.follow(f.pos, f.vel, k.path, speed, dt, n);
+      there = !k.path.length;
+      if (met && g.edge(f.pos, b).distanceTo(f.pos) < f.cutter.reach) there = true;
+    } else {
+      cut.carryOn(f, act.move, null, k.way, dt);
       met = this.shaft.move(f.pos, f.vel, dt, n);
-      if (met && g && f.pos.distanceTo(to!) < f.cutter.reach) there = true;
     }
     if (!there && !met) return true;
     const out = n.clone();
     const drop = k.from - f.pos.y;
-    if (g && there) this.settle(f, h, g, d < 3 ? to! : f.pos.clone());
+    if (g && there) this.settle(f, h, g);
     else if (met) {
       f.vel.set(0, 0, 0);
-      if (out.y > 0 && this.shaft.footing(met, f.pos, f.vel, 0.4, false)) {
-        this.stand(f);
-        f.pos.y = met.top;
-      }
+      if (out.y > 0 && met.place) this.stand(f);
       const pillar = this.shaft.pillarOf(met);
       if (pillar) this.shaft.cut(pillar);
     }
@@ -1575,7 +1762,10 @@ export class ShaftFight implements Arena {
 
   private sweeping(f: Fighter, h: Hand, act: Act, k: Course, sweep: cut.Sweep, dt: number) {
     const g = k.guard?.alive ? k.guard : null;
-    if (g) k.to.addVectors(g.box.pos, k.side);
+    if (g) {
+      b.addVectors(g.box.pos, k.side);
+      if (this.shaft.isOpen(b)) k.to.copy(b);
+    }
     while (k.path.length > 1 && f.pos.distanceTo(k.path[0]) < 1.2) k.path.shift();
     const strike = () => {
       if (g) {
@@ -1673,19 +1863,16 @@ export class ShaftFight implements Arena {
   /** What a cut does to a guard besides wearing it down. */
   private after(f: Fighter, g: Guard, move: Move, share: number) {
     if (g.blocks(this.source(f, move), move)) g.sinceBlocked = 0;
+    took(g, move);
     if (!g.alive || feelOf(share) !== "deep") return;
-    // A deep blow with weight behind it breaks off what the guard was winding up.
+    // A deep blow with weight behind it breaks off what the guard was winding up, until its aim
+    // is set. The brute shrugs off all but an answer.
     const heavy =
-      move === "counter" ||
-      move === "dive" ||
-      move === "heavy" ||
-      ((move === "pass" || move === "arrive") && g.flies);
-    if (
-      heavy &&
-      (g.mood === "windup" || g.doing === "crouch" || (g.mood === "drift" && move !== "heavy"))
-    )
+      move === "counter" || move === "dive" || move === "heavy" || (move === "pass" && g.flies);
+    const gives = move === "counter" || (g.breed !== "crust" && !g.isSet);
+    if (heavy && gives && (g.mood === "windup" || g.doing === "crouch"))
       stagger(g, move === "counter" ? 1.3 : 0.9);
-    // Weight throws the light ones.
+    // Weight throws the light ones back over their own ground.
     if (
       (move === "heavy" || move === "counter") &&
       (g.breed === "spitter" || g.breed === "leaper") &&
@@ -1695,9 +1882,11 @@ export class ShaftFight implements Arena {
       a.subVectors(g.pos, f.pos)
         .setY(0)
         .normalize()
-        .multiplyScalar(g.breed === "spitter" ? 9 : 6)
-        .setY(6);
-      toss(g, a);
+        .multiplyScalar(g.breed === "spitter" ? 9 : 6);
+      b.copy(g.pos).addScaledVector(a, 0.6);
+      const stays = this.shaft.floorAt(b.x, b.z, g.pos.y, 0.1) === g.pos.y;
+      if (!stays) a.multiplyScalar(0.15);
+      toss(g, a.setY(6));
     }
   }
 
@@ -1707,7 +1896,7 @@ export class ShaftFight implements Arena {
     if (!moves.isOut || (f.state !== "air" && f.state !== "swing")) return;
     const speed = f.vel.length();
     if (speed < f.cutter.pass.from) return;
-    const p = this.pillarNear(f, f.cutter.pass.reach * 0.6);
+    const p = this.pillarNear(f, 2.5);
     if (p) this.cutPillar(f, p, "pass", speed);
   }
 

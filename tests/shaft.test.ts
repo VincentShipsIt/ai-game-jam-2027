@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
 import { Vector3 } from "three";
+import { grow, SLACK } from "../src/render/look/shaft-stone";
 import { type Fighter, type Input, idle } from "../src/sim/fighter";
 import { Inside, type InsideEvent } from "../src/sim/inside";
-import { BUD, LEVELS, ROOM } from "../src/sim/shaft";
-import { BITES, type Breed, type Guard, middle, toss } from "../src/sim/shaft-guards";
+import { BUD, LEVELS, ROOM, Shaft } from "../src/sim/shaft";
+import { BITES, type Breed, type Guard, middle, postOf, toss } from "../src/sim/shaft-guards";
 import { T } from "../src/sim/tuning";
 import { insideStep } from "../src/way";
 import { climb, enterShaft, good, oneButton, SEEDS, watch } from "./climbers";
@@ -64,7 +65,7 @@ test("the shaft is clearly higher than it is wide, with ledges at three heights"
   const { fight, hall } = room();
   const tops = new Set(fight.shaft.places.map((p) => p.top));
   for (const l of LEVELS) expect(tops.has(l)).toBe(true);
-  expect(hall.buds[1].box.pos.y).toBeGreaterThan(LEVELS[4]);
+  expect(hall.buds[1].box.pos.y).toBeGreaterThan(LEVELS[5]);
   // From the landing the gold at the top is in plain sight.
   const eye = hall.starts[1].clone().setY(ROOM.floor + 1.7);
   expect(fight.shaft.clear(eye, BUD)).toBe(true);
@@ -85,7 +86,7 @@ test("from everywhere you can stand, three other places are in reach of the hook
 test("more than one way leads up from every height by the rising cut alone", () => {
   const r = room();
   const { shaft } = r.fight;
-  for (const level of LEVELS.slice(0, 4)) {
+  for (const level of LEVELS.slice(0, 5)) {
     const ways = new Set<string>();
     for (const p of shaft.places.filter((q) => q.top === level))
       for (let x = p.x0 + 1; x < p.x1; x += 2)
@@ -98,7 +99,7 @@ test("more than one way leads up from every height by the rising cut alone", () 
               new Vector3(Math.sin(k * 0.8), 0, Math.cos(k * 0.8)),
             );
             if (up && up.at.y > level)
-              ways.add(level === LEVELS[3] ? p.name : up.solid.place!.name);
+              ways.add(level === LEVELS[4] ? p.name : up.solid.place!.name);
           }
         }
     expect(ways.size).toBeGreaterThanOrEqual(2);
@@ -128,7 +129,7 @@ test("you go up by the hook, by the rising cut, and by leaping from wall to wall
   run(r, 8, (i) => {
     // Above the knuckle: on over its top.
     if (r.me.pos.y > knuckle.top + 0.5)
-      return { look: new Vector3(0, 0, 1), y: r.me.pos.z + r.me.vel.z * 0.8 < -144 ? 1 : -1 };
+      return { look: new Vector3(0, 0, 1), y: r.me.pos.z + r.me.vel.z * 0.8 < -146 ? 1 : -1 };
     const look = new Vector3(0, 0, dir);
     if (r.me.state === "ground")
       return r.me.pos.y > ROOM.floor ? {} : { look, y: 1, dodge: i % 20 === 0 };
@@ -146,7 +147,7 @@ test("you go up by the hook, by the rising cut, and by leaping from wall to wall
 test("hands off on the cable means hanging still", () => {
   const r = room();
   put(r.me, 0, ROOM.floor, -100);
-  const look = lookAt(r.me, new Vector3(ROOM.half, 40, -125));
+  const look = lookAt(r.me, new Vector3(ROOM.half, 30, -96));
   run(r, 4, { look, hook: true });
   expect(r.me.state).toBe("swing");
   const at = r.me.pos.clone();
@@ -281,9 +282,9 @@ function face(breed: Breed, place: (g: Guard) => Vector3, heed: boolean) {
 
 const beside = (dx: number, dz: number) => (g: Guard) => g.pos.clone().add(new Vector3(dx, 0, dz));
 const CASES: [Breed, (g: Guard) => Vector3][] = [
-  ["spitter", () => new Vector3(0, ROOM.floor, -100)],
-  ["leaper", () => new Vector3(12, LEVELS[1], -116)],
-  ["flier", () => new Vector3(12, LEVELS[1], -118)],
+  ["spitter", () => new Vector3(12, LEVELS[1], -116)],
+  ["leaper", () => new Vector3(-12, LEVELS[2], -146)],
+  ["flier", () => new Vector3(11, LEVELS[2], -136)],
   ["shell", beside(6, 0)],
   ["crust", beside(3.5, 0)],
 ];
@@ -300,7 +301,7 @@ for (const [breed, place] of CASES)
 test("after its blow a guard is open, and striking back carries you to it", () => {
   const r = room("leaper");
   const g = r.guard("leaper");
-  put(r.me, 13, LEVELS[1], -117);
+  put(r.me, -12, LEVELS[2], -146);
   g.rest = 0;
   let leapt = -1;
   let open = false;
@@ -326,23 +327,23 @@ test("the spitter leaves its ledge when reached, and a hook pulls it off", () =>
   const g = r.guard("spitter");
   const home = g.pos.clone();
   g.settled = 5;
-  put(r.me, home.x + 3, home.y, home.z + 3);
+  put(r.me, home.x - 3, home.y, home.z - 3);
   run(r, 4);
   expect(g.pos.distanceTo(home)).toBeGreaterThan(12);
 
   const q = room("spitter");
   const s = q.guard("spitter");
-  put(q.me, 0, ROOM.floor, -100);
+  put(q.me, 12, LEVELS[1], -116);
   hookAt(q, s.box.pos, 3);
-  expect(q.me.pos.y).toBe(ROOM.floor);
-  expect(s.pos.y).toBe(ROOM.floor);
+  expect(q.me.pos.y).toBe(LEVELS[1]);
+  expect(s.pos.y).toBeLessThan(LEVELS[3]);
   expect(s.tear).toBeGreaterThan(0);
 });
 
 test("the leaper marks where it comes down", () => {
   const r = room("leaper");
   const g = r.guard("leaper");
-  put(r.me, 13, LEVELS[1], -117);
+  put(r.me, -12, LEVELS[2], -146);
   g.rest = 0;
   run(r, 0.5);
   expect(g.mood).toBe("windup");
@@ -479,6 +480,123 @@ test("a wrench from afar draws you in first", () => {
   expect(g.alive).toBe(false);
 });
 
+test("what you look at decides whether a rising cut goes to a ledge or up along a flier", () => {
+  const r = room("flier");
+  const g = r.guard("flier");
+  g.set("recover", "", 99);
+  g.pos.set(6, 14, -128);
+  g.follow();
+  r.me.pos.set(-4, 8, -128);
+  r.me.state = "air";
+  const toLedge = r.fight.riseFor(r.me, { ...idle(), look: new Vector3(-0.6, 0.8, 0).normalize() });
+  expect(toLedge.guard).toBeNull();
+  expect(toLedge.onto?.place?.name).toBe("left shelf");
+  const toFlier = r.fight.riseFor(r.me, { ...idle(), look: lookAt(r.me, g.box.pos) });
+  expect(toFlier.guard).toBe(g);
+});
+
+test("nobody jumps from place to place, and the cable never runs through stone", () => {
+  for (const seed of [1, 2]) {
+    const { hall, me, fight } = enterShaft(seed);
+    const bot = good();
+    const was = new Vector3();
+    let most = 0;
+    let through = 0;
+    let inside = 0;
+    while (hall.area === 1 && !fight.isCarried(me) && hall.time < 150) {
+      was.copy(me.pos);
+      const down = !me.alive;
+      hall.send(me.id, bot(hall, me));
+      hall.step();
+      if (down || !me.alive) continue;
+      most = Math.max(most, was.distanceTo(me.pos));
+      if (fight.shaft.body(me.pos, 0.35, 1.7)) inside++;
+      if (me.hook && me.hook.flight <= 0 && me.state === "zip" && !fight.isTaut(me.pos, me.hook))
+        through++;
+    }
+    // No faster than the fastest flight.
+    expect(most).toBeLessThan(T.swing.most * T.step + 0.05);
+    expect(inside).toBe(0);
+    expect(through).toBe(0);
+  }
+});
+
+test("a hook under a ledge carries you around its edge and on top", () => {
+  const r = room();
+  const shelf = r.fight.shaft.named("left shelf");
+  put(r.me, -12, ROOM.floor, -120);
+  hookAt(r, new Vector3(-12.5, shelf.top - shelf.thick, -121), 2.5);
+  expect(r.me.state).toBe("ground");
+  expect(r.me.pos.y).toBe(shelf.top);
+});
+
+test("two heavy blows drive the brute up to the next ledge", () => {
+  const r = room("crust");
+  const g = r.guard("crust");
+  put(r.me, g.pos.x + 4, g.pos.y, g.pos.z);
+  run(r, 4, (i) => ({ look: lookAt(r.me, g.box.pos), strike: i % 80 < 50 }));
+  expect(g.pos.y).toBe(LEVELS[5]);
+});
+
+test("the flier beats its wings and then slips aside", () => {
+  const r = room("flier");
+  const g = r.guard("flier");
+  g.pos.set(0, 44, -124);
+  g.follow();
+  r.me.pos.set(0, 44, -112);
+  r.me.state = "air";
+  run(r, 0.1);
+  expect(g.slip).toBeGreaterThan(0);
+  const from = g.pos.clone();
+  run(r, T.shaft.flier.slip.warn - 0.15);
+  expect(g.pos.distanceTo(from)).toBeLessThan(0.5);
+  run(r, T.shaft.flier.slip.time + 0.1);
+  expect(g.pos.distanceTo(from)).toBeGreaterThan(3);
+});
+
+test("after a guard falls the next one up is shown, and the brute comes last", () => {
+  const { hall, me, fight } = enterShaft(1);
+  const order = [...fight.guards].sort((p, q) => postOf(p) - postOf(q));
+  expect(order.at(-1)!.breed).toBe("crust");
+  expect(Math.max(...fight.guards.map((g) => g.toughness))).toBe(order.at(-1)!.toughness);
+  fight.harm(order[0], 1e6);
+  hall.step();
+  expect(fight.herald?.guard).toBe(order[1]);
+  expect(insideStep(hall, me, 0).marks[0].label).toStartWith("Next");
+  run({ hall, me }, T.shaft.herald + 0.1);
+  expect(fight.herald).toBeNull();
+});
+
+test("drawn stone stays inside what is solid, and roots and ribs stay behind the walls", () => {
+  const shaft = new Shaft();
+  shaft.mouth.isThere = true;
+  const p = grow(shaft).geometry().attributes.position;
+  const v = new Vector3();
+  let stray = 0;
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i);
+    if (
+      Math.abs(v.x) > ROOM.half - SLACK ||
+      v.z > ROOM.front - SLACK ||
+      v.z < ROOM.back + SLACK ||
+      v.y < ROOM.floor + 0.1 ||
+      v.y > ROOM.roof ||
+      shaft.touching(v, SLACK)
+    )
+      continue;
+    // Only the thin roots that hold pillars and the bud cross the open air.
+    if (
+      shaft.pillars.some(
+        (q) => Math.hypot(q.home.x - v.x, q.home.z - v.z) < 1.6 && v.y > q.home.y - 0.5,
+      )
+    )
+      continue;
+    if (Math.hypot(BUD.x - v.x, BUD.z - v.z) < 3 && v.y > BUD.y) continue;
+    stray++;
+  }
+  expect(stray).toBe(0);
+});
+
 test("the bud at the top opens after the last guard and carries you on", () => {
   const r = enterShaft(2);
   r.hall.step();
@@ -489,7 +607,8 @@ test("the bud at the top opens after the last guard and carries you on", () => {
   const crown = r.fight.shaft.named("crown");
   put(r.me, 0, crown.top, crown.z1 - 3);
   const look = lookAt(r.me, BUD);
-  run(r, 5, (i) => ({ look, hook: i < 60 }));
+  let i = 0;
+  while (r.hall.area === 1 && i < 360) run(r, T.step, { look, hook: i++ < 60 });
   expect(r.hall.area).toBe(2);
   expect(r.me.state).toBe("ground");
 });
@@ -551,9 +670,11 @@ test("only tapping or only holding is far slower", () => {
 });
 
 for (const aim of [false, true])
-  test(`the hunter stays in view in the shaft, ${aim ? "where the player aims" : "camera alone"}`, () => {
+  test(`hunter and guard stay in view in the shaft, ${aim ? "where the player aims" : "camera alone"}`, () => {
     const views = [1, 2, 3].map((seed) => watch(seed, aim, 60));
-    const mean = (of: "seen" | "inStone") => views.reduce((s, v) => s + v[of], 0) / views.length;
-    expect(mean("seen")).toBeGreaterThan(0.9);
+    const mean = (of: "seen" | "both" | "inStone") =>
+      views.reduce((s, v) => s + v[of], 0) / views.length;
+    expect(mean("seen")).toBeGreaterThan(0.95);
+    expect(mean("both")).toBeGreaterThan(0.95);
     expect(mean("inStone")).toBeLessThan(0.02);
   });

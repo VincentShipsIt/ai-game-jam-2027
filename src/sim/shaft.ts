@@ -7,20 +7,22 @@ import { Box, type Face } from "./boxes";
 import { T } from "./tuning";
 
 /** The open space inside the walls. `front` is where you come in, `back` faces the heart. */
-export const ROOM = { half: 20, front: -86, back: -162, floor: 6, roof: 74 };
-/** The floor, three heights of ledges, and the crown under the bud. */
-export const LEVELS = [6, 16, 26, 36, 46] as const;
-export const BUD = new Vector3(0, 55, -147);
+export const ROOM = { half: 22, front: -86, back: -164, floor: 6, roof: 82 };
+/** The middle of the open air, along the room. */
+export const CORE = -124;
+/** The floor, three heights of ledges, and two more under the bud. */
+export const LEVELS = [6, 16, 26, 36, 45, 54] as const;
+export const BUD = new Vector3(-2, 66, -139);
 /** The way in, low in the front wall, and the way out behind the bud. */
 export const MOUTH = { half: 9, top: 28 };
-export const OUTLET = { half: 7, low: 50, high: 65 };
-/** The passage from the outlet down through the wall and into the hall of the heart. */
+export const OUTLET = { half: 7, low: 58, high: 73 };
+/** The passage from the outlet down into the hall of the heart. */
 export const PASSAGE = [
-  new Vector3(0, 57, -160),
-  new Vector3(0, 54, -168),
-  new Vector3(0, 42, -172),
-  new Vector3(0, 29, -174),
-  new Vector3(0, 24, -182),
+  new Vector3(0, 65, -162),
+  new Vector3(0, 62, -172),
+  new Vector3(0, 54, -182),
+  new Vector3(0, 44, -190),
+  new Vector3(0, 38, -194),
 ];
 
 export type Stuff =
@@ -138,49 +140,53 @@ export interface Pillar {
 }
 
 const { half: W, front: F, back: B, floor: G, roof: R } = ROOM;
-const [, L1, L2, L3, TOP] = LEVELS;
+const [, L1, L2, L3, L4, TOP] = LEVELS;
 
 type Plan = [string, Stuff, number, number, number, number, number, number];
 /**
- * Name, stuff, left, right, back, front, top, thickness. The middle stays open from the landing
- * up to the bud, so that the whole height can be seen from below.
+ * Name, stuff, left, right, back, front, top, thickness. The way winds upward around an open
+ * middle, and little hangs over the places where guards fight, so that there is air for the lens.
  */
 const PLAN: Plan[] = [
-  ["left shelf", "rock", -W, -8, -130, -115, L1, 2],
-  ["right shelf", "rock", 8, W, -124, -110, L1, 2],
+  ["left shelf", "rock", -W, -8, -130, -114, L1, 2],
+  ["right shelf", "rock", 8, W, -124, -108, L1, 2],
   ["low salt", "salt", -8, 8, -124, -116, L1, 1],
   // A knuckle of bone rises from the floor, off the back wall. In the cleft behind it you kick
   // from wall to wall up to its top.
-  ["knuckle", "rib", -W, -8, -151, -137, L2, L2 - G],
-  ["far shelf", "rock", 7, W, -145, -131, L2, 2],
-  ["root", "root", -8, 7, -145, -137, L2, 1.6],
-  ["front shelf", "rock", -W, -10, -108, -96, L2, 2],
-  ["high shelf", "rock", -W, -9, -140, -126, L3, 2],
-  ["upper shelf", "rock", 9, W, -158, -146, L3, 2],
-  ["high salt", "salt", 1, 9, -156, -148, L3, 1],
-  ["crown", "rock", -8, 8, B, -149, TOP, 2],
-  ["step", "rock", -W, -12, -158, -147, L3, 2],
+  ["knuckle", "rib", -W, -8, -153, -139, L2, L2 - G],
+  ["far shelf", "rock", 7, W, -146, -128, L2, 2],
+  ["root", "root", -8, 7, -147, -139, L2, 1.6],
+  ["front shelf", "rock", -W, -10, -106, -94, L2, 2],
+  ["high shelf", "rock", -W, -8, -138, -123, L3, 2],
+  ["upper shelf", "rock", 8, W, -120, -104, L3, 2],
+  ["high salt", "salt", 0, 8, -116, -108, L3, 1],
+  // Up here the stone stands free of the walls.
+  ["anvil", "rock", 3, 16, -142, -127, L4, 2],
+  ["perch", "rock", -16, -6, -144, -136, L4, 2],
+  ["crown", "rock", -10, 5, -155, -141, TOP, 2],
 ];
 /** Knots of root high on the walls, to hook and hang from. */
 const KNOTS: [number, number, number][] = [
-  [-W, 54, -140],
-  [W, 56, -150],
-  [-W, 46, -112],
-  [W, 40, -118],
-  [-14, 60, B],
-  [14, 62, B],
-  [6, 42, F],
+  [-W, 58, -136],
+  [W, 60, -152],
+  [-W, 48, -108],
+  [W, 50, -118],
+  [-16, 66, B],
+  [16, 68, B],
+  [6, 46, F],
 ];
 /** Where pillars hang: x, z, the height they hang from, and their length. */
 const PILLARS: [number, number, number, number][] = [
-  [-14, -120, 33, 7],
-  [14, -117, 33, 7],
-  [-15, -102, 43, 7],
-  [-13, -143, 44, 7],
+  [-14, -121, 33, 6],
+  [14, -116, 34, 6],
+  [14, -144.5, 44, 6],
+  [-14, -128, 54, 6],
 ];
 
 const a = new Vector3();
 const c = new Vector3();
+const leg = new Vector3();
+const AXES = ["y", "x", "z"] as const;
 const span = [0, 1];
 /** Narrows `span` to the part of a line inside one slab. */
 function clip(p: number, d: number, lo: number, hi: number) {
@@ -374,26 +380,30 @@ export class Shaft {
   }
 
   /**
-   * Moves a body and keeps it out of everything solid, one axis at a time. Returns the side it
-   * ran into, with the way out of it in `out`.
+   * Moves a body and keeps it out of everything solid, one axis at a time, in steps shorter than
+   * the thinnest piece. Returns the side it ran into, with the way out of it in `out`.
    */
   move(p: Vector3, vel: Vector3, dt: number, out: Vector3, wide = 0.4, tall = 1.8): Solid | null {
     let met: Solid | null = null;
     let ground: Solid | null = null;
     out.set(0, 0, 0);
-    // Whoever starts inside something leaves it first, or the next step would cross it.
-    if (this.body(p, wide, tall)) this.free(p, wide, tall);
-    const steps = Math.max(1, Math.ceil((vel.length() * dt) / 0.5));
+    const steps = Math.max(1, Math.ceil((vel.length() * dt) / 0.4));
     const h = dt / steps;
     for (let i = 0; i < steps; i++) {
-      for (const axis of ["y", "x", "z"] as const) {
+      for (const axis of AXES) {
         const v = vel[axis];
         if (v === 0) continue;
+        const was = p[axis];
         p[axis] += v * h;
         const s = this.body(p, wide, tall);
         if (!s) continue;
-        if (axis === "y") p.y = v > 0 ? s.min.y - tall - 0.001 : s.max.y;
-        else p[axis] = v > 0 ? s.min[axis] - wide - 0.001 : s.max[axis] + wide + 0.001;
+        if (axis === "y")
+          p.y = v > 0 ? Math.max(was, s.min.y - tall - 0.001) : Math.min(was, s.max.y);
+        else
+          p[axis] =
+            v > 0
+              ? Math.max(was, s.min[axis] - wide - 0.001)
+              : Math.min(was, s.max[axis] + wide + 0.001);
         vel[axis] = 0;
         // Ground under the feet counts before a wall at the side.
         if (axis === "y" && v < 0) ground = s;
@@ -409,13 +419,50 @@ export class Shaft {
     return met;
   }
   /**
-   * What becomes of a body that came down on `s`. True when it stands there: with its middle
-   * just past the edge it steps on. False when there is nothing to stand on, as on a pillar or a
-   * knot, or when `slides` and only an edge was caught: then `vel` carries it off.
+   * One step along a way that was tested before. Takes the points reached off `path`. Returns
+   * what stopped the body, if anything moved into the way.
    */
-  footing(s: Solid, p: Vector3, vel: Vector3, wide: number, slides: boolean) {
-    const over = this.under(p.x, p.z, s.top, 0.05)?.top === s.top;
-    if (s.place && over) return true;
+  follow(p: Vector3, vel: Vector3, path: Vector3[], speed: number, dt: number, out: Vector3) {
+    let left = speed * dt;
+    const from = c.copy(p);
+    out.set(0, 0, 0);
+    let met: Solid | null = null;
+    while (path.length && left > 1e-6 && !met) {
+      const to = path[0];
+      leg.subVectors(to, p);
+      const d = leg.length();
+      const go = Math.min(d, left);
+      if (d > 1e-6) {
+        leg.multiplyScalar(go / d / dt);
+        met = this.move(p, leg, dt, out);
+      }
+      left -= go;
+      if (go === d && !met) {
+        // Rounding aside, the body is there.
+        p.copy(to);
+        path.shift();
+      } else if (met) break;
+    }
+    vel.subVectors(p, from).divideScalar(dt);
+    return met;
+  }
+  /** What holds up a body with its feet at `p`: any ground under its width. */
+  support(p: Vector3, wide = 0.41): Solid | null {
+    let best: Solid | null = null;
+    for (const s of this.solids) {
+      if (!s.isThere || !s.place || Math.abs(s.top - p.y) > 0.05) continue;
+      if (!s.covers(p.x, p.z, wide)) continue;
+      if (s.covers(p.x, p.z)) return s;
+      best ??= s;
+    }
+    return best;
+  }
+  /**
+   * What becomes of a guard that came down on `s`. False when there is nothing to stand on, as
+   * on a pillar, a knot or only an edge: then `vel` carries it off.
+   */
+  footing(s: Solid, p: Vector3, vel: Vector3, wide: number) {
+    if (s.place && this.under(p.x, p.z, s.top, 0.05)?.top === s.top) return true;
     const off = new Vector3(p.x - s.box.pos.x, 0, p.z - s.box.pos.z);
     if (s.place)
       off.set(
@@ -426,20 +473,15 @@ export class Shaft {
     else {
       // Toward the open middle, never into a wall.
       off.x -= s.box.pos.x * 0.05;
-      off.z -= (s.box.pos.z - (ROOM.front + ROOM.back) / 2) * 0.05;
+      off.z -= (s.box.pos.z - CORE) * 0.05;
     }
     if (off.lengthSq() < 1e-6) off.set(1, 0, 0);
     off.normalize();
     const away = p.clone().addScaledVector(off, wide + 0.3);
     away.y += 0.05;
-    if (!s.place || (slides && !this.body(away, wide, 1.8))) {
-      vel.copy(off).multiplyScalar(5);
-      return false;
-    }
-    const m = Math.min(wide, s.box.half.x, s.box.half.z);
-    p.x = Math.max(s.min.x + m, Math.min(s.max.x - m, p.x));
-    p.z = Math.max(s.min.z + m, Math.min(s.max.z - m, p.z));
-    return true;
+    if (s.place && this.body(away, wide, 1.8)) return true;
+    vel.copy(off).multiplyScalar(5);
+    return false;
   }
   /** Whether a body at `p` is in the open air inside the walls. */
   isOpen(p: Vector3, wide = 0.4, tall = 1.8) {
@@ -448,44 +490,36 @@ export class Shaft {
       p.z <= ROOM.front - wide + 0.01 &&
       p.z >= ROOM.back + wide - 0.01 &&
       p.y >= ROOM.floor - 0.01 &&
+      p.y <= ROOM.roof - tall + 0.01 &&
       !this.body(p, wide, tall)
     );
   }
-  /** Out of whatever a body ended up in, to the nearest open air inside the room. */
-  free(p: Vector3, wide = 0.4, tall = 1.8) {
-    if (!this.body(p, wide, tall)) return p;
-    const was = p.clone();
-    const keep = (q: Vector3) =>
-      q.set(
-        Math.max(-ROOM.half + wide, Math.min(ROOM.half - wide, q.x)),
-        Math.max(ROOM.floor, Math.min(ROOM.roof - tall, q.y)),
-        Math.max(ROOM.back + wide, Math.min(ROOM.front - wide, q.z)),
-      );
-    keep(p);
-    const s = this.body(p, wide, tall);
-    if (!s) return p;
-    const ways = [
-      new Vector3(p.x, s.max.y, p.z),
-      new Vector3(p.x, s.min.y - tall - 0.001, p.z),
-      new Vector3(s.max.x + wide + 0.001, p.y, p.z),
-      new Vector3(s.min.x - wide - 0.001, p.y, p.z),
-      new Vector3(p.x, p.y, s.max.z + wide + 0.001),
-      new Vector3(p.x, p.y, s.min.z - wide - 0.001),
-    ]
-      .filter((q) => this.isOpen(q, wide, tall))
-      .sort((m, n) => m.distanceTo(was) - n.distanceTo(was));
-    if (ways[0]) return p.copy(ways[0]);
-    // Wedged between two pieces: look around in growing steps.
-    for (let r = 0.5; r < 30; r += 0.5)
+  /** The open spot nearest to `p`, for choosing where to go. */
+  nearest(p: Vector3, out: Vector3, wide = 0.45) {
+    out.set(
+      Math.max(-ROOM.half + wide, Math.min(ROOM.half - wide, p.x)),
+      Math.max(ROOM.floor, Math.min(ROOM.roof - 2, p.y)),
+      Math.max(ROOM.back + wide, Math.min(ROOM.front - wide, p.z)),
+    );
+    if (this.isOpen(out, wide)) return out;
+    const from = out.clone();
+    for (let r = 0.5; r < 30; r += 0.5) {
+      let best = Infinity;
       for (const [x, y, z] of AROUND) {
-        const q = new Vector3(was.x + x * r, was.y + y * r, was.z + z * r);
-        if (this.isOpen(q, wide, tall)) return p.copy(q);
+        c.set(from.x + x * r, from.y + y * r, from.z + z * r);
+        const d = c.distanceTo(from);
+        if (d < best && this.isOpen(c, wide)) {
+          best = d;
+          out.copy(c);
+        }
       }
-    return p;
+      if (best < Infinity) return out;
+    }
+    return out;
   }
 
   /** Whether a body can travel straight from one spot to another. */
-  open(from: Vector3, to: Vector3, wide = 0.5) {
+  open(from: Vector3, to: Vector3, wide = 0.4) {
     const dx = to.x - from.x;
     const dy = to.y - from.y;
     const dz = to.z - from.z;
@@ -497,18 +531,33 @@ export class Shaft {
       if (
         clip(from.x, dx, s.min.x - wide, s.max.x + wide) &&
         clip(from.z, dz, s.min.z - wide, s.max.z + wide) &&
-        clip(from.y, dy, s.min.y - 1.8, s.max.y - 0.1)
+        clip(from.y, dy, s.min.y - 1.8, s.max.y)
       )
         return false;
     }
     return true;
   }
+  /** Whether every leg of a way is open. */
+  isWay(from: Vector3, path: readonly Vector3[]) {
+    let at = from;
+    for (const p of path) {
+      if (!this.open(at, p)) return false;
+      at = p;
+    }
+    return true;
+  }
+  /** Up beside an edge and over it onto `to`, or nothing when that way is shut. */
+  over(from: Vector3, to: Vector3): Vector3[] | null {
+    const lift = Math.max(from.y, to.y) + 0.4;
+    const path = [new Vector3(from.x, lift, from.z), new Vector3(to.x, lift, to.z), to.clone()];
+    return this.isWay(from, path) ? path : null;
+  }
   /**
    * A way through open air from one spot to another: straight when it can, else by one or two
    * points beside, above or in the open middle. Empty when there is none.
    */
-  route(from: Vector3, to: Vector3, wide = 0.5): Vector3[] {
-    if (this.open(from, to, wide)) return [to.clone()];
+  route(from: Vector3, to: Vector3): Vector3[] {
+    if (this.open(from, to)) return [to.clone()];
     const top = Math.max(from.y, to.y) + 2.5;
     const low = Math.min(from.y, to.y) - 4;
     const mid = new Vector3().lerpVectors(from, to, 0.5);
@@ -521,7 +570,7 @@ export class Shaft {
       [new Vector3(from.x, to.y, from.z)],
       [new Vector3(from.x, low, from.z), new Vector3(to.x, low, to.z)],
     ];
-    for (const z of [mid.z, -128, -104])
+    for (const z of [mid.z, CORE, F - 18])
       for (const y of [top, mid.y]) {
         const core = new Vector3(0, y, z);
         tries.push([core]);
@@ -555,16 +604,7 @@ export class Shaft {
         at = p;
       }
       if (len >= least) continue;
-      at = from;
-      let ok = true;
-      for (const p of path) {
-        if (this.body(c.copy(p).setY(p.y + 0.1), wide, 1.7) || !this.open(at, p, wide)) {
-          ok = false;
-          break;
-        }
-        at = p;
-      }
-      if (!ok) continue;
+      if (!t.every((p) => this.isOpen(p)) || !this.isWay(from, path)) continue;
       least = len;
       best = path.map((p) => p.clone());
     }

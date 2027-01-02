@@ -73,6 +73,7 @@ export function reactShaft(
 export function shaftBar(hall: Inside, me: Fighter, look: Vector3) {
   const fight = hall.salt!;
   const g = fight.guardOf(me.hook?.box) ?? fight.inReach(me, look) ?? fight.recent(me);
+  $("hint").classList.toggle("herald", !!fight.herald);
   const bar = $("cable");
   bar.hidden = !g?.alive;
   if (!g?.alive) return;

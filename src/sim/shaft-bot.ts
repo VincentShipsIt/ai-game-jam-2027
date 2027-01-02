@@ -2,9 +2,9 @@ import { Vector3 } from "three";
 import { random } from "./boxes";
 import { type Fighter, type Input, idle } from "./fighter";
 import type { Inside } from "./inside";
-import { type Place, ROOM } from "./shaft";
+import { CORE, type Place, ROOM } from "./shaft";
 import type { ShaftFight } from "./shaft-fight";
-import { BITES, type Guard, middle, spotOn } from "./shaft-guards";
+import { BITES, type Guard, middle, postOf, spotOn } from "./shaft-guards";
 import { bite, canWrench } from "./stages";
 import { T } from "./tuning";
 import type { Move } from "./weapons";
@@ -113,7 +113,7 @@ export function createShaftBot(skill = 0.7) {
       return input;
     }
 
-    if (!goal?.alive || bored > 6) {
+    if (!goal?.alive || bored > 10) {
       goal = choose(fight, me, goal);
       bored = lost = 0;
     }
@@ -233,6 +233,19 @@ export function createShaftBot(skill = 0.7) {
         input.strike = true;
         return input;
       }
+      const pillar = over(fight, g);
+      if (pillar && fight.clock - sweptAt > 2) {
+        face(pillar.solid.box.pos, 0.005);
+        if (fight.pillarAhead(me, input.look) === pillar) {
+          sweptAt = fight.clock;
+          sweeps = 0;
+          plan = "sweep";
+          since = 0.5;
+          input.strike = !me.held.strike;
+          return input;
+        }
+        face(g.box.pos);
+      }
       if (
         fight.clock - sweptAt > 3 &&
         worth(g, "pass") >= 1.1 &&
@@ -259,19 +272,14 @@ export function createShaftBot(skill = 0.7) {
     }
 
     const near = fight.inReach(me, input.look, me.cutter.reach - 0.6);
-    if (near && near !== g && (near.isOpen || d > 12) && !near.blocks(from, "quick")) goal = near;
+    if (near && near !== g && d > 16 && me.state === "ground" && !near.blocks(from, "quick"))
+      goal = near;
     if (d > me.cutter.reach - 1 || (me.state === "climb" && !fight.gripped(me))) {
       input.strike = false;
       hold = 0;
       // A pillar hangs over it: cut that.
-      const pillar = shaft.pillars.find(
-        (p) =>
-          p.state === "hangs" &&
-          Math.hypot(p.home.x - g.pos.x, p.home.z - g.pos.z) < 3.5 &&
-          p.tip > g.pos.y &&
-          !g.isAirborne,
-      );
-      if (pillar && me.state === "ground" && pause <= 0 && d < 18) {
+      const pillar = over(fight, g);
+      if (pillar && me.state === "ground" && pause <= 0) {
         face(pillar.solid.box.pos, 0.005);
         if (fight.pillarAhead(me, input.look) === pillar) {
           via.copy(pillar.solid.box.pos);
@@ -408,7 +416,9 @@ export function createShaftBot(skill = 0.7) {
     }
     lost += T.step;
     if (lost > 1.5) {
-      const other = fight.guards.find((o) => o.alive && o !== g && fight.sees(from, o.box));
+      const other = fight.guards.find(
+        (o) => o.alive && o !== g && postOf(o) <= postOf(g) + 10 && fight.sees(from, o.box),
+      );
       if (other) {
         goal = other;
         lost = 0;
@@ -427,6 +437,16 @@ export function createShaftBot(skill = 0.7) {
     face: (p: Vector3, off?: number) => void,
     hook: () => boolean,
   ) {
+    if (me.state === "climb" && me.on) {
+      // Up the wall it holds, and off it when that leads nowhere.
+      stuck += T.step;
+      input.y = 1;
+      if (stuck > 1.5) {
+        input.dodge = !me.held.dodge;
+        stuck = 0;
+      }
+      return;
+    }
     if (pause > 0) return;
     const here = fight.placeOf(me);
     let best: Vector3 | null = null;
@@ -459,32 +479,37 @@ export function createShaftBot(skill = 0.7) {
     }
     stuck += T.step;
     // Out into the open middle.
-    const mid = new Vector3(0, me.pos.y + 1.7, -124);
+    const mid = new Vector3(0, me.pos.y + 1.7, CORE);
     if (me.state === "ground") {
       face(stuck % 4 < 2.5 ? mid : target, 0);
       input.look.y = 0;
       input.look.normalize();
       input.y = 1;
       if (stuck > 3 && stuck % 3 < 0.05) input.dodge = true;
-    } else if (me.state === "climb") {
-      // Up the wall it holds, and off it when that leads nowhere.
-      input.y = 1;
-      if (stuck > 1.5) {
-        input.dodge = !me.held.dodge;
-        stuck = 0;
-      }
     } else {
-      face(new Vector3(Math.sign(-me.pos.x || 1) * ROOM.half, me.pos.y + 14, -124), 0);
+      face(new Vector3(Math.sign(-me.pos.x || 1) * ROOM.half, me.pos.y + 14, CORE), 0);
       hook();
     }
   }
 }
 
+/** The pillar that hangs over a guard. */
+const over = (fight: ShaftFight, g: Guard) =>
+  g.isAirborne
+    ? undefined
+    : fight.shaft.pillars.find(
+        (p) =>
+          p.state === "hangs" &&
+          Math.hypot(p.home.x - g.pos.x, p.home.z - g.pos.z) < T.shaft.pillar.reach - 0.5 &&
+          p.tip > g.pos.y &&
+          p.under === g.pos.y,
+      );
+
 function spots(p: Place, me: Vector3) {
   return [
     spotOn(p, me, new Vector3(), 0.5),
     middle(p, new Vector3()),
-    spotOn(p, new Vector3(0, 0, -124), new Vector3(), 1),
+    spotOn(p, new Vector3(0, 0, CORE), new Vector3(), 1),
   ];
 }
 
@@ -496,12 +521,11 @@ function choose(fight: ShaftFight, me: Fighter, old: Guard | null) {
   const eye = me.pos.clone().setY(me.pos.y + 1.7);
   for (const g of fight.guards) {
     if (!g.alive) continue;
-    let s = g.pos.distanceTo(me.pos) - (g.tear / g.toughness) * 20;
-    if (!fight.sees(eye, g.box)) s += 15;
+    // Upward, one post after another.
+    let s = g.pos.distanceTo(me.pos) * 0.5 - (g.tear / g.toughness) * 20 + postOf(g) * 2;
+    if (!fight.sees(eye, g.box)) s += 8;
     if (g.isOpen) s -= 10;
-    if (g === old) s += 25;
-    // Upward, one height after another.
-    s += Math.max(0, g.pos.y - me.pos.y - 14) * 1.5;
+    if (g === old) s += 12;
     if (s < least) {
       least = s;
       best = g;
@@ -517,7 +541,7 @@ function choose2(g: Guard, turn: number, me: Fighter): Move {
     ["quick", worth(g, "quick") * 11 + (g.stage === "whole" ? 5 : 1)],
     ["heavy", worth(g, "heavy") * 9],
     ["rise", worth(g, "rise") * 6.8],
-    ["dive", g.seam ? 0 : worth(g, "dive") * 11],
+    ["dive", g.seam ? 0 : worth(g, "dive") * 10],
     ["pass", worth(g, "pass") * 11],
   ];
   if (me.state === "climb") options[2][1] *= 0.7;
@@ -547,7 +571,8 @@ function away(fight: ShaftFight, g: Guard, me: Fighter, out: Vector3) {
     const at = me.pos.clone().addScaledVector(dir, 6);
     let s = -Math.abs(Math.abs(t) - 1.57);
     if (fight.shaft.floorAt(at.x, at.z, me.pos.y, 0.1) === me.pos.y) s += 3;
-    if (Math.abs(at.x) > ROOM.half - 1 || at.z > ROOM.front - 1 || at.z < ROOM.back + 1) s -= 5;
+    const wall = Math.min(ROOM.half - Math.abs(at.x), at.z - ROOM.back, ROOM.front - at.z);
+    if (wall < 6) s -= (6 - wall) * 1.5;
     if (s > best) {
       best = s;
       out.copy(dir);
