@@ -246,7 +246,7 @@ Somebody who knows none of the rules can answer three things at every moment: wh
 | Past the bud        | Go on toward the heart                                                                     | The next part                |
 | The guardian        | Tear off its shoulder plates: N left. Then strike it until it gives up                     | Plate, guardian              |
 | It gives up         | Go to the heart                                                                            | Heart                        |
-| At the heart        | Take it or spare it, with what each one means and brings                                   |                              |
+| At the heart        | Take it or spare it: the two keys, no reasons and no rewards. What it brought comes after  |                              |
 | On the shore        | Go into the body once. It holds the goods that open the portal                             | Way in                       |
 | Out again           | The company brings the rest to the portal. Go there                                        | Portal                       |
 | In the body         | Beat the guards, break loose what shines: N left. Then go up or leave                      | Guard, goods, then both ways |

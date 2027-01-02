@@ -83,6 +83,8 @@ test("the inside can be played to the end, and the heart can be spared", async (
     await page.waitForTimeout(400);
     await picture(page, info, shot);
   }
+  // Two actions and their keys. What each one brings is only told afterwards.
+  expect(await page.locator("#mercy span").allTextContents()).toEqual(["Take it", "Spare it"]);
   await page.evaluate(() => (window as unknown as { hunt: Hunt }).hunt.skip(900));
   await expect(page.locator("#title")).toHaveText("You let it live", { timeout: 40_000 });
   await page.getByRole("button", { name: "Walk out to the giant" }).click();

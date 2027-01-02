@@ -6,10 +6,13 @@ import { forThumbs, INTROS, LINES, lineFor, TALK } from "../src/words";
 const all = (land: number, isPhone: boolean) =>
   LINES.map((_, i) => lineFor(land, isPhone, i / LINES.length));
 
-test("every land has an introduction, and the last one promises no ally", () => {
+test("every land has an introduction, and no line says what taking or sparing a heart brings", () => {
   expect(INTROS).toHaveLength(LANDS.length);
-  expect(all(0, false).join()).toContain("ally");
-  expect(all(LANDS.length - 1, false).join()).not.toContain("ally");
+  for (const land of LANDS.keys()) {
+    expect(`${all(land, false).join()} ${INTROS[land]}`).not.toMatch(
+      /\b(spare|take the heart|ally)\b/i,
+    );
+  }
   expect(lineFor(2, false, 0.9999)).toBeTruthy();
 });
 

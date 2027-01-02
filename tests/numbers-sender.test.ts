@@ -911,6 +911,8 @@ async function inBrowser(
   }) => Promise<void>,
   saved = new Map<string, string>(),
   isBlocked = false,
+  /** What this page has of the places that the word can stand at. */
+  place: "#menu .actions" | "form#menu" | null = "#menu .actions",
 ) {
   const calls: string[] = [];
   const made: Fake[] = [];
@@ -939,7 +941,13 @@ async function inBrowser(
       referrer: "https://www.reddit.com/r/x",
       addEventListener: listen,
       querySelector: (s: string) =>
-        s.includes("town-server") ? (server ? { content: server } : null) : actions,
+        s.includes("town-server")
+          ? server
+            ? { content: server }
+            : null
+          : place && s.includes(place)
+            ? actions
+            : null,
       createElement: (tag: string) => {
         calls.push(`make ${tag}`);
         const e = new Fake(tag);
@@ -1005,8 +1013,8 @@ class Fake {
     this.children.push(...more);
   }
   after() {}
-  matches(s: string) {
-    return s === ".actions";
+  getClientRects() {
+    return [{}];
   }
   setAttribute() {}
   /** Empty while the menu around it is hidden. */
@@ -1111,6 +1119,36 @@ test("where the tab may keep nothing, the page alone is the visit", async () => 
     new Map(),
     true,
   );
+});
+
+test("the word stands on any page until the first screen was seen, and nothing is sent without it", async () => {
+  const saved = new Map<string, string>();
+  const visit = async (place: "#menu .actions" | "form#menu" | null) => {
+    let found = { word: false, sent: false };
+    await inBrowser(
+      ".",
+      {},
+      async ({ calls, made }) => {
+        (await use()).stay();
+        fire("paint");
+        fire("pagehide");
+        found = {
+          word: made.some((m) => m.textContent === "Privacy"),
+          sent: calls.some((c) => c.startsWith("fetch")),
+        };
+      },
+      saved,
+      false,
+      place,
+    );
+    return found;
+  };
+  expect(await visit(null)).toEqual({ word: false, sent: false });
+  expect(await visit("form#menu")).toEqual({ word: true, sent: true });
+  expect(await visit("form#menu")).toEqual({ word: true, sent: true });
+  expect(await visit("#menu .actions")).toEqual({ word: true, sent: true });
+  expect(await visit("form#menu")).toEqual({ word: false, sent: true });
+  expect(await visit("#menu .actions")).toEqual({ word: true, sent: true });
 });
 
 test("a browser that asks not to be tracked is not counted", async () => {
