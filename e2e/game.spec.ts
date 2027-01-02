@@ -170,7 +170,9 @@ test("the mouse hooks the plate under the crosshair", async ({ page }) => {
   await expect.poll(async () => (await state(page)).state, { timeout: 40_000 }).not.toBe("tether");
 });
 
-test("mouse and keys cut, wind up and wrench off a plate of Breakpalm", { tag: "@quick" }, async ({ page }) => {
+test("mouse and keys cut, wind up and wrench off a plate of Breakpalm", { tag: "@quick" }, async ({
+  page,
+}) => {
   await page.goto("/?seed=1&manual");
   await expect(page.locator("#keys")).toContainText("heavy blow");
   await expect(page.locator("#keys").getByText("Strike, haul")).toBeHidden();
