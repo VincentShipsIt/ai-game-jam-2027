@@ -10,6 +10,10 @@ const to = new Vector3();
 /** Plays the hunt for the giant that breathes like an average person. */
 export function createHushbillBot() {
   let rest = 0;
+  /** Seconds it has walked against stone, and seconds left to walk around it. */
+  let blocked = 0;
+  let around = 0;
+  const was = new Vector3();
   return (world: World, me: Fighter): Input => {
     const input = idle();
     const g = world.giant as Hushbill;
@@ -88,6 +92,17 @@ export function createHushbillBot() {
     }
     if (g.reed.broken || g.low) {
       const goal = g.reed.box.pos;
+      // Its speed stays the same against stone, so only the way it really made counts.
+      const isStill = me.state === "ground" && me.pos.distanceTo(was) < 0.02;
+      was.copy(me.pos);
+      blocked = isStill ? blocked + 1 / 60 : 0;
+      around = blocked > 1 ? 8 : Math.max(0, around - 1 / 60);
+      if (around > 0) {
+        // The giant lies in the way: out to the side and past its bill first.
+        const out = me.pos.x > g.body.x ? 90 : -90;
+        if (stand(g.body.x + out, g.body.z + 130, goal) < 8) around = 0;
+        return input;
+      }
       const far = stand(g.body.x, g.body.z + 74, goal);
       if (
         far < (g.reed.broken ? 26 : 16) &&
