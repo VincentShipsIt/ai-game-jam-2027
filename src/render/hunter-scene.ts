@@ -66,8 +66,15 @@ export class HunterScene {
       sun.castShadow = quality.shadows;
       const dt = Math.min(0.05, time - last);
       last = time;
-      renderer.setPixelRatio(quality.pixelRatio);
-      renderer.setSize(innerWidth, innerHeight, false);
+      const ratio = quality.pixelRatio;
+      // Only on a change: every call throws the drawing surface away and makes a new one.
+      if (
+        canvas.width !== Math.floor(innerWidth * ratio) ||
+        canvas.height !== Math.floor(innerHeight * ratio)
+      ) {
+        renderer.setPixelRatio(ratio);
+        renderer.setSize(innerWidth, innerHeight, false);
+      }
       const wide = innerWidth > innerHeight;
       lens.aspect = innerWidth / innerHeight;
       lens.setViewOffset(
