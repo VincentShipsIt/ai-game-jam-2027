@@ -27,6 +27,8 @@ export class Firelight {
   private readonly mesh;
   private readonly centres;
   private readonly levels;
+  /** A fire on the shore. While the hunter is near it and no seam glows, the light stands there. */
+  hearth: Vector3 | null = null;
   private age = Infinity;
   private torn?: Plate;
   private count = 0;
@@ -107,6 +109,11 @@ export class Firelight {
         p.set(0, g instanceof Hushbill ? head.half.y + 4 : 0, head.half.z * 1.11 + 5);
         head.toWorld(p, this.light.position);
         this.light.intensity = g instanceof Giant ? 71 : 112;
+        const near = this.hearth ? 1 - this.hearth.distanceTo(me.pos) / 62 : 0;
+        if (this.hearth && near > 0) {
+          this.light.position.copy(this.hearth);
+          this.light.intensity = 70 * Math.min(1, near * 2.5);
+        }
       }
       for (const plate of g.plates) {
         const pull = plate.broken ? 0.34 : Math.min(1, plate.tear / plate.toughness);

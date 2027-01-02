@@ -14,7 +14,7 @@ import {
 } from "three";
 import { random } from "../../sim/boxes";
 import { halo } from "./coast";
-import { paint, Sculpt, tau } from "./sculpt";
+import { geometryOf, paint, Sculpt, solid, tau } from "./sculpt";
 
 const wool = "#213552",
   wax = "#304865",
@@ -125,7 +125,7 @@ export function oilskin() {
   return m;
 }
 
-export function coat(material: Material) {
+export function coat() {
   const s = new Sculpt();
   // Hips are the origin. A close-fitting yoke sits above the folded hood.
   s.loft(
@@ -202,10 +202,10 @@ export function coat(material: Material) {
     [0.632, 0.128, 0.129],
     [0.655, 0.105, 0.113],
   ]);
-  return s.mesh(material);
+  return s.cast();
 }
 
-export function head(material: Material) {
+export function head() {
   const s = new Sculpt(),
     rand = random(9);
   const skin = "#b97b56";
@@ -240,11 +240,11 @@ export function head(material: Material) {
       5,
     );
   }
-  return s.mesh(material);
+  return s.cast();
 }
 
 /** Two separate tails. The front opening clears the raised thigh. */
-export function tail(side: number, material: Material) {
+export function tail(side: number) {
   const s = new Sculpt();
   s.grid(16, 7, (u, v) => {
     const a = 0.1 + u * (Math.PI - 0.12) + (0.67 - 0.75 * u) * v;
@@ -254,10 +254,10 @@ export function tail(side: number, material: Material) {
     const z = Math.cos(a) * (0.152 + 0.194 * v) * fold - 0.29 * v * v;
     return [[x, y, z], v === 1 ? hem : wool, 0.88 + Math.cos(a * 7) * 0.29];
   });
-  return s.mesh(material);
+  return s.cast();
 }
 
-export function limb(leg: boolean, lower: boolean, material: Material) {
+export function limb(leg: boolean, lower: boolean) {
   const s = new Sculpt();
   // The animation scales each section between its two joint centres along +Y.
   if (leg) {
@@ -320,10 +320,10 @@ export function limb(leg: boolean, lower: boolean, material: Material) {
       [1.16, 0, 0],
     ]);
   }
-  return s.mesh(material);
+  return s.cast();
 }
 
-export function extremity(foot: boolean, material: Material) {
+export function extremity(foot: boolean) {
   const s = new Sculpt();
   if (foot) {
     s.loft(boot, [
@@ -343,12 +343,11 @@ export function extremity(foot: boolean, material: Material) {
     for (let i = 0; i < 4; i++)
       s.oval(iron, [0.034, (i - 1.5) * 0.028, 0.018], 0.037, 0.02, 0.062, 6);
   }
-  return s.mesh(material);
+  return s.cast();
 }
 
-export function lantern(material: Material, map: Texture) {
-  const lamp = new Group(),
-    cage = new Sculpt();
+export function lanternShapes() {
+  const cage = new Sculpt();
   cage.sweep(brass, [
     [-0.051, -0.108, 0, 0.01],
     [-0.047, -0.034, 0, 0.01],
@@ -390,13 +389,25 @@ export function lantern(material: Material, map: Texture) {
   }
   const fire = new Sculpt();
   fire.oval("#fff2ac", [0, -0.208, 0], 0.082, 0.109, 0.082);
-  const flame = new Mesh(fire.geometry(), new MeshBasicMaterial({ color: "#ffdf81", fog: false }));
+  return { cage: cage.cast(), fire: fire.cast() };
+}
+
+export function lantern(
+  shapes: ReturnType<typeof lanternShapes>,
+  material: Material,
+  map: Texture,
+) {
+  const lamp = new Group();
+  const flame = new Mesh(
+    geometryOf(shapes.fire),
+    new MeshBasicMaterial({ color: "#ffdf81", fog: false }),
+  );
   flame.material.color.multiplyScalar(3.2);
   const shine = halo(map, 0.41, "#ff921c");
   shine.position.set(0, -0.207, -0.096);
   const light = new PointLight("#ffab41", 0.46, 6, 1.15);
   light.position.set(0.03, -0.21, -0.105);
-  lamp.add(cage.mesh(material), flame, shine, light);
+  lamp.add(solid(shapes.cage, material), flame, shine, light);
   lamp.position.set(0.242, 0.081, -0.213);
   return lamp;
 }

@@ -19,6 +19,8 @@ export default defineConfig({
   build: {
     target: "es2023",
     chunkSizeWarningLimit: 900,
+    // Opened from a folder, a browser may refuse to load a font from a file beside the page.
+    assetsInlineLimit: (file) => (file.endsWith(".woff2") ? true : undefined),
     rollupOptions: { input: ["index.html", "town.html", "hunter.html"] },
   },
 });
