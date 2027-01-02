@@ -111,12 +111,25 @@ The second stretch inside Hushbill breathes: eight seconds in, six seconds out.
 
 ### Breakpalm's salt terrace
 
-Built on January 1, 2027, in plain shapes. It is the second stretch inside Breakpalm. The other giants keep the plain terrace until they get their own.
+Rebuilt upward on January 2, 2027, in plain shapes. It is the second stretch inside Breakpalm: a hollow about 40 metres wide and 70 high, with ribs, roots, ledges at three heights and a crown under the bud. _Changed: before, it was one flat floor with ten guards walking at you._ The rules are in `src/sim/shaft.ts`, `shaft-guards.ts` and `shaft-fight.ts`, the numbers in `T.shaft`.
 
-- The floor is white salt in tiles of about four metres. Each metre you run wears a tile down, so about two crossings break it. It shakes for 0.6 seconds and then drops. Walking softly with Shift does no harm, just as outside.
-- The third strike throws a defender. On salt that is already cracked it falls through; on whole salt it only cracks it. So you can run a floor thin and then throw them on it.
-- Defenders are light and never crack the salt by themselves, and they do not step into a hole. A hole between you and them is a shield.
-- The salt grows back after 14 seconds, so the way on can never be lost. A fall costs health and leads back to the landing. The landing and the raised stones are rock and never break.
+- The gold light at the top shows the way from the moment you land. The bud opens there when the five guards are gone, and carries you down to the heart.
+- You go up by the hook, by a rising cut onto the next ledge, or by leaping from wall to wall in the cleft behind the great knuckle of bone. From every place you can stand, at least three others are in reach of the hook.
+- A fall costs only time. You land on the floor unhurt and can hook your way back to the top within ten seconds.
+- White salt ledges keep the old rule. Each metre you run wears a tile down. It shakes for 0.6 seconds, drops, and grows back after 14 seconds. Walking softly with Shift does no harm, and a guard thrown onto cracked salt goes through. A dive breaks the tile it lands on.
+- Salt pillars hang over some ledges by a glowing neck. Cut one and it falls on the guard below.
+
+You fight with the same buttons and the same seven moves as outside. On a ledge, Space is a leap, as on top of a part of the giant. Leaping clear of a coming blow opens the strike back. A hook on a guard pulls you to it, except the light spitter, which comes off its ledge. While the hook pulls you toward stone, a tap cuts whatever you fly past.
+
+| Guard       | What it does                                                                               | Weak to                                            | Strong against            |
+| ----------- | ------------------------------------------------------------------------------------------ | -------------------------------------------------- | ------------------------- |
+| Spitter     | Shoots from the rim of a ledge above, along a line you can see. Leaves when you reach it   | Quick cuts, cuts in flight, the hook               | Heavy blows, dives        |
+| Leaper      | Leaps from ledge to ledge and comes down on a marked spot                                  | Rising cuts at its belly, striking back            | Dives onto its dome       |
+| Flier       | Circles in the open and swoops along a marked line. Hook it to cling, or cut it in passing | Cuts in flight, dives                              | Quick cuts                |
+| Shell guard | Turns slowly behind a great shell and charges                                              | Its back, dives from above, rising cuts from below | Everything from the front |
+| Salt brute  | Pounds the ground around it and throws salt onto marked spots                              | Heavy blows, dives                                 | Quick cuts                |
+
+Every blow is announced in red, turns white once its aim is fixed, and can be avoided by moving. After it the guard is open for a moment. Each guard acts on its own and keeps to its own part of the shaft. Guards wear down like armour outside: whole, cracked, loose. A loose guard can be wrenched apart.
 
 ### How Keelpicker fights
 

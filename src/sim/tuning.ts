@@ -399,6 +399,108 @@ export const T = {
     hang: { length: 7, lift: 16, calm: 2, steer: 0.3 },
     salt: { run: 0.12, land: 0.35, thrown: 0.55, give: 0.6, back: 14, heal: 0.015 },
   },
+  /** Breakpalm's salt shaft. Its white salt keeps the numbers of `inside.salt`. */
+  shaft: {
+    /** How far a blow reaches a guard, and how near you fly past to cut. */
+    reach: 4.6,
+    pass: 6,
+    /** A leap off the ground, and off a wall: out and up. */
+    leap: 14,
+    kick: { out: 15, up: 17 },
+    /** Leaping clear of a blow: how fast sideways and up, how much weight is shed, how soon it slows. */
+    flee: { out: 17, up: 8, hang: 0.55, brake: 1.6 },
+    /** A rising cut looks this far for a ledge above and lifts you this high at most. */
+    rise: { near: 11, high: 13 },
+    /** How soon the speed of the crossing dies away behind the mouth. */
+    arrive: 2.5,
+    /** Top speed of a straight pull between the walls. */
+    zip: 46,
+    /** A dive needs this much air below. */
+    diveFrom: 5,
+    /** How near a blow has to miss to count as just missed. */
+    near: 10,
+    /** What a falling pillar and a long fall take from a guard, as a share of its strength. */
+    crush: 0.25,
+    drop: 0.12,
+    /** How far a guard has to fall to be hurt, in metres. */
+    high: 7,
+    /** Seconds a cut pillar trembles before it falls, and how far around it crushes. */
+    pillar: { tremble: 0.35, reach: 4.5 },
+    /** How much more gets through while a guard is open after its blow. */
+    open: 1.35,
+    spitter: {
+      health: 125,
+      windup: 1.2,
+      /** Share of the wind-up after which its aim stands still. */
+      lock: 0.6,
+      shot: 28,
+      damage: 10,
+      recover: 1.4,
+      rest: 2.2,
+      /** It leaves when you come this near. */
+      shy: 9,
+      crouch: 0.8,
+      hop: 1.1,
+      far: 36,
+    },
+    leaper: {
+      health: 210,
+      windup: 1.1,
+      lock: 0.6,
+      leap: 0.85,
+      hop: 0.9,
+      radius: 4,
+      damage: 15,
+      recover: 2.4,
+      rest: 1.8,
+      far: 30,
+    },
+    flier: {
+      health: 170,
+      speed: 8,
+      windup: 1.2,
+      lock: 0.6,
+      swoop: 0.7,
+      radius: 2.6,
+      damage: 13,
+      recover: 2.4,
+      rest: 2.6,
+      /** How long it bears someone clinging to it. */
+      bears: 2.4,
+      far: 28,
+    },
+    shell: {
+      health: 220,
+      speed: 3.5,
+      /** Radians a second it turns. */
+      turn: 1.3,
+      /** What its front covers, as the cosine of the angle. */
+      front: 0.35,
+      windup: 1,
+      lock: 0.6,
+      rush: 0.5,
+      dash: 20,
+      radius: 2.6,
+      damage: 15,
+      recover: 2.4,
+      rest: 1.6,
+      near: 13,
+    },
+    crust: {
+      health: 220,
+      speed: 3,
+      windup: 1.2,
+      lock: 0.6,
+      radius: 5,
+      damage: 15,
+      recover: 2.4,
+      rest: 1.8,
+      near: 10,
+      /** From afar it throws salt onto a marked spot. */
+      far: 26,
+      lob: 1.1,
+    },
+  },
   /** Seconds to watch the giant go down, before you are inside. */
   fall: 4.5,
   /** The giant lying on the shore. */

@@ -4,7 +4,9 @@ import { haste, ride } from "./cable";
 import { Fighter, type Input, idle } from "./fighter";
 import { Plate } from "./giant";
 import { BED, Lung } from "./lung";
-import { LANDING, Salt } from "./salt";
+import { LANDING } from "./salt";
+import { BUD } from "./shaft";
+import { type ShaftEvent, ShaftFight } from "./shaft-fight";
 import { Street } from "./street";
 import { T } from "./tuning";
 import { type Aim, eye, type Ring } from "./world";
@@ -145,7 +147,8 @@ export type InsideEvent =
   | { type: "end"; choice: "take" | "spare" }
   /** Salt that broke away. */
   | { type: "give"; at: Vector3 }
-  | { type: "lost" };
+  | { type: "lost" }
+  | ShaftEvent;
 
 const UP = new Vector3(0, 1, 0);
 const a = new Vector3();
@@ -192,7 +195,7 @@ export class Inside {
     { box: new Box("bud", new Vector3(1.6, 1.6, 1.6)), area: 0, open: false },
     { box: new Box("bud", new Vector3(1.6, 1.6, 1.6)), area: 1, open: false },
   ];
-  readonly salt: Salt | null;
+  readonly salt: ShaftFight | null;
   readonly street: Street | null;
   readonly lung: Lung | null;
   readonly heart = new Box("heart", new Vector3(5.5, 7, 5.5));
@@ -220,9 +223,21 @@ export class Inside {
     way: Way = null,
   ) {
     this.rand = random(seed);
-    this.salt = way === "salt" ? new Salt() : null;
-    // The salt takes the place of the rock. Only the landing and the stones stay.
-    if (this.salt) this.floors[4] = { ...LANDING };
+    // The salt shaft takes the place of the terrace and brings its own guards.
+    this.salt =
+      way === "salt"
+        ? new ShaftFight(
+            this,
+            random(seed + 7),
+            (kind, at) => {
+              const s = new Spirit(100 + this.spirits.length, kind, 1, at, 1);
+              this.spirits.push(s);
+              return s;
+            },
+            (f, damage, from) => this.hurt(f, damage, from),
+          )
+        : null;
+    if (this.salt) this.floors.splice(4, 3);
     // The street has no stones either: its own walls take turns as the floor.
     this.street = way === "street" ? new Street() : null;
     if (this.street) this.floors.splice(4, 3, { ...LANDING });
@@ -272,6 +287,11 @@ export class Inside {
     add("dancer", 0, 12, -42, 1);
     add("dancer", 0, -3, -30, 1);
     add("singer", 0, 9, -56, 1);
+    if (this.salt) {
+      this.buds[1].box.pos.copy(BUD);
+      add("guardian", 2, 0, CHAMBER.z - 8);
+      return;
+    }
     add("dancer", 1, -6, -116);
     add("dancer", 1, 7, -120);
     add("dancer", 1, 0, -126);
@@ -303,6 +323,7 @@ export class Inside {
     f.facing = Math.PI;
     f.sinceHurt = 99;
     f.release();
+    this.salt?.reset(f);
   }
 
   /** Height of the ground below a point, or minus infinity over the deep. */
@@ -316,7 +337,8 @@ export class Inside {
       if (inside) top = f.top;
     }
     const { salt, street } = this;
-    if (salt && salt.top > top && salt.top <= y + 0.75 && salt.holds(x, z)) top = salt.top;
+    if (salt && (this.area > 0 || this.buds[0].open))
+      top = Math.max(top, salt.shaft.floorAt(x, z, y));
     // There is nothing under the houses, so their ground counts from any height.
     return street?.holds(z) ? Math.max(top, street.floorAt(x)) : top;
   }
@@ -341,6 +363,7 @@ export class Inside {
     range: number = T.hook.range,
     assist: number = T.hook.assist,
   ): Aim | null {
+    if (this.salt?.isOn) return this.salt.aimAt(from, dir, range, assist);
     let best: Aim | null = null;
     let bestAngle = Number.POSITIVE_INFINITY;
     const face: Face = { axis: 0, sign: 1 };
@@ -410,11 +433,10 @@ export class Inside {
     if (this.lung && this.area === 1) this.breathe(this.lung, dt);
     for (const f of this.fighters) this.person(f, this.inputs.get(f.id) ?? idle(), dt);
     for (const s of this.spirits) {
+      if (this.salt && s.area === 1) continue;
       if (s.area === this.area) this.think(s, dt);
       s.follow();
     }
-    for (const { x, z } of this.salt?.dropped ?? [])
-      this.events.push({ type: "give", at: new Vector3(x, this.salt!.top, z) });
     this.stepShots(dt);
     this.stepRings(dt);
     this.progress();
@@ -493,7 +515,11 @@ export class Inside {
     const next = this.area + 1;
     if (
       next < this.starts.length &&
-      this.fighters.some((f) => f.state === "ground" && f.pos.z < this.starts[next].z + 6)
+      this.fighters.some(
+        (f) =>
+          f.state === "ground" &&
+          (f.pos.z < this.starts[next].z + 6 || (next === 1 && !!this.salt?.owns(f))),
+      )
     ) {
       this.area = next;
       for (const f of this.fighters) f.health = Math.min(100, f.health + 40);
@@ -531,6 +557,10 @@ export class Inside {
       // The others step back to let the newcomer in.
       for (const s of this.spirits) s.patience = Math.max(s.patience, 1.6);
       this.events.push({ type: "takeover", who: f.id });
+      return;
+    }
+    if (this.salt?.owns(f)) {
+      this.salt.person(f, input, dt);
       return;
     }
     const press = {
@@ -584,9 +614,6 @@ export class Inside {
       if (Math.hypot(f.vel.x, f.vel.z) > 1) f.facing = Math.atan2(f.vel.x, f.vel.z);
       f.pos.addScaledVector(f.vel, dt);
       const floor = this.footing(f.pos, dt, f.vel);
-      const speed = Math.hypot(f.vel.x, f.vel.z);
-      if (speed > F.quiet + 1 && floor === this.salt?.top)
-        this.salt.press(f.pos.x, f.pos.z, speed * T.inside.salt.run * dt);
       if (floor < f.pos.y - 0.9) {
         f.state = "air";
         f.airTime = 0;
@@ -600,7 +627,6 @@ export class Inside {
       if (f.vel.y <= 0 && f.pos.y <= floor) {
         f.pos.y = floor;
         f.state = "ground";
-        if (floor === this.salt?.top) this.salt.press(f.pos.x, f.pos.z, T.inside.salt.land);
       }
       if (f.pos.y < this.deep) this.fallen(f);
     }
@@ -1110,9 +1136,6 @@ export class Inside {
       s.pos.y = Math.max(ground, s.pos.y + s.vel.y * dt);
       if (s.pos.y <= ground) {
         s.vel.y = 0;
-        // Defenders are light on their feet. Thrown, they land as hard as anyone.
-        if (ground === this.salt?.top)
-          this.salt.press(s.pos.x, s.pos.z, T.inside.salt.thrown, true);
       }
     } else {
       s.pos.y = ground;

@@ -15,6 +15,8 @@ import { Sound } from "./render/audio";
 import { bestLook, watchLook } from "./render/camera";
 import { InsideView } from "./render/inside";
 import { View } from "./render/scene";
+import { watchShaft } from "./render/shaft-camera";
+import { reactShaft, shaftBar } from "./shaft-hud";
 import { createBot } from "./sim/bot";
 import type { Colossus } from "./sim/colossus";
 import { type Fighter, type Input, idle } from "./sim/fighter";
@@ -218,12 +220,17 @@ const scale = (id: string, k: number) => {
 };
 
 /** Where the crosshair points. */
-const sight = (out: Vector3) => (!hall && view.swung ? out.copy(view.swung) : controls.look(out));
+const inShaft = () => !!hall?.salt?.owns(me);
+const turned = () => (hallView ? (inShaft() ? hallView.swung : null) : view.swung);
+const sight = (out: Vector3) => {
+  const s = turned();
+  return s ? out.copy(s) : controls.look(out);
+};
 
 /** Point the throw at what the crosshair covers, even though the camera sits behind the player. */
 function aimed(input: Input) {
   const camera = (hallView ?? view).camera;
-  const dir = (!hall && view.swung) || input.look;
+  const dir = turned() || input.look;
   const aim = (hall ?? world).aimAt(camera.position, dir, me.rig.range + 12);
   const target = aim ? aim.point : from.copy(camera.position).addScaledVector(dir, me.rig.range);
   input.look = target.clone().sub(eye(me, new Vector3())).normalize();
@@ -475,6 +482,7 @@ function reactInside(hall: Inside, view: InsideView) {
         break;
       case "hook":
         sound.hook(e.plate);
+        if (inShaft()) reactShaft(e, view, sound, stop, learn);
         break;
       case "miss":
         sound.throwing();
@@ -575,6 +583,8 @@ function reactInside(hall: Inside, view: InsideView) {
         pay("lost");
         end("The company is gone", "Nobody is left to follow you in.");
         break;
+      default:
+        reactShaft(e, view, sound, stop, learn);
     }
   }
 }
@@ -647,8 +657,9 @@ function hudInside(hall: Inside, view: InsideView) {
   const pulling = me.state === "tether" && plate;
   $("cable").hidden = !pulling;
   if (pulling) cable(plate.tear / plate.toughness, "Its dance is tearing it");
-  const aim = hall.aimAt(view.camera.position, controls.look(from), me.rig.range);
-  const gold = aim && (aim.plate || aim.box.name === "bud");
+  if (inShaft()) shaftBar(hall, me, sight(from));
+  const aim = hall.aimAt(view.camera.position, sight(from), me.rig.range);
+  const gold = aim && (aim.plate || aim.box.name === "bud" || aim.box.name === "guard");
   $("cross").className = aim ? (gold ? "plate" : "stone") : "";
   scale("health", me.health / 100);
   $("company").textContent = `Company: ${hall.company}`;
@@ -659,7 +670,7 @@ function hudInside(hall: Inside, view: InsideView) {
   if (met) scale("foe-health", g.health / g.full);
   $("mercy").hidden = !(hall.choosing && inReach);
   scale("mercy-bar", hall.mercy);
-  const step = insideStep(hall, me, world.map);
+  const step = insideStep(hall, me, world.map, lessons);
   const urgent =
     me.state === "down"
       ? "Another hunter follows you in"
@@ -675,8 +686,10 @@ function hudInside(hall: Inside, view: InsideView) {
       ? "Left mouse to strike. Hook a guard to pull it close"
       : hall.area === 0 && hall.time < 18
         ? "When a mask glows, dodge with Space"
-        : streetHint(hall) || lungHint(hall) || saltHint(hall);
+        : streetHint(hall) || lungHint(hall);
   step.hint = urgent || step.hint || lesson;
+  if (inShaft() && document.body.classList.contains("touched")) step.hint = forThumbs(step.hint);
+  $("hint").classList.toggle("shaft", inShaft());
   show(step, view.camera);
 }
 
@@ -730,17 +743,6 @@ function lungHint({ lung, area }: Inside) {
   return lung.breaths % 2
     ? "Hook a fish to fly with the wind"
     : "Your third strike throws them. The wind takes them over the edge";
-}
-
-/** What the white floor under you is about to do. */
-function saltHint({ salt, area, spirits }: Inside) {
-  if (!salt || area !== 1) return "";
-  const under = salt.at(me.pos.x, me.pos.z);
-  if (under && under.giving > 0) return "The salt breaks. Get off it!";
-  if (under && under.crack > 0.5) return "Running cracks the salt. Hold Shift to walk softly";
-  return spirits.some((s) => s.area === 1 && s.mood === "asleep")
-    ? "Your third strike throws them. Cracked salt breaks under them"
-    : "";
 }
 
 function cable(torn: number, tearing: string, useless = "") {
@@ -962,6 +964,10 @@ let next = 0;
 
 /** Where the camera points while the computer plays inside. */
 function watchInside(hall: Inside, out: Vector3) {
+  if (inShaft()) {
+    watchShaft(hall, me, out.copy(shown));
+    return;
+  }
   const near = hall.spirits
     .filter((s) => s.alive && s.area === hall.area)
     .sort((a, b) => a.pos.distanceTo(me.pos) - b.pos.distanceTo(me.pos))[0];
@@ -1002,7 +1008,7 @@ function advance(computer: boolean) {
   }
   if (hall && hallView) {
     const own = () => (hall instanceof Hollow ? hollowBot(hall, me) : insideBot(hall!, me));
-    controls.keepsTaps = false;
+    controls.keepsTaps = inShaft();
     hall.send(me.id, computer ? own() : aimed(controls.read(T.step)));
     hall.step();
     reactInside(hall, hallView);
@@ -1037,7 +1043,7 @@ function frame(now: number) {
     }
     time += dt;
   } else time += dt * 0.25;
-  controls.cable(!hall && isHanging());
+  controls.cable((!hall || inShaft()) && isHanging());
   if (watching) {
     // The camera eases toward what the bot looks at.
     const goal = from;
@@ -1045,11 +1051,11 @@ function frame(now: number) {
     else if (world.outcome === "calm")
       goal.copy(world.mouth(new Vector3())).sub(me.pos).normalize();
     else watchLook(world, me, goal.copy(shown));
-    goal.y = Math.min(goal.y, 0.35);
+    if (!inShaft()) goal.y = Math.min(goal.y, 0.35);
     shown.lerp(goal.normalize(), 1 - Math.exp(-2.5 * dt)).normalize();
     look.copy(shown);
   } else {
-    const isDirect = !hall && world.giant.isDirect && world.outcome === "fighting";
+    const isDirect = inShaft() || (!hall && world.giant.isDirect && world.outcome === "fighting");
     const better = live && bestLook(me, from, isDirect ? controls.look(look) : undefined);
     if (better) controls.guide(better, dt);
     controls.look(look);

@@ -1,4 +1,6 @@
 import { Vector3 } from "three";
+import type { Lessons } from "./guide";
+import { shaftStep } from "./shaft-way";
 import type { Fighter } from "./sim/fighter";
 import type { Hollow } from "./sim/hollow";
 import { HEART, type Inside } from "./sim/inside";
@@ -43,8 +45,9 @@ const isCrossing = (hall: Inside, me: Fighter) => {
 };
 
 /** From the wound to the heart. `land` is the giant you are in. */
-export function insideStep(hall: Inside, me: Fighter, land: number): Step {
+export function insideStep(hall: Inside, me: Fighter, land: number, done?: Lessons): Step {
   const where = `Inside ${LANDS[land]}, part ${hall.area + 1} of 3`;
+  if (hall.salt?.owns(me) && hall.outcome === "fighting") return shaftStep(hall, me, where, done);
   const heart = { at: above(HEART, 4), label: "Heart" };
   if (hall.outcome === "take" || hall.outcome === "spare")
     return {
