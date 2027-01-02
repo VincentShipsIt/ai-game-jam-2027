@@ -14,6 +14,7 @@ export const TOOLS = [
   "picture",
   "replay",
   "company",
+  "opening",
   "speed",
 ];
 /** Marks that other sites add to a link. */

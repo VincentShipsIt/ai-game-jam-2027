@@ -418,6 +418,62 @@ test("pictures count only while the game runs, and not right after loading or a 
   expect(draw(20_016)).toBe(true);
 });
 
+test("the start counts once in a visit, on a page that stays and was in sight", async () => {
+  const t = tab();
+  const picture = (c: Counter, at: number) => {
+    t.clock = at;
+    c.begin(at);
+    c.end(false);
+  };
+  const first = await open(t);
+  picture(first, 900);
+  picture(first, 1000.4);
+  // This page leads on to another one, so its start is none.
+  first.leave();
+  expect(last(t)).toMatchObject({ ready: 0, entering: 0 });
+
+  const second = await open(t);
+  picture(second, 700);
+  picture(second, 800.4);
+  second.stay();
+  second.press();
+  picture(second, 820);
+  picture(second, 1010.4);
+  second.press();
+  picture(second, 5000);
+  picture(second, 6000);
+  t.now += PACE;
+  second.leave();
+  expect(last(t)).toMatchObject({ ready: 800, entering: 210 });
+
+  // The next page comes out of the browser's memory and is faster.
+  const third = await open(t);
+  third.stay();
+  picture(third, 50);
+  picture(third, 60);
+  t.now += PACE;
+  third.touch();
+  third.leave();
+  expect(last(t).ready).toBe(800);
+});
+
+test("a start out of sight is not timed", async () => {
+  const t = tab();
+  t.hidden = true;
+  const counter = await open(t);
+  counter.stay();
+  t.hidden = false;
+  counter.press();
+  t.clock = 5000;
+  counter.begin(5000);
+  counter.leave();
+  t.clock = 90_000;
+  counter.begin(90_000);
+  t.now += PACE;
+  counter.leave();
+  expect(t.posts.every(({ report }) => report.ready === 0 && report.entering === 0)).toBe(true);
+});
+
 test("the speed of the screen is the most common one, once enough was seen", () => {
   const rate = (gap: number, count = 400) => {
     const screen = new Screen();
@@ -855,6 +911,22 @@ test("a long visit is sent in reports the server can read, with whole numbers on
   expect(v.hasChanged).toBe(false);
 });
 
+test("who leaves in the first part of the opening has not begun a hunt", async () => {
+  const t = tab();
+  const counter = await open(t);
+  const world = new World(1);
+  const g = game(counter, world);
+  world.playOpening();
+  while (world.time < 5) g.step(idle());
+  counter.leave();
+  expect(last(t).hunts).toEqual([]);
+  while (world.opening?.isPrelude) g.step(idle());
+  for (let i = 0; i < 120; i++) g.step(idle());
+  counter.leave();
+  // Only the seconds since then are the hunt's.
+  expect(last(t).hunts).toMatchObject([{ n: 0, outside: 2 }]);
+});
+
 test("switching off forgets the visit at once, and switching on begins a new one", async () => {
   const t = tab();
   const counter = await open(t);
@@ -889,6 +961,7 @@ async function inBrowser(
   check: (seen: {
     calls: string[];
     made: Fake[];
+    actions: Fake;
     saved: Map<string, string>;
     kept: Map<string, string>;
   }) => Promise<void>,
@@ -902,6 +975,8 @@ async function inBrowser(
   const kept = new Map<string, string>();
   const listeners: [string, (e: object) => void][] = [];
   const timers: (() => void)[] = [];
+  const { performance } = globalThis;
+  let passed = 0;
   const paints: (() => void)[] = [];
   const storage = (map: Map<string, string>) => ({
     getItem: (k: string) => map.get(k) ?? null,
@@ -951,7 +1026,9 @@ async function inBrowser(
     location: { search: "?from=trailer", pathname: "/", hash: "", hostname: "play.example.com" },
     history: { state: null, replaceState: () => calls.push("address") },
     matchMedia: () => ({ matches: true }),
+    performance: { now: () => performance.now() + passed },
     setInterval: timer,
+    clearInterval: () => {},
     setTimeout: timer,
     clearTimeout: () => {},
     requestAnimationFrame: (run: () => void) => {
@@ -970,10 +1047,16 @@ async function inBrowser(
   fire = (type) => {
     for (const [name, run] of listeners) if (name === type) run({ type });
     if (type === "tick") for (const run of timers) run();
+    // In front of the same page for half a second, or for a whole one.
+    if (type === "glance" || type === "read")
+      for (let i = 0; i <= (type === "read" ? 4 : 2); i++) {
+        fire("tick");
+        passed += 250;
+      }
     if (type === "paint") while (paints.length) paints.shift()!();
   };
   try {
-    await check({ calls, made, saved, kept });
+    await check({ calls, made, saved, kept, actions });
   } finally {
     for (const k of Object.keys(fakes)) {
       if (old[k]) Object.defineProperty(globalThis, k, old[k]);
@@ -996,10 +1079,12 @@ class Fake {
     this.children.push(...more);
   }
   after() {}
-  getClientRects() {
-    return [{}];
-  }
   setAttribute() {}
+  /** Empty while the menu around it is hidden. */
+  rects: unknown[] = [{}];
+  getClientRects() {
+    return this.rects;
+  }
 }
 const home = { ready: Promise.resolve(), read: () => ({ hunts: 0 }) };
 const use = async (isTown = false) => {
@@ -1024,6 +1109,7 @@ const use = async (isTown = false) => {
   numbers.step(world, me);
   numbers.begin(0);
   numbers.end(true);
+  fire("read");
   fire("paint");
   fire("keydown");
   fire("tick");
@@ -1064,8 +1150,35 @@ test("a hunt page that leads on at once sends nothing when it is left", async ()
     fire("pagehide");
     expect(sent()).toBe(0);
     numbers.stay();
+    fire("read");
     fire("pagehide");
     expect(sent()).toBe(0);
+    fire("paint");
+    fire("pagehide");
+    expect(sent()).toBe(1);
+  });
+});
+
+test("a first visit that plays before it sees the menu sends nothing until the menu shows", async () => {
+  await inBrowser(".", {}, async ({ calls, actions }) => {
+    const sent = () => calls.filter((c) => c.startsWith("fetch")).length;
+    actions.rects = [];
+    const numbers = await use();
+    expect(sent()).toBe(0);
+    // A loading screen that flashes by has shown nothing to anyone.
+    actions.rects = [{}];
+    fire("glance");
+    actions.rects = [];
+    fire("read");
+    numbers.stay();
+    fire("paint");
+    fire("pagehide");
+    expect(sent()).toBe(0);
+    // On a pause the word is there again, and both times add up.
+    actions.rects = [{}];
+    fire("glance");
+    // The menu may be gone again by now. It was there to be read.
+    actions.rects = [];
     fire("paint");
     fire("pagehide");
     expect(sent()).toBe(1);
@@ -1140,6 +1253,7 @@ test("the switch keeps its choice and works at once", async () => {
     {},
     async ({ calls, made, kept }) => {
       openNumbers(home).stay();
+      fire("read");
       fire("paint");
       await Promise.resolve();
       const input = made.find((m) => m.tag === "input")!;

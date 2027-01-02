@@ -1,11 +1,12 @@
 import { DoubleSide, type Scene, ShaderMaterial } from "three";
 import { random } from "../../sim/boxes";
 import { LANDING, type Salt, TILE } from "../../sim/salt";
-import { paint, Sculpt } from "./sculpt";
+import type { Made } from "../steps";
+import { paint, Sculpt, solid } from "./sculpt";
 import { noise } from "./tide";
 
 /** Remains of the brine works. Everything along a breakable edge hangs outside the cut. */
-export function saltworks(scene: Scene, salt: Salt, detail: boolean) {
+export function* saltworksShapes(salt: Salt, detail: boolean) {
   const rand = random(548);
   const grow = random(196);
   const wood = new Sculpt(),
@@ -23,6 +24,7 @@ export function saltworks(scene: Scene, salt: Salt, detail: boolean) {
     const x = side * (width + 0.62);
     let last = front - 0.56;
     for (let i = 0; i <= 6; i++) {
+      if (i % 2 === 0) yield;
       const z = last + (end + 0.38 - last) / (7 - i);
       const high = top + 0.1 + rand() * 0.44;
       const lean = side * (0.4 + rand() * 0.5);
@@ -120,10 +122,16 @@ export function saltworks(scene: Scene, salt: Salt, detail: boolean) {
       }
     }
   }
-  const frame = wood.mesh(paint());
+  yield;
+  return { wood: wood.cast(), brine: brine.cast() };
+}
+
+export function saltworks(scene: Scene, shapes: Made<typeof saltworksShapes>) {
+  const frame = solid(shapes.wood, paint());
   frame.castShadow = false;
   const clock = { value: 0 };
-  const flow = brine.mesh(
+  const flow = solid(
+    shapes.brine,
     new ShaderMaterial({
       transparent: true,
       depthWrite: false,

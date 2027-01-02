@@ -60,6 +60,8 @@ interface Rules {
 export interface Field extends Rules {
   readonly map: number;
   readonly giant: { readonly chest: { readonly broken: boolean }; readonly isDirect?: boolean };
+  /** The first minute of a first visit. Its first part comes before the hunt. */
+  readonly opening?: { readonly isPrelude: boolean } | null;
 }
 export interface Hall extends Rules {
   /** Only the small dungeon has this. */
@@ -105,6 +107,14 @@ export class Counter {
   private screen = new Screen();
   private places: (Place | null)[] = PLACES.map(() => null);
   private at = 0;
+  /** Pictures begun on this page, and its start in milliseconds once that is known. */
+  private begun = 0;
+  private ready = -1;
+  private isStaying = false;
+  private wasHidden: boolean;
+  /** When the play button was first pressed, and how many pictures had begun by then. */
+  private pressed = -1;
+  private begunAtPress = -1;
 
   private hunt: Hunt | null = null;
   private input: Controls | null = null;
@@ -143,6 +153,7 @@ export class Counter {
   ) {
     this.origin = origin;
     this.touched = this.ticked = around.now();
+    this.wasHidden = around.isHidden();
     if (isOn) this.start();
     else around.keep(null);
   }
@@ -193,6 +204,22 @@ export class Counter {
     if (!this.visit || this.visit.isShown) return;
     this.visit.isShown = true;
     this.save();
+  }
+  /** This page does not lead on to another one, so its start counts. */
+  stay() {
+    this.isStaying = true;
+    this.tellStart();
+  }
+  private tellStart() {
+    if (!this.visit || !this.isStaying || this.ready < 0) return;
+    this.visit.start(this.ready);
+    this.ready = -1;
+  }
+  /** The play button was pressed. Only the first time on a page counts. */
+  press() {
+    if (this.begunAtPress >= 0) return;
+    this.begunAtPress = this.begun;
+    if (this.visit) this.pressed = this.around.clock();
   }
   private enter(visit: Visit) {
     this.visit = visit;
@@ -291,7 +318,8 @@ export class Counter {
     if (isInside) this.within = rules.time;
     else this.outside = rules.time;
     const v = this.visit;
-    if (!v) return;
+    // Whoever leaves in the prelude has not lost a hunt. They have not begun one.
+    if (!v || world.opening?.isPrelude) return;
 
     if (!isInside && world.outcome === "calm") {
       if (this.wasInside && this.hunt) v.reach(OUT);
@@ -345,7 +373,17 @@ export class Counter {
   // ---------------------------------------------------------------- pictures
 
   begin(at: number) {
+    // When the second picture begins, the one before it is on the screen.
+    this.begun++;
     if (!this.visit) return;
+    if (this.begun === 2) {
+      this.ready = this.wasHidden ? 0 : this.around.clock();
+      this.tellStart();
+    }
+    if (this.pressed >= 0 && this.begun === this.begunAtPress + 2) {
+      this.visit.enter(this.around.clock() - this.pressed);
+      this.pressed = -1;
+    }
     this.at = at;
     this.pace.begin(this.around.clock());
   }
@@ -402,6 +440,8 @@ export class Counter {
   /** The page is hidden or goes away. This is the last chance to send. */
   leave() {
     this.pace.rest();
+    this.wasHidden = true;
+    this.pressed = -1;
     const v = this.visit;
     if (!v) return;
     this.measure(v);

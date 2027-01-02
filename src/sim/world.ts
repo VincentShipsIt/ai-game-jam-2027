@@ -1,6 +1,7 @@
 import { Quaternion, Vector3 } from "three";
 import { type Axis, type Box, type Face, faceNormal, nearestFace, random, rayBox } from "./boxes";
 import { hang, haste, link, tame } from "./cable";
+import { type Building, CAMP, Camp } from "./camp";
 import { type Contact, contact, Solids } from "./collide";
 import type { Colossus } from "./colossus";
 import { Fighter, type Input, idle } from "./fighter";
@@ -10,6 +11,7 @@ import { Giant, type GiantEvent, type Plate } from "./giant";
 import { Hushbill } from "./hushbill";
 import { Keelpicker } from "./keelpicker";
 import type { Act, Footing } from "./moves";
+import { HERE, Opening, type OpeningEvent } from "./opening";
 import { addArmour, faceOf, findWay, type Hold, type Route, routeOf, sideOf } from "./route";
 import { bite, canWrench, type Feel, feelOf, hangOff, mark, type Stage, stageOf } from "./stages";
 import { NO_PERKS, type Perks } from "./town";
@@ -84,6 +86,9 @@ export type WorldEvent =
   | { type: "enter"; who: number }
   /** Someone walked through the portal. */
   | { type: "onward"; who: number }
+  | OpeningEvent
+  /** Breakpalm stepped or fell on something of the camp. */
+  | { type: "crush"; what: Building }
   | { type: "won" }
   | { type: "lost"; why: "town" | "company" };
 
@@ -123,6 +128,8 @@ export class World {
   outcome: "fighting" | "won" | "lost" | "calm" = "fighting";
   callLeft = 0;
   callWait = 0;
+  /** The first minute of a first visit, or null in every other hunt. */
+  opening: Opening | null = null;
   private perks: Perks = NO_PERKS;
   private ringId = 0;
   private onBody = 0;
@@ -154,6 +161,7 @@ export class World {
     // In a fight built around cutting the whole body stays in the open, where the camera finds it.
     const { off, tall } = this.giant.isDirect ? T.cut : T.fighter.hug;
     this.solids = new Solids(off, tall);
+    this.camp = this.giant instanceof Giant ? new Camp() : null;
     this.wide = new Solids(T.fighter.room, tall);
     for (let i = 0; i < size; i++) {
       const f = new Fighter(i);
@@ -161,6 +169,26 @@ export class World {
       f.brain.nerve = this.rand();
       this.fighters.push(f);
     }
+  }
+
+  /** Plays the opening. Only before the first step, and only against Breakpalm. */
+  playOpening() {
+    const me = this.fighters.find((f) => f.driver === "person");
+    if (this.time === 0 && me && this.giant instanceof Giant)
+      this.opening ??= new Opening(this, me);
+  }
+
+  /** Ends the first part of the opening at once. */
+  skipOpening() {
+    this.opening?.skip();
+  }
+  /** What people built on this shore. Only the first one has a camp. */
+  readonly camp: Camp | null;
+  /** Who knows the hunt already begins at the camp, before the first step. */
+  startAtCamp() {
+    const me = this.fighters.find((f) => f.driver === "person");
+    if (this.time === 0 && me && !this.opening && this.giant instanceof Giant)
+      me.pos.copy(CAMP.at).add(HERE);
   }
 
   /** What the town gives. It may grow during the hunt, when a building is finished. */
@@ -468,6 +496,7 @@ export class World {
     }
     if (this.outcome !== "fighting") {
       this.giant.step(dt);
+      this.tread();
       // Nobody moves any more, so nobody hangs on a cable either.
       for (const f of this.fighters) {
         if (f.hook) f.letGo();
@@ -478,19 +507,24 @@ export class World {
     this.time += dt;
     this.callLeft = Math.max(0, this.callLeft - dt);
     this.callWait = Math.max(0, this.callWait - dt);
+    this.opening?.before(dt);
     this.giant.step(dt);
     this.stepFriends(dt);
     this.hearGiant();
     this.stepRings(dt);
     for (const f of this.fighters) {
       if (f.state === "down") this.stepDown(f, dt);
-      else if (f.driver === "person") this.stepPerson(f, this.inputs.get(f.id) ?? idle(), dt);
-      else this.stepComputer(f, dt);
+      else if (f.driver === "person") {
+        const input = this.inputs.get(f.id) ?? idle();
+        this.stepPerson(f, this.opening?.steer(f, input) ?? input, dt);
+      } else if (!this.opening?.gathers(f, dt)) this.stepComputer(f, dt);
     }
     if (this.giant.spills)
       for (const f of this.fighters) if (f.driver === "person" && f.onGiant) this.throwOff(f, 15);
     this.blow(dt);
     this.sweepHits();
+    this.opening?.after(dt);
+    this.tread();
     this.listen(dt);
     this.remind();
     this.giant.feel(this.fighters, this.callLeft > 0);
@@ -499,6 +533,12 @@ export class World {
     this.hearGiant();
     this.isStale = true;
     if (this.giant.mood === "arrived") this.finish("lost", "town");
+  }
+
+  /** What of the camp the giant steps or falls on breaks. It changes nothing in the fight. */
+  private tread() {
+    for (const what of this.camp?.step(this.giant.parts) ?? [])
+      this.events.push({ type: "crush", what });
   }
 
   private finish(outcome: "won" | "lost", why: "town" | "company" = "town") {
@@ -632,6 +672,10 @@ export class World {
     if (g.mood === "walk" && g.crippled > g.kneels) {
       g.kneels++;
       g.setMood("kneel");
+      return;
+    }
+    if (this.opening?.holdsBack) {
+      this.onBody = 0;
       return;
     }
     // Whoever cuts it is answered in mid stride, without waiting for its turn to attack.

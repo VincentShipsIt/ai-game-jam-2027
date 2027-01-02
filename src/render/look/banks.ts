@@ -1,5 +1,5 @@
 import { DoubleSide, ShaderMaterial } from "three";
-import { Sculpt, tau } from "./sculpt";
+import { type Cast, Sculpt, solid, tau } from "./sculpt";
 import { noise } from "./tide";
 
 /** Fluted slate, with a bevel catching light at the waterline. */
@@ -41,8 +41,7 @@ export function slab(
   });
 }
 
-/** Thin bands of ground fog. Their ends and camera-facing edges fade out. */
-export function mist(rand: () => number, inside: boolean, clock: { value: number }) {
+export function mistShape(rand: () => number, inside: boolean) {
   const s = new Sculpt();
   for (let i = 0; i < (inside ? 105 : 82); i++) {
     const k = inside ? 1 : 6;
@@ -64,6 +63,11 @@ export function mist(rand: () => number, inside: boolean, clock: { value: number
       }
     }
   }
+  return s.cast();
+}
+
+/** Thin bands of ground fog. Their ends and camera-facing edges fade out. */
+export function mist(shape: Cast, inside: boolean, clock: { value: number }) {
   const m = new ShaderMaterial({
     uniforms: { time: clock },
     transparent: true,
@@ -82,7 +86,7 @@ export function mist(rand: () => number, inside: boolean, clock: { value: number
      #include <colorspace_fragment>
    }`,
   });
-  const fog = s.mesh(m);
+  const fog = solid(shape, m);
   fog.castShadow = false;
   return fog;
 }
