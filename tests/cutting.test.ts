@@ -64,9 +64,38 @@ function fight(calm = true) {
     me.pos.copy(at);
     me.vel.copy(vel);
   };
+  /** The giant does this at the moment in the step when it decides. Otherwise it answers you. */
+  const provoke = (what: () => unknown = () => g.answerRiders([me], T.slap.patience)) => {
+    let did: unknown;
+    const own = world as unknown as { decide(dt: number): void };
+    const was = own.decide;
+    own.decide = () => {
+      did = what();
+    };
+    play(T.step);
+    own.decide = was;
+    return did;
+  };
   const moves = () => events.flatMap((e) => (e.type === "blow" ? [e.move] : []));
   const count = (type: WorldEvent["type"]) => events.filter((e) => e.type === type).length;
-  return { world, me, g, events, look, play, until, tap, leap, face, cling, on, fly, moves, count };
+  return {
+    world,
+    me,
+    g,
+    events,
+    look,
+    play,
+    until,
+    tap,
+    leap,
+    face,
+    cling,
+    on,
+    fly,
+    provoke,
+    moves,
+    count,
+  };
 }
 const wear = (p: Plate, share: number) => {
   p.tear = p.toughness * share;
@@ -605,7 +634,7 @@ test("with both hands bare it shudders you off, after a warning", () => {
   const f = fight();
   f.g.plates[7].broken = f.g.plates[8].broken = true;
   f.on(6);
-  expect(f.g.answerRiders([f.me], T.slap.patience)).toBe(true);
+  expect(f.provoke()).toBe(true);
   f.play(T.giant.shakeWarn - 0.1);
   expect(f.count("roar")).toBe(1);
   expect(f.me.state).toBe("climb");
@@ -768,10 +797,9 @@ test("the rules report each thing worth hearing as an event of its own", () => {
   expect(heard()).toEqual(["begin pass", "whiff pass"]);
 
   f.on(6);
-  f.g.answerRiders([f.me], T.slap.patience);
+  f.provoke();
   f.until(() => f.count("slap") > 0);
   expect(heard()).toEqual(["warn slap", "warn set"]);
-  f.g.attack("sweep", f.g.body.clone().setY(0));
-  f.play(0.1);
+  f.provoke(() => f.g.attack("sweep", f.g.body.clone().setY(0)));
   expect(heard()).toEqual(["warn sweep"]);
 });
