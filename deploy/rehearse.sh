@@ -47,7 +47,7 @@ jar="$(mktemp)"
 must "the key still opens the page" "$(status /numbers -c "$jar" --data "key=$secret")" 303
 # This page answers 503, which `ask` takes for no answer.
 must "the page says what is wrong" \
-  "$(curl -sk --resolve "$site:443:127.0.0.1" "https://$site/numbers" -b "$jar")" "not a database"
+  "$(curl -sk --resolve "$site:443:127.0.0.1" "https://$site/numbers" -b "$jar")" "The file for the numbers is damaged"
 must "damaged numbers are kept for a look" "$(docker exec goliath-falls-town cat /data/numbers.sqlite)" damaged
 docker exec goliath-falls-town rm /data/numbers.sqlite
 put two "$pack"
