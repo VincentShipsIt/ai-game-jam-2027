@@ -775,8 +775,8 @@ export function hand(h: Vector3, side: number) {
         return [
           [
             x,
-            clamp(y + cuff * (1.03 + 0.84 * s * s), -h.y, h.y + mix(rise, 0.49, cuff)),
-            z + (end - 15.2) * t + (0.9 - 0.5 * s * s) * cuff,
+            clamp(y + cuff * (1.03 + 0.84 * s * s), -h.y, h.y + rise),
+            z + (end - 15.2) * t + (1.17 - 0.65 * s * s) * cuff,
           ],
           {
             c: blend(blend(HIDE, BELLY, 0.26 * pad + 0.42 * wear + 0.19 * cuff), GAP, root * 0.75),
