@@ -41,6 +41,9 @@ interface Loaded {
   made: { shaders: number; textures: number; buffers: number };
   /** Shaders that were used before the driver had built them. */
   hasty: number;
+  /** Shaders made while loading after all were asked for. */
+  unasked: string[];
+  wasAsked: boolean;
   isParallel: boolean;
   playable: number;
   ms: number;
@@ -76,6 +79,8 @@ function watch(drawsPixels: boolean) {
   const made = { shaders: 0, textures: 0, buffers: 0 };
   let updates = 0;
   let hasty = 0;
+  let wasAsked = false;
+  const unasked: string[] = [];
   let isParallel = false;
   let moment = "the menu";
   let scene: Scene | null = null;
@@ -99,6 +104,7 @@ function watch(drawsPixels: boolean) {
   // From this moment on everything counts, also in the first picture of each place.
   const mark = performance.mark.bind(performance);
   performance.mark = (name: string, options?: PerformanceMarkOptions) => {
+    if (name === "loading: asked") wasAsked = true;
     if (name === "playable") {
       isLoaded = true;
       ms = performance.now();
@@ -173,7 +179,10 @@ function watch(drawsPixels: boolean) {
     const texture = bound(target);
     fill(texture, "textures", "a texture", { texture });
   });
-  wrap("linkProgram", () => note("shaders", "a shader"));
+  wrap("linkProgram", () => {
+    if (wasAsked && !isLoaded) unasked.push("a shader outside of any draw");
+    note("shaders", "a shader");
+  });
 
   let renderer: WebGLRenderer | null = null;
   const devtools = new EventTarget();
@@ -232,7 +241,11 @@ function watch(drawsPixels: boolean) {
     const direct = r.renderBufferDirect.bind(r);
     r.renderBufferDirect = (camera, root, geometry, material, object, group) => {
       const from = fresh.length;
+      const before = unasked.length;
       direct(camera, root, geometry, material, object, group);
+      for (let i = before; i < unasked.length; i++)
+        unasked[i] =
+          `${material.type}${root ? (depth > 1 ? " in the reflection" : "") : " in the shadow map"} on ${pathOf(object)} (${geometry.type})`;
       if (fresh.length === from) return;
       const at = `${material.type}${root ? (depth > 1 ? " in the reflection" : "") : " in the shadow map"} on ${pathOf(object)}`;
       for (const f of fresh.slice(from)) f.at = at;
@@ -483,7 +496,19 @@ function watch(drawsPixels: boolean) {
       .filter((m) => m.name.startsWith("loading"))
       .map((m) => `${m.name.slice(8)} ${Math.round(m.duration)} ms`);
     const playable = performance.getEntriesByName("playable", "mark").length;
-    return { numbers, wasEarly, before, made, hasty, isParallel, playable, ms, times };
+    return {
+      numbers,
+      wasEarly,
+      before,
+      made,
+      hasty,
+      unasked,
+      wasAsked,
+      isParallel,
+      playable,
+      ms,
+      times,
+    };
   }
   page.loading = { loaded, play, open };
 }
@@ -515,6 +540,8 @@ test("after 100% nothing is built, compiled or uploaded for the first time", {
   expect(l.numbers.at(-1)).toBe(100);
   expect(l.playable).toBe(1);
   expect(l.wasEarly).toBe(false);
+  expect(l.wasAsked).toBe(true);
+  expect(l.unasked, `shaders made after all were asked for:\n${l.unasked.join("\n")}`).toEqual([]);
   expect(l.hasty).toBe(0);
   expect(l.made.shaders).toBeGreaterThan(20);
   expect(l.made.buffers).toBeGreaterThan(100);
@@ -555,6 +582,7 @@ test("a newcomer sees the title while loading, and then nothing is made in the o
   const l = await loaded(page);
   expect(l.numbers.length).toBeGreaterThan(5);
   expect(l.wasEarly).toBe(false);
+  expect(l.unasked, `shaders made after all were asked for:\n${l.unasked.join("\n")}`).toEqual([]);
   expect(await page.evaluate(() => (globalThis as Watched).hunt.ahead.isReady)).toBe(true);
   const way = await page.evaluate(() => (globalThis as Watched).loading.open());
   expect(errors).toEqual([]);
