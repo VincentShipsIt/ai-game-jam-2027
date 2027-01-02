@@ -133,12 +133,13 @@ function count(server: string, home: Home, isTown: boolean): Numbers {
     window.addEventListener(type, touch, { capture: true, passive: true });
   const isTool = hasTools(query);
   // Only the hunt may send a visitor on at once. It says itself when it stays.
-  let stays = isTool || !last?.matches(".actions");
+  const isHunt = !isTool && !!last?.matches(".actions");
+  let stays = !isHunt;
   let isShown = false;
   const reveal = safe(() => {
     if (!last || !stays || isShown || document.hidden) return;
     // A first visit plays before it meets the menu. Nothing is sent before the switch was in sight.
-    if (!isTool && !last.getClientRects().length) return;
+    if (isHunt && !last.getClientRects().length) return;
     // The second picture comes after the first one was on the screen.
     requestAnimationFrame(() =>
       requestAnimationFrame(

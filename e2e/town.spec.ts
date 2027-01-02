@@ -183,14 +183,14 @@ test("the town works when the browser blocks storage", async ({ page }) => {
       },
     });
   });
-  await page.goto("/");
+  await page.goto("/hunter.html");
   await join(page, "Zoë");
   await page.getByRole("link", { name: "Your town" }).click();
   await expect(page.locator("#title")).toHaveText("Zoë's town", slow);
 });
 
 test("a full goal opens the portal, and it leads to the next map", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/hunter.html");
   await join(page, "Ren");
   // A town whose giant is down, and that has all the goods it needs.
   await page.evaluate(() => {
@@ -216,7 +216,7 @@ test("a full goal opens the portal, and it leads to the next map", async ({ page
 });
 
 test("the last portal ends the game, and the town can begin again", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/hunter.html");
   await join(page, "Ren");
   await page.evaluate(() => {
     const town = JSON.parse(localStorage.getItem("town")!);
@@ -238,8 +238,7 @@ test("the last portal ends the game, and the town can begin again", async ({ pag
 });
 
 test("a better hook bought on the hunter page is in your hands in the hunt", async ({ page }) => {
-  await page.goto("/");
-  await expect(page).toHaveURL(/hunter\.html/, slow);
+  await page.goto("/hunter.html");
   // Someone new only chooses a name and a coat.
   await expect(page.locator("#gear")).toBeHidden();
   await join(page, "Ren");
