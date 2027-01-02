@@ -499,8 +499,12 @@ for (const [width, height, isPhone] of [
     await menu.click({ position: { x: 20, y: 20 } });
     await expect(menu).toBeHidden();
     await expect(page.locator("#you")).toBeVisible();
-    // What the browser says when somebody leaves the hunt with Escape.
-    await page.evaluate(() => document.dispatchEvent(new Event("pointerlockchange")));
+    // What the browser does when somebody leaves the hunt with Escape. Not every one holds the mouse
+    // in a test, and then it says nothing by itself.
+    await page.evaluate(() => {
+      if (document.pointerLockElement) document.exitPointerLock();
+      else document.dispatchEvent(new Event("pointerlockchange"));
+    });
     await expect(page.locator("#title")).toHaveText("Paused");
     await expect(page.locator("#you")).toBeHidden();
     await page.getByRole("button", { name: `${isPhone ? "Tap" : "Click"} to go on` }).click();
