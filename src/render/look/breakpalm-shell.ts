@@ -16,6 +16,7 @@ import {
 } from "./breakpalm-form";
 import { DEEP, HIDE, layDepth, RAW, skin } from "./breakpalm-hide";
 import { barnacles, folds } from "./breakpalm-limbs";
+import { coastRadius } from "./coast";
 import { GASH, type Marks } from "./wear";
 
 /** The four states of the fight, then the two of growing back. */
@@ -30,7 +31,7 @@ interface Frame {
   kind: Kind;
   W: number;
   H: number;
-  at: (x: number, y: number, d: number) => P;
+  at: (x: number, y: number, d: number, sculpt?: boolean) => P;
   /** How deep relief may be. */
   relief: number;
   /** Depth of the bed the shell lies on. */
@@ -47,6 +48,16 @@ function bevel(x: number, limit: number, radius = 1) {
   return Math.sign(x) * (edge + radius * Math.tanh(over / radius));
 }
 
+// Keep the carved normals of the full relief, then press the bronze into
+// a shallow layer outside the climbing surface. Only buried roots go deeper.
+// A struck leg can expand by 0.9%, a cracked breast or shoulder lifts 20 cm.
+function relief(d: number, sculpt: boolean, leg = false) {
+  if (sculpt) return d * 0.65;
+  const depth = d + 1.2;
+  const base = leg ? 0.132 : 0.01;
+  return base + (depth < 0 ? depth * 0.65 : (0.09 * depth) / (depth + 1.5));
+}
+
 function frameOf(kind: Kind, h: Vector3, side: number): Frame {
   if (kind === "leg") {
     const R = h.x;
@@ -57,18 +68,10 @@ function frameOf(kind: Kind, h: Vector3, side: number): Frame {
       wrap: true,
       relief: 1,
       bed: -1.7,
-      at: (x, y, d) => {
+      at: (x, y, d, sculpt = false) => {
         const a = x / R;
-        // A little squarer than round, to fill the corners of the box.
-        const sq = (Math.abs(Math.sin(a)) ** 3 + Math.abs(Math.cos(a)) ** 3) ** (-1 / 3);
-        // Sink the roots into the muscle. Leave clearance for the jolt
-        // of a blow, even on the two faces a hunter cuts from.
-        const r = (R - 1.55) * mix(1, sq, 0.76) + d * 0.78;
-        return [
-          bevel(Math.sin(a) * r, R + 0.19, 1.22),
-          bevel(y, h.y + 0.48, 1.35),
-          bevel(Math.cos(a) * r, R + 0.19, 1.22),
-        ];
+        const r = (R + relief(d, sculpt, true)) * coastRadius(a, 28);
+        return [Math.sin(a) * r, bevel(y, h.y + 0.48, 1.35), Math.cos(a) * r];
       },
     };
   }
@@ -81,16 +84,8 @@ function frameOf(kind: Kind, h: Vector3, side: number): Frame {
       wrap: false,
       relief: 1,
       bed: -1.6,
-      at: (x, y, d) => {
-        const k = x / h.z;
-        // Curls around the arm and caps the shoulder.
-        const bend = 1.55 * k * k + 0.75 * Math.max(0, y / h.y) ** 2;
-        const face = h.x - 1.47 + d * 0.72 - bend;
-        return [
-          s * bevel(face, h.x + 0.43, 1.05),
-          bevel(y, h.y + 0.27),
-          -s * x * (1 - 0.15 * k * k),
-        ];
+      at: (x, y, d, sculpt = false) => {
+        return [s * (h.x + relief(d, sculpt)), bevel(y, h.y + 0.27), -s * bevel(x, h.z + 0.22)];
       },
     };
   }
@@ -112,13 +107,8 @@ function frameOf(kind: Kind, h: Vector3, side: number): Frame {
     wrap: false,
     relief: 1,
     bed: -1.4,
-    at: (x, y, d) => {
-      const k = x / h.x,
-        t = y / h.y;
-      // The centre is hollowed for the coil. Cut the grooves inward,
-      // with room for the plate to give 20 cm when it cracks.
-      const face = h.z - 1.65 + d * 0.69 - 0.82 * k * k - 0.48 * t * t;
-      return [bevel(x, h.x + 0.3), bevel(y, h.y + 0.38, 1.4), bevel(face, h.z + 0.085, 0.88)];
+    at: (x, y, d, sculpt = false) => {
+      return [bevel(x, h.x + 0.3), bevel(y, h.y + 0.38, 1.4), h.z + relief(d, sculpt)];
     },
   };
 }
@@ -150,12 +140,11 @@ class Pieces {
     for (let i = first; i < this.f.count; i++) {
       const k = (i - first) * 3;
       const c: P = [coords[k], coords[k + 1], coords[k + 2]];
+      // Form has already calculated the bevel and keel normals.
+      const p = fr.at(...c);
+      for (let j = 0; j < 3; j++) this.f.pos[i * 3 + j] = p[j];
       const m = fr.at(...move(c));
-      this.shift.push(
-        m[0] - this.f.pos[i * 3],
-        m[1] - this.f.pos[i * 3 + 1],
-        m[2] - this.f.pos[i * 3 + 2],
-      );
+      this.shift.push(m[0] - p[0], m[1] - p[1], m[2] - p[2]);
       this.soft.push(...fr.at(...soft(c)));
     }
   }
@@ -168,7 +157,7 @@ function recorder(fr: Frame) {
     coords,
     at: (x: number, y: number, d: number) => {
       coords.push(x, y, d);
-      return fr.at(x, y, d);
+      return fr.at(x, y, d, true);
     },
   };
 }
@@ -233,14 +222,13 @@ function scute(
   cut0: ((v: number) => number) | null,
   cut1: ((v: number) => number) | null,
   move: (c: P) => P,
-  detail = 1,
 ) {
   const { place, height, thick } = scuteShape(s, fr);
   const rec = recorder(fr);
   const first = out.f.count;
   const span = ((cut1 ? cut1(0.5) : 1) - (cut0 ? cut0(0.5) : -1)) / 2;
-  const cols = Math.max(3, Math.round(10 * span * detail));
-  const rows = Math.max(4, Math.round(8 * detail));
+  const cols = Math.max(3, Math.round(8.5 * span));
+  const rows = fr.wrap ? 6 : 7;
   const tone = blend(BRONZE, BRONZE2, noise(s.seed, 1.7) * 0.5 + 0.5);
   const R = fr.relief;
   // Rows of the section: 0 underside back, 1 wall foot, 2 wall head, 3.. top.
@@ -330,7 +318,7 @@ function graft(out: Pieces, fr: Frame, tmp: Form, move: (c: P) => P, soft: (c: P
     const p = rec.at(...c);
     // Carry the normal through the bend of the frame.
     const n = new Vector3(tmp.nor[i * 3], tmp.nor[i * 3 + 1], tmp.nor[i * 3 + 2]);
-    const q = fr.at(c[0] + n.x * 0.05, c[1] + n.y * 0.05, c[2] + n.z * 0.05);
+    const q = fr.at(c[0] + n.x * 0.05, c[1] + n.y * 0.05, c[2] + n.z * 0.05, true);
     n.set(q[0] - p[0], q[1] - p[1], q[2] - p[2]).normalize();
     for (let k = 0; k < 3; k++) {
       g.pos[i * 3 + k] = p[k];
@@ -539,7 +527,13 @@ function layout(fr: Frame, side: number, seed: number): Panel[] {
           fault(cx - w * 0.5, 0.12, seed + p * 7 + 1),
           fault(cx + w * 0.5, -0.1 + (p % 2) * 0.04, seed + p * 7 + 2),
         ],
-        holds: p === 0 ? [[cx, H * 0.38, 1.9]] : p === (side ? 2 : 1) ? [] : [[cx, H * 0.4, 1.7]],
+        // Keep the spiral on the broad face, clear of the rolled corner.
+        holds:
+          p === 0
+            ? [[cx + (side ? -1 : 1) * 1.15, H * 0.38, 1.9]]
+            : p === (side ? 2 : 1)
+              ? []
+              : [[cx, H * 0.4, 1.7]],
       });
     }
     return panels;
@@ -547,7 +541,7 @@ function layout(fr: Frame, side: number, seed: number): Panel[] {
   const sc: Scute[] = [];
   if (fr.kind === "chest") {
     for (const e of [-1, 1]) {
-      sc.push(S(e * W * 0.5, -H * 0.1, W * 0.36, H * 0.9, -1.0, 0.5, 0.7, 0.6, -e * 1.5));
+      sc.push(S(e * W * 0.57, -H * 0.05, W * 0.42, H * 0.94, -1.0, 0.5, 0.36, 0.6, -e * 0.9));
       sc.push(S(e * W * 0.64, H * 0.6, W * 0.4, H * 1.05, -0.9, 0.8, 0.6, 0.7, -e * 1.2));
     }
     sc.push(S(0, H * 0.15, W * 0.45, H * 1.25, -0.8, 1.2, 1, 1.3));
@@ -696,7 +690,7 @@ function buildPanel(fr: Frame, pn: Panel, seed: number) {
       const um = ((a ? a(0.45) : -1) + (b ? b(0.45) : 1)) / 2;
       const xm = s.x + um * halfW(0.45);
       moves.push(pick(xm, midY));
-      scute(out, fr, s, a, b, moves[i], fr.wrap ? 0.7 : 0.85);
+      scute(out, fr, s, a, b, moves[i]);
     }
     // Fire fills each split just under the surface, so that it reads from afar.
     for (const [i, cut] of cuts.entries()) {
@@ -770,17 +764,37 @@ function buildPanel(fr: Frame, pn: Panel, seed: number) {
   {
     const rec = recorder(fr);
     const first = out.f.count;
-    const cols = fr.wrap ? 10 : 14;
+    // Three degrees per column puts a vertex at every corner, even in
+    // the gaps between two scutes. The bed stays on the climbing face.
+    const cols = fr.wrap ? 40 : 14;
+    const hand = fr.kind === "hand";
+    const rows = hand ? 12 : 6;
     out.f.grid(
       cols,
-      12,
+      rows,
       (u, v) => {
-        const y = mix(-fr.H * 0.8, fr.H * 0.88, v);
-        const g = fr.wrap ? 1.0 : girth(fr, y) * 0.84;
-        const x = pn.x + (u * 2 - 1) * pn.w * g;
+        if (hand) {
+          const y = mix(-fr.H * 0.8, fr.H * 0.88, v);
+          const x = pn.x + (u * 2 - 1) * pn.w * girth(fr, y) * 0.84;
+          return [rec.at(x, y, fr.bed + 0.5), { c: "#5a2a28", glow: -1.24, ao: 0.7, raw: 0.6 }];
+        }
+        // Roll the broken edge back into the hide under the free tips.
+        const edge = v === 0 || v === 1;
+        const t = clamp((v * rows - 1) / (rows - 2)) * 2 - 1;
+        const x = pn.x + (u * 2 - 1) * pn.w * (fr.wrap ? 1 : 1 - 0.055 * t ** 6);
+        const a = fr.wrap ? (x * Math.PI) / fr.W : x * 0.12;
+        const scallop = 0.32 + 0.19 * Math.sin(a * 14 + t) + 0.1 * Math.cos(a * 23);
+        const y = t * (fr.H - scallop - (edge ? 0.38 : 0));
         return [
-          rec.at(x, y, fr.bed + (fr.kind === "hand" ? 0.5 : 1.5)),
-          { c: "#5a2a28", glow: -1.24, ao: 0.7, raw: 0.6 },
+          rec.at(x, y, edge ? -2.4 : fr.wrap ? -1.28 : -1.17),
+          {
+            c: BRONZE,
+            shell: 1,
+            ao: edge ? 0.09 : 0.52,
+            ring: Math.hypot(x - pn.x, y - fr.H),
+            uv: [x, y],
+            glow: -1.24,
+          },
         ];
       },
       { inside: fr.at(pn.x, 0, -8) },
