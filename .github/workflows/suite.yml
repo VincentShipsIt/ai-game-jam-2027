@@ -1,5 +1,6 @@
 # Everything that must be green before a version goes online. Release runs it on the commit it
-# releases. A change of the browser tests runs it too, so that they never break a release.
+# releases. A change of the browser tests runs it too, so that they never break a release. A draft
+# waits until it is marked ready: GitHub gives us few machines at once, and a release needs them.
 name: Suite
 on:
   workflow_call:
@@ -8,6 +9,7 @@ on:
     secrets:
       SOUNDS_ROLE: { required: true }
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths: [.github/workflows/suite.yml, playwright.config.ts, e2e/*.spec.ts, zip/**]
 permissions:
   contents: read
@@ -17,6 +19,7 @@ concurrency:
 jobs:
   rules:
     name: Rules, types and style, all
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -30,6 +33,7 @@ jobs:
       - run: bun run test
   windows:
     name: Plays on Windows, ${{ matrix.part }}
+    if: github.event.pull_request.draft != true
     runs-on: windows-latest
     timeout-minutes: 20
     strategy:
@@ -63,7 +67,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 20
     # The ZIP holds our private sounds, and GitHub gives a fork no login to read them.
-    if: github.event.pull_request.head.repo.fork != true
+    if: github.event.pull_request.draft != true && github.event.pull_request.head.repo.fork != true
     permissions:
       contents: read
       id-token: write # the short-lived login that reads the sounds
