@@ -39,7 +39,7 @@ export const FRAME = {
    * far off to the side. `gather` is how quickly it gathers speed.
    */
   speed: 60 * DEG,
-  hurry: 120 * DEG,
+  hurry: 150 * DEG,
   gather: 480 * DEG,
   /** The same for the tilt. */
   tiltSpeed: 60 * DEG,
