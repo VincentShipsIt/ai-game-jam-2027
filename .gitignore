@@ -2,6 +2,8 @@ node_modules/
 dist/
 /assets/
 dist-zip/
+/pack/
+/town.tar.gz
 test-results/
 playwright-report/
 .DS_Store
