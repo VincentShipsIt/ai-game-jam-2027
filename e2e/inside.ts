@@ -1,6 +1,7 @@
 // Pictures of the way through the giant: bun e2e/inside.ts <folder> [seconds,seconds,...]
 import { mkdirSync } from "node:fs";
 import { chromium } from "@playwright/test";
+import { openHunt } from "./hunt";
 
 const [out, at = "0,4,9,22,31,40,58,68,76,90,97"] = process.argv.slice(2);
 mkdirSync(out, { recursive: true });
@@ -8,7 +9,7 @@ const browser = await chromium.launch({ args: ["--use-angle=metal", "--ignore-gp
 const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
 page.on("pageerror", (e) => console.log("error", e.message));
 page.on("console", (m) => m.type() === "error" && console.log("error", m.text()));
-await page.goto("http://localhost:4173/?bot&manual&inside&seed=3");
+await openHunt(page, "http://localhost:4173/?bot&manual&inside&seed=3");
 let now = 0;
 for (const t of at.split(",").map(Number)) {
   await page.evaluate(

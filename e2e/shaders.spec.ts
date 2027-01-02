@@ -4,6 +4,7 @@ import type { View } from "../src/render/scene";
 import type { Fighter } from "../src/sim/fighter";
 import type { Inside } from "../src/sim/inside";
 import type { World } from "../src/sim/world";
+import { openHunt } from "./hunt";
 
 interface Hunt {
   world: World;
@@ -274,8 +275,7 @@ async function open(page: Page, query: string) {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.addInitScript(watch);
-  await page.goto(`/?manual&picture=full&${query}`);
-  await page.waitForFunction(() => "hunt" in window);
+  await openHunt(page, `/?manual&picture=full&${query}`);
   return errors;
 }
 const play = (page: Page, limit = LIMIT, blows = 0) =>

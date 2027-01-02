@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { type APIRequestContext, expect, type Page, test } from "@playwright/test";
 import { TOWNS } from "../playwright.config";
 import {
   CARDS,
@@ -11,6 +11,7 @@ import {
   VERSION,
   WEAPONS,
 } from "../src/numbers/format";
+import { isHunting, openHunt } from "./hunt";
 
 interface Hunt {
   world: { outcome: string; time: number; giant: { plates: { broken: boolean }[] } };
@@ -78,9 +79,11 @@ test("a hunt played by the computer is reported, and the visit goes on over page
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   const got = await listen(page);
-  await page.goto(`${online}/?bot&manual&seed=1&picture=light&from=check&utm_medium=x&fbclid=y`, {
-    referer: "https://www.example.org/some/page",
-  });
+  await openHunt(
+    page,
+    `${online}/?bot&manual&seed=1&picture=light&from=check&utm_medium=x&fbclid=y`,
+    { referer: "https://www.example.org/some/page" },
+  );
   expect(new URL(page.url()).search).toBe("?bot&manual&seed=1&picture=light");
   await ready(page);
   await draw(page, 3, 1000);
@@ -154,7 +157,7 @@ test("a hunt played by the computer is reported, and the visit goes on over page
     .toEqual(["calm"]);
   expect(outside().flatMap((r) => r.hunts)).toHaveLength(0);
 
-  await page.goto(`${online}/?bot&manual&inside&seed=2&picture=light`);
+  await openHunt(page, `${online}/?bot&manual&inside&seed=2&picture=light`);
   await skip(page, 2);
   await expect
     .poll(async () => {
@@ -177,7 +180,7 @@ test("a hunt played by the computer is reported, and the visit goes on over page
 
 test("the switch stops and starts the counting at once, and is remembered", async ({ page }) => {
   const got = await listen(page);
-  await page.goto(`${online}/?manual&seed=1&picture=light`);
+  await openHunt(page, `${online}/?manual&seed=1&picture=light`);
   await ready(page);
   await expect(page.getByText("Privacy", { exact: true })).toBeVisible();
   await expect(page.getByText(ABOUT, { exact: true })).not.toBeVisible();
@@ -196,6 +199,7 @@ test("the switch stops and starts the counting at once, and is remembered", asyn
   await leave(page);
 
   await page.reload();
+  await isHunting(page);
   await open(page);
   await expect(control).not.toBeChecked();
   await page.getByRole("button", { name: "Start the hunt" }).click();
@@ -205,7 +209,7 @@ test("the switch stops and starts the counting at once, and is remembered", asyn
   expect(got).toHaveLength(sent);
   expect(await kept(page)).toBe("");
 
-  await page.goto(`${online}/?manual&seed=1&picture=light`);
+  await openHunt(page, `${online}/?manual&seed=1&picture=light`);
   await page.locator("#numbers summary").focus();
   await page.keyboard.press("Enter");
   await control.focus();
@@ -230,7 +234,7 @@ test("a thumb works the switch too", async ({ browser }) => {
   });
   const page = await phone.newPage();
   const got = await listen(page);
-  await page.goto(`${online}/?manual&seed=1&picture=light`);
+  await openHunt(page, `${online}/?manual&seed=1&picture=light`);
   expect((await reportWith(page, got, "opened")).device).toBe("touch");
   await page.getByText("Privacy", { exact: true }).tap();
   const box = (await page.locator("#numbers label").boundingBox())!;
@@ -252,7 +256,7 @@ for (const [name, value] of [
       ([name, value]) => Object.defineProperty(Navigator.prototype, name, { get: () => value }),
       [name, value] as const,
     );
-    await page.goto(`${online}/?manual&seed=1&picture=light&inside`);
+    await openHunt(page, `${online}/?manual&seed=1&picture=light&inside`);
     await ready(page);
     await open(page);
     await expect(toggle(page)).toBeDisabled();
@@ -273,7 +277,7 @@ test("without a server nothing is sent and there is no switch", async ({ page })
   page.on("request", (r) => {
     if (r.method() !== "GET" || r.url().includes("/api/")) asked.push(r.url());
   });
-  await page.goto("/?manual&seed=1&picture=light&inside");
+  await openHunt(page, "/?manual&seed=1&picture=light&inside");
   await expect(page.getByRole("button", { name: "Start the hunt" })).toBeVisible();
   await expect(toggle(page)).toHaveCount(0);
   await expect(page.locator("#numbers")).toHaveCount(0);
@@ -294,6 +298,138 @@ const drawSeldom = (page: Page) =>
     window.requestAnimationFrame = (draw) => window.setTimeout(() => next(draw), 200);
   });
 
+/** A town on the server, with a hunter if a name is given. */
+async function makeTown(request: APIRequestContext, name?: string) {
+  const { key, town } = await (await request.post(`${online}/api/new`)).json();
+  if (!name) return { key, town };
+  const joined = await request.post(`${online}/api/hunter`, {
+    headers: { authorization: `Bearer ${key}` },
+    data: { name, dye: "moss" },
+  });
+  expect(joined.ok()).toBe(true);
+  return { key, town: (await joined.json()).town };
+}
+/** How often the page asks the server for a new town. */
+function countNewTowns(page: Page) {
+  const asked: string[] = [];
+  page.on("request", (r) => r.url().endsWith("/api/new") && asked.push(r.url()));
+  return asked;
+}
+
+test("a new visitor is sent on before the hunt is loaded", { tag: "@quick" }, async ({ page }) => {
+  await drawSeldom(page);
+  // The console still tells what a page did after that page is gone.
+  const notes: string[] = [];
+  page.on("console", (m) => m.text().startsWith("noted ") && notes.push(m.text().slice(6)));
+  await page.addInitScript(() => {
+    const note = (what: string) => console.debug(`noted ${what} on ${location.pathname}`);
+    const make = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (
+      this: HTMLCanvasElement,
+      ...args: unknown[]
+    ) {
+      if (String(args[0]).startsWith("webgl")) note("3D");
+      return Reflect.apply(make, this, args);
+    } as typeof make;
+    let hunt: unknown;
+    Object.defineProperty(window, "hunt", {
+      get: () => hunt,
+      set(made) {
+        note("the hunt");
+        hunt = made;
+      },
+    });
+  });
+  const asked = countNewTowns(page);
+  await page.goto(`${online}/`);
+  await arrive(page, /hunter\.html/);
+  await ready(page);
+  await expect.poll(() => notes, slow).toContain("3D on /hunter.html");
+  expect(notes.filter((note) => !note.endsWith("/hunter.html"))).toEqual([]);
+  expect(asked).toHaveLength(1);
+});
+
+test("the site and the mark that led a new visitor here are in the first report", async ({
+  page,
+}) => {
+  await drawSeldom(page);
+  const got = await listen(page);
+  await page.goto(`${online}/?from=trailer&something=else`, {
+    referer: "https://www.example.org/some/page",
+  });
+  await arrive(page, /hunter\.html$/);
+  await reportWith(page, got, "opened");
+  expect(got[0].report).toMatchObject({ site: "example.org", tag: "trailer" });
+  // The address of the first page, as it was when it led on.
+  expect(await page.evaluate(() => document.referrer)).toBe(`${online}/?something=else`);
+});
+
+test("a new visitor who switched the counting off before stays uncounted", async ({ page }) => {
+  await drawSeldom(page);
+  const got = await listen(page);
+  await page.addInitScript(() => localStorage.setItem("numbers", "off"));
+  await page.goto(`${online}/?from=trailer`);
+  await arrive(page, /hunter\.html$/);
+  await ready(page);
+  await page.waitForTimeout(1500);
+  await leave(page);
+  expect(got).toHaveLength(0);
+  expect(await kept(page)).toBe("");
+});
+
+test("a known hunter starts the hunt without waiting for the server", async ({ page, request }) => {
+  const { key, town } = await makeTown(request, "Ren");
+  await page.addInitScript(
+    ([key, town]) => {
+      localStorage.setItem("town-key", key);
+      localStorage.setItem("town", town);
+    },
+    [key, JSON.stringify(town)],
+  );
+  let release = () => {};
+  const held = new Promise<void>((done) => {
+    release = done;
+  });
+  await page.route("**/api/town", async (route) => {
+    await held;
+    await route.continue();
+  });
+  const scripts: string[] = [];
+  page.on("request", (r) => r.url().endsWith(".js") && scripts.push(r.url().split("/").at(-1)!));
+  await openHunt(page, `${online}/`);
+  // The page names each script of the hunt, so none waits until another one has arrived.
+  const html = await (await request.get(`${online}/`)).text();
+  expect(scripts.length).toBeGreaterThan(1);
+  expect(scripts.filter((name) => !html.includes(name))).toEqual([]);
+
+  await page.getByRole("button", { name: "Start the hunt" }).click();
+  await skip(page, 1);
+  const time = () => page.evaluate(() => (window as unknown as { hunt: Hunt }).hunt.world.time);
+  expect(await time()).toBeGreaterThan(0);
+  expect(page.url()).toBe(`${online}/`);
+  release();
+});
+
+test("a link to a town opens it on the first page, with and without a hunter", async ({
+  page,
+  request,
+}) => {
+  const ren = await makeTown(request, "Ren");
+  const empty = await makeTown(request);
+  const asked = countNewTowns(page);
+  const key = () => page.evaluate(() => localStorage.getItem("town-key"));
+  await openHunt(page, `${online}/#town=${ren.key}`);
+  expect(page.url()).toBe(`${online}/`);
+  expect(await key()).toBe(ren.key);
+
+  // The browser knows a hunter now, but not one of the town in this link.
+  page.once("dialog", (d) => d.accept());
+  await page.goto(`${online}/index.html#town=${empty.key}`);
+  await arrive(page, /hunter\.html$/);
+  expect(await key()).toBe(empty.key);
+  expect(asked).toHaveLength(0);
+});
+
 test("a first visitor who comes by a marked link still makes a hunter", async ({ page }) => {
   await drawSeldom(page);
   // One mark we know and one we do not, with and without a server.
@@ -309,8 +445,12 @@ test("a first visitor who comes by a marked link still makes a hunter", async ({
 
 test("a first visitor sees the switch before anything is sent, and one choice holds everywhere", async ({
   page,
+  request,
 }) => {
   await drawSeldom(page);
+  // Only whoever has a key waits on the first page for the town. Everyone else is sent on at once.
+  const { key } = await makeTown(request);
+  await page.addInitScript((key) => localStorage.setItem("town-key", key), key);
   const got = await listen(page);
   // Remembers from which page each report left, also while that page goes away, and whether the word
   // was there.
@@ -332,7 +472,7 @@ test("a first visitor sees the switch before anything is sent, and one choice ho
   const held = new Promise<void>((done) => {
     release = done;
   });
-  await page.route("**/api/new", async (route) => {
+  await page.route("**/api/town", async (route) => {
     await held;
     await route.continue();
   });
@@ -427,7 +567,7 @@ test("when the server has closed a visit, a new one begins", async ({ page }) =>
 test("a saved hunt opens in a fresh browser, stays there and is not counted", async ({ page }) => {
   const got = await listen(page);
   await page.goto(`${online}/?replay`);
-  await expect(page.locator("#title")).toHaveText("Watch a saved hunt");
+  await expect(page.locator("#title")).toHaveText("Watch a saved hunt", slow);
   // The town answers late. Nobody may be sent on to the hunter's page then.
   await ready(page);
   await page.waitForTimeout(1500);

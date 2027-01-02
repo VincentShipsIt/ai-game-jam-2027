@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { TOWNS } from "../playwright.config";
+import { openHunt } from "./hunt";
 
 interface Hunt {
   world: { reserves: number };
@@ -93,7 +94,7 @@ test("what you build on a phone appears in the hunt on the computer", async ({
   });
   expect(joined.ok()).toBe(true);
   await page.addInitScript((key) => localStorage.setItem("town-key", key), key);
-  await page.goto(`${online}/index.html`);
+  await openHunt(page, `${online}/index.html`);
   await page.getByRole("button", { name: "Start the hunt" }).click();
   // Two pages and the town server share one slow check machine here. One picture a second from the
   // hunt is enough to see the town change.

@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
+import { isHunting, openHunt } from "./hunt";
 
 interface Spot {
   x: number;
@@ -53,18 +54,14 @@ async function save(page: Page) {
   return readFileSync(await download.path(), "utf8");
 }
 
-/** A new page shows its text before its program has run. Only after that is there a hunt. */
-const ready = (page: Page) =>
-  page.waitForFunction(() => "hunt" in window, undefined, { timeout: 40_000 });
-
 async function open(page: Page, text: string) {
   await page.goto("/?replay");
-  await expect(page.locator("#title")).toHaveText("Watch a saved hunt");
+  await expect(page.locator("#title")).toHaveText("Watch a saved hunt", { timeout: 40_000 });
   await page
     .getByLabel("Saved hunt")
     .setInputFiles({ name: "hunt.json", mimeType: "application/json", buffer: Buffer.from(text) });
   await expect(page.locator("#title")).not.toHaveText("Watch a saved hunt", { timeout: 40_000 });
-  await ready(page);
+  await isHunting(page);
 }
 
 /** Plays what is left without waiting for the clock. */
@@ -84,7 +81,7 @@ test.beforeEach(({ page }) => {
 test.afterEach(() => expect(errors).toEqual([]));
 
 test("K saves the hunt, and ?replay plays its last 20 seconds again", async ({ page }) => {
-  await page.goto("/?seed=4&map=2&friends=0,1");
+  await openHunt(page, "/?seed=4&map=2&friends=0,1");
   await page.keyboard.press("KeyK");
   await expect(page.locator("#saved")).toContainText("Nothing to save yet");
   await page.locator("#play").click();
@@ -136,12 +133,12 @@ test("K saves the hunt, and ?replay plays its last 20 seconds again", async ({ p
   expect(sent).toEqual([]);
   await page.getByRole("button", { name: "Watch again" }).click();
   await expect(page.locator("#saved")).toHaveCount(0, { timeout: 40_000 });
-  await ready(page);
+  await isHunting(page);
   await expect.poll(time, { timeout: 40_000 }).toBeLessThan(end);
 });
 
 test("a replay goes inside, comes out and enters the body as the hunt did", async ({ page }) => {
-  await page.goto("/?bot=spare&inside&seed=2&manual");
+  await openHunt(page, "/?bot=spare&inside&seed=2&manual");
   await skip(page, 900);
   await page.evaluate(() => document.getElementById("play")!.click());
   await skip(page, 200);
@@ -183,7 +180,7 @@ const camera = (page: Page) =>
   });
 
 test("in a replay the camera stands where it stood in play", async ({ page }) => {
-  await page.goto("/?seed=4&manual");
+  await openHunt(page, "/?seed=4&manual");
   await page.locator("#play").click();
   await page.evaluate(() => {
     const { controls } = (window as unknown as { hunt: Hunt }).hunt;

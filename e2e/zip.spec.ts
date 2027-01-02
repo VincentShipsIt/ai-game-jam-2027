@@ -52,14 +52,31 @@ test("the unpacked ZIP plays from the first page to the end, without internet", 
     if (!/^(file|data|blob):/.test(r.url())) wrong.push(r.url());
   });
   await context.setOffline(true);
+  // Which pages made 3D. The console still tells it after the page is gone.
+  const made: string[] = [];
+  page.on("console", (m) => m.text().startsWith("3D on ") && made.push(m.text()));
+  await page.addInitScript(() => {
+    const make = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (
+      this: HTMLCanvasElement,
+      ...args: unknown[]
+    ) {
+      console.debug(`3D on ${location.pathname.split("/").at(-1)}`);
+      return Reflect.apply(make, this, args);
+    } as typeof make;
+  });
 
   await page.goto(pathToFileURL(join(folder, "index.html")).href);
-  // Without 3D the first page stays and says so. That is the computer, not the ZIP.
-  await expect(page.locator("#title"), "this browser has 3D").not.toHaveText("No 3D here");
   await expect(page).toHaveURL(/hunter\.html$/);
+  await expect.poll(() => made, { timeout: 60_000 }).toContain("3D on hunter.html");
+  // All of a page is one script here. The hunt in it must still wait until the page wants it.
+  expect(made).not.toContain("3D on index.html");
   await page.getByLabel("Name").fill("Ren");
   await page.getByRole("button", { name: "Join the company" }).click();
   await expect(page).toHaveURL(/index\.html$/);
+  await expect.poll(() => made, { timeout: 60_000 }).toContain("3D on index.html");
+  // Without 3D the page says so. That is the computer, not the ZIP.
+  await expect(page.locator("#title"), "this browser has 3D").not.toHaveText("No 3D here");
   await page.getByRole("link", { name: "Your town" }).click();
   await expect(page.locator("#title")).toHaveText("Ren's town");
   await page.getByRole("link", { name: "Go to the hunt" }).click();

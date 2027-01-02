@@ -1,11 +1,12 @@
 // Pictures of the view while hanging from the chest plate: bun e2e/chest.ts <folder>
 import { chromium } from "@playwright/test";
+import { openHunt } from "./hunt";
 
 const [out] = process.argv.slice(2);
 const browser = await chromium.launch({ args: ["--use-angle=metal", "--ignore-gpu-blocklist"] });
 const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
 page.on("pageerror", (e) => console.log("error", e.message));
-await page.goto("http://localhost:4173/?bot&manual&seed=1");
+await openHunt(page, "http://localhost:4173/?bot&manual&seed=1");
 let shots = 0;
 for (let i = 0; i < 1400 && shots < 6; i++) {
   const hanging = await page.evaluate(() => {

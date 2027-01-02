@@ -1,4 +1,5 @@
 import { expect, type Page, type TestInfo, test } from "@playwright/test";
+import { isHunting, openHunt } from "./hunt";
 
 interface Hunt {
   world: {
@@ -52,7 +53,7 @@ test.beforeEach(({ page }) => {
 test.afterEach(() => expect(errors).toEqual([]));
 
 test("the game opens, starts and obeys the keyboard", { tag: "@quick" }, async ({ page }) => {
-  await page.goto("/?seed=1");
+  await openHunt(page, "/?seed=1");
   await page.getByRole("button", { name: "Start the hunt" }).click();
   await expect(page.locator("#goal")).toHaveText("Cut both plates off one leg");
   const before = await state(page);
@@ -64,7 +65,7 @@ test("the game opens, starts and obeys the keyboard", { tag: "@quick" }, async (
 });
 
 test("a hunt can be played to the end in the browser", async ({ page }, info) => {
-  await page.goto("/?bot&seed=1");
+  await openHunt(page, "/?bot&seed=1");
   await expect.poll(async () => (await state(page)).time, { timeout: 40_000 }).toBeGreaterThan(0.5);
   for (const shot of ["charge", "hook", "fight"]) {
     await page.evaluate(() => (window as unknown as { hunt: Hunt }).hunt.skip(14));
@@ -77,7 +78,7 @@ test("a hunt can be played to the end in the browser", async ({ page }, info) =>
 });
 
 test("the inside can be played to the end, and the heart can be spared", async ({ page }, info) => {
-  await page.goto("/?bot=spare&inside&seed=2");
+  await openHunt(page, "/?bot=spare&inside&seed=2");
   for (const shot of ["shallows", "terrace", "guardian"]) {
     await page.evaluate(() => (window as unknown as { hunt: Hunt }).hunt.skip(22));
     await page.waitForTimeout(400);
@@ -97,7 +98,7 @@ test("the inside can be played to the end, and the heart can be spared", async (
 test("the dead body can be climbed, emptied and left with its goods", async ({ page }, info) => {
   const skip = (seconds: number) =>
     page.evaluate((s) => (window as unknown as { hunt: Hunt }).hunt.skip(s), seconds);
-  await page.goto("/?bot&inside&seed=2");
+  await openHunt(page, "/?bot&inside&seed=2");
   await skip(900);
   const walkOut = page.getByRole("button", { name: "Walk out to the body" });
   await walkOut.click({ timeout: 40_000 });
@@ -136,7 +137,7 @@ for (const [map, name, goal] of [
   test(`the ${name} hunt can be played from its start to the body`, async ({ page }, info) => {
     const skip = (seconds: number) =>
       page.evaluate((s) => (window as unknown as { hunt: Hunt }).hunt.skip(s), seconds);
-    await page.goto(`/?bot&map=${map}&seed=1`);
+    await openHunt(page, `/?bot&map=${map}&seed=1`);
     await expect(page.locator("#goal")).toHaveText(goal);
     await skip(20);
     await picture(page, info, `${name} giant`);
@@ -152,7 +153,7 @@ for (const [map, name, goal] of [
   });
 
 test("the mouse hooks the plate under the crosshair", async ({ page }) => {
-  await page.goto("/?seed=1");
+  await openHunt(page, "/?seed=1");
   await page.getByRole("button", { name: "Start the hunt" }).click();
   await page.evaluate(() => {
     const { world, me, controls } = (window as unknown as { hunt: Hunt }).hunt;
@@ -177,7 +178,7 @@ test("the mouse hooks the plate under the crosshair", async ({ page }) => {
 test("mouse and keys cut, wind up and wrench off a plate of Breakpalm", { tag: "@quick" }, async ({
   page,
 }) => {
-  await page.goto("/?seed=1&manual");
+  await openHunt(page, "/?seed=1&manual");
   await expect(page.locator("#keys")).toContainText("heavy blow");
   await expect(page.locator("#keys").getByText("Strike, haul")).toBeHidden();
   await page.getByRole("button", { name: "Start the hunt" }).click();
@@ -267,7 +268,7 @@ test("where plates are torn with the cable, the knives stay sheathed and the key
   page,
 }) => {
   for (const map of [0, 1, 2]) {
-    await page.goto(`/?seed=1&manual&map=${map}`);
+    await openHunt(page, `/?seed=1&manual&map=${map}`);
     const isSheathed = await page.evaluate(
       () =>
         (window as unknown as { hunt: { view: { hunters: { isSheathed: boolean } } } }).hunt.view
@@ -289,7 +290,7 @@ test("the game can be played with two thumbs", async ({ browser }) => {
   });
   const page = await phone.newPage();
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.goto("/?seed=1");
+  await openHunt(page, "/?seed=1");
   await page.getByRole("button", { name: "Start the hunt" }).tap();
   const hook = page.getByRole("button", { name: "Hook", exact: true });
   await expect(hook).toBeVisible();
@@ -319,7 +320,7 @@ test("the game can be played with two thumbs", async ({ browser }) => {
 
   // In the air beside the giant, a thumb on the hook button swings. Stepped by hand and without
   // plates: on the clock of a slow computer the thumb catches something else every time.
-  await page.goto("/?seed=1&manual");
+  await openHunt(page, "/?seed=1&manual");
   await page.getByRole("button", { name: "Start the hunt" }).tap();
   const states = await hook.evaluate((button) => {
     const { world, me, controls, draw } = (window as unknown as { hunt: Hunt }).hunt;
@@ -366,7 +367,7 @@ test("the game can be played with two thumbs", async ({ browser }) => {
 
 for (const place of ["outside", "inside"])
   test(`the full picture ${place} draws without errors`, async ({ page }) => {
-    await page.goto(`/?bot&manual&seed=1&picture=full&${place}`);
+    await openHunt(page, `/?bot&manual&seed=1&picture=full&${place}`);
     const drawn = await page.evaluate(() => {
       const { skip, draw, view } = (window as unknown as { hunt: Hunt }).hunt;
       skip(14);
@@ -382,13 +383,13 @@ test("a browser without 3D gets an explanation", async ({ page }) => {
     HTMLCanvasElement.prototype.getContext = () => null;
   });
   await page.goto("/?seed=1");
-  await expect(page.locator("#title")).toHaveText("No 3D here");
+  await expect(page.locator("#title")).toHaveText("No 3D here", { timeout: 40_000 });
   await expect(page.locator("#play")).toBeHidden();
   errors = [];
 });
 
 test("M changes who plays the music, and the choice is remembered", async ({ page }) => {
-  await page.goto("/?seed=7");
+  await openHunt(page, "/?seed=7");
   await expect(page.locator("#music")).toHaveText("M, now voices");
   await page.click("#play");
   for (const now of ["strings", "horns", "off", "voices", "strings"]) {
@@ -397,11 +398,12 @@ test("M changes who plays the music, and the choice is remembered", async ({ pag
     await expect(page.locator("#music")).toHaveText(`M, now ${now}`);
   }
   await page.reload();
+  await isHunting(page);
   await expect(page.locator("#music")).toHaveText("M, now strings");
 });
 
 test("a hunter who looks away is told where the giant is", async ({ page }) => {
-  await page.goto("/?seed=7");
+  await openHunt(page, "/?seed=7");
   await page.click("#play");
   const look = (yaw: number) =>
     page.evaluate((y) => {
@@ -429,7 +431,7 @@ for (const [width, height] of [
     });
     const page = await phone.newPage();
     page.on("pageerror", (e) => errors.push(e.message));
-    await page.goto("/?seed=1&manual&map=2");
+    await openHunt(page, "/?seed=1&manual&map=2");
     await expect(page.locator("#line")).not.toBeEmpty();
     await page.getByRole("button", { name: "Start the hunt" }).tap();
     /** Six steps of the rules for each picture. Without a graphics card every picture is dear. */
