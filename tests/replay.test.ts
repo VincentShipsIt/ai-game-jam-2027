@@ -285,6 +285,7 @@ test("the file holds the hunt and nothing else", () => {
     "seed",
     "size",
     "friends",
+    "isFirst",
     "width",
     "height",
     "notes",

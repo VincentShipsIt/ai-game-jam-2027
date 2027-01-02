@@ -3,7 +3,7 @@
  * K saves them as a file. `?replay` opens such a file. Nothing leaves the computer by itself.
  *
  * The file is JSON, format 2: { format, commit, map, seed, size, friends, width, height, notes,
- * inputs }. `width` and `height` are the size of the picture in CSS pixels when the key was pressed.
+ * inputs }, and `isFirst` for the first hunt of a village. `width` and `height` are the size of the picture in CSS pixels when the key was pressed.
  * `inputs` is base64 of 20 bytes for every step of the rules, all little-endian:
  *   0  x, int8, divided by 127
  *   1  y, int8, divided by 127
@@ -78,6 +78,8 @@ export interface Start {
   seed: number;
   size: number;
   friends: number[];
+  /** The first hunt of a village, with its milder rules. Files from before these have none. */
+  isFirst: boolean;
 }
 /** Where the camera looks, in radians. */
 export interface Turn {
@@ -218,6 +220,7 @@ export class Recorder {
       seed,
       size: world.fighters.length,
       friends: world.friends.map((f) => f.map),
+      isFirst: world.isFirst,
     };
     this.grow();
     const supply = world.supply.bind(world);
@@ -319,7 +322,7 @@ export class Recorder {
     const notes = [...this.notes];
     const after = notes.findIndex((n) => n.step > step);
     notes.splice(after < 0 ? notes.length : after, 0, fault);
-    const { commit, map, seed, size, friends } = this.start;
+    const { commit, map, seed, size, friends, isFirst } = this.start;
     const saved: Saved = {
       format: 2,
       commit,
@@ -327,6 +330,7 @@ export class Recorder {
       seed,
       size,
       friends,
+      isFirst,
       width: this.frame.width,
       height: this.frame.height,
       notes,
@@ -364,6 +368,7 @@ export function readReplay(text: string): Replay {
     throw new Error("This is not a saved hunt.");
   }
   const { format, commit, map, seed, size, friends, width, height, notes, inputs } = file;
+  const { isFirst = false } = file;
   if (format === undefined) throw new Error("This is not a saved hunt.");
   if (format !== 2) throw new Error("This hunt was saved in another format.");
   const broken = new Error("This saved hunt is damaged, or comes from another version.");
@@ -377,6 +382,7 @@ export function readReplay(text: string): Replay {
     size > 1000 ||
     !Array.isArray(friends) ||
     !friends.every(isCount) ||
+    typeof isFirst !== "boolean" ||
     !isCount(width) ||
     !isCount(height) ||
     !Array.isArray(notes) ||
@@ -404,6 +410,7 @@ export function readReplay(text: string): Replay {
     seed,
     size,
     friends: friends as number[],
+    isFirst,
     width,
     height,
     notes: notes as Note[],
@@ -438,7 +445,7 @@ export class Bare implements Stage {
   private visits = 0;
 
   constructor(private readonly start: Start) {
-    this.world = new World(start.seed, start.map, start.size);
+    this.world = new World(start.seed, start.map, start.size, start.isFirst);
     this.world.invite(start.friends);
     this.me = this.outside = this.world.join()!;
   }
