@@ -920,7 +920,7 @@ function hud() {
         : g.bareFor > 0
           ? "Its chest is bare. Cut the plate now!"
           : g.guarding !== null
-            ? "It guards its wound. Get that hand off, or cut the open half"
+            ? "Get that hand off, or cut the open half"
             : g.crippled > 0
               ? "Cut off the chest plate, or break the other leg"
               : loose
@@ -929,7 +929,7 @@ function hud() {
   // Always something to fly to.
   const target = g.chest.broken
     ? null
-    : g.low || g.crippled > 0
+    : g.low || g.crippled > 0 || g.guarding !== null || g.bareFor > 0
       ? g.chest
       : g.plates
           .filter((p) => p.kind === "leg" && !p.broken)
