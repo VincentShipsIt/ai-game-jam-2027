@@ -197,7 +197,7 @@ export function* drawInPieces(
     // A material that does not follow the lights keeps the shader of its first draw.
     const asked = views.map(() => new Set<Material>());
     const plan = plans.get(scene);
-    const opened = { renderer, scene, camera, target, views };
+    const opened = { renderer, scene, camera, target, views, waters };
     const order = plan ? orderOf(sets) : { now: sets, later: [] };
     for (const set of [...order.now, ...order.later]) {
       if (plan && set === order.later[0]) yield* plan.between(opened, false);
@@ -224,8 +224,11 @@ export function* drawInPieces(
           counted(scene, "asked", () => {
             const count = (n: number) => Math.max(1, Math.ceil(n / size));
             let asks = 0;
-            for (const v of views)
-              asks += sets.length * count(all.filter((o) => o.layers.test(v.camera.layers)).length);
+            for (const v of views) {
+              const each = oneOfEach(all.filter((o) => o.layers.test(v.camera.layers)));
+              const lit = each.filter((o) => [o.material].flat().some(followsLights));
+              asks += count(each.length) + (sets.length - 1) * count(lit.length);
+            }
             return { asked: asks, drawn: sets.length * count(all.length) };
           });
           yield "work";
@@ -285,6 +288,7 @@ export interface Opened {
   target: WebGLRenderTarget | null;
   /** The camera first, then each reflection. */
   views: View[];
+  waters: Object3D[];
 }
 /** Lets whoever runs `drawInPieces` count its pieces and decide what happens before it draws. */
 export interface Plan {
@@ -298,18 +302,9 @@ export interface Plan {
   /** Asks for the shaders of the shadow map under the lights that shine now. */
   shadows?(opened: Opened): Generator<"work", void>;
 }
-const afterwards = new WeakSet<Object3D>();
-/** What stands in `holder` shows only after the giant has fallen. Its shaders are asked for last. */
-export function afterFall(holder: Object3D) {
-  holder.traverse((o) => {
-    if ((o as Drawn).isLight) afterwards.add(o);
-  });
-}
+/** `lightSets` puts the present set last. The one before it holds what comes on after the fall. */
 function orderOf(sets: Set<Object3D>[]) {
-  const present = sets[sets.length - 1];
-  const isLater = (set: Set<Object3D>) =>
-    [...set].some((l) => afterwards.has(l) && !present.has(l));
-  return { now: sets.filter((set) => !isLater(set)), later: sets.filter(isLater) };
+  return { now: sets.slice(-1), later: sets.slice(0, -1) };
 }
 const plans = new WeakMap<Scene, Plan>();
 /** The next `drawInPieces` of this scene follows `plan`. */

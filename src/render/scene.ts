@@ -46,7 +46,6 @@ import { STROKES } from "./look/strokes";
 import { weightOf } from "./look/weight";
 import { OpeningLook } from "./opening";
 import { picture } from "./picture";
-import { afterFall } from "./prepare";
 import { Quality } from "./quality";
 import { SKY, STONE } from "./shapes";
 import { shelter, shore, sky, water } from "./shore";
@@ -180,8 +179,6 @@ export class View {
     this.mouth.group.visible = false;
     this.portal.group.visible = false;
     s.add(this.mouth.group, this.portal.group);
-    afterFall(this.mouth.group);
-    afterFall(this.portal.group);
     this.cables = new Cords(s, world.fighters.length + 1);
     s.add(this.spray.mesh, this.stones.mesh, this.scraps.mesh, this.impacts.mesh);
     for (let i = 0; i < 8; i++) {

@@ -190,10 +190,12 @@ function texturesOf(renderer: WebGLRenderer, m: Material, into: Set<Texture>) {
 
 /** Hands the shapes and textures of a scene to the graphics card. That needs no shader. */
 export function* send(opened: Opened, tally: Tally): Work {
-  const { renderer, camera, target, views } = opened;
-  const { all } = thingsIn(opened);
+  const { renderer, camera, target, views, waters } = opened;
+  const things = thingsIn(opened).all;
   const textures = new Set<Texture>();
-  for (const m of new Set(all.flatMap((o) => o.material))) texturesOf(renderer, m, textures);
+  for (const m of new Set(things.flatMap((o) => o.material))) texturesOf(renderer, m, textures);
+  // Water looks for the lights of its scene the first time it is drawn, so not in the holder.
+  const all = things.filter((o) => !waters.includes(o));
   tally.all = views.length + textures.size + Math.ceil(all.length / SENT);
   for (const view of views) {
     if (view.target) renderer.initRenderTarget(view.target);

@@ -578,6 +578,7 @@ export function load(game: Game, begin: () => void) {
   // Without a button there is only a file to choose.
   if (query.has("manual") || !play || play.hidden || !box) {
     reveal();
+    performance.mark("playable");
     release();
     begin();
     return;
@@ -625,6 +626,8 @@ export function load(game: Game, begin: () => void) {
     canvas.style.visibility = "";
     for (const f of free) f();
     reveal();
+    // For the speed report: from here on the game can be played.
+    performance.mark("playable");
     release();
     if (goesOn) begin();
   };

@@ -41,6 +41,7 @@ interface Loaded {
   /** Shaders that were used before the driver had built them. */
   hasty: number;
   isParallel: boolean;
+  playable: number;
   ms: number;
   times: string[];
 }
@@ -471,7 +472,8 @@ function watch(drawsPixels: boolean) {
       .getEntriesByType("measure")
       .filter((m) => m.name.startsWith("loading: "))
       .map((m) => `${m.name.slice(9)} ${Math.round(m.duration)} ms`);
-    return { numbers, wasEarly, before, made, hasty, isParallel, ms, times };
+    const playable = performance.getEntriesByName("playable", "mark").length;
+    return { numbers, wasEarly, before, made, hasty, isParallel, playable, ms, times };
   }
   page.loading = { loaded, play, open };
 }
@@ -499,7 +501,9 @@ test("after 100% nothing is built, compiled or uploaded for the first time", {
   expect(errors).toEqual([]);
   expect(l.numbers.length).toBeGreaterThan(5);
   expect(l.numbers).toEqual([...l.numbers].sort((a, b) => a - b));
-  expect(Math.max(...l.numbers)).toBeLessThanOrEqual(100);
+  // 100 is set in the same moment in which the button takes over.
+  expect(l.numbers.at(-1)).toBe(100);
+  expect(l.playable).toBe(1);
   expect(l.wasEarly).toBe(false);
   expect(l.hasty).toBe(0);
   expect(l.made.shaders).toBeGreaterThan(20);
