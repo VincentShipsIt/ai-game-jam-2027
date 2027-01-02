@@ -1,5 +1,14 @@
-import { Group, type Object3D, Quaternion, type Scene, Vector3 } from "three";
+import {
+  Group,
+  Mesh,
+  MeshStandardMaterial,
+  type Object3D,
+  Quaternion,
+  type Scene,
+  Vector3,
+} from "three";
 import type { Box } from "../sim/boxes";
+import type { Fighter } from "../sim/fighter";
 import type { Giant, Plate } from "../sim/giant";
 import { armour } from "./look/armour";
 import { bell } from "./look/bell";
@@ -7,11 +16,13 @@ import { chalk } from "./look/chalk";
 import { cliffs, coastline } from "./look/coast";
 import { falls } from "./look/falls";
 import { bronze } from "./look/foundry";
+import { Grip } from "./look/hand";
 import { wrist } from "./look/limbs";
 import { quarry, railway } from "./look/quarry";
 import { paint } from "./look/sculpt";
+import { Swath } from "./look/swath";
 import { reflect } from "./look/tide";
-import { FLAT, Warning, Wear, WipePath } from "./look/wear";
+import { FLAT, Warning, Wear } from "./look/wear";
 import type { Weight } from "./look/weight";
 import { glow } from "./shapes";
 
@@ -31,7 +42,9 @@ export class GiantLook {
   private readonly town: ReturnType<typeof quarry>;
   private readonly wear?: Wear;
   private readonly warning?: Warning;
-  private readonly path?: WipePath;
+  private readonly marked = new Set<MeshStandardMaterial>();
+  private readonly swath?: Swath;
+  private readonly grips: Grip[] = [];
 
   constructor(
     scene: Scene,
@@ -40,6 +53,8 @@ export class GiantLook {
     onLand: (at: Vector3, size: number) => void,
     /** False for a giant that only comes to help in another hunt. */
     isFought = false,
+    /** Who may be on its hands. */
+    people: readonly Fighter[] = [],
   ) {
     const stone = paint();
     const hand = chalk("hand"),
@@ -51,20 +66,28 @@ export class GiantLook {
     if (isFought) {
       this.wear = new Wear();
       this.warning = new Warning(scene);
-      this.path = new WipePath(scene);
+      this.swath = new Swath();
     }
     this.armour = new PlateLook(scene, onLand, this.wear);
+    this.swath?.paint(this.armour.metal);
     const slopes = cliffs(g, stone);
     const foot = rock.clone();
     foot.flatShading = false;
     for (const part of g.parts) {
       const body = new Group();
+      let holder = body;
       if (part === g.head) body.add(this.head.group);
       else if (!slopes.parts.has(part)) {
         const mesh = coastline(part, g, stone);
         if (g.hand.includes(part)) {
           mesh.material = hand;
           mesh.layers.enable(1);
+          if (isFought) {
+            const grip = new Grip(g, part === g.hand[1] ? 1 : 0, mesh, people);
+            this.grips.push(grip);
+            holder = grip.bed;
+            body.add(holder);
+          }
         } else if (g.fore.includes(part) || g.upper.includes(part)) mesh.material = arm;
         else mesh.material = g.foot.includes(part) ? foot : rock;
         body.add(mesh);
@@ -80,14 +103,26 @@ export class GiantLook {
         body.add(stream.mesh);
       }
       this.armour.mount(
-        body,
+        holder,
         g.plates.filter((p) => p.part === part),
         g.shin.includes(part),
+        this.grips.find(({ bed }) => bed === holder),
       );
+      if (part === g.torso || g.thigh.includes(part) || g.shin.includes(part)) this.mark(body, stone);
       if (g.foot.includes(part) || part === g.head) reflect(body);
       scene.add(body);
       this.parts.push([part, body]);
     }
+  }
+
+  /** The stone here can show where a hand will wipe. `shared` is used all over the coast. */
+  private mark(body: Object3D, shared: MeshStandardMaterial) {
+    body.traverse((o) => {
+      if (!(o instanceof Mesh) || !(o.material instanceof MeshStandardMaterial)) return;
+      if (o.material === shared || this.marked.has(o.material)) return;
+      this.marked.add(o.material);
+      this.swath?.paint(o.material);
+    });
   }
 
   rip(plate: Plate, toward?: Vector3) {
@@ -107,6 +142,7 @@ export class GiantLook {
       mesh.quaternion.copy(part.quat);
     }
     for (const flex of this.wrists) flex();
+    for (const grip of this.grips) grip.draw(dt);
     this.town.draw(time);
     for (const stream of this.streams) stream.material.uniforms.time.value = time;
     this.head.flame.visible = g.mood !== "dead";
@@ -118,7 +154,7 @@ export class GiantLook {
           : (g.mood === "blind" ? 0.12 : 0.78) + 0.09 * Math.sin(time * 3);
     this.armour.draw(dt, time);
     this.warning?.draw(g, time);
-    this.path?.draw(g, time);
+    this.swath?.draw(g, time);
   }
 }
 
@@ -139,14 +175,16 @@ function gauntlet(p: Plate, metal: ReturnType<typeof bronze>) {
 export class PlateLook {
   private readonly plates = new Map<Plate, ReturnType<typeof armour>>();
   private readonly loose: { mesh: Object3D; vel: Vector3; spin: Vector3; life: number }[] = [];
-  private readonly metal = bronze();
+  readonly metal = bronze();
+  private readonly grips = new Map<Plate, Grip>();
   constructor(
     private readonly scene: Scene,
     private readonly onLand: (at: Vector3, size: number) => void,
     private readonly wear?: Wear,
   ) {}
-  mount(body: Object3D, plates: Plate[], reflection: boolean) {
+  mount(body: Object3D, plates: Plate[], reflection: boolean, grip?: Grip) {
     for (const p of plates) {
+      if (grip) this.grips.set(p, grip);
       const piece = p.kind === "hand" ? gauntlet(p, this.metal) : armour(p, this.metal);
       piece.wound.position.copy(p.local);
       piece.wound.visible = false;
@@ -189,6 +227,7 @@ export class PlateLook {
       if (this.wear) {
         wound.visible = loose > 0.02;
         this.wear.draw(plate, group, cracks, dt, time);
+        this.grips.get(plate)?.carry(group);
         continue;
       }
       const h = plate.box.half;

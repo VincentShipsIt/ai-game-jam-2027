@@ -4,6 +4,7 @@ import type { Fighter } from "../sim/fighter";
 import { Giant, type Plate } from "../sim/giant";
 import { Keelpicker } from "../sim/keelpicker";
 import type { World } from "../sim/world";
+import { Beat } from "./beat";
 import { Boom } from "./boom";
 import { UP } from "./shapes";
 
@@ -352,6 +353,7 @@ export class ChaseCamera {
   }
 
   private readonly boom = new Boom();
+  private readonly beat = new Beat();
   /** How far the view is turned away from the look to keep the hunter in the picture. */
   private readonly fix = { x: { x: 0, v: 0 }, y: { x: 0, v: 0 } };
   private readonly held = new Vector2();
@@ -389,11 +391,17 @@ export class ChaseCamera {
     if (over > 0 && !me.onGiant) far = Math.min(far, Math.max(3, 0.7 / Math.tan(over)));
     // The hunter takes between an eighth and a quarter of the picture's height.
     far = Math.min(far, sized(0.125));
+    // Except while the giant strikes its own hand away: then both hands are in the picture.
+    const g = world.giant;
+    if (fights && g instanceof Giant)
+      far = this.beat.reach(g, me, look, tall, lens.aspect, far, dt);
     const asked = look;
     boom.follow(world, me, look, far, Math.min(far, sized(0.24)), fights, dt);
     this.cling = boom.cling;
     chest.copy(boom.at);
     lens.position.copy(boom.lens);
+    if (g instanceof Giant)
+      this.beat.slide(lens.position, look, (at) => at.y > LOW && !near(world, at, LENS));
 
     // Turn toward the hunter only as far as needed to keep them inside the frame.
     body.copy(chest).setY(me.pos.y + WAIST);

@@ -917,7 +917,9 @@ function hud() {
         : g.bareFor > 0
           ? "Its chest is bare. Cut the plate now!"
           : g.guarding !== null
-            ? "Get that hand off, or cut the open half"
+            ? g.isGuarded
+              ? "Get that hand off, or cut the open half"
+              : "Its hand comes to cover the crack"
             : g.crippled > 0
               ? "Cut off the chest plate, or break the other leg"
               : loose

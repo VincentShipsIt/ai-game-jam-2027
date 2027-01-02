@@ -1,11 +1,16 @@
 /** Breakpalm's hand on its cracked chest plate, and the three ways to get it off. */
 import { expect, test } from "bun:test";
-import { Vector3 } from "three";
+import { type BufferAttribute, MeshBasicMaterial, Vector3 } from "three";
 import { fightGuide } from "../src/guide";
+import { ChaseCamera } from "../src/render/camera";
+import { Grip } from "../src/render/look/hand";
+import { palm } from "../src/render/look/limbs";
+import { swathOf } from "../src/render/look/swath";
 import type { Box, Face } from "../src/sim/boxes";
 import type { Solids } from "../src/sim/collide";
 import { type Input, idle } from "../src/sim/fighter";
 import type { Giant, Plate } from "../src/sim/giant";
+import type { Stroke } from "../src/sim/wipe";
 import { T } from "../src/sim/tuning";
 import { eye, World, type WorldEvent } from "../src/sim/world";
 import { forThumbs } from "../src/words";
@@ -455,4 +460,125 @@ test("the screen says what to do about the hand, for mouse and thumbs, until it 
   f.until(() => f.g.bareFor > 0);
   f.me.moves.drop();
   expect(hint(chest)).toContain("bare");
+});
+
+// ---------------------------------------------------------------- what is seen of it
+
+test("the painted strip is the place where the hand meets you, and no wider", () => {
+  type Own = {
+    guardIn: number;
+    cover(side: 0 | 1): void;
+    wipe(side: 0 | 1, stroke: Stroke, who: undefined): void;
+    overLeg(side: 0 | 1, on: { box: Box; face: Face; local: Vector3 }): Stroke;
+  };
+  /** The right hand comes, over the chest or over the front of the shin. */
+  const coming = (isLeg: boolean) => {
+    const f = fight(false);
+    const g = f.g as unknown as Own;
+    g.guardIn = 99;
+    f.wear(f.g.chest, CRACKS + 0.02);
+    const shin = f.g.shin[1];
+    if (isLeg) g.wipe(1, g.overLeg(1, { box: shin, face: FRONT, local: new Vector3() }), undefined);
+    else g.cover(1);
+    return { ...f, box: isLeg ? shin : f.g.torso, stroke: f.g.drawn!.stroke! };
+  };
+  for (const isLeg of [false, true]) {
+    const { g, stroke } = coming(isLeg);
+    const strip = swathOf(stroke, g.chest);
+    let highest = 0;
+    for (let off = 5; off < 14; off += 0.1) {
+      const f = coming(isLeg);
+      f.cling(f.box, new Vector3(isLeg ? 0 : 8, stroke.end.y + off, 0), FRONT);
+      f.play(T.wipe.raise - 0.2);
+      const at = f.box.toLocal(f.me.pos, new Vector3()).y - stroke.end.y;
+      f.play(0.2 + T.wipe.slide);
+      if (f.count("thrown")) highest = Math.max(highest, at);
+    }
+    expect(Math.abs(highest + strip.left)).toBeLessThan(0.3);
+  }
+});
+
+/** The trick at the guarding hand, seen through the lens of the game. */
+function filmed(aspect: number, isLevel: boolean) {
+  const f = fight();
+  const chase = new ChaseCamera();
+  chase.lens.aspect = aspect;
+  f.onHand();
+  if (isLevel) f.look.setY(0).normalize();
+  const see = (n = 1) => {
+    for (let i = 0; i < n; i++) {
+      f.play(T.step);
+      chase.follow(f.world, f.me, f.look, T.step);
+      chase.lens.updateMatrixWorld();
+    }
+  };
+  see(60);
+  f.g.answerRiders([f.me], T.slap.patience);
+  const struck = f.g.resting!;
+  const away = () => chase.lens.position.distanceTo(f.me.pos);
+  const inPicture = (at: Vector3) => {
+    const p = at.clone().project(chase.lens);
+    return Math.abs(p.x) < 1 && Math.abs(p.y) < 1 && p.z < 1;
+  };
+  while (!f.g.isSet) see();
+  return { ...f, chase, see, struck, away, inPicture };
+}
+
+test("before the giant strikes its own hand the lens draws back, and stays until it lets go", () => {
+  for (const [aspect, isLevel] of [
+    [1.6, true],
+    [1.6, false],
+    [0.46, true],
+  ] as const) {
+    const f = filmed(aspect, isLevel);
+    const before = f.away();
+    const look = f.look.clone();
+    while (f.g.slapIn! > 0.8) f.see();
+    f.play(T.step, { dodge: true });
+    while (f.count("slap") < 1) f.see();
+    expect(f.g.bareFor).toBeGreaterThan(0);
+    expect(f.away()).toBeGreaterThan(before * 1.4);
+    expect(f.inPicture(f.me.pos)).toBe(true);
+    expect(f.inPicture(f.struck.pos)).toBe(true);
+    // Of the hand that strikes, the end that meets the other one.
+    const other = f.g.hand.find((h) => h !== f.struck)!;
+    expect(f.inPicture(other.toWorld(new Vector3(0, 0, -8), new Vector3()))).toBe(true);
+    // Its fingers open now.
+    f.see(15);
+    expect(f.inPicture(f.struck.pos)).toBe(true);
+    f.see(15);
+    expect(f.away()).toBeGreaterThan(before * 1.4);
+    // The view was never turned for it.
+    expect(f.look.distanceTo(look)).toBe(0);
+    f.see(150);
+    expect(f.away()).toBeLessThan(before * 1.4);
+  }
+});
+
+test("a hand that is held looks as flat as the rules have it, and bends once it is free", () => {
+  const f = fight();
+  const side = f.g.guarding!;
+  const hand = f.g.hand[side];
+  const mesh = palm(hand.half, new MeshBasicMaterial(), side ? 1 : -1);
+  const grip = new Grip(f.g, side, mesh, f.world.fighters);
+  const position = mesh.geometry.getAttribute("position") as BufferAttribute;
+  const flat = position.array.slice();
+  const bent = () => position.array.reduce((m, n, i) => Math.max(m, Math.abs(n - flat[i])), 0);
+  const see = (seconds: number) => {
+    for (let i = 0; i < seconds * 60; i++) {
+      f.play(T.step);
+      grip.draw(T.step);
+    }
+  };
+  see(0.5);
+  expect(bent()).toBe(0);
+  // It lets go: the fingers first, while the wrist still lies there.
+  (f.g as unknown as { unguard(s: number): void }).unguard(9);
+  see(0.15);
+  const heel = [...flat.keys()].filter((i) => i % 3 === 2 && flat[i] < -14);
+  const moved = heel.reduce((m, i) => Math.max(m, Math.abs(position.array[i - 1] - flat[i - 1])), 0);
+  expect(bent()).toBeGreaterThan(4);
+  expect(moved).toBeLessThan(0.1);
+  see(2);
+  expect(bent()).toBe(0);
 });

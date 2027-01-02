@@ -150,7 +150,7 @@ export class View {
     const land = (at: Vector3, size: number) => this.kick(at, size, true);
     if (world.giant instanceof Keelpicker) this.ground = new KeelShore(s, world.giant);
     if (world.giant instanceof Hushbill) this.ground = new BreathShore(s, world.giant);
-    if (g instanceof Giant) this.giant = new GiantLook(s, g, land, true);
+    if (g instanceof Giant) this.giant = new GiantLook(s, g, land, true, world.fighters);
     else if (g instanceof Keelpicker) this.giant = new KeelpickerLook(s, g, land);
     else this.giant = new HushbillLook(s, g, land);
     this.friends = new FriendsLook(s, land);
@@ -327,7 +327,7 @@ export class View {
   slap(at: Vector3) {
     this.stones.burst(at, 30, 18, 0.5, 5);
     this.scraps.burst(at, 24, 16, 0.2, 5);
-    this.burst(at, 12, { r: 1, g: 0.9, b: 0.8 });
+    this.burst(at, 6, { r: 0.6, g: 0.54, b: 0.48 });
     return this.kick(at, 48);
   }
   flow(part: Flow, speed: number) {
