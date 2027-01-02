@@ -16,8 +16,9 @@ import { bestLook, watchLook } from "./render/camera";
 import { InsideView } from "./render/inside";
 import { View } from "./render/scene";
 import { createBot } from "./sim/bot";
+import { calmBot } from "./sim/calm-bot";
 import type { Colossus } from "./sim/colossus";
-import { type Fighter, type Input, idle } from "./sim/fighter";
+import type { Fighter, Input } from "./sim/fighter";
 import { rig } from "./sim/gear";
 import { Giant, type Plate } from "./sim/giant";
 import { type Haul, Hollow } from "./sim/hollow";
@@ -995,21 +996,6 @@ function watchInside(hall: Inside, out: Vector3) {
   if (near) out.setY(-0.14).normalize();
 }
 
-/** The computer walks around the body to a place where it can hook its way up. */
-function calmBot(out: Input) {
-  if (world.portalOpen) {
-    out.look.copy(world.portal(from)).sub(me.pos).setY(0).normalize();
-    out.y = 1;
-    return out;
-  }
-  const way = world.mouth(from);
-  const at = eye(me, new Vector3());
-  out.look.copy(way).sub(at).normalize();
-  out.y = 1;
-  out.hook = me.state !== "zip" && Math.floor(world.time * 60) % 40 === 0;
-  return out;
-}
-
 /** One step of whichever part of the hunt is being played. */
 function advance(computer: boolean) {
   if (falling > 0) {
@@ -1026,7 +1012,7 @@ function advance(computer: boolean) {
     reactInside(hall, hallView);
     return;
   }
-  const own = () => (world.outcome === "calm" ? calmBot(idle()) : bot(world, me));
+  const own = () => (world.outcome === "calm" ? calmBot(world, me) : bot(world, me));
   controls.keepsTaps = world.giant.isDirect;
   world.send(me.id, computer ? own() : aimed(controls.read(T.step)));
   world.step();

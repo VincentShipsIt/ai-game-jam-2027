@@ -8,6 +8,8 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --port 4173 --strictPort",
+    "zip": "bun zip/build.ts",
+    "zip:play": "bun run zip && GAME_ZIP=dist-zip/goliath-falls.zip playwright test zip",
     "online": "vite build && bun server/town.ts",
     "typecheck": "tsc --noEmit",
     "lint": "biome check .",
