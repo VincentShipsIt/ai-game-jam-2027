@@ -1165,6 +1165,8 @@ function frame(now: number) {
   else {
     view.idle = watching ? Number.POSITIVE_INFINITY : controls.idle;
     view.draw(world, me, look, dt, time);
+    const left = view.takeTurn();
+    if (left) controls.turn(-left.x, -left.y);
     placeCross();
     if (!$("hud").hidden && falling <= 0) {
       if (world.outcome === "calm") hudCalm();

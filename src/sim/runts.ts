@@ -18,8 +18,11 @@ export const RUNTS = {
    * Whoever passes the camp farther than `wide` to the side meets them there.
    */
   raid: { before: 13.5, apart: 5, round: 3.4, sees: 9, long: 9.5, wide: 25 },
-  /** Seconds between one coming out of the water and the next, in each wave. */
-  apart: [0.16, 1, 1.3],
+  /**
+   * Seconds between one coming out of the water and the next, in the first two waves. Of the last
+   * wave each comes up once the one before it has fallen, or the hunter has run past it.
+   */
+  apart: [0.16, 1, 0],
   /** They come up this far ahead of the hunter, and to the sides of the way. */
   ahead: [17, 30],
   beside: [5, 15],
@@ -108,7 +111,8 @@ export class Runts {
       r.clock += dt;
       switch (r.mood) {
         case "under":
-          if (this.time >= this.when[r.wave] + r.place * RUNTS.apart[r.wave]) this.comeUp(r, me);
+          if (this.time >= this.when[r.wave] + r.place * RUNTS.apart[r.wave] && this.isNext(r, me))
+            this.comeUp(r, me);
           break;
         case "rise":
           r.pos.y = -2 * (1 - Math.min(1, r.clock / RUNTS.rise));
@@ -145,6 +149,14 @@ export class Runts {
           break;
       }
     }
+  }
+
+  /** Those of the last wave come one after the other. */
+  private isNext(r: Runt, me: Fighter) {
+    if (r.wave !== 2 || !r.place) return true;
+    const last = this.all[this.all.indexOf(r) - 1];
+    if (last.mood === "under") return false;
+    return last.health <= 0 || way.copy(last.pos).sub(me.pos).dot(me.vel) < 0;
   }
 
   /** Out of the surf, ahead of wherever the hunter is going. */

@@ -201,11 +201,12 @@ const smooth = (t: number) => {
   const k = Math.min(1, Math.max(0, t));
   return k * k * (3 - 2 * k);
 };
-/** Seconds in which a lean-to makes way for the lens. */
+/** What the lens can run into behind a hunter who fights here, and the seconds in which it makes way. */
+const IN_THE_WAY = ["left", "right", "rack"] as const;
 const FADE = 0.15;
-/** Whether a lean-to stands between the lens and the hunter, looked at in 8 places between them. */
-function hides(side: "left" | "right", lens: Vector3, me: Vector3) {
-  const [low, high] = BUILDINGS[side];
+/** Whether it stands between the lens and the hunter, looked at in 8 places between them. */
+function hides(what: Building, lens: Vector3, me: Vector3) {
+  const [low, high] = BUILDINGS[what];
   for (let i = 0; i < 8; i++) {
     const p = between
       .copy(me)
@@ -243,8 +244,8 @@ export class CampLook {
   private rung = -99;
   private now = 0;
   private readonly flame = CAMP.at.clone().add(new Vector3(0, 4.2, 0));
-  /** How far each lean-to is gone, 0 to 1, because it stands before the lens. */
-  private readonly clear = { left: 0, right: 0 };
+  /** How far each thing is gone, 0 to 1, because it stands before the lens. */
+  private readonly clear: Record<Building, number> = { left: 0, right: 0, rack: 0, mast: 0 };
   /** When each thing broke. */
   private readonly fell = new Map<Building, number>();
   /** Where its fire burns, once it does. */
@@ -287,11 +288,11 @@ export class CampLook {
     for (const what of camp.broken.keys()) if (!this.fell.has(what)) this.fell.set(what, time);
     const isFalling = [...this.fell.values()].some((t) => time - t < CRASH + 0.2);
     let isClearing = false;
-    for (const side of ["left", "right"] as const) {
-      const goal = !camp.broken.has(side) && hides(side, lens, me) ? 1 : 0;
-      const was = this.clear[side];
-      this.clear[side] += Math.max(-dt / FADE, Math.min(dt / FADE, goal - was));
-      isClearing ||= this.clear[side] !== was;
+    for (const what of IN_THE_WAY) {
+      const goal = !camp.broken.has(what) && hides(what, lens, me) ? 1 : 0;
+      const was = this.clear[what];
+      this.clear[what] += Math.max(-dt / FADE, Math.min(dt / FADE, goal - was));
+      isClearing ||= this.clear[what] !== was;
     }
     if (built !== this.shown || isFalling || isClearing) this.place(built, camp, time);
     this.shown = built;
@@ -321,7 +322,7 @@ export class CampLook {
       o.quaternion.copy(still).slerp(b.turn, k);
       if (k < 1) o.rotateX((1 - k) * 7);
       o.scale.copy(b.size).multiplyScalar(k ? 0.35 + 0.65 * k : 0);
-      if (b.of === "left" || b.of === "right") o.scale.multiplyScalar(1 - this.clear[b.of]);
+      if (b.of) o.scale.multiplyScalar(1 - this.clear[b.of]);
       const d = down(b.of);
       if (d) {
         // Thrown away from what struck it, and then it lies flat in the mud.
@@ -342,7 +343,7 @@ export class CampLook {
     this.bank.position.y = -1.3 * (1 - smooth(built / 0.14));
     this.fire.scale.setScalar(smooth((built - 0.14) / 0.14) || 1e-4);
     const rack = down("rack");
-    this.blades.scale.setScalar(smooth((built - 0.66) / 0.1) || 1e-4);
+    this.blades.scale.setScalar(smooth((built - 0.66) / 0.1) * (1 - this.clear.rack) || 1e-4);
     // Pressed flat into the sand with its rack.
     this.blades.scale.y *= 1 - 0.94 * rack;
     this.bell.scale.setScalar(smooth((built - 0.84) / 0.1) || 1e-4);

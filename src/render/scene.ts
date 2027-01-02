@@ -402,6 +402,11 @@ export class View {
     picture(this.renderer, this.quality).render(this.scene, lens, "outside");
   }
 
+  /** The turn that the lens of the opening leaves to the player, once they take over the view. */
+  takeTurn() {
+    return this.opening?.takeTurn();
+  }
+
   /** The bell of the camp swings. */
   ringBell() {
     this.camp?.ring();
@@ -477,7 +482,7 @@ export class View {
     }
     this.chase.follow(world, me, look, dt);
     if (opening) {
-      this.opening?.frame(opening, world.giant, this.camera, dt);
+      this.opening?.frame(opening, world.giant, this.camera, dt, this.chase.idle);
       this.opening?.draw(world, opening, this.camera, time);
     }
     if (world.outcome === "won") this.watchFall(world);

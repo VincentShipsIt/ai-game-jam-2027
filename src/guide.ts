@@ -64,7 +64,7 @@ export function openingGuide(
   }
   if (!opening.isAttacked) {
     if (phase !== "run") return "";
-    return opening.hasWood ? "Run to the light" : done.ran ? "" : "W to move";
+    return done.ran ? "" : "W to move";
   }
   if (done.struck < 3) return "Left mouse to hit";
   if (done.heavy) return "";

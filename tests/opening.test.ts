@@ -1,6 +1,16 @@
 import { expect, test } from "bun:test";
 import "../e2e/faults/canvas";
-import { FogExp2, PerspectiveCamera, Scene, ShaderMaterial, Sprite, Vector3, Vector4 } from "three";
+import {
+  FogExp2,
+  InstancedMesh,
+  Matrix4,
+  PerspectiveCamera,
+  Scene,
+  ShaderMaterial,
+  Sprite,
+  Vector3,
+  Vector4,
+} from "three";
 import { type Lessons, openingGuide } from "../src/guide";
 import { CampLook } from "../src/render/camp";
 import { Spray } from "../src/render/effects";
@@ -109,6 +119,66 @@ test("the lens is behind the hunter within 7 seconds, and at any moment within o
   expect(seconds(99)).toBeGreaterThan(5);
   expect(seconds(99)).toBeLessThan(7);
   for (const at of [0, 0.5, 2, 3.5, 5]) expect(seconds(at) - at).toBeLessThan(1);
+});
+
+test("the hand turns the view at once and in full while the lens flies, and nothing turns it back", () => {
+  const deg = Math.PI / 180;
+  const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+  // At the quay, as the lens leaves it, late on its way, and after a key.
+  for (const [from, side, up, key] of [
+    [0.5, 120, 0, 99],
+    [2.7, 120, 30, 99],
+    [4, -200, -40, 99],
+    [1.2, -150, 20, 1],
+  ]) {
+    const { world, until } = visit();
+    const p = picture(world);
+    const hand = { yaw: Math.PI, pitch: -0.08, idle: 9 };
+    const ahead = new Vector3();
+    const was = { yaw: 0, pitch: 0 };
+    let off = 0;
+    let home = 0;
+    while (world.time < 7) {
+      const isTurning = world.time >= from && world.time < from + 0.6;
+      const by = { yaw: 0, pitch: 0 };
+      hand.idle += T.step;
+      if (isTurning) {
+        by.yaw = side * deg * T.step;
+        by.pitch = up * deg * T.step;
+        hand.yaw += by.yaw;
+        hand.pitch += by.pitch;
+        hand.idle = 0;
+      }
+      until(world.time + T.step);
+      if (world.time > key) p.look.skip();
+      p.look.release(p.lens);
+      p.lens.position.copy(world.fighters[0].pos).add(new Vector3(1, 2.5, 7));
+      p.lens.rotation.set(hand.pitch, hand.yaw + Math.PI, 0, "YXZ");
+      p.look.frame(world.opening!, world.giant, p.lens, T.step, hand.idle);
+      const left = p.look.takeTurn();
+      if (left) {
+        hand.yaw += left.x;
+        hand.pitch += left.y;
+      }
+      if (!p.look.isAway) home ||= world.time;
+      // The horizon is level.
+      const right = new Vector3(1, 0, 0).applyQuaternion(p.lens.quaternion);
+      expect(Math.abs(right.y)).toBeLessThan(1e-6);
+      p.lens.getWorldDirection(ahead);
+      const now = { yaw: Math.atan2(ahead.x, ahead.z), pitch: Math.asin(ahead.y) };
+      if (isTurning || (world.time > from + 0.7 && from > 2.6))
+        off = Math.max(
+          off,
+          Math.abs(wrap(now.yaw - was.yaw - by.yaw)),
+          Math.abs(now.pitch - was.pitch - by.pitch),
+        );
+      Object.assign(was, now);
+    }
+    // In degrees a second, beside the slow sway of the lens at the quay.
+    expect(off / deg / T.step).toBeLessThan(3);
+    // With a hand on the view the flight ends early.
+    if (from > 2.6) expect(home - from).toBeLessThan(0.8);
+  }
 });
 
 test("the lens never jumps on its way down", () => {
@@ -463,6 +533,8 @@ test("nobody is sent to the light while small ones attack", () => {
     const isNear = opening.runts.standing.some((r) => r.pos.distanceTo(me.pos) < 15);
     sent[isNear ? "attacked" : "free"]++;
     const bell = first("bell");
+    // Only the bell sends anybody out.
+    expect(bell).toBeDefined();
     // With the bell and after the last small one, and not between one and the next.
     if (bell && world.time > bell.time + OPENING.rest + 0.1)
       expect(opening.runts.all.every((r) => r.health <= 0)).toBe(true);
@@ -510,6 +582,64 @@ test("the glow of the fire never spreads over the picture, however near the lens
     expect(cards[0].scale.x / far).toBeLessThan(0.36);
   }
   expect(cards[0].scale.x).toBe(9);
+});
+
+test("after skipping too there is always something to strike within three seconds", () => {
+  for (const at of [0.5, 2, 5, 9]) {
+    const { world, me, until, first } = visit();
+    const bot = createOpeningBot();
+    until(at);
+    world.skipOpening();
+    let [last, most] = [world.time, 0];
+    while (!first("hook") && world.time < 40) {
+      until(world.time + T.step, (i) => Object.assign(i, bot(world, me)));
+      const { standing } = world.opening!.runts;
+      if (standing.some((r) => r.pos.distanceTo(me.pos) < 18)) last = world.time;
+      most = Math.max(most, world.time - last);
+    }
+    expect(first("hook")).toBeDefined();
+    expect(most).toBeLessThan(3);
+  }
+});
+
+test("what stands between the lens and the hunter makes way, and comes back", () => {
+  const scene = new Scene();
+  const look = new CampLook(scene);
+  const { camp } = visit().world;
+  const size = new Vector3();
+  const matrix = new Matrix4();
+  /** How much of the wood of this building is there, after half a second with this picture. */
+  const wood = (name: Building, lens: Vector3, me: Vector3) => {
+    for (let i = 0; i < 30; i++) look.draw(1, camp!, 1 + i * T.step, T.step, lens, me);
+    const [low, high] = BUILDINGS[name];
+    const at = new Vector3();
+    let most = 0;
+    scene.traverse((o) => {
+      if (!(o instanceof InstancedMesh)) return;
+      for (let i = 0; i < o.count; i++) {
+        o.getMatrixAt(i, matrix);
+        at.setFromMatrixPosition(matrix);
+        const isIn = (["x", "y", "z"] as const).every(
+          (k) => at[k] > low[k] - 0.3 && at[k] < high[k] + 0.3,
+        );
+        if (isIn) most = Math.max(most, size.setFromMatrixScale(matrix).length());
+      }
+    });
+    return most;
+  };
+  const far = CAMP.at.clone().add(new Vector3(0, 30, 60));
+  for (const name of ["left", "right", "rack"] as const) {
+    const [low, high] = BUILDINGS[name];
+    const middle = low.clone().add(high).multiplyScalar(0.5).add(CAMP.at);
+    const lens = middle.clone().add(new Vector3(0, 1, 3));
+    const me = middle
+      .clone()
+      .add(new Vector3(0, -1, -3))
+      .setY(0);
+    expect(wood(name, far, CAMP.at)).toBeGreaterThan(0.1);
+    expect(wood(name, lens, me)).toBeLessThan(0.01);
+    expect(wood(name, far, CAMP.at)).toBeGreaterThan(0.1);
+  }
 });
 
 test("skipping gives the finished camp and the wood at any moment", () => {
