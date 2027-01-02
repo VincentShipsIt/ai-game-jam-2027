@@ -26,6 +26,9 @@ export const WOUND = { shoulders: 24 * deg, hips: 14 * deg };
 /** A light blow carries the shoulders on this far, into the next one. */
 export const CARRY = { turn: 12 * deg, time: 0.15 };
 
+/** A dive draws up the knees and turns the body head first this long, and comes upright in `rise`. */
+export const DIVE = { tuck: 0.15, rise: 0.15 };
+
 const DEEP: readonly Move[] = ["heavy", "dive", "counter", "wrench"];
 export const isHeavy = (move: Move) => DEEP.includes(move);
 export const weightOf = (move: Move, isDull: boolean) =>

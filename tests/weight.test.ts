@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import "../e2e/faults/canvas";
-import { type Object3D, type Quaternion, Scene, Vector3 } from "three";
+import { type Object3D, Quaternion, Scene, Vector3 } from "three";
 import { GiantLook } from "../src/render/giant";
 import { HunterLook } from "../src/render/hunter";
 import { HEAVY, held, kickback, LIGHT, rocking, weightOf } from "../src/render/look/weight";
@@ -48,7 +48,7 @@ function fight() {
   };
   const tools = Reflect.get(drawn, "tools") as { at: Vector3 }[];
   const torso = Reflect.get(drawn, "torso") as Object3D;
-  return { world, step, until, hand: tools[0].at, torso, plate, drawn };
+  return { world, step, until, hand: tools[0].at, torso, plate, drawn, me, look };
 }
 
 test("in a light blow only the arm stays in the cut, and the shoulders go on", () => {
@@ -146,4 +146,36 @@ test("the trail of a blow stays faint once something brighter shows, until the n
   step({ strike: true });
   until();
   expect(faint()).toBe(false);
+});
+
+test("a dive draws up the knees and takes 0.15 s to turn head first", () => {
+  const { world, me, step, drawn, plate, look } = fight();
+  me.on = null;
+  me.state = "air";
+  me.airTime = 1;
+  me.pos.copy(plate.box.pos).add(new Vector3(-6, 30, 22));
+  look.copy(plate.box.pos).sub(me.pos).normalize();
+  me.vel.set(0, -2, 0);
+  const hero = Reflect.get(drawn, "hero") as Object3D;
+  const feet = Reflect.get(drawn, "sides") as { foot: Vector3 }[];
+  for (let i = 0; i < 60 && me.moves.act?.move !== "dive"; i++) step({ strike: true });
+  expect(me.moves.act?.isCarried).toBe(true);
+  const from = world.time;
+  const upright = hero.rotation.x;
+  const before = new Quaternion();
+  let knees = -9;
+  let fastest = 0;
+  const turns: number[] = [];
+  while (me.moves.act?.isCarried && turns.length < 14) {
+    before.copy(hero.quaternion);
+    step({ strike: true });
+    fastest = Math.max(fastest, before.angleTo(hero.quaternion));
+    knees = Math.max(knees, (feet[0].foot.y + feet[1].foot.y) / 2);
+    turns.push(hero.rotation.x - upright);
+  }
+  expect(world.time - from).toBeGreaterThan(0.15);
+  expect(turns[1]).toBeLessThan(0.5);
+  expect(turns[9]).toBeGreaterThan(1.8);
+  expect(knees).toBeGreaterThan(-0.35);
+  expect(fastest).toBeLessThan(0.5);
 });

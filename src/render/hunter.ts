@@ -43,6 +43,7 @@ import { along, CHAIN, STROKES, strokeOf, takesPart } from "./look/strokes";
 import { reflect } from "./look/tide";
 import {
   CARRY,
+  DIVE,
   GLANCE,
   held as heldAge,
   isHeavy,
@@ -186,6 +187,8 @@ export class HunterLook {
     id: 0,
     count: 0,
     isHeld: false,
+    /** Seconds on the way to what it will strike. */
+    carried: 0,
     move: "quick" as Move,
     /** How the arm and the body take the impact. Known once it has landed. */
     weight: GLANCE,
@@ -196,6 +199,8 @@ export class HunterLook {
     since: 0,
   };
   private hips = 0;
+  /** How far a dive has turned the body head first. */
+  private plunge = 0;
   /** How far shoulders and hips are wound up for a heavy blow, in seconds. */
   private winding = 0;
   private lastStrike = 0;
@@ -370,6 +375,8 @@ export class HunterLook {
     blow.since = move === "arrive" ? -blow.lands : 0;
     // In flight the edge is out already, and meets the armour at any moment.
     if (move === "pass") blow.lands = blow.age;
+    // The trail of the fall makes way for the cut at its end.
+    if (move === "dive") for (const { slash } of this.tools) slash.dim();
   }
   private forget() {
     this.blow.weight = GLANCE;
@@ -395,6 +402,7 @@ export class HunterLook {
         blow.lands = Math.max(1 / 60, act.lands);
         blow.time = act.time;
         blow.age = act.isCarried ? 0 : act.age;
+        if (act.isCarried) blow.carried = act.age;
         return;
       }
       blow.isHeld = false;
@@ -488,13 +496,19 @@ export class HunterLook {
       group.localToWorld(end.copy(this.model.root));
       group.localToWorld(at.copy(this.model.tip));
       at.sub(end).multiplyScalar(wide).add(end);
-      slash.draw(at, end, travels ? shine * (this.blow.isDim ? FAINT : 1) : 0, dt);
+      slash.draw(at, end, travels ? shine * this.edge : 0, dt);
       arc.draw(this.blow.age > this.blow.time ? 1 : this.through(this.armAge), dt);
     }
     this.lamp.getWorldPosition(at);
     this.cable.trail(at, reduced ? 0 : edge.value, dt);
   }
 
+  /** How bright the trail of the edge is. A dive shows it once the body has turned. */
+  private get edge() {
+    const { isDim, isHeld, move, carried } = this.blow;
+    if (isHeld && move === "dive") return smooth(carried / DIVE.tuck) ** 2;
+    return isDim ? FAINT : 1;
+  }
   /** Moves that travel leave a trail behind them. The others cut an arc on the spot. */
   private get travels() {
     const { move, isHeld } = this.blow;
@@ -571,6 +585,8 @@ export class HunterLook {
       wall: boolean;
       down: boolean;
       tuck: number;
+      /** How far the body is curled up at the start of a dive. */
+      curl: number;
       run: number;
       wave: number;
     },
@@ -640,7 +656,8 @@ export class HunterLook {
         const c = i && stroke.by === "all" ? Math.max(0, cut * 1.15 - 0.15) : cut;
         along(stroke, side, c, start, toward);
         // On the way in the pull shows first. The blow takes over as it lands.
-        const share = owned * (blow.isHeld ? 1 - 0.6 * this.haul : 1 - 0.3 * this.haul);
+        const share =
+          (1 - 0.7 * p.curl) * owned * (blow.isHeld ? 1 - 0.6 * this.haul : 1 - 0.3 * this.haul);
         // Off the armour again.
         start.z -= (isHeavy(blow.move) ? 0.3 : 0.16) * this.thrown;
         normal.lerp(start, share);
@@ -739,7 +756,11 @@ export class HunterLook {
     if (!air && this.roll < 0.5) this.roll = Math.max(0, this.roll - dt * 5);
     else this.roll = Math.min(1, this.roll + dt * (!air ? 5 : cast ? 3.8 : 1.85));
     const turnOver = Math.max(0, (this.roll - 0.14) / 0.86);
-    const tuck = Math.sin(Math.PI * turnOver) ** 2;
+    // A dive begins with the knees drawn up, and the body turns over them.
+    const isDiving = blow.isHeld && blow.move === "dive" && !isTowed;
+    const dived = isDiving ? Math.min(1, blow.carried / DIVE.tuck) : 1;
+    const curl = Math.sin(Math.PI * dived);
+    const tuck = Math.max(Math.sin(Math.PI * turnOver) ** 2, curl);
     const stride = (me.state === "ground" || climb) && !sliding ? Math.min(1, speed / 9) : 0;
     this.pace += (stride - this.pace) * k;
     const lastLift = Math.cos(this.stride);
@@ -800,13 +821,15 @@ export class HunterLook {
       tipX = -z * need;
       tipZ = x * need;
     }
-    const plunge = blow.isHeld && !isTowed ? (stroke.plunge ?? 0) : 0;
+    const most = STROKES.dive.plunge ?? 0;
+    if (isDiving) this.plunge = Math.max(this.plunge, most * smooth(dived));
+    else this.plunge = Math.max(0, this.plunge - (most / DIVE.rise) * dt);
     if (isTowed) {
       // The whole body hangs off the hips, its front toward the cable.
       const rise = Math.asin(Math.max(-1, Math.min(1, this.pulled.y)));
       tipX = -Math.max(-0.5, Math.min(0.6, rise * 0.5));
     }
-    this.tilt += (tipX + plunge - this.tilt) * (isTowed ? 1 - Math.exp(-24 * dt) : k);
+    this.tilt += (tipX - this.tilt) * (isTowed ? 1 - Math.exp(-24 * dt) : k);
     const bank = isTowed
       ? 0
       : isHung
@@ -818,7 +841,7 @@ export class HunterLook {
             : -this.slide * 0.32;
     const flip = turnOver < 1 ? turnOver * turnOver * (3 - 2 * turnOver) * Math.PI * 2 : 0;
     h.rotation.set(
-      flip + this.tilt,
+      flip + this.tilt + this.plunge,
       facing + spun + this.hips,
       h.rotation.z + (bank - h.rotation.z) * k,
       "YZX",
@@ -860,6 +883,8 @@ export class HunterLook {
         normal,
         (isDirect ? 0.15 : 0.43) + lip * (0.9 + Math.max(0, -normal.y)),
       );
+      // Coming out of a dive, the body turns upright beside the wall and not through it.
+      h.position.addScaledVector(normal, 0.45 * Math.sin(this.plunge));
       height = 0.74;
       lean = 0.19 - wallRun * 0.21;
     } else if (hanging) {
@@ -937,7 +962,7 @@ export class HunterLook {
     }
     if (!this.isSheathed)
       this.pose(
-        { rope: this.rope, flying, hanging, wall: !!wall, down, tuck, run, wave },
+        { rope: this.rope, flying, hanging, wall: !!wall, down, tuck, curl, run, wave },
         dt,
         time,
       );
@@ -1005,7 +1030,7 @@ export class HunterLook {
         );
         pitch = 0;
       }
-      foot.lerp(end, 1 - Math.exp(-(flying ? 15 : 36) * dt));
+      foot.lerp(end, 1 - Math.exp(-(flying && !isDiving ? 15 : 36) * dt));
       leg(start, foot, bend.set(side * 0.29, 0, 1), pitch);
       if (climb && speed > T.fighter.climbTop && lastLift * side > 0 && lift === 0)
         this.cable.scrape(delta.copy(foot).applyQuaternion(h.quaternion).add(h.position), me.vel);
