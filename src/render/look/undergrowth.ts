@@ -265,7 +265,8 @@ export class Plants {
     place.rotation.y = angle;
     place.scale.setScalar(size);
     place.updateMatrix();
-    place.matrix.toArray(numbers, numbers.length);
+    // Not toArray: a growing list slows that function down for every matrix in every picture.
+    numbers.push(...place.matrix.elements);
   }
   places() {
     return new Float64Array(this.numbers);

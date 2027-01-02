@@ -6,7 +6,7 @@ import type { Inside } from "../../src/sim/inside";
 import type { World } from "../../src/sim/world";
 
 export interface Hunt {
-  ahead: { isReady: boolean };
+  ahead: { readonly isReady: boolean; step(): void };
   world: World;
   view: View;
   me: Fighter;
@@ -290,10 +290,19 @@ function skipPixels(gl: WebGL2RenderingContext) {
 
 /** In a hunt the next hall is made ready meanwhile, for a few seconds. Measure what comes after. */
 async function awaitHall({ ahead }: Hunt) {
-  for (let i = 0; i < 20000 && !ahead.isReady; i++) {
-    drawFrame(0);
-    await new Promise((done) => setTimeout(done));
+  // The worker and the driver answer between two tasks of the page. Its timers stand still here.
+  const { port1, port2 } = new MessageChannel();
+  const pause = () =>
+    new Promise<void>((done) => {
+      port1.onmessage = () => done();
+      port2.postMessage(0);
+    });
+  const end = now() + 30_000;
+  while (!ahead.isReady && now() < end) {
+    ahead.step();
+    await pause();
   }
+  port1.close();
   if (!ahead.isReady) throw new Error("the next hall never got ready");
 }
 
