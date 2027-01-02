@@ -64,7 +64,6 @@ const KNOWN = [
   "It missed! Left mouse to strike back",
   "Seam open! Hold left mouse, then let go",
   "Cracked. Hold left mouse, then let go",
-  "Let go!",
   "It stomps with this leg. Space to get off",
   "Its hand comes. Wait for the white ring",
   "Now! Space to get off",
@@ -97,7 +96,11 @@ function play(seed: number, who: Newcomer, hasOpening: boolean) {
   let [hasSlipped, wasTethered] = [false, false];
   let hint = "";
   let since = 0;
-  while (world.time < begins + 60 && at.off < 0 && !world.opening?.isOver) {
+  while (
+    world.time < begins + 60 &&
+    Math.min(at.fly, at.cut, at.off) < 0 &&
+    !world.opening?.isOver
+  ) {
     const { opening } = world;
     const input: Input = idle();
     const from = eye(me, new Vector3());
@@ -121,7 +124,8 @@ function play(seed: number, who: Newcomer, hasOpening: boolean) {
       });
       let now = hint;
       while (seen.length && seen[0].time <= world.time - who.late) now = seen.shift()!.hint;
-      expect(KNOWN).toContain(now);
+      // Who cut and got off is past the first steps, and the fight has words of its own.
+      if (at.off < 0) expect(KNOWN).toContain(now);
       if (now !== hint) {
         since = world.time;
         if (process.env.TELL === "all")
@@ -181,7 +185,10 @@ function play(seed: number, who: Newcomer, hasOpening: boolean) {
     const isFlying = me.state === "zip" || me.state === "swing";
     if (at.hook < 0 && (isFlying || (me.hook && me.hook.flight <= 0)))
       at.hook = world.time - begins;
-    if (at.fly < 0 && isFlying) at.fly = world.time - begins;
+    if (at.fly < 0 && isFlying) {
+      learn("fly");
+      at.fly = world.time - begins;
+    }
     for (const e of world.events)
       if (e.type === "blow" && e.who === me.id && e.on === "armour") {
         learn(e.move);
@@ -190,7 +197,7 @@ function play(seed: number, who: Newcomer, hasOpening: boolean) {
     if (me.state === "climb" && was !== "climb") learn("stick");
     if (was === "climb" && me.state === "air" && me.sinceHurt > 0.5) {
       learn("off");
-      if (at.cut > 0) at.off = world.time - begins;
+      if (at.cut > 0 && at.off < 0) at.off = world.time - begins;
     }
     was = me.state;
   }
@@ -210,6 +217,35 @@ for (const hasOpening of [true, false])
       }
       expect(failed).toEqual([]);
     });
+
+test("without the opening the first hints say where to look and how to get off, and only to newcomers", () => {
+  const { world, me } = new Bare({
+    commit: "dev",
+    map: 0,
+    seed: 1,
+    size: T.company.size,
+    friends: [],
+    isFirst: true,
+  });
+  world.startAtCamp();
+  const giant = world.giant as Giant;
+  const sight = { aimed: null, isBehind: false, isLost: false, hasSlipped: false };
+  const hint = (done: Lessons, now = {}) => huntGuide(giant, me, null, done, { ...sight, ...now });
+  const look = "Move the mouse to look around";
+  expect(hint({}, { isLost: true })).toBe(look);
+  expect(hint({}, { isLost: true, isBehind: true })).toBe(look);
+  expect(hint({})).not.toBe(look);
+  // Who has been on it a few times follows the arrow without a word.
+  expect(hint({ stick: 3, fly: 1 }, { isLost: true })).toBe("");
+  // Thrown onto it by the giant, and never flown.
+  expect(hint({ stick: 3 }, { aimed: giant.plates[0] })).toBe("Tap right mouse to fly in");
+  me.state = "climb";
+  const off = "Space to get off";
+  expect(hint({ quick: 2 })).not.toBe(off);
+  expect(hint({ quick: 2, arrive: 1 })).toBe(off);
+  expect(hint({ quick: 3, off: 1 })).not.toBe(off);
+  expect(hint({ quick: 9 })).not.toBe(off);
+});
 
 test("inside, each thing about the guards stays until it was done, one at a time", () => {
   const none = { hits: 0, hurts: 0, dodges: 0, hooks: 0 };

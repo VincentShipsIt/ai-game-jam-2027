@@ -1061,6 +1061,9 @@ function hud() {
   // Leapt off, not thrown off.
   if (wasClimbing && me.state === "air" && me.sinceHurt > 0.5) learn("off");
   wasClimbing = me.state === "climb";
+  const isFlying = me.state === "zip" || me.state === "swing";
+  if (isFlying && !wasFlying) learn("fly");
+  wasFlying = isFlying;
   const hint = huntGuide(g, me, near, lessons, {
     aimed: aim?.plate,
     isBehind: me.state === "ground" && lostSight(g),
@@ -1076,6 +1079,7 @@ function hud() {
 }
 let wasThere = false;
 let wasClimbing = false;
+let wasFlying = false;
 /** Pressed the hook too long for a tap, and let go again without a flight. */
 let hasSlipped = false;
 let wasTethered = false;

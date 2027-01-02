@@ -13,7 +13,7 @@ import type { Move } from "./sim/weapons";
 
 /** How often each thing has been done. Its hint goes away once it is known. */
 export type Lessons = Partial<
-  Record<Move | "stick" | "off" | "escape" | "over" | "seam" | "hand" | "bare", number>
+  Record<Move | "stick" | "fly" | "off" | "escape" | "over" | "seam" | "hand" | "bare", number>
 >;
 const KNOWN: Record<keyof Lessons, number> = {
   quick: 9,
@@ -26,6 +26,7 @@ const KNOWN: Record<keyof Lessons, number> = {
   counter: 3,
   wrench: 2,
   stick: 3,
+  fly: 1,
   off: 1,
   escape: 4,
   over: 3,
@@ -132,7 +133,7 @@ export function huntGuide(g: Giant, me: Fighter, near: Plate | null, done: Lesso
 }
 
 /**
- * On the way to a plate, until somebody has clung to one a few times. For a hunt without the opening
+ * On the way to a plate, until somebody flew once and has clung to one a few times. For a hunt without the opening
  * these are the first words.
  */
 function wayGuide(
@@ -141,7 +142,8 @@ function wayGuide(
   done: Lessons,
   { aimed, isBehind, isLost, hasSlipped }: Sight,
 ) {
-  const isNew = !knows(done, "stick");
+  // A blow of the giant can also throw somebody onto it, who then still does not know the hook.
+  const isNew = !knows(done, "stick") || !knows(done, "fly");
   if (isNew && me.state === "tether" && me.hook?.plate && me.hook.flight <= 0)
     return "Left mouse to fly in";
   if (me.state !== "ground") return "";
