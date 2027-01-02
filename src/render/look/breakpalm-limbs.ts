@@ -631,6 +631,12 @@ export function foot(h: Vector3, side: number) {
 export function hand(h: Vector3, side: number) {
   const f = new Form();
   const r = h.x / 3;
+  // Resting outline in hand space, including the old side scutes and horn.
+  // Keep the pad on the contact plane and carry the thickness on the back.
+  const [left, right, rise, tips] =
+    side < 0
+      ? ([12.3378, 12.39833, 0.1775, [19.52157, 20.61772, 19.84165]] as const)
+      : ([12.34589, 12.42248, 0.23743, [20.11705, 20.70301, 19.49457]] as const);
   const palm = curve([
     // z, half width, height of the back, depth of the pad
     [-h.z, 0, 0, 0],
@@ -639,7 +645,7 @@ export function hand(h: Vector3, side: number) {
     [-10, 9.65, 5, 4.2],
     [-6, 10.1, 5, 4.35],
     [-1, 11.6, 5, 4.6],
-    [3.8, 11.95, 4.95, 4.8],
+    [3.8, h.x, 4.95, 4.8],
     [6.8, 11.4, 4.7, 3.6],
     [9.6, 9.8, 4.55, -1.6],
     [11.4, 0, 3.1, -3.1],
@@ -673,8 +679,12 @@ export function hand(h: Vector3, side: number) {
       if (v === 0 || v === 1) return [[0, v * 3.1, z], { c: BACK, ao: 0.42 }];
       return [
         [
-          x + s * (wrinkle * 0.65 + 0.28 * bell(z + 9, 2)),
-          clamp(y, -h.y, h.y + 0.22),
+          clamp(
+            x + s * (wrinkle * 0.65 + 0.28 * bell(z + 9, 2) + 0.46 * bell(z - 3.8, 4)),
+            -left,
+            right,
+          ),
+          clamp(y, -h.y, h.y + rise),
           z - web * (1.3 + 2 * underside),
         ],
         {
@@ -695,9 +705,9 @@ export function hand(h: Vector3, side: number) {
 
   for (const k of [-1, 0, 1]) {
     const outer = k * side;
-    const lead = outer === 0 ? 0.6 : outer > 0 ? -0.65 : 0;
+    const lead = outer === 0 ? 0.5 : outer > 0 ? -0.2 : 0;
     const x0 = 2 * r * k;
-    const end = h.z - 1.6 + lead;
+    const end = h.z - 2.2 + lead;
     const broken = side < 0 && outer === 1;
     const scuff = outer === 0 ? (side > 0 ? 0.52 : 0.34) : outer > 0 ? 0.22 : 0.4;
     // The metacarpal broadens into the weight-bearing knuckle, then
@@ -742,9 +752,9 @@ export function hand(h: Vector3, side: number) {
         const edge = ss(0.45, 0.95, Math.abs(s));
         const between = edge * (k && Math.sign(s) === k ? 0.16 : 1);
         const wear = scuff * (1.04 * knuckle + 0.72 * nail) * (1 - 0.7 * between);
-        if (v === 1) return [[x0 * 1.025, -0.5, z + lead], { c: GAP, ao: 0.25 }];
+        if (v === 1) return [[x0 * 1.025, -0.5, end], { c: GAP, ao: 0.25 }];
         return [
-          [x, clamp(y, -h.y, h.y + 0.39), z + lead * t],
+          [x, clamp(y, -h.y, h.y + rise), z + (end - 15.2) * t],
           {
             c: blend(blend(HIDE, BELLY, 0.26 * pad + 0.42 * wear), GAP, root * 0.75),
             ao: clamp(
@@ -764,7 +774,9 @@ export function hand(h: Vector3, side: number) {
     // Horn leaves the recessed nail fold, broad at its root. The outside
     // claw on one hand has grown back with a short, flattened end.
     const base = x0 * 1.025;
-    const tip = broken ? end + 3.45 : end + 4.78;
+    const reach = tips[k + 1];
+    const tip = reach - (broken ? 0.9 : 0.34);
+    const horn = f.count;
     const splay = k * 0.68 + 0.14 * side;
     claw(
       f,
@@ -787,6 +799,12 @@ export function hand(h: Vector3, side: number) {
       k + side * 2,
       16,
     );
+    // Measure to the outside of the curved horn, not its centreline.
+    let far = end;
+    for (let j = horn * 3 + 2; j < f.pos.length; j += 3) far = Math.max(far, f.pos[j]);
+    for (let j = horn * 3 + 2; j < f.pos.length; j += 3) {
+      if (f.pos[j] > end) f.pos[j] = end + ((f.pos[j] - end) * (reach - end)) / (far - end);
+    }
   }
   f.cavity(0.47);
   return f;
