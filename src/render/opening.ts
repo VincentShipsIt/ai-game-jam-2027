@@ -1,11 +1,16 @@
 import {
+  type BufferGeometry,
   type Color,
   type FogExp2,
   Group,
+  type Material,
+  type Mesh,
   MeshBasicMaterial,
   type PerspectiveCamera,
   type Scene,
   type ShaderMaterial,
+  Sprite,
+  type SpriteMaterial,
   Vector2,
   Vector3,
 } from "three";
@@ -116,6 +121,8 @@ function lantern() {
 
 /** The picture of the opening: a quay at low tide, the lens that leaves it, and the water. */
 export class OpeningLook {
+  /** Everything of the opening. It is there from the start, so that it is made ready with the rest. */
+  private readonly all = new Group();
   private readonly quay = new Group();
   private readonly lanterns: Group[] = [];
   private readonly runts: RuntsLook;
@@ -167,9 +174,11 @@ export class OpeningLook {
     this.quay.add(posts.mesh(paint()));
     this.beacon.material.depthTest = false;
     this.beacon.visible = false;
-    scene.add(this.quay, this.beacon);
-    this.logs = new LogsLook(scene);
-    this.runts = new RuntsLook(scene, (at, isBig) =>
+    this.all.add(this.quay, this.beacon);
+    this.all.visible = false;
+    scene.add(this.all);
+    this.logs = new LogsLook(this.all);
+    this.runts = new RuntsLook(this.all, (at, isBig) =>
       this.spray.burst(at, isBig ? 54 : 9, isBig ? 11 : 6, isBig ? 1.1 : 0.4),
     );
   }
@@ -182,9 +191,37 @@ export class OpeningLook {
     this.isSkipped = true;
   }
 
-  draw(world: World, opening: Opening, lens: PerspectiveCamera, time: number) {
+  /** Takes everything out of the picture and gives its memory back. What others paint with stays. */
+  dispose() {
+    this.runts.dispose();
+    this.logs.dispose();
+    this.all.removeFromParent();
+    this.all.traverse((o) => {
+      const { geometry, material } = o as Partial<Mesh<BufferGeometry, Material>>;
+      // All sprites of the game share one shape.
+      if (!(o instanceof Sprite)) geometry?.dispose();
+      if (!material || material === paint()) return;
+      (material as SpriteMaterial).map?.dispose();
+      material.dispose();
+    });
+  }
+
+  /** Nothing of it will be seen again. */
+  isDone(opening: Opening) {
+    const { runts, logs, isOver } = opening;
+    return (
+      isOver &&
+      !this.isAway &&
+      !this.quay.visible &&
+      runts.all.every((r) => r.mood === "gone") &&
+      logs.all.every((l) => l.mood === "held")
+    );
+  }
+
+  draw(world: World, opening: Opening, lens: PerspectiveCamera, dt: number, time: number) {
     const t = opening.time;
-    this.runts.draw(opening.runts.all);
+    this.all.visible = true;
+    this.runts.draw(opening.runts.all, lens.position, opening.me.pos, dt);
     this.logs.draw(opening.logs.all, time);
     const { light } = opening;
     this.beacon.visible = !!light && !this.isAway;
@@ -256,11 +293,14 @@ export class OpeningLook {
     const look = headingOf(lens, this.look);
     position.set(-11, 3, QUAY.z + 25 - 3.5 * smooth(opening.time / 5));
     const { from, off } = this;
+    // The hand wins. What they see now is their own look from here on, nothing turns it back, not
+    // even for this one frame, and the lens comes to the hunter at once.
+    const isTaking = this.isFramed && isFlying && !this.isHanded && idle < HAND;
     // How the quay is seen from, beside the look the player began with. What they turn since then
     // comes on top of it in full. Whoever only watches has no hand, and sees the lens come round.
     if (!this.isFramed || idle === Number.POSITIVE_INFINITY) from.copy(look);
     this.isFramed = true;
-    if (!this.isHanded) {
+    if (!this.isHanded && !isTaking) {
       lens.lookAt(body.x - 4, 37, body.z);
       headingOf(lens, off).sub(from);
       off.x = Math.atan2(Math.sin(off.x), Math.cos(off.x));
@@ -277,9 +317,7 @@ export class OpeningLook {
       position.y + Math.sin(tilt),
       position.z + Math.cos(look.x) * Math.cos(tilt),
     );
-    if (isFlying && !this.isHanded && idle < HAND) {
-      // The hand wins. What they see now is their own look from here on, nothing turns it back,
-      // and the lens comes to the hunter at once.
+    if (isTaking) {
       this.isHanded = this.isSkipped = true;
       this.given = off.clone();
       off.set(0, 0);

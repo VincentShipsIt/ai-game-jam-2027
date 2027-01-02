@@ -126,6 +126,11 @@ export class Logs {
     return more;
   }
 
+  /** What nobody has fetched drifts away. */
+  leave() {
+    for (const log of this.all) if (log.mood !== "fly") log.mood = "held";
+  }
+
   private set(log: Log, mood: Log["mood"]) {
     log.mood = mood;
     log.clock = 0;
