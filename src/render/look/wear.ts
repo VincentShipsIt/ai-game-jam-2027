@@ -12,14 +12,11 @@ import {
   type Scene,
   Vector3,
 } from "three";
-import { random } from "../../sim/boxes";
 import type { Giant, Plate } from "../../sim/giant";
 import { HANG, type Stage, stageOf, within } from "../../sim/stages";
 import { T } from "../../sim/tuning";
 import { glow as glowMap, UP } from "../shapes";
-import { shapeOf } from "./armour";
-import { coastRadius, halo } from "./coast";
-import { type Point, Sculpt } from "./sculpt";
+import { halo } from "./coast";
 import { GLANCE, rocking, smooth, type Weight } from "./weight";
 
 const HOT = new Color(1.15, 0.3, 0.04);
@@ -28,147 +25,27 @@ const BEHIND = new Color(2.2, 1.5, 0.7);
 const SEAM = new Color(0.5, 1.6, 2.2);
 /** The edge of a struck plate moves no further than this, in metres, or it would leave the giant. */
 const SWEEP = 1.1;
-/** How flat the plate on a hand is pressed. */
-export const FLAT = 0.45;
 const X = new Vector3(1, 0, 0);
 const Z = new Vector3(0, 0, 1);
 const q = new Quaternion();
 const v = new Vector3();
 
-/** A point on the outside of a plate. `u` runs across one face, `y` along it, both -1 to 1. */
-function surface(p: Plate) {
-  const h = p.box.half;
-  if (p.kind === "leg")
-    return {
-      faces: 4,
-      at: (f: number, u: number, y: number, off: number): Point => {
-        const a = f * Math.PI * 0.5 + Math.atan(u);
-        const r = coastRadius(a, 6) * (h.x + 0.7 + off);
-        return [r * Math.sin(a), y * h.y * 0.95, r * Math.cos(a)];
-      },
-    };
-  if (p.kind === "shoulder")
-    return {
-      faces: 1,
-      at: (_: number, u: number, y: number, off: number): Point => [
-        (p.side ? 1 : -1) * (h.x + 0.8 + off - 3.2 * u * u),
-        y * h.y * 0.9,
-        u * h.z,
-      ],
-    };
-  const flat = p.kind === "hand";
-  const [w, l, d] = flat ? [h.x, h.z, h.y] : [h.x, h.y, h.z];
-  return {
-    faces: 1,
-    at: (_: number, u: number, y: number, off: number): Point => {
-      const out = d + 0.9 + off - 1.62 * u * u - 0.64 * y * y;
-      const x = u * w * 0.85;
-      return flat ? [x, out, -y * l * 0.9] : [x, y * l * 0.9, out];
-    },
-  };
+/** The shapes of the light on one plate. Whoever grows the plate shapes them; this file moves them. */
+export interface Marks {
+  /** Splits of light across it. */
+  splits: BufferGeometry;
+  /** A bright rim for when it hangs loose. */
+  rim: BufferGeometry;
+  /** The open seam at both its widths, point for point. */
+  seam: { wide: BufferGeometry; narrow: BufferGeometry };
+  /** The light behind a loose plate, fixed to the body where the plate sat. */
+  bed: BufferGeometry;
 }
 
-/** Splits of light across a plate, and a bright rim for when it hangs loose. */
-function marks(p: Plate) {
-  const { faces, at } = surface(p);
-  const rand = random(77 + p.side * 13 + p.name.length);
-  const splits = new Sculpt();
-  const rim = new Sculpt();
-  /** A band along a path, tapering to its ends. */
-  const line = (s: Sculpt, f: number, path: [number, number][], width: number, taper = 1) => {
-    const n = path.length - 1;
-    s.grid(1, n * 3, (a, b) => {
-      const t = b * n;
-      const i = Math.min(n - 1, Math.floor(t));
-      const [u0, y0] = path[i],
-        [u1, y1] = path[i + 1];
-      const k = t - i;
-      const len = Math.hypot(u1 - u0, y1 - y0) || 1;
-      const w = width * (1 - taper + taper * Math.sin(Math.PI * b) ** 0.6) * (a * 2 - 1);
-      return [
-        at(
-          f,
-          u0 + (u1 - u0) * k - ((y1 - y0) / len) * w,
-          y0 + (y1 - y0) * k + ((u1 - u0) / len) * w,
-          0,
-        ),
-        "#ffffff",
-      ];
-    });
-  };
-  for (let f = 0; f < faces; f++) {
-    for (const start of faces > 1 ? [-0.5, 0.1, 0.6] : [-0.6, -0.2, 0.25, 0.65]) {
-      let u = start + (rand() - 0.5) * 0.15;
-      const path: [number, number][] = [];
-      for (let i = 0; i <= 10; i++) {
-        path.push([u, 0.9 - i * 0.18]);
-        u = Math.max(-0.95, Math.min(0.95, u + (rand() - 0.5) * 0.22));
-      }
-      line(splits, f, path, 0.012);
-      for (const [j, dir] of [
-        [3, 1],
-        [6, -1],
-      ]) {
-        const [bu, by] = path[j];
-        line(
-          splits,
-          f,
-          [
-            [bu, by],
-            [bu + dir * 0.12, by - 0.06],
-            [bu + dir * 0.18, by - 0.2],
-            [bu + dir * 0.3, by - 0.26],
-          ],
-          0.008,
-          0.6,
-        );
-      }
-    }
-  }
-  outline(p, rim);
-  return { splits: onPlate(splits), rim: onPlate(rim) };
-}
-
-/** A bright band along the real edges of a plate. */
-function outline(p: Plate, s: Sculpt) {
-  const isFlat = p.kind === "hand";
-  const { x, y, z } = p.box.half;
-  // The plate on a hand is a breastplate laid down.
-  const shape = shapeOf(
-    isFlat ? { kind: "chest", side: p.side, box: { half: new Vector3(x, z, y) } } : p,
-  );
-  const at = (f: number, k: number, u: number, v: number): [Point, string] => {
-    const [a, b, c] = shape.scale(f, k, u, v, 0.45);
-    return [isFlat ? [a, c, -b] : [a, b, c], "#ffffff"];
-  };
-  const thick = 0.5 / shape.span;
-  const thin = 0.5 / shape.width;
-  for (let f = 0; f < shape.faces; f++) {
-    s.grid(16, 1, (u, v) => at(f, 0, u * 2 - 1, v * thick));
-    s.grid(16, 1, (u, v) => at(f, shape.count - 1, u * 2 - 1, 1 - v * thick));
-    if (shape.faces > 1) continue;
-    for (let k = 0; k < shape.count; k++)
-      for (const side of [-1, 1]) s.grid(1, 8, (u, v) => at(f, k, side * (1 - u * thin), v));
-  }
-}
-
-/** The light behind a loose plate, fixed to the body where the plate sat. */
-function bed(p: Plate) {
-  const { faces, at } = surface(p);
-  const s = new Sculpt();
-  const back = p.kind === "leg" ? -0.5 : p.kind === "shoulder" ? -1.6 : -1.2;
-  for (let f = 0; f < faces; f++)
-    s.grid(12, 12, (u, v) => {
-      const x = u * 2 - 1,
-        y = v * 2 - 1;
-      // Brightest at the top, where the gap is widest, and fading out at the edges.
-      const up = 0.35 + 0.65 * v;
-      const top = Math.min(1, (1 - v) * 5);
-      if (faces > 1) return [at(f, x, y * 1.15, back), "#ffffff", up * top];
-      const round = Math.max(0, 1 - Math.hypot(x, y) ** 2.5);
-      return [at(f, x * 1.3, y * 1.3 + 0.1, back), "#ffffff", up * Math.min(1, round * 1.8)];
-    });
-  const mesh = s.mesh(
+/** The light behind a loose plate. */
+function bed(shape: BufferGeometry) {
+  const mesh = new Mesh(
+    shape,
     new MeshBasicMaterial({
       vertexColors: true,
       side: DoubleSide,
@@ -186,15 +63,21 @@ function bed(p: Plate) {
  * Light that lies on a plate. It is drawn after the armour and leaves no depth behind, so that
  * whoever clings there is drawn over it, however far the light stands off the metal.
  */
-function onPlate(s: Sculpt) {
-  const mesh = s.mesh(new MeshBasicMaterial({ side: DoubleSide, fog: false, depthWrite: false }));
+function onPlate(shape: BufferGeometry) {
+  const mesh = new Mesh(
+    shape,
+    new MeshBasicMaterial({ side: DoubleSide, fog: false, depthWrite: false }),
+  );
   mesh.castShadow = mesh.receiveShadow = mesh.visible = false;
   // After the giant, before the hunters.
   mesh.renderOrder = 3;
   return mesh;
 }
 
-/** The seam a full chain opens: a bright gash that dims at once and closes to a narrow line. */
+/**
+ * The seam a full chain opens: a bright gash that dims at once and closes to a narrow line. The
+ * widths are shares of half the plate.
+ */
 export const GASH = { wide: 0.02, narrow: 0.009, bright: 1, calm: 0.5, dims: 0.1, closes: 0.2 };
 /** How bright it is at this age, and how far it has closed, 0 to 1. */
 export const gashAt = (age: number) => ({
@@ -209,21 +92,13 @@ class Gash {
   private age = 9;
   private closed = -1;
 
-  constructor(p: Plate) {
-    const { faces, at } = surface(p);
-    const cut = (width: number) => {
-      const s = new Sculpt();
-      for (let f = 0; f < faces; f++)
-        s.grid(1, 10, (a, b) => {
-          const w = width * Math.sin(Math.PI * b) * (a * 2 - 1);
-          const zig = (Math.round(b * 10) % 2 ? 0.05 : -0.05) * Math.sin(Math.PI * b);
-          return [at(f, -0.7 + 1.4 * b + w + zig, 0.6 - 1.2 * b + w, 0.5), "#ffffff"];
-        });
-      return s;
-    };
-    this.wide = cut(GASH.wide).geometry().attributes.position.array;
-    this.narrow = cut(GASH.narrow).geometry().attributes.position.array;
-    this.mesh = onPlate(cut(GASH.wide));
+  constructor({ wide, narrow }: Marks["seam"]) {
+    this.wide = wide.attributes.position.array;
+    this.narrow = narrow.attributes.position.array;
+    if (this.wide.length !== this.narrow.length)
+      throw new Error("The two widths of a seam need the same points");
+    // Its own copy: the shapes are shared by every plate of this size.
+    this.mesh = onPlate(wide.clone());
   }
 
   draw(isOpen: boolean, dt: number, time: number) {
@@ -274,22 +149,28 @@ interface Worn {
 export class Wear {
   private readonly plates = new Map<Plate, Worn>();
 
-  add(p: Plate, group: Object3D, body: Object3D) {
-    const m = marks(p);
-    const seam = new Gash(p);
-    group.add(m.splits, m.rim, seam.mesh);
+  /** Hangs the light on a plate, in the shapes that fit it, and returns each piece by name. */
+  add(p: Plate, group: Object3D, body: Object3D, marks: Marks) {
+    const splits = onPlate(marks.splits);
+    const rim = onPlate(marks.rim);
+    const seam = new Gash(marks.seam);
+    group.add(splits, rim, seam.mesh);
     const holder = new Group();
-    const light = bed(p);
+    const light = bed(marks.bed);
     const glow = halo(glowMap(), 34, "#ffd9a0");
     glow.position.copy(outOf(p, new Vector3())).multiplyScalar(p.kind === "leg" ? 0 : 2);
-    glow.position.y += p.kind === "hand" ? 3 : p.box.half.y * 0.7;
-    if (p.kind === "hand") holder.scale.y = FLAT;
+    if (p.kind === "hand") {
+      // Pressed flat over the back of the hand.
+      glow.position.y = 2.25;
+      glow.scale.y *= 0.45;
+    } else glow.position.y += p.box.half.y * 0.7;
     holder.position.copy(p.local);
     holder.add(light, glow);
     holder.visible = false;
     body.add(holder);
     this.plates.set(p, {
-      ...m,
+      splits,
+      rim,
       seam,
       bed: holder,
       light,
@@ -307,6 +188,7 @@ export class Wear {
       axis: new Vector3(1, 0, 0),
       angle: 0,
     });
+    return { splits, rim, seam: seam.mesh, light };
   }
 
   /** It rocks about the point that was struck, so that it never swings into whoever struck it. */
@@ -395,8 +277,7 @@ export class Wear {
 
     group.position.copy(p.box.pos);
     group.quaternion.copy(p.box.quat);
-    const flat = p.kind === "hand" ? FLAT : 1;
-    group.scale.set(1, flat, 1);
+    group.scale.set(1, 1, 1);
     const h = p.box.half;
     const sway = m.swing + 0.015 * Math.sin(time * 2.3 + p.side);
     const give = isCracked ? 0.2 * k : 0;

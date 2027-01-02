@@ -1,12 +1,4 @@
-import {
-  BufferAttribute,
-  BufferGeometry,
-  Group,
-  Mesh,
-  MeshBasicMaterial,
-  type Object3D,
-  Vector3,
-} from "three";
+import { BufferAttribute, BufferGeometry, Group, Mesh, MeshBasicMaterial, Vector3 } from "three";
 import { random } from "../../sim/boxes";
 import {
   bell,
@@ -24,6 +16,7 @@ import {
 } from "./breakpalm-form";
 import { DEEP, HIDE, layDepth, RAW, skin } from "./breakpalm-hide";
 import { barnacles, folds } from "./breakpalm-limbs";
+import { GASH, type Marks } from "./wear";
 
 /** The four states of the fight, then the two of growing back. */
 export type ShellState = "whole" | "cracked" | "loose" | "gone" | "soft" | "hard";
@@ -1008,7 +1001,7 @@ function ribbons() {
  * The marks the fight lays on a plate, shaped to this shell: hairline splits, a bright rim and a
  * bed of light for when it hangs loose, and the gash of an open seam.
  */
-function marksOf(fr: Frame, panels: Panel[], seed: number) {
+function marksOf(fr: Frame, panels: Panel[], seed: number): Marks {
   const o = outsideOf(fr, panels);
   const lift = 0.35 * Math.max(0.6, fr.relief);
   const on = (x: number, y: number, up = lift) => fr.at(x, y, o.depth(x, y) + up);
@@ -1095,19 +1088,30 @@ function marksOf(fr: Frame, panels: Panel[], seed: number) {
     return [on(x, y), 1];
   });
 
-  const seam = ribbons();
-  for (const pn of panels) {
-    const w = fr.wrap ? pn.w * 0.8 : fr.W * 0.7;
-    seam.strip(1, 32, (u, v) => {
-      const taper = Math.sin(Math.PI * v);
-      const zig = (Math.round(v * 8) % 2 ? 0.4 : -0.4) * taper;
-      const half = (u * 2 - 1) * 0.6 * taper;
-      return [
-        on(pn.x + (v * 2 - 1) * w + zig + half * 0.6, (0.6 - 1.2 * v) * fr.H + half, lift * 2),
-        1,
-      ];
-    });
-  }
+  /** The open seam, as wide as this share of half the plate. */
+  const gash = (width: number) => {
+    const seam = ribbons();
+    for (const pn of panels) {
+      const w = fr.wrap ? pn.w * 0.8 : fr.W * 0.7;
+      seam.strip(1, 32, (u, v) => {
+        const taper = Math.sin(Math.PI * v);
+        const zig = (Math.round(v * 8) % 2 ? 0.4 : -0.4) * taper;
+        const x = pn.x + (v * 2 - 1) * w + zig;
+        const y = (0.6 - 1.2 * v) * fr.H;
+        const across = (share: number): [number, number] => [
+          x + share * taper * w,
+          y + share * taper * fr.H,
+        ];
+        // Both edges stand as high as the highest scute under the open seam, at either width.
+        // Otherwise the line would not close where it crosses from one scute to the next.
+        const top = Math.max(
+          ...[-GASH.wide, 0, GASH.wide].map((share) => o.depth(...across(share))),
+        );
+        return [fr.at(...across((u * 2 - 1) * width), top + lift), 1];
+      });
+    }
+    return seam.geometry();
+  };
 
   // Light behind a loose plate. It spills out past the upper edge, where the gap is.
   const bed = ribbons();
@@ -1159,7 +1163,7 @@ function marksOf(fr: Frame, panels: Panel[], seed: number) {
   return {
     splits: splits.geometry(),
     rim: rim.geometry(),
-    seam: seam.geometry(),
+    seam: { wide: gash(GASH.wide), narrow: gash(GASH.narrow) },
     bed: bed.geometry(),
   };
 }
@@ -1167,7 +1171,7 @@ function marksOf(fr: Frame, panels: Panel[], seed: number) {
 interface Built {
   geo: BufferGeometry;
   wound: BufferGeometry;
-  marks: () => ReturnType<typeof marksOf>;
+  marks: () => Marks;
   /** Point on the lower edge, the axis to turn about, and the way out from the body. */
   at: Vector3;
   axis: Vector3;
@@ -1219,7 +1223,7 @@ function build(kind: Kind, h: Vector3, side: number, variant: number): Built {
   geo.setAttribute("softA", new BufferAttribute(new Float32Array(soft), 3));
   geo.computeBoundingSphere();
   geo.boundingSphere!.radius += 2;
-  let marks: ReturnType<typeof marksOf> | undefined;
+  let marks: Marks | undefined;
   const built = {
     geo,
     wound: woundOf(fr, seed).geometry(),
@@ -1333,35 +1337,6 @@ export function shell(p: { box: { half: Vector3 }; side: number; kind: string; n
     }
   }
 
-  /**
-   * Lays the marks that the fight's wear has just hung on this plate over the grown shell. They
-   * keep their own light and timing; only their shape follows the scutes. `pressed` is how flat
-   * that wear squeezes the group.
-   */
-  function fit(body: Object3D, pressed = 1) {
-    const [splits, rim, seam] = group.children.filter((c) => c !== hinge);
-    const bed = body.children[body.children.length - 1];
-    const light = bed?.children[0];
-    const m = marks();
-    const lay = (o: Object3D | undefined, g: BufferGeometry) => {
-      if (!(o instanceof Mesh)) return;
-      o.geometry.dispose();
-      o.geometry = g;
-    };
-    lay(splits, m.splits);
-    lay(rim, m.rim);
-    lay(seam, m.seam);
-    lay(light, m.bed);
-    if (pressed !== 1) {
-      // This shell is grown flat already.
-      for (const c of group.children) {
-        c.scale.y = 1 / pressed;
-        c.position.y /= pressed;
-      }
-      if (light) light.scale.y = 1 / pressed;
-    }
-  }
-
   /** Torn off: the piece falls away still glowing, and the wound stays open behind it. */
   function tear() {
     show("loose", 1);
@@ -1370,7 +1345,8 @@ export function shell(p: { box: { half: Vector3 }; side: number; kind: string; n
 
   show("whole", 0);
   return {
-    fit,
+    /** The shapes of the light that the fight lays on this plate. */
+    marks,
     tear,
     group,
     hinge,

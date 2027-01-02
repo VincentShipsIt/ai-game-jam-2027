@@ -4,7 +4,7 @@ import { stageOf, within } from "../sim/stages";
 import { Breakpalm } from "./look/breakpalm-body";
 import { type Shell, shell } from "./look/breakpalm-shell";
 import { reflect } from "./look/tide";
-import { FLAT, Warning, Wear } from "./look/wear";
+import { Warning, Wear } from "./look/wear";
 import type { Weight } from "./look/weight";
 
 const w = new Vector3();
@@ -71,10 +71,7 @@ export class PlateLook {
       if (reflection) reflect(piece.group);
       this.scene.add(piece.group);
       this.plates.set(p, piece);
-      if (this.wear) {
-        this.wear.add(p, piece.group, body);
-        piece.fit(body, p.kind === "hand" ? FLAT : 1);
-      }
+      this.wear?.add(p, piece.group, body, piece.marks());
     }
   }
 
