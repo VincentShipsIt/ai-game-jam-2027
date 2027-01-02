@@ -106,5 +106,4 @@ for (const fails of [false, true])
     expect(many.boundingSphere).toBeNull();
     expect(part.geometry.boundingSphere).toBeNull();
     expect(part.geometry.drawRange).toEqual({ start: 3, count: 0 });
-    expect(renderer.shadowMap.autoUpdate).toBe(true);
   });

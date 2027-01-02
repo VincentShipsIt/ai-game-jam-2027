@@ -143,7 +143,6 @@ export function drawAll(renderer: WebGLRenderer, scene: Scene, camera: Camera, f
   const views: View[] = [{ camera, target }];
   const all: Drawn[] = [];
   try {
-    keep(renderer.shadowMap, "autoUpdate");
     scene.traverse((thing) => {
       const o = thing as Drawn;
       keep(o, "visible", true);
@@ -206,9 +205,8 @@ export function drawAll(renderer: WebGLRenderer, scene: Scene, camera: Camera, f
     renderer.setRenderTarget(target);
     for (const set of sets) {
       shine(set);
+      // Shadows come along each time: Three.js counts the lights for their shaders too.
       renderer.render(scene, camera);
-      // Shadows do not depend on the number of lights.
-      renderer.shadowMap.autoUpdate = false;
     }
   } finally {
     for (let i = undo.length - 1; i >= 0; i--) undo[i]();

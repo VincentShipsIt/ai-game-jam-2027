@@ -351,8 +351,8 @@ test("a first visitor sees the switch before anything is sent, and one choice ho
   const sent = await sentFrom();
   await page.getByRole("button", { name: "Meet the village" }).click();
   await arrive(page, /hunter\.html/);
-  await expect(page.locator("#go + #numbers")).toBeVisible();
-  await expect(toggle(page)).not.toBeChecked();
+  // They saw it on the first screen, after the hunt.
+  await expect(page.locator("#numbers")).toHaveCount(0);
   await page.getByLabel("Name").fill("Ren");
   await page.getByRole("button", { name: "Join the company" }).click();
   await arrive(page, /index\.html/);

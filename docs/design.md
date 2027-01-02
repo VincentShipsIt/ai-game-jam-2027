@@ -180,14 +180,14 @@ One button does everything, and what the hook bites decides what it is for.
 
 Built on January 2, 2027. Whoever comes for the first time starts in the hunt, in a plain coat and without a name. The village asks for both after that hunt. Whoever has hunted before starts straight in the hunt, and "Play the opening" in the menu shows it again.
 
-| Second   | What happens | What the player can do |
-| -------- | ------------ | ---------------------- |
-| 0 to 3   | Low tide at a wooden quay. The water draws back from the posts and Breakpalm rises out of the fog | Any key, click or touch skips the view. Enter skips to the camp |
-| 3 to 6   | One hand comes down in the surf. The lens comes down behind the hunter, who already runs | Run. The first key takes over the hunter |
-| 6 to 10  | Nine small monsters come out of the water across the way. They fall in two or three blows, hurt nobody yet, and each leaves a log | Strike, quick or heavy. Run past a log to pick it up |
-| 10 to 13 | With five logs the camp builds itself ahead of the hunter, in 3 seconds: a fire, two lean-tos, a rack for blades, a mast with a bell | Run on |
-| 13 to 20 | The bell rings. The company comes, Breakpalm begins to walk and the nearest plate on a leg shines. Three more small monsters cross the way | Strike, aim, hook, cut, leap off |
-| The leap | Breakpalm strikes back. Its first blow comes from a hand, which is seen best. From here it is the hunt with all its rules | Everything |
+| Second   | What happens                                                                                                                               | What the player can do                                          |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------- |
+| 0 to 3   | Low tide at a wooden quay. The water draws back from the posts and Breakpalm rises out of the fog                                          | Any key, click or touch skips the view. Enter skips to the camp |
+| 3 to 6   | One hand comes down in the surf. The lens comes down behind the hunter, who already runs                                                   | Run. The first key takes over the hunter                        |
+| 6 to 10  | Nine small monsters come out of the water across the way. They fall in two or three blows, hurt nobody yet, and each leaves a log          | Strike, quick or heavy. Run past a log to pick it up            |
+| 10 to 13 | With five logs the camp builds itself ahead of the hunter, in 3 seconds: a fire, two lean-tos, a rack for blades, a mast with a bell       | Run on                                                          |
+| 13 to 20 | The bell rings. The company comes, Breakpalm begins to walk and the nearest plate on a leg shines. Three more small monsters cross the way | Strike, aim, hook, cut, leap off                                |
+| The leap | Breakpalm strikes back. Its first blow comes from a hand, which is seen best. From here it is the hunt with all its rules                  | Everything                                                      |
 
 - It is the same hunt in the same world, with no film and nothing to load afterwards. The rules are in `src/sim/opening.ts`, the camp and the wood in `src/sim/camp.ts` and `src/render/camp.ts`, and the lens and the quay in `src/render/opening.ts`.
 - The small monsters are stand-ins. How they move is in `src/sim/runts.ts` and how they look in `src/render/runts.ts`, so the real ones only replace those two.
