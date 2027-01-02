@@ -1,6 +1,6 @@
 import { Scene, type WebGLRenderer } from "three";
 import { type GLTF, GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import data from "./hunter.glb?inline";
+import data from "./assets/hunter.glb?inline";
 import { Current, Rigged } from "./motion";
 import { motion } from "./sequence";
 import { camera, shore } from "./shore";

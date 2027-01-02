@@ -1,6 +1,6 @@
 # Player hunter rig
 
-This standalone study is excluded from the public build. Run the following from the repository root with the `art/arms` branch fetched. The build reads the real weapon and winch modules at the revision pinned in [build.ts](build.ts) using Git. Set `ARMS_REVISION` to test another revision with the same interfaces. No files are copied into the game.
+This standalone study is excluded from the public build. Run the following from the repository root with the `art/arms` branch fetched and the [local model](#rebuild-and-verify) available. The build reads the real weapon and winch modules at the revision pinned in [build.ts](build.ts) using Git. Set `ARMS_REVISION` to test another revision with the same interfaces. No files are copied into the game.
 
 ```sh
 bun trial/build.ts
@@ -27,10 +27,11 @@ The hand bones carry `grip-right` and `grip-left`. Weapon +Y follows the blade a
 
 ## Rebuild and verify
 
-The GLB is checked in. To rebuild with Blender 5.3, extract only the two [Standard GLBs](licences/README.md) outside the checkout and set their paths in the environment. The generator discards the mannequin, builds the mesh and weights, transfers nine clips, then bakes original poses from [actions.py](actions.py) in the armature's exported axes.
+The build reads `trial/assets/hunter.glb` from the ignored local asset folder. Keep models, textures and audio there. To create the model with Blender 5.3, extract only the two [Standard GLBs](licences/README.md) outside the checkout and set their paths in the environment. The generator discards the mannequin, builds the mesh and weights, transfers nine clips, then bakes original poses from [actions.py](actions.py) in the armature's exported axes.
 
 ```sh
-blender -b -Y --python-exit-code 1 -P trial/forge.py -- "$UAL1_GLB" "$UAL2_GLB" trial/hunter.glb
+mkdir -p trial/assets
+blender -b -Y --python-exit-code 1 -P trial/forge.py -- "$UAL1_GLB" "$UAL2_GLB" trial/assets/hunter.glb
 bunx tsc -p trial
 bunx biome check trial
 bun trial/build.ts
