@@ -1,5 +1,5 @@
 # The only way a version of the game goes online. Start it by hand on main:
-#   gh workflow run release.yml -f version=v0.1.0
+#   gh workflow run release.yml -f version=v0.1.0 -f changes="$(cat changes.txt)"
 #   gh workflow run release.yml -f version=v0.1.0 -f what="go back"
 # Where the server is stays in the secrets of the environment "Production", which only main may use.
 name: Release
@@ -17,6 +17,9 @@ on:
         default: release
       commit:
         description: The full commit of main to release. Empty means the newest
+        required: false
+      changes:
+        description: What changed, in a player's words, one change a line. Empty means the titles of the changes
         required: false
 permissions:
   contents: read
@@ -166,9 +169,16 @@ jobs:
           exit 1
       - name: Publish the release
         if: inputs.what == 'release'
+        env: { CHANGES: "${{ inputs.changes }}" }
         run: |
           before="$(git describe --tags --abbrev=0 --match 'v*' "$COMMIT^" 2>/dev/null || true)"
           if [[ "$before" ]]; then range="$before..$COMMIT"; else range="$COMMIT"; fi
-          { echo "Play it at https://$SITE"; echo; git log --first-parent -n 30 --format='- %s' "$range"; } >notes.md
+          game=(src index.html town.html hunter.html server/town.ts)
+          {
+            echo "Play it at https://$SITE"
+            echo
+            if [[ "$CHANGES" ]]; then sed -E '/^[[:space:]]*$/d; s/^(- )?/- /' <<<"$CHANGES"
+            else git log --first-parent -n 30 --format='- %s' "$range" -- "${game[@]}"; fi
+          } >notes.md
           gh release view "$VERSION" >/dev/null 2>&1 ||
             gh release create "$VERSION" town.tar.gz --target "$COMMIT" --title "Goliath Falls $VERSION" --notes-file notes.md --latest
