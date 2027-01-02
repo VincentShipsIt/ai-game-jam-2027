@@ -15,6 +15,7 @@ import {
   type Ending,
   finishHunt,
   giveAll,
+  HAUL_SPEED,
   improve,
   MOST_PLATES,
   newTown,
@@ -65,8 +66,6 @@ interface Body {
 /** No hunt is this quick, so a shorter one was not played. */
 const SHORTEST_WIN = 60_000;
 const PER_PLATE = 4_000;
-/** Nobody carries goods out of the body faster than this, each second. */
-const HAUL_SPEED = 3;
 /** How many towns fill one goal together. The next one starts a new camp. */
 const CAMP_SIZE = 8;
 /** Whoever was not seen for this long no longer counts, so nobody has to wait for someone who left. */
