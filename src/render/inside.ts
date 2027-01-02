@@ -171,6 +171,8 @@ export class InsideView {
     for (const way of hollow?.shafts ?? []) {
       const light = shaft(4, 46);
       light.group.position.copy(way.at);
+      // One shaft shines at a time. The shaders made ahead count the lights that shine.
+      light.group.visible = way.area === hall.area;
       s.add(light.group);
       this.shafts.push(light);
     }
