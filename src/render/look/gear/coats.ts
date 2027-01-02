@@ -7,16 +7,7 @@ const amber = "#ec9136";
 const slate = "#1d3448";
 
 // Hammered concentric rings on a red timber core. Local +Z faces the viewer.
-function boss(
-  s: Sculpt,
-  kind: Kind,
-  x: number,
-  y: number,
-  z: number,
-  r: number,
-  height: number,
-  direction = 1,
-) {
+function boss(s: Sculpt, kind: Kind, x: number, y: number, z: number, r: number, height: number) {
   const profile: [number, number, string][] = [
     [0, -0.6, iron],
     [0.93, -0.35, kind.face],
@@ -33,11 +24,7 @@ function boss(
   s.grid(16, profile.length - 1, (u, _v, _i, j) => {
     const [radius, d, c] = profile[j];
     return [
-      [
-        x + r * radius * Math.cos(u * tau),
-        y + height * radius * Math.sin(u * tau),
-        direction * (z + d * r),
-      ],
+      [x + r * radius * Math.cos(u * tau), y + height * radius * Math.sin(u * tau), z + d * r],
       c,
     ];
   });
@@ -71,32 +58,52 @@ function crystal(
 function shoulder(s: Sculpt, kind: Kind, level: number) {
   const trim = level > 2 ? glint : brass;
   if (kind.id === "timber") {
-    s.oval(kind.face, [0.074, 0.039, 0], 0.158, 0.148, 0.165, 12);
-    for (const direction of [-1, 1]) {
-      boss(s, kind, 0.077, 0.044, 0.116, 0.159, 0.151, direction);
-    }
+    // A single shallow cap. Its axis points up, out and slightly back.
+    const rings: [number, number, string][] = [
+      [0, -0.055, kind.face],
+      [0.114, -0.049, kind.face],
+      [0.167, -0.018, bronze],
+      [0.17, 0, amber],
+      [0.16, 0.014, trim],
+      [0.149, 0.019, kind.face],
+      [0.112, 0.054, kind.crest],
+      [0.105, 0.064, amber],
+      [0.091, 0.07, trim],
+      [0.077, 0.073, kind.face],
+      [0, 0.089, kind.crest],
+    ];
+    s.grid(20, rings.length - 1, (u, _v, _i, j) => {
+      const [r, d, c] = rings[j];
+      const along = r * Math.cos(u * tau),
+        across = r * Math.sin(u * tau);
+      const outward = along * 0.72 + d * 0.694;
+      return [
+        [
+          0.059 + 0.84 * outward - 0.543 * across,
+          0.07 - 0.694 * along + 0.72 * d,
+          0.024 + 0.543 * outward + 0.84 * across,
+        ],
+        c,
+      ];
+    });
     return;
   }
   if (kind.id === "reed") {
-    // Three flared plates sweep back from a common neck seam.
+    // Each lower lip curls down around the sleeve, under the preceding plate.
     for (let n = 0; n < 3; n++) {
       s.grid(12, 7, (u, _v, _i, j) => {
-        const a = u * Math.PI;
-        const t = [0, 0.16, 0.4, 0.65, 0.82, 0.92, 0.975, 1][j];
-        const crest = Math.sin(a);
-        const ridge = 0.118 - 0.062 * n + 0.09 * Math.sin(t * 2.7) - 0.071 * t ** 3;
-        const fall = (0.064 + 0.062 * t) * (1 - t ** 5);
-        // Roll the bronze lip down both cheeks and pinch each tier into a point.
+        const angle = (u - 0.5) * Math.PI * 1.17;
+        const t = [0, 0.19, 0.41, 0.61, 0.8, 0.93, 1, 1][j];
+        const radius = (0.083 + 0.083 * Math.sin(t * 1.9)) * (j === 7 ? 0.74 : 1);
+        const tip = Math.cos(angle);
+        const x = -0.053 + t * (0.211 + 0.023 * tip - 0.009 * n);
+        const y =
+          0.088 - 0.05 * n + 0.065 * Math.sin(t * 2.7) - 0.084 * t ** 3 + 0.048 * tip * t ** 4;
         const rim = Math.min(u, 1 - u);
-        const c = rim < 0.04 ? trim : rim < 0.11 ? brass : rim < 0.21 ? kind.face : kind.crest;
         return [
-          [
-            -0.046 + t * (0.379 - 0.036 * n),
-            ridge - fall * (1 - crest) + 0.032 * t ** 6,
-            (0.09 + 0.096 * t) * Math.cos(a) * (1 - t ** 7),
-          ],
-          j === 7 ? glint : c,
-          0.83 + 0.38 * crest - 0.07 * n,
+          [x, y + radius * 0.53 * tip, radius * Math.sin(angle)],
+          j === 7 ? bronze : j === 6 || rim < 0.04 ? trim : rim < 0.11 ? kind.face : kind.crest,
+          1.08 - 0.09 * n,
         ];
       });
     }
@@ -166,6 +173,7 @@ function forge(kind: Kind) {
         root.add(mesh);
         return root;
       }
+      // At full arm lift slide the shoulder 0.131 m toward the back (+Z here) and tilt +0.39 rad around X.
       return { shoulder: mount("shoulder"), forearm: mount("forearm"), shin: mount("shin") };
     }
     return { left: side("left"), right: side("right") };

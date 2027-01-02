@@ -1,8 +1,10 @@
 import {
   Color,
   DirectionalLight,
+  DoubleSide,
   Group,
   HemisphereLight,
+  MeshBasicMaterial,
   OrthographicCamera,
   PerspectiveCamera,
   Scene,
@@ -18,10 +20,16 @@ import { coat as armour } from "./coats";
 import { kinds } from "./kinds";
 import { knives } from "./knives";
 import { sword } from "./sword";
+import { trophy } from "./trophies";
 
+// /gear.html?piece=trophy&outline&phone or ?piece=coat&view=raised
 // /gear.html?piece=knives&view=side&kind=salt&level=5 or view=mist|full|sky|rock|swing&phase=0.5
 const query = new URLSearchParams(location.search);
 const view = query.get("view") ?? "mist";
+const raw = query.get("piece") === "trophy";
+const outline = query.has("outline")
+  ? new MeshBasicMaterial({ color: "#16212c", side: DoubleSide })
+  : undefined;
 const dressed = query.get("piece") === "coat";
 const raised = dressed && view === "raised";
 const showSword = !dressed || query.has("sword");
@@ -143,8 +151,15 @@ function hunter(item: Equipment, kit?: ReturnType<typeof armour>) {
 }
 
 for (const [i, kind] of selected.entries()) {
-  const item = paired ? knives(kind.id, level, material) : sword(kind.id, level, material);
   const offset = i - (selected.length - 1) / 2;
+  if (raw) {
+    const piece = trophy(kind.id, outline ?? paint());
+    piece.position.x = offset * 0.96;
+    piece.rotation.y = Number(query.get("turn") ?? 0);
+    scene.add(piece);
+    continue;
+  }
+  const item = paired ? knives(kind.id, level, material) : sword(kind.id, level, material);
   if (view === "side" && !dressed) {
     const models = "left" in item ? [item.left, item.right] : [item];
     for (const [j, model] of models.entries()) {
@@ -173,7 +188,9 @@ function render() {
     h = innerHeight;
   renderer.setPixelRatio(devicePixelRatio);
   renderer.setSize(w, h, false);
-  const b = Math.max(0.38 * selected.length, ((paired ? 0.685 : 1.34) * h) / w),
+  const b = raw
+      ? Math.max(0.51, (0.49 * selected.length * h) / w) * (query.has("phone") ? 4 : 1)
+      : Math.max(0.38 * selected.length, ((paired ? 0.685 : 1.34) * h) / w),
     a = (b * w) / h;
   const swinging = view === "swing";
   const [fov, height] = !showSword
@@ -188,10 +205,10 @@ function render() {
           ? [24, 1.56]
           : [22, 1.45];
   const camera =
-    view === "side" && !dressed
+    raw || (view === "side" && !dressed)
       ? new OrthographicCamera(-a, a, b, -b, 0.1, 20)
       : new PerspectiveCamera(Number(query.get("fov") ?? fov), w / h, 0.1, 2600);
-  camera.position.set(0, view === "side" && !dressed ? 0 : height, 8);
+  camera.position.set(0, raw || (view === "side" && !dressed) ? 0 : height, 8);
   renderer.render(scene, camera);
   canvas.dataset.ready = "true";
 }
