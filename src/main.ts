@@ -2,15 +2,14 @@ import { type Camera, Vector3 } from "three";
 import {
   breathGuide,
   farewell,
-  fightGuide,
   friendGuide,
   guardLesson,
   hearing,
+  huntGuide,
   keelGuide,
   type Lessons,
   openingGuide,
   STAGE_NAMES,
-  wayGuide,
   wayOf,
 } from "./guide";
 import { Controls } from "./input";
@@ -1054,9 +1053,15 @@ function hud() {
   const hasArrived = isNear && me.state === "climb";
   if (hasArrived && !wasThere) learn("stick");
   wasThere = hasArrived;
-  const hint =
-    (g.chest.broken ? "" : fightGuide(g, me, near, lessons)) ||
-    wayGuide(g, me, aim?.plate, lessons, me.state === "ground" && lostSight(g), hasSlipped);
+  // Leapt off, not thrown off.
+  if (wasClimbing && me.state === "air" && me.sinceHurt > 0.5) learn("off");
+  wasClimbing = me.state === "climb";
+  const hint = huntGuide(g, me, near, lessons, {
+    aimed: aim?.plate,
+    isBehind: me.state === "ground" && lostSight(g),
+    isLost: !!target && !isInPicture(target.middle(new Vector3()), view.camera),
+    hasSlipped,
+  });
   const pace = Math.hypot(me.vel.x, me.vel.z);
   if (me.state === "ground" && pace > 2 && pace < T.fighter.quiet + 1) crept++;
   const words = first
@@ -1065,6 +1070,7 @@ function hud() {
   $("hint").textContent = say(words);
 }
 let wasThere = false;
+let wasClimbing = false;
 /** Pressed the hook too long for a tap, and let go again without a flight. */
 let hasSlipped = false;
 let wasTethered = false;

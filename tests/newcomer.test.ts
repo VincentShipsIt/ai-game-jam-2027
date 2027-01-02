@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { Vector3 } from "three";
-import { fightGuide, guardLesson, openingGuide, wayGuide, wayOf } from "../src/guide";
+import { guardLesson, huntGuide, type Lessons, openingGuide, wayOf } from "../src/guide";
 import { Bare } from "../src/replay";
 import { type Input, idle } from "../src/sim/fighter";
 import type { Giant } from "../src/sim/giant";
@@ -61,6 +61,13 @@ const KNOWN = [
   "Three quick taps of left mouse",
   "Another hunter takes your place",
   "Look at a plate, then tap right mouse",
+  "It missed! Left mouse to strike back",
+  "Seam open! Hold left mouse, then let go",
+  "Cracked. Hold left mouse, then let go",
+  "Let go!",
+  "It stomps with this leg. Space to get off",
+  "Its hand comes. Wait for the white ring",
+  "Now! Space to get off",
 ];
 
 function play(seed: number, who: Newcomer, hasOpening: boolean) {
@@ -72,18 +79,29 @@ function play(seed: number, who: Newcomer, hasOpening: boolean) {
   const begins = hasOpening ? CONTROL : 0;
   const look = new Vector3(0, 0, -1).applyAxisAngle(UP, who.away ?? 0);
   const seen: { time: number; hint: string }[] = [];
-  const at = { hook: -1, fly: -1, cut: -1 };
+  const at = { hook: -1, fly: -1, cut: -1, off: -1 };
+  const done: Lessons = {};
+  const learn = (what: keyof Lessons) => {
+    done[what] = (done[what] ?? 0) + 1;
+  };
+  let was = me.state;
   const to = new Vector3();
   let pressed = -9;
   let [hasSlipped, wasTethered] = [false, false];
   let hint = "";
   let since = 0;
-  while (world.time < begins + 60 && at.cut < 0 && !world.opening?.isOver) {
+  while (world.time < begins + 60 && at.off < 0 && !world.opening?.isOver) {
     const { opening } = world;
     const input: Input = idle();
     const from = eye(me, new Vector3());
     if (world.time >= begins) {
-      const light = opening ? wayOf(opening, me) : null;
+      // Without the opening: the plate that the arrow points at.
+      const [goal] = giant.plates
+        .filter((p) => p.kind === "leg" && !p.broken)
+        .sort(
+          (p, q) => q.tear - p.tear || p.box.pos.distanceTo(me.pos) - q.box.pos.distanceTo(me.pos),
+        );
+      const light = opening ? wayOf(opening, me) : goal.middle(new Vector3());
       const aimed = world.aimAt(from, look, me.rig.range)?.plate;
       const near = world.plateNear(me, look);
       const isLost = !!light && look.angleTo(to.copy(light).sub(from)) > 0.6;
@@ -92,7 +110,7 @@ function play(seed: number, who: Newcomer, hasOpening: boolean) {
         time: world.time,
         hint: opening
           ? openingGuide(opening, me, near, aimed, isLost, hasSlipped)
-          : fightGuide(giant, me, near, {}) || wayGuide(giant, me, aimed, {}, isBehind, hasSlipped),
+          : huntGuide(giant, me, near, done, { aimed, isBehind, isLost, hasSlipped }),
       });
       let now = hint;
       while (seen.length && seen[0].time <= world.time - who.late) now = seen.shift()!.hint;
@@ -143,8 +161,9 @@ function play(seed: number, who: Newcomer, hasOpening: boolean) {
       if (/ap right/.test(hint) && world.time > pressed + who.press + 0.8) pressed = world.time;
       const isHeld = hasSlipped && /^Hold right|^Left mouse to fly in/.test(hint);
       input.hook = isHeld || (world.time < pressed + who.press && hint !== "Let go to fly");
-      if (/^Left mouse to (fly in|cut)|quick taps/.test(hint)) input.strike = isOn(0.35);
-      if (hint === "Space to get off") input.dodge = isOn(0.6);
+      if (/^Left mouse to (fly in|cut)|quick taps|strike back$/.test(hint))
+        input.strike = isOn(0.35);
+      if (hint.endsWith("Space to get off")) input.dodge = isOn(0.6);
     }
     input.look.copy(look);
     world.send(me.id, input);
@@ -157,8 +176,16 @@ function play(seed: number, who: Newcomer, hasOpening: boolean) {
       at.hook = world.time - begins;
     if (at.fly < 0 && isFlying) at.fly = world.time - begins;
     for (const e of world.events)
-      if (at.cut < 0 && e.type === "blow" && e.who === me.id && e.on === "armour")
-        at.cut = world.time - begins;
+      if (e.type === "blow" && e.who === me.id && e.on === "armour") {
+        learn(e.move);
+        if (at.cut < 0) at.cut = world.time - begins;
+      }
+    if (me.state === "climb" && was !== "climb") learn("stick");
+    if (was === "climb" && me.state === "air" && me.sinceHurt > 0.5) {
+      learn("off");
+      if (at.cut > 0) at.off = world.time - begins;
+    }
+    was = me.state;
   }
   return at;
 }
@@ -166,13 +193,13 @@ const UP = new Vector3(0, 1, 0);
 
 for (const hasOpening of [true, false])
   for (const who of NEWCOMERS)
-    test(`${hasOpening ? "after" : "without"} the opening, a newcomer who ${who.name} hooks, flies and cuts a plate within a minute`, () => {
+    test(`${hasOpening ? "after" : "without"} the opening, a newcomer who ${who.name} hooks, flies, cuts a plate and gets off within a minute`, () => {
       const failed: string[] = [];
       for (let seed = 1; seed <= 12; seed++) {
-        const { hook, fly, cut } = play(seed, who, hasOpening);
-        const told = `seed ${seed}: hook ${hook.toFixed(1)}, fly ${fly.toFixed(1)}, cut ${cut.toFixed(1)}`;
+        const { hook, fly, cut, off } = play(seed, who, hasOpening);
+        const told = `seed ${seed}: hook ${hook.toFixed(1)}, fly ${fly.toFixed(1)}, cut ${cut.toFixed(1)}, off ${off.toFixed(1)}`;
         if (process.env.TELL) console.info(hasOpening, who.name, told);
-        if (Math.min(hook, fly, cut) < 0 || cut > 60) failed.push(told);
+        if (Math.min(hook, fly, cut, off) < 0 || cut > 60) failed.push(told);
       }
       expect(failed).toEqual([]);
     });
