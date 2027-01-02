@@ -62,7 +62,8 @@ const version = typeof built === "string" && VERSION.test(built) ? built : "unkn
  */
 export function openNumbers(home: Home, isTown = false): Numbers {
   const server = document.querySelector<HTMLMetaElement>('meta[name="town-server"]')?.content;
-  if (!server) return NOTHING;
+  // A saved hunt that plays again is nobody's visit.
+  if (!server || new URLSearchParams(location.search).has("replay")) return NOTHING;
   try {
     return count(server, home, isTown);
   } catch {

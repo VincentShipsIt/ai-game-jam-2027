@@ -375,3 +375,17 @@ test("when the server has closed a visit, a new one begins", async ({ page }) =>
     .toBeGreaterThan(1);
   expect(visits[1]).not.toBe(visits[0]);
 });
+
+test("a saved hunt opens in a fresh browser, stays there and is not counted", async ({ page }) => {
+  const got = await listen(page);
+  await page.goto(`${online}/?replay`);
+  await expect(page.locator("#title")).toHaveText("Watch a saved hunt");
+  // The town answers late. Nobody may be sent on to the hunter's page then.
+  await ready(page);
+  await page.waitForTimeout(1500);
+  expect(new URL(page.url()).search).toBe("?replay");
+  await expect(page.locator("#title")).toHaveText("Watch a saved hunt");
+  await expect(toggle(page)).toHaveCount(0);
+  await leave(page);
+  expect(got).toHaveLength(0);
+});
