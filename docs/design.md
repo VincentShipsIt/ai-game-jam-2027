@@ -47,7 +47,7 @@ Still to change so that the game fits the story of January 2, 2027:
 - The salt works, harbour and pumping station come off the living giants and stand on the land after the fall.
 - Keelpicker's wheel is made of wood torn from piers and wrecks, which it carries like a decorator crab. Nobody lives in it. The plates on it need a natural hold for the hook in place of mooring rings.
 - Hushbill's shutters become part of the animal, like the covers over gills.
-- The turning street inside Keelpicker has house fronts and lamps. Nobody has lived there yet, so it needs natural walls and lights with the same rules.
+- The turning street inside Keelpicker stays, as the ruins of an old drowned town that it swallowed long ago: dark, broken, overgrown with shells and bronze. Nobody lives there. The rules of the room stay.
 - The introductions and the talk in the town say that people lived and worked on the giants.
 
 ### How Breakpalm hears
