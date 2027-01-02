@@ -155,6 +155,13 @@ export abstract class Colossus {
   endangers(_part: Box) {
     return false;
   }
+  /**
+   * How far its body reaches beyond the box of a part or a plate, on each side: -x -y -z +x +y +z.
+   * The hunters of the company keep out of that too. False when it reaches nowhere beyond.
+   */
+  bulge(_box: Box, _out: Float64Array) {
+    return false;
+  }
   /** True for the limb that is striking at its own body right now. Nobody clings to it or hooks it. */
   strikes(_part: Box) {
     return false;

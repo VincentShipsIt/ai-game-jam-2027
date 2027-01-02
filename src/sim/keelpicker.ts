@@ -204,6 +204,12 @@ export class Keelpicker extends Colossus {
       out.from.y = out.to.y = 0;
       return true;
     }
+    if (this.mood === "brace") {
+      // The claw that digs in first.
+      out.set(t, this.foot[1].pos, T.hit.stomp.radius, 12);
+      out.from.y = out.to.y = 0;
+      return true;
+    }
     if (this.mood === "eat" && this.meal) {
       out.set(t, this.meal.at, T.hit.stomp.radius, 16);
       out.from.y = out.to.y = 0;
@@ -212,7 +218,42 @@ export class Keelpicker extends Colossus {
     return false;
   }
   override endangers(part: Box) {
-    return !this.landed && (this.mood === "bite" || this.mood === "eat") && part === this.head;
+    if (this.landed) return false;
+    if (this.mood === "brace") return part === this.foot[1];
+    return (this.mood === "bite" || this.mood === "eat") && part === this.head;
+  }
+  override bulge(box: Box, out: Float64Array) {
+    let plate: Plate | null = null;
+    for (let k = 0; k < this.plates.length; k++)
+      if (this.plates[k].box === box) plate = this.plates[k];
+    if (plate) {
+      // Torn armour spreads sideways.
+      const tear = Math.min(1, plate.tear / plate.toughness);
+      const side = 2.6 + 2.2 * tear * tear;
+      const isHub = plate === this.hubPlate;
+      out[0] = out[3] = side;
+      out[1] = isHub ? 0 : 1.7;
+      out[4] = 0;
+      out[2] = out[5] = isHub ? 0 : 0.8;
+      return true;
+    }
+    const shape =
+      box === this.torso
+        ? BULGE.torso
+        : box === this.head
+          ? BULGE.head
+          : box === this.axle
+            ? BULGE.axle
+            : this.rim.includes(box)
+              ? BULGE.rim
+              : this.upper.includes(box)
+                ? BULGE.upper
+                : this.fore.includes(box)
+                  ? BULGE.fore
+                  : null;
+    if (!shape) return false;
+    out.set(shape);
+    return true;
   }
   /** Whoever still hangs on after one shake is rolled off. */
   override answerRiders(people: Fighter[]) {
@@ -547,6 +588,15 @@ export class Keelpicker extends Colossus {
     for (const p of this.plates) p.follow();
   }
 }
+/** How far the body reaches beyond its boxes: -x -y -z +x +y +z. */
+const BULGE = {
+  torso: [1.5, 0, 4, 1.5, 0.8, 0.8],
+  head: [1.2, 0.5, 4, 1.2, 0.8, 0],
+  axle: [1.5, 0, 2.5, 1.5, 1.5, 2.5],
+  rim: [1.5, 3.3, 0, 1.5, 1.5, 0],
+  upper: [1.8, 4, 1.5, 1.8, 4, 1.5],
+  fore: [1.2, 4, 1, 1.2, 4, 1],
+};
 const ringHalf = new Vector3(14.4, 8.8, 11);
 const hubHalf = new Vector3(13.2, 8.7, 12.5);
 const flat = (p: Vector3, q: Vector3) => Math.hypot(p.x - q.x, p.z - q.z);

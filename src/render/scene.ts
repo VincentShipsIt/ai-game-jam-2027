@@ -182,9 +182,7 @@ export class View {
     this.rim.visible = this.quality.hdr;
     this.renderer.setPixelRatio(this.quality.pixelRatio);
     this.renderer.setSize(innerWidth, innerHeight, false);
-    const canvas = this.renderer.domElement;
     picture(this.renderer, this.quality).resize();
-    this.hunters.company.resize(canvas.width, canvas.height);
     this.camera.aspect = innerWidth / innerHeight;
     this.camera.updateProjectionMatrix();
   }
@@ -419,7 +417,7 @@ export class View {
     this.chase.tether = line.isOut && line.state !== "back" ? line.anchor : null;
     this.chase.follow(world, me, look, dt);
     if (world.outcome === "won") this.watchFall(world);
-    this.hunters.company.watch(this.camera.position);
+    this.hunters.company.watch(this.camera.position, line);
     this.sea.uniforms.time.value = time;
     this.sea.uniforms.eyeAt.value.copy(this.camera.position);
     this.sun.target.position.copy(me.pos).lerp(world.giant.body, 0.35).setY(0);

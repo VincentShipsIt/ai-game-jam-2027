@@ -2,8 +2,6 @@ import {
   AdditiveBlending,
   BufferAttribute,
   BufferGeometry,
-  Color,
-  DoubleSide,
   DynamicDrawUsage,
   InstancedBufferGeometry,
   InstancedInterleavedBuffer,
@@ -14,17 +12,16 @@ import {
   Points,
   PointsMaterial,
   type Scene,
-  ShaderMaterial,
-  UniformsLib,
-  UniformsUtils,
-  Vector2,
+  type ShaderMaterial,
   Vector3,
 } from "three";
 import { AIR, CLING, type Company, DOWN, OUT, STRIDE, SWING, TETHER, ZIP } from "../sim/company";
 import type { Fighter } from "../sim/fighter";
 import { T } from "../sim/tuning";
+import type { Line } from "./line";
 import { Loads } from "./look/loads";
 import { noOutline } from "./look/outfit";
+import { onScreen, ROPES, ropeMaterial } from "./look/ropes";
 import { reflect } from "./look/tide";
 import { glow } from "./shapes";
 
@@ -33,9 +30,6 @@ const WIDE = 24;
 const NAMES = ["was", "now", "hookWas", "hookNow", "upWas", "upNow"] as const;
 /** Pieces of one rope. */
 const PIECES = 8;
-/** Half the width of a rope in metres, and the least it may be in pixels. */
-const ROPE = 0.025;
-const THIN = 0.7;
 
 /** What the company is drawn from. */
 interface Crowd {
@@ -170,8 +164,8 @@ export class CompanyLook {
     guard: { value: 0 },
     eye: { value: new Vector3() },
     ward: { value: new Vector3() },
-    screen: { value: new Vector2(1280, 720) },
   };
+  private cable: Line | null = null;
   private readonly jumps: Uint16Array;
   private field: { readonly company: Company; readonly outcome: string } | null = null;
   private seen = -1;
@@ -212,7 +206,7 @@ export class CompanyLook {
           else if(pose<.5){ q.zy=spin(-run*.13)*q.zy; q.xy=spin(stride*.061)*q.xy; }
           else if(kind>2.5) q=pole(q,pose,beat);
           else if(kind>1.5) q=arm(q,pose,s,beat);
-          else if(kind>.5){          } else if(kind>.5){
+          else if(kind>.5){
             vec3 r=q-vec3(s*.13,.75,0.);
             float kick=pose>4.5?-.7+.2*s:pose>3.5?.15:pose>1.5?(s>0.?-.9:.35)+.2*beat*s:-.3*s;
             r.zy=spin(-kick)*r.zy;
@@ -275,60 +269,16 @@ export class CompanyLook {
     strip.setIndex(idx);
     strip.instanceCount = world.fighters.length;
     fill(strip, this.buffer);
-    const line = new ShaderMaterial({
-      uniforms: {
-        ...UniformsUtils.clone(UniformsLib.fog),
-        ...u,
-        tint: { value: new Color("#9a9c9c") },
-      },
-      fog: true,
-      transparent: true,
-      depthWrite: false,
-      side: DoubleSide,
-      forceSinglePass: true,
-      vertexShader: `${HEAD}
-      uniform vec2 screen;
-      varying float alpha;
-      #include <fog_pars_vertex>
-      void main(){
-        float paid=mix(hookWas.w,hookNow.w,between);
-        vec3 at=mix(was.xyz,now.xyz,between);
-        vec3 hk=mix(hookWas.xyz,hookNow.xyz,between);
-        vec3 hip=at+vec3(0.,1.,0.);
-        vec3 way=hk-hip; float len=max(length(way),1e-3); way/=len;
-        vec3 end=hip+way*len*paid;
-        vec3 go=(now.xyz-was.xyz)*${(1 / T.step).toFixed(1)};
-        float k=position.x, bow=4.*k*(1.-k)*len*paid;
-        // Tight on a pull, a little bowed on a swing, slack on the way out and back.
-        float slack=paid<.999?.07:was.w>3.5?.004:was.w>2.5?.014:.02;
-        vec3 p=mix(hip,end,k);
-        p.y-=slack*bow;
-        p-=clamp(go/40.,-1.,1.)*.012*bow;
-        vec3 toEye=cameraPosition-p; float d=length(toEye);
-        vec3 across=cross(way,toEye);
-        across=dot(across,across)<1e-8?vec3(1.,0.,0.):normalize(across);
-        float least=${THIN.toFixed(2)}*2.*d/(projectionMatrix[1].y*screen.y);
-        float wide=max(${ROPE.toFixed(3)},least);
-        // Thinner than a pixel it fades instead of growing fat.
-        alpha=shown(at)*clamp(${ROPE.toFixed(3)}/least*1.5,.42,.62);
-        vec3 c=ward-eye; float along=clamp(dot(p-eye,c)/max(dot(c,c),1e-3),0.,1.);
-        alpha*=mix(1.,smoothstep(1.,3.,length(p-eye-c*along)),guard);
-        vec4 mvPosition=viewMatrix*vec4(p+across*position.y*wide,1.);
-        gl_Position=paid<.01||now.w<.01?vec4(2.,2.,2.,1.):projectionMatrix*mvPosition;
-        #include <fog_vertex>
-      }`,
-      fragmentShader: `uniform vec3 tint; varying float alpha;
-      #include <fog_pars_fragment>
-      void main(){
-        gl_FragColor=vec4(tint,alpha);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-        #include <fog_fragment>
-      }`,
-    });
+    const { material: line, own } = ropeMaterial(HEAD, u);
     this.ropes = new Mesh(strip, line);
     this.ropes.frustumCulled = false;
-    this.ropes.renderOrder = 3;
+    this.ropes.renderOrder = ROPES.order;
+    this.ropes.onBeforeRender = (renderer, _scene, camera) => {
+      renderer.getSize(own.screen.value);
+      const c = this.cable;
+      own.kept.value =
+        c?.isOut && onScreen(camera, c.from, c.to, own.screen.value, own.cable.value) ? 1 : 0;
+    };
 
     // The company is reflected in the tide, which has no shadow receiver.
     reflect(this.bodies);
@@ -343,14 +293,15 @@ export class CompanyLook {
     this.take(field, field.company, -1);
   }
 
-  /** The size of the picture in pixels. */
-  resize(width: number, height: number) {
-    this.uniforms.screen.value.set(width, height);
+  /** Where the lens ended up for this picture, and the cable of the one it watches. */
+  watch(eye: Vector3, cable: Line | null = null) {
+    this.uniforms.eye.value.copy(eye);
+    this.cable = cable;
   }
 
-  /** Where the lens ended up for this picture. */
-  watch(eye: Vector3) {
-    this.uniforms.eye.value.copy(eye);
+  /** Which way up the body of hunter `i` is drawn. */
+  upOf(i: number, out: Vector3) {
+    return out.fromArray(this.data, i * WIDE + 20).normalize();
   }
 
   /** Every picture. Only after a rule step is there anything to do for each hunter. */

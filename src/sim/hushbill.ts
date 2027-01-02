@@ -209,6 +209,54 @@ export class Hushbill extends Colossus {
       part === this.neck[1]
     );
   }
+  override bulge(box: Box, out: Float64Array) {
+    let plate: Plate | null = null;
+    for (let k = 0; k < this.plates.length; k++)
+      if (this.plates[k].box === box) plate = this.plates[k];
+    if (plate) {
+      // Torn covers lean out at the top.
+      const tear = Math.min(1, plate.tear / plate.toughness);
+      const lean = 0.8 + 3.6 * tear * tear;
+      out.fill(0);
+      if (plate === this.reed) out[5] = lean;
+      else out[plate.side ? 3 : 0] = lean;
+      return true;
+    }
+    if (box === this.torso) {
+      // The lung swells with every breath.
+      out[0] = out[3] = 2.4;
+      out[1] = out[4] = 0.5 + this.air;
+      out[2] = out[5] = this.air;
+      return true;
+    }
+    if (box === this.bill || box === this.jaw) {
+      // Skin stretches between the two halves of the open bill.
+      out.fill(0);
+      out[box === this.bill ? 1 : 4] = this.gape * 40;
+      return true;
+    }
+    const shape =
+      box === this.rump
+        ? BULGE.rump
+        : box === this.deck
+          ? BULGE.deck
+          : box === this.cape
+            ? BULGE.cape
+            : box === this.head
+              ? BULGE.head
+              : this.neck.includes(box)
+                ? BULGE.neck
+                : this.thigh.includes(box)
+                  ? BULGE.thigh
+                  : this.shin.includes(box)
+                    ? BULGE.shin
+                    : this.foot.includes(box)
+                      ? BULGE.foot
+                      : null;
+    if (!shape) return false;
+    out.set(shape);
+    return true;
+  }
   /** The gulp it takes right now: how far it is, 0 to 1, or -1 between two of them. */
   private get gulping() {
     const t = (this.clock - H.whistle) % (H.gulp + H.between);
@@ -511,4 +559,15 @@ export class Hushbill extends Colossus {
     for (const p of this.plates) p.follow();
   }
 }
+/** How far the body reaches beyond its boxes: -x -y -z +x +y +z. */
+const BULGE = {
+  rump: [0.7, 0.7, 0, 0.7, 0, 0],
+  deck: [0, 0.5, 2.3, 0, 12, 2.3],
+  cape: [0, 19, 0.5, 0, 0, 0],
+  head: [4, 2, 3, 4, 2, 2],
+  neck: [2, 4, 3.5, 2, 4, 2],
+  thigh: [1.8, 6, 0.7, 1.8, 5, 0.7],
+  shin: [0.2, 2.7, 0.3, 0.2, 5, 0.3],
+  foot: [0, 0, 0, 0, 3, 0],
+};
 const flat = (p: Vector3, q: Vector3) => Math.hypot(p.x - q.x, p.z - q.z);

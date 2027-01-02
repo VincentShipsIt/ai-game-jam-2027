@@ -127,21 +127,24 @@ test("they neither think nor set off in step", () => {
 });
 
 /** Hunters who heed a warning in time. */
-const heeds = (world: World, i: number) => world.fighters[i].brain.nerve <= T.company.brave;
+const heeds = (world: World, i: number) => !world.company.isSlow(i);
 
 test("warned of a stomp, those on that leg let go", () => {
   const { world, company, giant, play, all } = gather(0, 160);
   const g = giant as Giant;
   const legs = [0, 1].map((s) => [g.thigh[s], g.shin[s], g.foot[s]]);
   const on = (s: number) =>
-    [...all(CLING), ...all(SWING), ...all(ZIP)].filter(
-      (i) => legs[s].includes(company.holdsOn(i)!) && heeds(world, i),
+    [...all(CLING), ...all(SWING), ...all(ZIP)].filter((i) =>
+      legs[s].includes(company.holdsOn(i)!),
     );
   for (let n = 0; n < 1200 && Math.max(on(0).length, on(1).length) < 6; n++) play(T.step);
   const s = on(0).length > on(1).length ? 0 : 1;
-  const warned = on(s);
-  expect(warned.length).toBeGreaterThanOrEqual(6);
+  const held = on(s);
+  expect(held.length).toBeGreaterThanOrEqual(6);
   g.attack("stomp", g.feet[s].clone());
+  play(T.step);
+  const warned = held.filter((i) => heeds(world, i));
+  expect(warned.length).toBeGreaterThan(2);
   play(1.2);
   for (const i of warned) expect(legs[s].includes(company.holdsOn(i)!)).toBe(false);
 });
@@ -151,14 +154,17 @@ test("warned of a hand coming down, those below run clear", () => {
   const g = giant as Giant;
   play(1);
   const at = new Vector3(g.body.x + 20, 0, g.body.z + 60);
-  const warned = all(GROUND)
-    .filter((i) => !company.isFlyer(i) && heeds(world, i))
+  const below = all(GROUND)
+    .filter((i) => !company.isFlyer(i))
     .slice(0, 10);
-  for (const [n, i] of warned.entries()) {
+  for (const [n, i] of below.entries()) {
     world.fighters[i].pos.set(at.x + (n % 5) * 2 - 4, 0, at.z - 9 + Math.floor(n / 5) * 3);
   }
   play(T.step);
   g.attack("slam", at);
+  play(T.step);
+  const warned = below.filter((i) => heeds(world, i));
+  expect(warned.length).toBeGreaterThan(5);
   play(1.8);
   const centre = at.clone().setZ(at.z - 9);
   for (const i of warned) {
@@ -198,6 +204,7 @@ test("before a shudder, a roll or a stab the warned let go", () => {
 
 test("whoever stays on is thrown off by a shake, a slap or a sweep", () => {
   const stay = (c: ReturnType<typeof gather>) => {
+    Object.assign(c.company, { notice: () => {} });
     (c.company as unknown as { heed: Float64Array }).heed.fill(99);
     (c.company as unknown as { left: Float64Array }).left.fill(99);
   };

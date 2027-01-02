@@ -6,6 +6,7 @@ Finds where the hunter, the camera or the cable go inside the giant as it is dra
 bun run faults [--map 0,1] [--seeds 2] [--minutes 3] [--players bot,bot2,swing,wild] [--fps 30,60,144,300]
 bun run faults --standard            # fixed seeds, players, minutes and limits, for before and after
 bun run faults --boxes [--map 0]     # how far the drawn surface lies from each box
+bun run faults --company [--map 0]   # how often the hunters of the company are inside
 bun run faults --replay file.json [--film folder] [--worst 5] [--at 1234,5678]
 bun run faults --look path/to/look.ts [--map 0]
 bun run faults:guard [--strict] [--write]
@@ -21,6 +22,8 @@ Other options: `--out folder` (default `test-results/faults`), `--meshes` lists 
 | camera | the sphere of the near plane (0.3 m) around the lens sinks 0.05 m or more in                |
 | rope   | the cable runs 0.1 m or more inside, leaving out the last metre at the hook                 |
 | hover  | a clinging hunter has more than 1 m of air between body, hands, feet and the surface        |
+
+`--company` looks at every computer hunter ten times a second, with the same capsule and limit, and gives the share of looks that found one inside. It plays two one-minute hunts per giant unless told otherwise.
 
 A fault ends after 0.1 s without contact. Depth, part, speeds and what the hunter did describe its deepest step. `box` is the signed distance of that spot to the nearest box of the rules: positive means outside every box, so the drawn shape bulges out or armour is in the way; negative means the rules let the hunter in.
 

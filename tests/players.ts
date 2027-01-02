@@ -141,6 +141,7 @@ export function hunt(seed: number, player: Player, most = 400) {
   let fight = 0;
   let hurts = 0;
   let fallen = 0;
+  let lost = 0;
   while (world.outcome === "fighting" && world.time < most) {
     const was = mine;
     world.send(me.id, player(world, me));
@@ -148,6 +149,7 @@ export function hunt(seed: number, player: Player, most = 400) {
     for (const e of world.events) {
       if (e.type === "hurt" && e.who === me.id) hurts++;
       if (e.type === "takeover") fallen++;
+      if (e.type === "fell" && e.who !== me.id) lost++;
       if (e.type === "blow" && e.who === me.id) use(e.move);
     }
     const { body } = world.giant;
@@ -177,6 +179,8 @@ export function hunt(seed: number, player: Player, most = 400) {
     used,
     /** How much of all that was torn off came from this player. The rest is the company's, and the giant's own hand. */
     own: mine / Math.max(1, mine + others),
+    /** How many of the company fell. */
+    lost,
   };
 }
 

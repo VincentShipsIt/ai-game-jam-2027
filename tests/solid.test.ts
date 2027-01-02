@@ -377,8 +377,21 @@ test("through whole hunts the hunter neither sinks into the giant nor jumps from
         l.copy(was).sub(by.prevPos).applyQuaternion(by.prevQuat.clone().invert());
         moved = Math.min(moved, by.toWorld(l, l).distanceTo(me.pos));
       }
-      if (me.state !== "ground" && moved > 1.6 && moved > Math.max(speed, me.vel.length()) * DT + 1)
-        jumps++;
+      const far = Math.max(1.6, Math.max(speed, me.vel.length()) * DT + 1);
+      // A limb that sweeps past takes the body along. That is no jump either.
+      if (moved > far)
+        for (const b of [...world.giant.parts, ...world.giant.plates.map((p) => p.box)]) {
+          b.toLocal(me.pos, l);
+          if (
+            Math.abs(l.x) > b.half.x + 3 ||
+            Math.abs(l.y) > b.half.y + 3 ||
+            Math.abs(l.z) > b.half.z + 3
+          )
+            continue;
+          l.copy(was).sub(b.prevPos).applyQuaternion(b.prevQuat.clone().invert());
+          moved = Math.min(moved, b.toWorld(l, l).distanceTo(me.pos));
+        }
+      if (me.state !== "ground" && moved > far) jumps++;
     }
     expect(inside).toBeLessThan(5);
     expect(jumps).toBeLessThan(3);

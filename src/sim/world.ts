@@ -540,7 +540,9 @@ export class World {
           max: h.ring,
           damage: h.ringDamage,
         });
+        const isBlow = this.company.lands(e.kind, e.at, h.radius, h.damage);
         for (const f of this.fighters) {
+          if (f.driver !== "person") continue;
           if (f.alive && f.pos.y < 3 && !f.safe && flat(f.pos, e.at) < h.radius)
             this.hurt(f, h.damage, e.at, 24);
           else if (this.cuts && (e.kind === "stomp" || e.kind === "slam")) this.evade(f, e.at);
@@ -548,7 +550,7 @@ export class World {
         // Walking shakes nobody off a giant you are meant to stick to. Only a stomp does.
         const isCalm = e.kind === "step" && this.giant.isDirect;
         if (!isCalm && e.kind !== "slam" && e.kind !== "stab" && e.kind !== "knuckle")
-          this.jolt(e.at);
+          this.jolt(e.at, isBlow);
       }
     }
   }
@@ -584,8 +586,8 @@ export class World {
   }
 
   /** A step shakes whoever hangs on that leg without bracing. */
-  private jolt(at: Vector3) {
-    this.company.jolt(at);
+  private jolt(at: Vector3, isBlow: boolean) {
+    this.company.jolt(at, isBlow);
     for (const f of this.fighters) {
       if (f.state !== "climb" || !f.on || f.driver !== "person") continue;
       if (!this.giant.jolts(f.on.box, at)) continue;
@@ -602,7 +604,8 @@ export class World {
         const d = flat(f.pos, r.at);
         if (d < before - 1 || d > r.radius || f.lastRing === r.id) continue;
         f.lastRing = r.id;
-        if (!f.safe) this.hurt(f, r.damage, r.at, 11);
+        if (!f.safe && f.driver !== "person") this.company.graze(f, r.damage, r.at, 11);
+        else if (!f.safe) this.hurt(f, r.damage, r.at, 11);
         else if (this.cuts) this.evade(f, f.pos);
       }
     }
@@ -622,8 +625,10 @@ export class World {
       // The limbs have moved already in this step: only where they are now counts.
       const share = f.state === "air" && f.driver === "person" ? this.solid.cast(f.pos, gone) : 1;
       f.pos.lerp(gone, share);
-      if (f.sinceHurt > 0.8 && f.pos.y < 12 && flat(f.pos, gullet.at) < gullet.radius)
-        this.hurt(f, gullet.damage, gullet.at, 30);
+      if (f.sinceHurt > 0.8 && f.pos.y < 12 && flat(f.pos, gullet.at) < gullet.radius) {
+        if (f.driver === "person") this.hurt(f, gullet.damage, gullet.at, 30);
+        else this.company.graze(f, gullet.damage, gullet.at, 30);
+      }
     }
   }
 
@@ -633,7 +638,14 @@ export class World {
     hand.velocityAt(a.set(0, 0, 0), T.step, b);
     if (b.length() < 22 || hand.pos.y > 12) return;
     for (const f of this.fighters)
-      if (f.alive && f.pos.y < 9 && !f.safe && !f.onGiant && f.sinceHurt > 0.8)
+      if (
+        f.driver === "person" &&
+        f.alive &&
+        f.pos.y < 9 &&
+        !f.safe &&
+        !f.onGiant &&
+        f.sinceHurt > 0.8
+      )
         if (flat(f.pos, hand.pos) < this.giant.sweep.radius)
           this.hurt(f, this.giant.sweep.damage, hand.pos, 26);
   }
@@ -825,7 +837,7 @@ export class World {
     if (next) {
       a.copy(f.pos);
       // On their feet, also when that fighter was in the air.
-      f.pos.copy(next.pos).setY(0);
+      this.company.footing(next.pos, f.pos);
       f.vel.set(0, 0, 0);
       f.health = 100;
       f.state = "ground";

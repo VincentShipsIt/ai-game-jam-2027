@@ -28,6 +28,11 @@ console.log(
   `the player tore ${((100 * all.reduce((sum, r) => sum + r.own, 0)) / all.length).toFixed(1)}% of what came off the plates`,
 );
 
+console.log(
+  "lost    ",
+  `${(all.reduce((sum, r) => sum + r.lost, 0) / all.length).toFixed(1)} of the company fell in a hunt`,
+);
+
 const MOST = 240;
 const count = (moves: readonly Move[]) =>
   all.reduce((sum, r) => sum + moves.reduce((n, m) => n + (r.used.get(m) ?? 0), 0), 0);

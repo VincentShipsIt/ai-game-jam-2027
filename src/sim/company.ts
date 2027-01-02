@@ -1,8 +1,10 @@
 import { type Quaternion, Vector3 } from "three";
 import { type Box, faceNormal, random } from "./boxes";
+import { contact, Solids } from "./collide";
 import { type Colossus, Danger } from "./colossus";
 import type { Fighter, Hook, State } from "./fighter";
 import type { Plate } from "./giant";
+import { addArmour } from "./route";
 import { T } from "./tuning";
 import type { Ring } from "./world";
 
@@ -24,8 +26,11 @@ const SHOWN: State[] = ["ground", "ground", "tether", "air", "swing", "zip", "cl
 
 /** Numbers per hunter in `body`: place, speed, and the point the hook holds. */
 export const STRIDE = 9;
-/** How close to stone a hunter in flight comes. */
-const PAD = 0.9;
+/** How close to stone a hunter in flight comes, and how much further below an overhang. */
+const PAD = T.flight.gap;
+const TALL = T.cut.tall;
+/** How close to stone a walker comes. */
+const STEP = 0.8;
 const NEVER = 1e9;
 /** Further than this in one step, and the limb has jerked out from under whoever held it. */
 const JERK = 4;
@@ -69,6 +74,12 @@ function turn(out: Float64Array, o: number, q: Quaternion, p: Vector3) {
   out[o + 11] = p.z;
 }
 
+const began = new Vector3(),
+  ends = new Vector3(),
+  going = new Vector3();
+const met = contact();
+const more = new Float64Array(6);
+
 /**
  * Everything solid of a giant, each part as a matrix worked out once a step. This is the one place
  * where the company asks what it runs into and what its hooks can reach.
@@ -90,7 +101,10 @@ export class Stone {
   solid: Uint8Array;
   /** 1 while the announced blow will shake it. */
   doomed: Uint8Array;
-  /** What stops walkers. */
+  /** What stops walkers now: everything solid near the ground. */
+  walks: Int16Array;
+  private walking = 0;
+  /** What the giant itself counts as stopping walkers. */
   readonly floor: Int16Array;
   floors = 0;
   /** The answer of the last question: a point, a normal, and a distance. */
@@ -108,6 +122,10 @@ export class Stone {
   private highY = 0;
   private highZ = 0;
   private mood = "";
+  /** The same stone and armour as every other movement meets it. */
+  private readonly air = new Solids(PAD, TALL);
+  private readonly near = new Solids(T.flight.off, TALL);
+  private readonly index = new Map<Box, number>();
 
   constructor(private readonly giant: Colossus) {
     this.parts = giant.parts.length;
@@ -122,8 +140,10 @@ export class Stone {
     this.owner = new Int16Array(n);
     this.solid = new Uint8Array(n);
     this.doomed = new Uint8Array(n);
+    this.walks = new Int16Array(n);
     this.floor = new Int16Array(n);
     for (let j = 0; j < this.own; j++) {
+      this.index.set(this.boxes[j], j);
       this.owner[j] = j;
       this.size(j);
     }
@@ -141,6 +161,7 @@ export class Stone {
     this.half = new Float64Array(n * 4);
     this.solid = new Uint8Array(n);
     this.doomed = new Uint8Array(n);
+    this.walks = new Int16Array(n);
     for (let j = 0; j < this.own; j++) this.size(j);
   }
   private size(j: number) {
@@ -166,6 +187,7 @@ export class Stone {
     for (let i = 0; i < friends.length; i++) {
       const parts = friends[i].parts;
       for (let k = 0; k < parts.length; k++) {
+        this.index.set(parts[k], this.count);
         this.boxes[this.count] = parts[k];
         this.owner[this.count] = this.count;
         this.size(this.count++);
@@ -177,6 +199,8 @@ export class Stone {
       hx = -1e9,
       hy = -1e9,
       hz = -1e9;
+    this.air.clear();
+    this.near.clear();
     for (let j = 0; j < this.count; j++) {
       const b = this.boxes[j];
       turn(this.now, j * 12, b.quat, b.pos);
@@ -192,7 +216,20 @@ export class Stone {
         this.solid[j] = j < this.own ? 0 : 1;
         this.doomed[j] = 0;
       }
-      const r = this.half[j * 4 + 3] + 2;
+      if (this.solid[j]) {
+        const plate = j >= this.parts && j < armour ? g.plates[j - this.parts] : null;
+        if (g.bulge(b, more)) {
+          this.air.add(b, plate, more);
+          this.near.add(b, plate, more);
+        } else if (plate) {
+          addArmour(this.air, plate, g.isDirect);
+          addArmour(this.near, plate, g.isDirect);
+        } else {
+          this.air.add(b);
+          this.near.add(b);
+        }
+      }
+      const r = this.half[j * 4 + 3] + 24;
       const { x, y, z } = b.pos;
       if (x - r < lx) lx = x - r;
       if (y - r < ly) ly = y - r;
@@ -216,6 +253,12 @@ export class Stone {
         if (j >= 0) this.floor[this.floors++] = j;
       }
     }
+    this.walking = 0;
+    for (let j = 0; j < this.count; j++)
+      if (this.solid[j] && this.now[j * 12 + 7] - this.half[j * 4 + 3] < 3)
+        this.walks[this.walking++] = j;
+    for (let k = 0; k < this.floors; k++)
+      if (!this.solid[this.floor[k]]) this.walks[this.walking++] = this.floor[k];
   }
 
   /** A point of part `j` on the shore. The answer is in x, y, z. */
@@ -301,68 +344,191 @@ export class Stone {
   }
 
   /**
-   * Moves a body that went from (bx, by, bz) to (px, py, pz) out of whatever it ran into, back
-   * through the side it came from. Leaves the place in x, y, z and the normal in nx, ny, nz.
+   * Moves body `o` of `B` on from where it began this step, past whatever it meets on the way, by
+   * the same rule as a person. Returns the piece met first, or -1, and leaves its normal in nx, ny, nz.
    */
-  stop(bx: number, by: number, bz: number, px: number, py: number, pz: number, pad: number) {
-    const j = this.meet(px, py, pz, pad);
-    if (j < 0) return -1;
-    const ex = this.x,
-      ey = this.y,
-      ez = this.z,
-      mx = this.nx,
-      my = this.ny,
-      mz = this.nz;
-    // Where the body was, as the piece stood then.
-    const W = this.was,
-      H = this.half,
-      m = j * 12,
-      b = j * 4;
-    const rx = bx - W[m + 3],
-      ry = by - W[m + 7],
-      rz = bz - W[m + 11];
-    let axis = -1,
-      sign = 1,
-      most = -0.5;
-    for (let a = 0; a < 3; a++) {
-      const l = W[m + a] * rx + W[m + 4 + a] * ry + W[m + 8 + a] * rz;
-      const gap = Math.abs(l) - H[b + a] - pad;
-      if (gap > most) {
-        most = gap;
-        axis = a;
-        sign = l < 0 ? -1 : 1;
-      }
+  move(B: Float64Array, o: number, bx: number, by: number, bz: number, dt: number, stops = false) {
+    const x = B[o],
+      y = B[o + 1],
+      z = B[o + 2];
+    if (
+      Math.max(x, bx) < this.lowX ||
+      Math.min(x, bx) > this.highX ||
+      Math.min(y, by) > this.highY ||
+      Math.max(z, bz) < this.lowZ ||
+      Math.min(z, bz) > this.highZ
+    )
+      return -1;
+    began.set(bx, by, bz);
+    ends.set(x, y, z);
+    going.set(B[o + 3], B[o + 4], B[o + 5]);
+    const hit = (stops ? this.near : this.air).move(began, ends, going, dt, met, stops);
+    B[o] = ends.x;
+    B[o + 1] = ends.y;
+    B[o + 2] = ends.z;
+    if (!hit.box) return -1;
+    B[o + 3] = going.x;
+    B[o + 4] = going.y;
+    B[o + 5] = going.z;
+    this.nx = hit.normal.x;
+    this.ny = hit.normal.y;
+    this.nz = hit.normal.z;
+    return this.index.get(hit.box) ?? -1;
+  }
+  /** Whether a body has room at this place. `skip` leaves out one part and its armour. */
+  isClear(x: number, y: number, z: number, slack = 0, skip = -1) {
+    if (x < this.lowX || x > this.highX || y > this.highY || z < this.lowZ || z > this.highZ)
+      return true;
+    return !this.air.holder(ends.set(x, y, z), slack, skip < 0 ? null : this.boxes[skip]);
+  }
+  /** Room around a body at this place, up to `far`. */
+  space(x: number, y: number, z: number, far: number, skip = -1) {
+    return this.near.space(ends.set(x, y, z), far, skip < 0 ? null : this.boxes[skip]);
+  }
+  /** Moves a clinging body out from what has grown under it. The answer is in x, y, z. */
+  reseat(j: number, x: number, y: number, z: number) {
+    ends.set(x, y, z);
+    going.set(this.nx, this.ny, this.nz);
+    const by = this.near.exit(ends, going, this.boxes[this.owner[j]]);
+    this.x = x + this.nx * by;
+    this.y = y + this.ny * by;
+    this.z = z + this.nz * by;
+    return by;
+  }
+  /**
+   * Whether a body can cling well at this spot: away from the ends of a limb, where joints bulge,
+   * and with open air around and in front.
+   */
+  holds(j: number, x: number, y: number, z: number, ax: number, ay: number, az: number) {
+    const own = this.owner[j];
+    this.seat(j, x, y, z, ax, ay, az);
+    const sx = this.x,
+      sy = this.y,
+      sz = this.z,
+      nx = this.nx,
+      ny = this.ny,
+      nz = this.nz;
+    if (this.space(sx, sy, sz, 1) < -0.05) return false;
+    if (this.space(sx, sy, sz, L.elbow, own) < L.elbow) return false;
+    if (this.space(sx + nx * 3, sy + ny * 3, sz + nz * 3, 1) < 1) return false;
+    // Along a limb, which runs along its y, the middle is the surest hold.
+    const H = this.half,
+      b = own * 4;
+    if (H[b + 1] > Math.max(H[b], H[b + 2]) * 1.05) {
+      this.into(own, sx, sy, sz);
+      if (Math.abs(this.y) > H[b + 1] * 0.75) return false;
     }
-    if (axis >= 0) {
-      this.into(j, px, py, pz);
-      const edge = sign * (H[b + axis] + pad);
-      this.out(
-        j,
-        axis === 0 ? edge : this.x,
-        axis === 1 ? edge : this.y,
-        axis === 2 ? edge : this.z,
-      );
-      this.way(j, axis === 0 ? sign : 0, axis === 1 ? sign : 0, axis === 2 ? sign : 0);
-      // Never down into the sea.
-      if (this.y > 0 || my < this.ny) return j;
+    return true;
+  }
+  /** Whether a body flies straight from one place to another without touching anything. */
+  isWay(x: number, y: number, z: number, tx: number, ty: number, tz: number) {
+    return this.near.cast(began.set(x, y, z), ends.set(tx, ty, tz)) >= 1;
+  }
+  /** Where `stands` last found a hold, in the space of that piece. */
+  readonly spot = new Float64Array(6);
+  /** Whether a body that came down at this place on piece `j` can stay there. */
+  stands(j: number, x: number, y: number, z: number, pad = PAD) {
+    const nx = this.nx,
+      ny = this.ny,
+      nz = this.nz;
+    this.into(j, x - nx * pad, y - ny * pad, z - nz * pad);
+    const lx = this.x,
+      ly = this.y,
+      lz = this.z;
+    this.into(j, x - nx * (pad - 1), y - ny * (pad - 1), z - nz * (pad - 1));
+    const ax = this.x - lx,
+      ay = this.y - ly,
+      az = this.z - lz;
+    const ok = this.holds(j, lx, ly, lz, ax, ay, az);
+    if (ok) {
+      this.seat(j, lx, ly, lz, ax, ay, az);
+      this.into(j, this.x, this.y, this.z);
+      const S = this.spot;
+      S[0] = this.x;
+      S[1] = this.y;
+      S[2] = this.z;
+      S[3] = ax;
+      S[4] = ay;
+      S[5] = az;
     }
-    this.x = ex;
-    this.y = ey;
-    this.z = ez;
-    this.nx = mx;
-    this.ny = my;
-    this.nz = mz;
-    return j;
+    this.nx = nx;
+    this.ny = ny;
+    this.nz = nz;
+    return ok;
+  }
+  /**
+   * Where a body clings to piece `j` at the local point and normal: out from it until clear of the
+   * part and its armour. The answer is in x, y, z and nx, ny, nz.
+   */
+  seat(j: number, x: number, y: number, z: number, ax: number, ay: number, az: number) {
+    this.out(j, x, y, z);
+    this.way(j, ax, ay, az);
+    const off = this.near.room(this.ny);
+    ends.set(this.x + this.nx * off, this.y + this.ny * off, this.z + this.nz * off);
+    going.set(this.nx, this.ny, this.nz);
+    ends.addScaledVector(going, this.near.exit(ends, going, this.boxes[this.owner[j]]));
+    this.x = ends.x;
+    this.y = ends.y;
+    this.z = ends.z;
   }
 
-  /** Keeps a walker out of what rests on the ground. True when it moved, to x and z. */
+  /**
+   * Keeps a walker out of everything solid that reaches down to the ground, armour included. True
+   * when it moved, to x and z. The way out is level and leads on through whatever lies behind.
+   */
   keepOut(px: number, pz: number) {
     if (px < this.lowX || px > this.highX || pz < this.lowZ || pz > this.highZ) return false;
+    // What rolls over people hits them and does not push them aside.
+    if (!this.floors) return false;
+    const j = this.under(px, pz);
+    if (j < 0) return false;
+    let least = Infinity,
+      bx = px,
+      bz = pz;
+    const M = this.now,
+      m = j * 12;
+    for (let k = 0; k < 18; k++) {
+      let dx: number, dz: number;
+      if (k < 6) {
+        const a = k >> 1,
+          sign = k & 1 ? 1 : -1;
+        dx = M[m + a] * sign;
+        dz = M[m + 8 + a] * sign;
+        const l = Math.sqrt(dx * dx + dz * dz);
+        if (l < 0.3) continue;
+        dx /= l;
+        dz /= l;
+      } else {
+        const t = ((k - 6) / 12) * Math.PI * 2;
+        dx = Math.sin(t);
+        dz = Math.cos(t);
+      }
+      let gone = 0,
+        at = j;
+      for (let n = 0; n < 8 && at >= 0 && gone < least; n++) {
+        gone += this.leave(at, px + dx * gone, pz + dz * gone, dx, dz) + 0.02;
+        at = this.under(px + dx * gone, pz + dz * gone);
+      }
+      if (at >= 0 || gone >= least) continue;
+      least = gone;
+      bx = px + dx * gone;
+      bz = pz + dz * gone;
+    }
+    if (least === Infinity) return false;
+    this.x = bx;
+    this.z = bz;
+    return true;
+  }
+  /** Whether a walker can stand at this place. */
+  isGround(px: number, pz: number) {
+    return !this.floors || this.under(px, pz) < 0;
+  }
+  /** The piece that holds a walker at this place, or -1. */
+  private under(px: number, pz: number) {
     const M = this.now,
       H = this.half;
-    let moved = false;
-    for (let k = 0; k < this.floors; k++) {
-      const j = this.floor[k],
+    for (let k = 0; k < this.walking; k++) {
+      const j = this.walks[k],
         m = j * 12,
         b = j * 4;
       const rx = px - M[m + 3],
@@ -370,21 +536,27 @@ export class Stone {
         rz = pz - M[m + 11];
       const r = H[b + 3] + 2;
       if (rx * rx + ry * ry + rz * rz >= r * r) continue;
-      let x = M[m] * rx + M[m + 4] * ry + M[m + 8] * rz;
-      const y = M[m + 1] * rx + M[m + 5] * ry + M[m + 9] * rz;
-      let z = M[m + 2] * rx + M[m + 6] * ry + M[m + 10] * rz;
-      const gx = H[b] + 0.6 - Math.abs(x),
-        gz = H[b + 2] + 0.6 - Math.abs(z);
-      if (gx < 0 || gz < 0 || Math.abs(y) > H[b + 1] + 0.9) continue;
-      // Out through the nearest side.
-      if (gx < gz) x += (x < 0 ? -1 : 1) * gx;
-      else z += (z < 0 ? -1 : 1) * gz;
-      this.out(j, x, y, z);
-      px = this.x;
-      pz = this.z;
-      moved = true;
+      if (Math.abs(M[m] * rx + M[m + 4] * ry + M[m + 8] * rz) >= H[b] + STEP) continue;
+      if (Math.abs(M[m + 1] * rx + M[m + 5] * ry + M[m + 9] * rz) >= H[b + 1] + STEP) continue;
+      if (Math.abs(M[m + 2] * rx + M[m + 6] * ry + M[m + 10] * rz) >= H[b + 2] + STEP) continue;
+      return j;
     }
-    return moved;
+    return -1;
+  }
+  /** How far a walker inside piece `j` goes along (dx, dz) to be out of it. */
+  private leave(j: number, px: number, pz: number, dx: number, dz: number) {
+    this.into(j, px, 1, pz);
+    const M = this.now,
+      m = j * 12;
+    let t = Infinity;
+    for (let a = 0; a < 3; a++) {
+      const v = M[m + a] * dx + M[m + 8 + a] * dz;
+      if (Math.abs(v) < 1e-6) continue;
+      const l = a === 0 ? this.x : a === 1 ? this.y : this.z;
+      const edge = (v > 0 ? 1 : -1) * (this.half[j * 4 + a] + STEP);
+      t = Math.min(t, (edge - l) / v);
+    }
+    return Math.max(0, t);
   }
 
   /**
@@ -501,6 +673,10 @@ export class Company {
   private readonly high: Float64Array;
   private readonly cable: Float64Array;
   private readonly heed: Float64Array;
+  private readonly slow: Uint8Array;
+  private warnedFor = 0;
+  /** Extra room given to the ground a limb is about to sweep. */
+  private berth = 0;
   /** Seconds the hunter still keeps away. */
   private readonly wary: Float64Array;
   /** The plate worked at, or -1. */
@@ -558,6 +734,7 @@ export class Company {
     this.high = f64();
     this.cable = f64();
     this.heed = f64();
+    this.slow = new Uint8Array(n);
     this.wary = f64();
     this.work = i16();
     this.aim = i16();
@@ -606,7 +783,7 @@ export class Company {
       this.spin[i] = this.rand() < 0.5 ? -1 : 1;
       this.high[i] = between(L.high, this.rand());
       this.cable[i] = between(L.cable, this.rand());
-      this.heed[i] = f.brain.nerve > C.brave ? L.late : between(L.heed, this.rand());
+      this.heed[i] = between(L.heed, this.rand());
       this.beat[i] = this.rand() * L.cut;
       this.adopt(i);
     }
@@ -634,7 +811,14 @@ export class Company {
       if (this.danger.all || this.stone.doomed[j]) return true;
     }
     const o = i * STRIDE;
-    return this.covers(this.body[o], this.body[o + 1], this.body[o + 2], 4);
+    const B = this.body;
+    const more = 4 + this.berth;
+    if (this.covers(B[o], B[o + 1], B[o + 2], more)) return true;
+    if (mode === GROUND || mode === TETHER || mode === CLING) return false;
+    // Or to where this flight carries them in a moment.
+    const t = 0.8;
+    const y = Math.max(0, B[o + 1] + B[o + 4] * t - (mode === AIR ? 0.5 * F.gravity * t * t : 0));
+    return this.covers(B[o] + B[o + 3] * t, y, B[o + 2] + B[o + 5] * t, more);
   }
   private covers(x: number, y: number, z: number, more: number) {
     const d = this.danger;
@@ -658,7 +842,8 @@ export class Company {
   private away(x: number, y: number, z: number, i: number) {
     const d = this.danger;
     const g = this.field.giant.body;
-    if (d.radius <= 0) v.set(x - g.x, 0, z - g.z);
+    // Out from under a sweeping limb means away from the body that swings it.
+    if (d.radius <= 0 || this.berth > 0) v.set(x - g.x, 0, z - g.z);
     else {
       const bx = d.to.x - d.from.x,
         by = d.to.y - d.from.y,
@@ -669,7 +854,25 @@ export class Company {
       v.set(x - d.from.x - bx * t, 0, z - d.from.z - bz * t);
     }
     if (v.lengthSq() < 1) v.set(this.facing[i * 2], 0, this.facing[i * 2 + 1]);
-    return v.normalize();
+    v.normalize();
+    // Stone in that way: the nearest way beside it that is open.
+    const low = this.mode[i] === GROUND || this.mode[i] === TETHER;
+    const x0 = v.x,
+      z0 = v.z;
+    for (let n = 0; n < 9; n++) {
+      const turn = (n % 2 ? 1 : -1) * Math.ceil(n / 2) * 0.6;
+      const c = Math.cos(turn),
+        s = Math.sin(turn);
+      const dx = x0 * c - z0 * s,
+        dz = x0 * s + z0 * c;
+      let open = true;
+      for (let far = 3; far <= 12 && open; far += 3)
+        open = low
+          ? this.stone.isGround(x + dx * far, z + dz * far)
+          : this.stone.space(x + dx * far, y, z + dz * far, 0.5) > 0;
+      if (open) return v.set(dx, 0, dz);
+    }
+    return v;
   }
 
   // ---------------------------------------------------------------- fighters and arrays
@@ -780,8 +983,15 @@ export class Company {
     this.isCalm = field.outcome === "calm";
     this.isOver = field.outcome === "won" || field.outcome === "lost";
     this.isCalled = field.callLeft > 0;
+    const wasWarned = this.isWarned;
     this.isWarned = !this.isCalm && !this.isOver && g.danger(this.danger);
+    this.berth = 0;
     if (!this.isWarned) this.danger.isOn = false;
+    else {
+      if (g.sweeper && !this.danger.all) this.berth = g.sweep.radius;
+      if (!wasWarned || this.danger.age < this.warnedFor) this.notice();
+      this.warnedFor = this.danger.age;
+    }
     this.stone.update(field.friends, this.isWarned);
     this.gather();
     if (!this.isCalm && !this.isOver) this.blows();
@@ -834,7 +1044,14 @@ export class Company {
             continue;
           }
         }
-        if (B[o + 1] > 0) f.pos.y = B[o + 1] = Math.max(0, B[o + 1] - 20 * dt);
+        if (B[o + 1] > 0) {
+          // Struck down in the air, they fall on with the speed the blow gave them.
+          B[o + 4] -= F.gravity * dt;
+          B[o] += B[o + 3] * dt;
+          B[o + 1] = Math.max(0, B[o + 1] + B[o + 4] * dt);
+          B[o + 2] += B[o + 5] * dt;
+          f.pos.set(B[o], B[o + 1], B[o + 2]);
+        }
         continue;
       }
       f.sinceHurt += dt;
@@ -843,7 +1060,8 @@ export class Company {
         f.health = Math.min(100, f.health + F.regen * dt);
       this.age[i] += dt;
       this.left[i] -= dt;
-      if (this.wary[i] > 0) this.wary[i] -= dt;
+      // Nobody comes back while the blow is still on its way.
+      if (this.wary[i] > 0 && !(this.isWarned && this.wary[i] < L.wary * 0.4)) this.wary[i] -= dt;
 
       const mind = f.brain;
       mind.think -= dt;
@@ -980,6 +1198,13 @@ export class Company {
     }
     return deepest;
   }
+  /** Open ground below this place, or as near to it as there is. */
+  footing(at: Vector3, out: Vector3) {
+    out.set(at.x, 0, at.z);
+    if (this.stone.keepOut(at.x, at.z)) out.set(this.stone.x, 0, this.stone.z);
+    return out;
+  }
+
   /** The place a person's eyes are taken to be. */
   eyesOf(id: number, out: Vector3) {
     for (let p = 0; p < this.persons; p++)
@@ -1055,7 +1280,7 @@ export class Company {
     }
   }
   private isFree(x: number, y: number, z: number, low: boolean) {
-    return low ? !this.stone.keepOut(x, z) : y >= 0 && this.stone.meet(x, y, z, PAD * 0.5) < 0;
+    return low ? this.stone.isGround(x, z) : y >= 0 && this.stone.isClear(x, y, z, PAD * 0.5);
   }
   private slip(i: number, low: boolean) {
     const B = this.body,
@@ -1079,6 +1304,53 @@ export class Company {
 
   // ---------------------------------------------------------------- blows
 
+  /** A new warning: each hunter finds out how soon they will heed this one. */
+  private notice() {
+    for (let i = 0; i < this.count; i++) {
+      const nerve = this.field.fighters[i].brain.nerve;
+      const isSlow = this.rand() < L.slow * (0.5 + nerve);
+      this.slow[i] = isSlow ? 1 : 0;
+      this.heed[i] = between(isSlow ? L.late : L.heed, this.rand());
+    }
+  }
+  /** True for a hunter who heeds the present warning too late. */
+  isSlow(i: number) {
+    return this.slow[i] === 1;
+  }
+  /** Whether this hunter keeps away from the danger they know of. */
+  private shuns(i: number) {
+    return this.isWarned && !this.slow[i];
+  }
+
+  /**
+   * Something heavy came down on the ground. True when it is the blow that was announced. Only
+   * such a blow kills, and it reaches those who fly low over that spot too.
+   */
+  lands(kind: string, at: Vector3, radius: number, damage: number) {
+    const isBlow =
+      kind !== "step" &&
+      kind !== "knuckle" &&
+      this.isWarned &&
+      !this.danger.all &&
+      this.danger.top < 1e6 &&
+      this.covers(at.x, 0, at.z, 0);
+    const top = isBlow ? L.reach : 3;
+    for (let i = 0; i < this.count; i++) {
+      const f = this.field.fighters[i];
+      if (f.driver === "person" || !f.alive || f.pos.y >= top || f.safe) continue;
+      const dx = f.pos.x - at.x,
+        dz = f.pos.z - at.z;
+      if (dx * dx + dz * dz >= radius * radius) continue;
+      if (isBlow) this.hands.hurt(f, damage * L.crush, at, 24);
+      else this.graze(f, damage, at, 24);
+    }
+    return isBlow;
+  }
+  /** Harm that came without a warning, or only the edge of a blow: it throws down and never kills. */
+  graze(f: Fighter, damage: number, from: Vector3, push: number) {
+    this.hands.hurt(f, Math.max(0, Math.min(damage, f.health - 5)), from, push);
+  }
+
   /** The giant's hand came down on its own body. */
   slapped(at: Vector3) {
     const R = T.hit.slap.radius;
@@ -1088,15 +1360,28 @@ export class Company {
       const dx = this.body[o] - at.x,
         dy = this.body[o + 1] - at.y,
         dz = this.body[o + 2] - at.z;
-      if (dx * dx + dy * dy + dz * dz < R * R) this.throwOff(i, T.hit.slap.damage);
+      if (dx * dx + dy * dy + dz * dz < R * R) this.strike(i, T.hit.slap.damage);
     }
   }
-  /** A hard step shakes off whoever clings to that leg. */
-  jolt(at: Vector3) {
+  /** A hard step shakes off whoever clings to that leg. An announced one hits them in full. */
+  jolt(at: Vector3, isBlow: boolean) {
     const g = this.field.giant;
     for (let i = 0; i < this.count; i++)
-      if (this.mode[i] === CLING && g.jolts(this.holdsOn(i)!, at))
-        this.throwOff(i, g.isDirect ? T.hit.thrown : 9);
+      if (this.mode[i] === CLING && g.jolts(this.holdsOn(i)!, at)) {
+        if (isBlow) this.strike(i, T.hit.stomp.damage);
+        else this.throwOff(i, g.isDirect ? T.hit.thrown : 9);
+      }
+  }
+  /** Caught by an announced blow in the air or on the stone. */
+  private strike(i: number, damage: number) {
+    const f = this.field.fighters[i];
+    if (f.state !== this.shown[i]) return;
+    this.throwOff(i, 0);
+    const o = i * STRIDE,
+      B = this.body;
+    f.pos.set(B[o], B[o + 1], B[o + 2]);
+    w.set(B[o] - B[o + 3], 0, B[o + 2] - B[o + 5]);
+    this.hands.hurt(f, damage * L.crush, w, 20);
   }
   private isAloft(i: number) {
     const mode = this.mode[i];
@@ -1119,21 +1404,24 @@ export class Company {
     const hand = g.sweeper;
     if (!hand) return;
     const sx = (hand.pos.x - hand.prevPos.x) / T.step,
+      sy = (hand.pos.y - hand.prevPos.y) / T.step,
       sz = (hand.pos.z - hand.prevPos.z) / T.step;
-    if (sx * sx + sz * sz < 22 * 22 || hand.pos.y > 12) return;
+    if (sx * sx + sy * sy + sz * sz < 22 * 22 || hand.pos.y > 12) return;
     const { radius, damage } = g.sweep;
     const top = hand.pos.y + Math.max(hand.half.y, 6) + 4;
     for (let i = 0; i < this.count; i++) {
-      if (!this.isAloft(i)) continue;
+      const mode = this.mode[i];
+      if (mode === OUT || mode === DOWN) continue;
       const f = this.field.fighters[i];
-      if (f.sinceHurt <= 0.8 || f.state !== this.shown[i]) continue;
+      if (f.sinceHurt <= 0.8 || f.state !== this.shown[i] || f.safe) continue;
       const o = i * STRIDE;
       const dx = this.body[o] - hand.pos.x,
         dz = this.body[o + 2] - hand.pos.z;
-      const held = this.part[i] >= 0 && this.holdsOn(i) === hand;
+      const held = mode === CLING && this.holdsOn(i) === hand;
       if (!held && (dx * dx + dz * dz > radius * radius || this.body[o + 1] > top)) continue;
       this.drop(i);
-      this.hands.hurt(f, damage, hand.pos, 26);
+      if (this.isWarned) this.hands.hurt(f, damage * L.crush, hand.pos, 26);
+      else this.graze(f, damage, hand.pos, 26);
       this.adopt(i);
     }
   }
@@ -1203,15 +1491,9 @@ export class Company {
           else this.letGo(i);
         }
         break;
-      case CLING: {
-        const o = i * STRIDE,
-          B = this.body;
-        // Another limb has closed over the place.
-        const own = this.stone.owner[this.part[i]];
-        if (this.left[i] <= 0 || this.stone.meet(B[o], B[o + 1], B[o + 2], 0.2, own) >= 0)
-          this.leap(i, F.leap, false);
+      case CLING:
+        if (this.left[i] <= 0) this.leap(i, F.leap, false);
         break;
-      }
     }
   }
 
@@ -1243,8 +1525,27 @@ export class Company {
     const f = this.field.fighters[i];
     const angle = (f.id * 2.4 + this.field.time * 0.04) % (Math.PI * 2);
     this.field.giant.post(f, angle, this.isCalm, f.brain.goal);
+    // A post where a blow is about to land has to wait.
+    const goal = f.brain.goal;
+    if (this.shuns(i) && this.crosses(i, goal.x, goal.z)) {
+      this.goal[i * 2] = this.body[i * STRIDE];
+      this.goal[i * 2 + 1] = this.body[i * STRIDE + 2];
+      return;
+    }
     this.goal[i * 2] = f.brain.goal.x;
     this.goal[i * 2 + 1] = f.brain.goal.z;
+  }
+  /** Whether the way on foot to this place leads through the danger. */
+  private crosses(i: number, x: number, z: number) {
+    const o = i * STRIDE;
+    const dx = x - this.body[o],
+      dz = z - this.body[o + 2];
+    for (let n = 1; n <= 6; n++)
+      if (
+        this.covers(this.body[o] + (dx * n) / 6, 0, this.body[o + 2] + (dz * n) / 6, 4 + this.berth)
+      )
+        return true;
+    return false;
   }
   /** Aloft, hunters only work at armour that is cut. Elsewhere cables from the ground tear it. */
   private hasPerch(k: number) {
@@ -1285,7 +1586,7 @@ export class Company {
           far = d;
         }
       }
-      if (best >= 0 && !(this.isWarned && this.covers(x, 0, z, 6))) {
+      if (best >= 0 && !(this.shuns(i) && this.covers(x, 0, z, 6 + this.berth))) {
         this.tether(i, best);
         return;
       }
@@ -1338,9 +1639,10 @@ export class Company {
     const s = this.stone;
     const B = this.body,
       o = i * STRIDE;
-    if (this.isWarned && this.danger.all) return false;
+    const shuns = this.shuns(i);
+    if (shuns && this.danger.all) return false;
     // Under an overhang there is no way up.
-    if (this.mode[i] === GROUND && s.meet(B[o], 1.5, B[o + 2], PAD) >= 0) return false;
+    if (this.mode[i] === GROUND && !s.isClear(B[o], 1, B[o + 2])) return false;
     const x = B[o],
       y = B[o + 1] + 1.2,
       z = B[o + 2];
@@ -1378,7 +1680,7 @@ export class Company {
         if (p.broken || (p === g.chest && !g.gives)) continue;
         j = s.armour(k);
       } else j = this.perches[Math.floor(this.rand() * this.perches.length)];
-      if (!s.solid[j] || s.doomed[j]) continue;
+      if (!s.solid[j] || (shuns && s.doomed[j])) continue;
       const H = s.half,
         b = j * 4;
       s.out(
@@ -1396,12 +1698,12 @@ export class Company {
       dy /= d;
       dz /= d;
       const hit = s.cast(x, y, z, dx, dy, dz, range);
-      if (hit < 0 || s.doomed[hit] || s.far < 8) continue;
+      if (hit < 0 || (shuns && s.doomed[hit]) || s.far < 8) continue;
       const far = s.far;
-      const lx = s.x,
+      let lx = s.x,
         ly = s.y,
-        lz = s.z,
-        ax = s.nx,
+        lz = s.z;
+      const ax = s.nx,
         ay = s.ny,
         az = s.nz;
       const px = x + dx * far,
@@ -1413,7 +1715,7 @@ export class Company {
       const crowd = this.crowd[s.owner[hit]];
       // Where the armour is crowded, bare stone beside it will do.
       const straight = wantsPlate && (onPlate >= 0 || n >= 4) && crowd < L.crowd;
-      if (this.isWarned && this.covers(px, py, pz, 8)) continue;
+      if (shuns && this.covers(px, py, pz, 8 + this.berth)) continue;
       if (this.persons > 0) {
         if (this.intrusion(px, py, pz, L.shy) > 0) continue;
         // Nor a way that leads past a person.
@@ -1425,9 +1727,15 @@ export class Company {
         if (py < 4) continue;
         s.way(hit, ax, ay, az);
         if (s.ny < -0.6) continue;
-        const off = L.off + Math.max(0, -s.ny) * 1.5;
-        if (s.meet(px + s.nx * off, py + s.ny * off, pz + s.nz * off, 0.5, s.owner[hit]) >= 0)
-          continue;
+        if (!s.holds(hit, lx, ly, lz, ax, ay, az)) {
+          // Nearer the middle of that side.
+          if (!ax) lx *= 0.4;
+          if (!ay) ly *= 0.4;
+          if (!az) lz *= 0.4;
+          if (!s.holds(hit, lx, ly, lz, ax, ay, az)) continue;
+        }
+        s.seat(hit, lx, ly, lz, ax, ay, az);
+        if (!s.isWay(B[o], Math.max(B[o + 1], 0.5), B[o + 2], s.x, s.y, s.z)) continue;
         score =
           (onPlate >= 0 ? 30 : 10) -
           far * 0.2 -
@@ -1609,7 +1917,7 @@ export class Company {
     if (mode === GROUND || mode === TETHER) {
       if (mode === TETHER) this.letGo(i);
       else this.drop(i);
-      const far = this.danger.radius + 14;
+      const far = this.danger.radius + this.berth + 14;
       this.goal[i * 2] = B[o] + ax * far;
       this.goal[i * 2 + 1] = B[o + 2] + az * far;
       // Off with a dash.
@@ -1626,9 +1934,11 @@ export class Company {
       this.leap(i, L.flee, true);
     } else {
       this.letGo(i);
-      B[o + 3] = B[o + 3] * 0.3 + ax * L.flee;
+      // What speed they had toward the danger is lost.
+      const on = Math.max(0, (B[o + 3] * ax + B[o + 5] * az) * 0.3);
+      B[o + 3] = ax * (L.flee + on);
       B[o + 4] = Math.max(B[o + 4], 8);
-      B[o + 5] = B[o + 5] * 0.3 + az * L.flee;
+      B[o + 5] = az * (L.flee + on);
     }
     // Scatter: each a little to their own side.
     const side = (this.rand() - 0.5) * 14;
@@ -1751,6 +2061,12 @@ export class Company {
     if (this.field.giant.isDirect) this.wear(k, L.pace * T.step);
     else if (moved > 0) this.wear(k, moved * C.aiTear);
     if (d > 50) this.left[i] = 0;
+    // Stone comes over the spot where they stand.
+    if (s.keepOut(B[o], B[o + 2])) {
+      B[o] = s.x;
+      B[o + 2] = s.z;
+      this.letGo(i);
+    }
   }
 
   private fall(i: number, dt: number) {
@@ -1775,20 +2091,21 @@ export class Company {
     B[o + 5] = vz;
     if (vx * vx + vz * vz > 4) this.face(i, vx, vz);
     if (!this.isCalm) {
-      const j = this.slide(i);
+      const j = this.slide(i, dt);
       // Come down on top of stone: stand there, as a person would.
       if (j >= 0 && this.stone.ny > 0.55 && this.age[i] > F.clear && this.part[i] < 0) {
         const unsafe =
           this.wary[i] > 0 ||
-          (this.isWarned &&
+          (this.shuns(i) &&
             (this.danger.all ||
               this.stone.doomed[j] === 1 ||
-              this.covers(B[o], B[o + 1], B[o + 2], 4)));
+              this.covers(B[o], B[o + 1], B[o + 2], 4 + this.berth)));
         if (
           this.isOver ||
           unsafe ||
           !this.flies[i] ||
-          j >= this.stone.parts + this.field.giant.plates.length
+          j >= this.stone.parts + this.field.giant.plates.length ||
+          !this.stone.stands(j, B[o], B[o + 1], B[o + 2])
         ) {
           // Off it, toward open ground.
           const m = j * 12;
@@ -1815,35 +2132,26 @@ export class Company {
   }
 
   /** Stone in the way: stay outside it and lose the speed into it. */
-  private slide(i: number) {
+  private slide(i: number, dt: number) {
     const B = this.body,
       o = i * STRIDE,
       s = this.stone;
     const P = this.before,
       k = i * 6;
-    const j = s.stop(P[k], P[k + 1], P[k + 2], B[o], B[o + 1], B[o + 2], PAD);
+    const x = B[o],
+      y = B[o + 1],
+      z = B[o + 2];
+    const j = s.move(B, o, P[k], P[k + 1], P[k + 2], dt);
     if (j < 0) return -1;
-    const mx = s.x - B[o],
-      my = s.y - B[o + 1],
-      mz = s.z - B[o + 2];
-    B[o] = s.x;
-    B[o + 1] = s.y;
-    B[o + 2] = s.z;
-    const into = B[o + 3] * s.nx + B[o + 4] * s.ny + B[o + 5] * s.nz;
-    if (into < 0) {
-      B[o + 3] -= s.nx * into * 1.3;
-      B[o + 4] -= s.ny * into * 1.3;
-      B[o + 5] -= s.nz * into * 1.3;
-    }
-    // Caught where two pieces meet, or swept along by one: get clear of it.
+    const mx = x - B[o],
+      my = y - B[o + 1],
+      mz = z - B[o + 2];
+    // Swept along by a limb: let go and get clear of it.
     if (mx * mx + my * my + mz * mz > 4 && this.mode[i] === SWING) {
-      const nx = s.nx,
-        ny = s.ny,
-        nz = s.nz;
       this.letGo(i);
-      B[o + 3] = nx * 14;
-      B[o + 4] = Math.max(4, ny * 14);
-      B[o + 5] = nz * 14;
+      B[o + 3] = s.nx * 14;
+      B[o + 4] = Math.max(4, s.ny * 14);
+      B[o + 5] = s.nz * 14;
     }
     return j;
   }
@@ -1933,7 +2241,7 @@ export class Company {
     // Round the far side the cable would run through the stone: let go there.
     s.way(j, this.hold[h + 3], this.hold[h + 4], this.hold[h + 5]);
     const open = -(tx * s.nx + ty * s.ny + tz * s.nz);
-    this.slide(i);
+    this.slide(i, dt);
     if (!rounds && open < -0.1 && this.age[i] > 0.3 && this.mode[i] === SWING) this.letGo(i);
   }
 
@@ -1981,11 +2289,11 @@ export class Company {
       return;
     }
     this.anchor(i);
-    s.way(j, this.hold[h + 3], this.hold[h + 4], this.hold[h + 5]);
-    const off = L.off + Math.max(0, -s.ny) * 1.5;
-    let dx = s.x + s.nx * off - B[o],
-      dy = s.y + s.ny * off - B[o + 1],
-      dz = s.z + s.nz * off - B[o + 2];
+    const H = this.hold;
+    s.seat(j, H[h], H[h + 1], H[h + 2], H[h + 3], H[h + 4], H[h + 5]);
+    let dx = s.x - B[o],
+      dy = s.y - B[o + 1],
+      dz = s.z - B[o + 2];
     const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
     dx /= d || 1;
     dy /= d || 1;
@@ -1993,7 +2301,7 @@ export class Company {
     const along = B[o + 3] * dx + B[o + 4] * dy + B[o + 5] * dz;
     const speed = Math.min(T.hook.zip, Math.max(S.start, along) + S.winch * dt);
     if (d < speed * dt + 1) {
-      this.perch(i, j, off);
+      this.arrive(i, j);
       return;
     }
     B[o + 3] = dx * speed;
@@ -2004,10 +2312,22 @@ export class Company {
     B[o + 2] += B[o + 5] * dt;
     this.face(i, dx, dz);
     // Stone that moved into the way ends the flight where it is.
-    if (s.meet(B[o], B[o + 1], B[o + 2], 0.4, s.owner[j]) >= 0) {
-      B[o] = s.x;
-      B[o + 1] = s.y;
-      B[o + 2] = s.z;
+    const k = i * 6,
+      P = this.before;
+    const wall = s.move(B, o, P[k], P[k + 1], P[k + 2], dt, true);
+    if (wall >= 0 && s.owner[wall] === s.owner[j] && d <= 4) this.arrive(i, j);
+    else if (
+      wall >= 0 &&
+      wall < s.parts + this.field.giant.plates.length &&
+      !s.doomed[wall] &&
+      s.stands(wall, B[o], B[o + 1], B[o + 2], L.off)
+    ) {
+      // Met stone on the way: hold on there.
+      this.drop(i);
+      this.land(i, wall);
+      if (this.aim[i] >= 0 && this.hasPerch(this.aim[i])) this.take(i, this.aim[i]);
+      this.left[i] = between(L.cling, this.rand());
+    } else if (wall >= 0) {
       B[o + 3] = s.nx * 10;
       B[o + 4] = 6;
       B[o + 5] = s.nz * 10;
@@ -2017,43 +2337,38 @@ export class Company {
     }
   }
 
+  /** Holds on where the hook bit. */
+  private arrive(i: number, j: number) {
+    const s = this.stone,
+      H = this.hold,
+      h = i * 6;
+    s.seat(j, H[h], H[h + 1], H[h + 2], H[h + 3], H[h + 4], H[h + 5]);
+    s.into(j, s.x, s.y, s.z);
+    H[h] = s.x;
+    H[h + 1] = s.y;
+    H[h + 2] = s.z;
+    this.perch(i, j);
+  }
+
   /** Holds on where a fall ended. */
   private land(i: number, j: number) {
     const s = this.stone,
-      B = this.body,
-      o = i * STRIDE,
       h = i * 6;
-    const nx = s.nx,
-      ny = s.ny,
-      nz = s.nz;
-    s.into(j, B[o], B[o + 1], B[o + 2]);
-    const x = s.x,
-      y = s.y,
-      z = s.z;
-    s.into(j, B[o] + nx, B[o + 1] + ny, B[o + 2] + nz);
-    this.hold[h] = x;
-    this.hold[h + 1] = y;
-    this.hold[h + 2] = z;
-    this.hold[h + 3] = s.x - x;
-    this.hold[h + 4] = s.y - y;
-    this.hold[h + 5] = s.z - z;
+    for (let a = 0; a < 6; a++) this.hold[h + a] = s.spot[a];
     this.part[i] = j;
     this.aim[i] = j >= s.parts ? j - s.parts : -1;
     this.perched[i] = s.owner[j];
     this.crowd[s.owner[j]]++;
-    this.perch(i, j, 0);
+    this.perch(i, j);
     // Only for a moment. Then on with one more throw.
     this.left[i] = 0.3 + this.rand() * 0.8;
     if (this.links[i] <= 0) this.links[i] = 1;
   }
 
-  private perch(i: number, j: number, off: number) {
+  private perch(i: number, j: number) {
     const h = i * 6,
       o = i * STRIDE,
       B = this.body;
-    this.hold[h] += this.hold[h + 3] * off;
-    this.hold[h + 1] += this.hold[h + 4] * off;
-    this.hold[h + 2] += this.hold[h + 5] * off;
     this.stone.out(j, this.hold[h], this.hold[h + 1], this.hold[h + 2]);
     B[o] = this.stone.x;
     B[o + 1] = this.stone.y;
@@ -2090,7 +2405,24 @@ export class Company {
     this.normal[i * 3 + 1] = s.ny;
     this.normal[i * 3 + 2] = s.nz;
     if (s.nx * s.nx + s.nz * s.nz > 0.05) this.face(i, -s.nx, -s.nz);
-    if (s.y < 0.3) {
+    if (dt > 0) {
+      // Loose armour carries whoever clings to it outward.
+      if (s.reseat(j, B[o], B[o + 1], B[o + 2]) > 0.01) {
+        B[o] = s.x;
+        B[o + 1] = s.y;
+        B[o + 2] = s.z;
+        s.into(j, B[o], B[o + 1], B[o + 2]);
+        this.hold[h] = s.x;
+        this.hold[h + 1] = s.y;
+        this.hold[h + 2] = s.z;
+      }
+      // Another limb closes over the place.
+      if (s.space(B[o], B[o + 1], B[o + 2], 1, s.owner[j]) < 0.5) {
+        this.leap(i, F.leap, false);
+        return;
+      }
+    }
+    if (B[o + 1] < 0.3) {
       B[o + 1] = 0;
       this.drop(i);
       this.enter(i, GROUND);

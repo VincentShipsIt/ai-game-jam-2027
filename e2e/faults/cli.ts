@@ -43,6 +43,7 @@ const { values: o } = parseArgs({
     replay: { type: "string" },
     meshes: { type: "boolean", default: false },
     boxes: { type: "boolean", default: false },
+    company: { type: "boolean", default: false },
     look: { type: "string" },
     film: { type: "string" },
     worst: { type: "string", default: "5" },
@@ -121,6 +122,18 @@ if (o.replay) {
       : pick([hunt], Number(o.worst));
     await film([{ replay: text, faults }], o.film);
   }
+} else if (o.company) {
+  const { showCompany, watchCompany } = await import("./company");
+  const report = [];
+  for (const map of maps) {
+    const all = [];
+    for (const who of o.players?.split(",") ?? ["bot"])
+      for (let seed = 1; seed <= Number(o.seeds ?? 2); seed++)
+        all.push(watchCompany(map, seed, who, Number(o.minutes ?? 1)));
+    console.log(`\n${showCompany(map, all)}`);
+    report.push(...all);
+  }
+  console.log(`\nJSON: ${save("company.json", { commit, hunts: report })}`);
 } else if (o.boxes || custom?.frame) {
   const all = maps.map((map) => ({ map, ...compare(map) }));
   if (o.meshes) for (const a of all) console.log(showMeshes(a.meshes));

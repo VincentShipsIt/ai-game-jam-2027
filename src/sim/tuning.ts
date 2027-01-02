@@ -29,7 +29,7 @@ export const T = {
     cling: [2, 4.5],
     free: [0.15, 0.45],
     /** Share of throws that go straight to a plate to cling there. */
-    straight: 0.3,
+    straight: 0.4,
     /** The length of cable a swing is drawn in to, and how far from the stone it keeps. */
     cable: [16, 30],
     room: 9,
@@ -42,16 +42,28 @@ export const T = {
     /** How often a second someone on foot takes hold of a plate nearby, and when called. */
     pull: 0.5,
     pullCalled: 1.5,
+    /** How far out from the stone a hunter clings, and how much room one in flight keeps. */
+    off: 1.2,
+    gap: 2,
+    /** Open air a place to cling needs beside it. */
+    elbow: 1.5,
     /** So many cling to one part of the giant at most. */
     crowd: 8,
-    /** How far out from the stone a hunter clings. */
-    off: 1,
     /** Seconds between two cuts, and how much one hunter cuts off a second. */
     cut: 0.6,
     pace: 0.27,
-    /** Seconds until a hunter heeds a warning. The bravest are later than that. */
+    /** Seconds until a hunter heeds a warning. */
     heed: [0.15, 0.7],
-    late: 1.6,
+    /**
+     * How likely one hunter is to heed one warning too late, and how late that is: after most
+     * blows have landed. The brave are late more often than the careful.
+     */
+    slow: 0.22,
+    late: [3, 4],
+    /** How many times as hard an announced blow hits a hunter of the company it catches. */
+    crush: 1.5,
+    /** How high over the ground such a blow reaches. */
+    reach: 9,
     /** How fast they get away from a blow, and how long before they come back. */
     flee: 24,
     wary: 0.7,
