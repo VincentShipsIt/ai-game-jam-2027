@@ -105,16 +105,26 @@ body {
 #strain {
   background: #e9573f;
 }
+/* On the same soft ground as the hint, because the sky behind it may be bright. */
 #goal {
   position: absolute;
   left: 0;
   right: 0;
-  top: 26px;
-  margin: 0;
+  top: 22px;
+  width: fit-content;
+  max-width: 60%;
+  margin: 0 auto;
+  padding: 0.2em 0.8em;
+  border-radius: 4px;
+  background: #0b141cb3;
   text-align: center;
+  text-wrap: balance;
   font-size: clamp(17px, 1.7vw, 24px);
   font-weight: 600;
   transition: opacity 0.15s;
+}
+#goal:empty {
+  display: none;
 }
 #goal.behind {
   opacity: 0.15;
@@ -131,7 +141,7 @@ body {
   color: #e6f0f3;
 }
 #where:not(:empty) + #goal {
-  top: 30px;
+  top: 32px;
 }
 /* Points at what to do next. At the edge of the screen it turns into an arrow. */
 .mark {
@@ -239,8 +249,11 @@ body:not(.touched) #pause {
 .touched #wood {
   left: 78px;
 }
-.touched :is(#goal, #where) {
+.touched #where {
   padding: 0 72px;
+}
+.touched #goal {
+  max-width: calc(100% - 148px);
 }
 /* The first seconds of the opening have no words, also not on touch buttons. Any touch ends them. */
 .opening #hud > *,
@@ -599,34 +612,34 @@ body:not(.touched) .thumbs {
   -webkit-user-select: none;
 }
 #touch .hook {
-  right: 26px;
-  bottom: 104px;
+  right: 14px;
+  bottom: 96px;
   width: 92px;
   height: 92px;
 }
 #touch .dodge {
-  right: 130px;
-  bottom: 62px;
+  right: 103px;
+  bottom: 55px;
 }
 #touch .strike {
-  right: 138px;
-  bottom: 152px;
+  right: 108px;
+  bottom: 145px;
 }
 #touch .brace {
-  right: 44px;
-  bottom: 212px;
+  right: 15px;
+  bottom: 201px;
 }
 #touch .call {
-  right: 136px;
-  bottom: 242px;
+  right: 105px;
+  bottom: 235px;
 }
 .cabled #touch .dodge {
-  right: 35px;
-  bottom: 212px;
+  right: 23px;
+  bottom: 201px;
 }
 .cabled #touch .brace {
-  right: 35px;
-  bottom: 16px;
+  right: 23px;
+  bottom: 12px;
 }
 .touched #call {
   display: none;
@@ -639,6 +652,11 @@ body:not(.touched) .thumbs {
   }
   .touched #hud:has(#intro:not([hidden])) #hint {
     display: none;
+  }
+  /* Upright the hunter stands in the middle, so the horn goes over the others at the edge. */
+  #touch .call {
+    right: 15px;
+    bottom: 289px;
   }
 }
 /* The thumbs need the lower half, so the choice stands above them. */

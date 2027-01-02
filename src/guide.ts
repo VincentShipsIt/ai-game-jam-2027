@@ -1,3 +1,4 @@
+import { CAMP } from "./sim/camp";
 import type { Colossus } from "./sim/colossus";
 import type { Fighter } from "./sim/fighter";
 import type { Friend } from "./sim/friend";
@@ -42,10 +43,22 @@ export const STAGE_NAMES: Record<Stage, string> = {
 
 /** The words for the hook on a plate, the same everywhere. Held from the ground it does not fly. */
 export const FLY = "Tap right mouse to fly in";
+/** For whoever pressed too long for a tap and let go. Held, there is time for the second key. */
+const HOLD = "Hold right mouse, then left mouse to fly in";
+
+/**
+ * Where to go in the opening. Nothing shines at the camp before it stands, and still that is the way.
+ * Whoever has reached it is not sent back to it.
+ */
+export function wayOf(opening: Opening, me: Fighter) {
+  if (!opening.isPrelude) return opening.light;
+  return me.pos.z - CAMP.at.z > CAMP.near ? CAMP.at : null;
+}
 
 /**
  * The one thing to learn now, in the first minute of a first visit. Empty once it is done.
- * `isLost`: the place to go is out of the picture.
+ * `isLost`: the place to go is out of the picture. `hasSlipped`: a hook in a plate was let go of
+ * without a flight.
  */
 export function openingGuide(
   opening: Opening,
@@ -53,7 +66,9 @@ export function openingGuide(
   near: Plate | null,
   aimed: Plate | null | undefined,
   isLost = false,
+  hasSlipped = false,
 ) {
+  const fly = hasSlipped ? HOLD : FLY;
   const { done, phase, light } = opening;
   if (phase !== "plate") {
     // Before anything else, also while the first small ones come. The hunter soon stops by itself.
@@ -67,19 +82,22 @@ export function openingGuide(
       return "Space to get off";
     if (near) return "Left mouse to cut";
     // Out of reach of every plate, but one glance and one tap away.
-    return aimed ? FLY : "Look at a plate";
+    return aimed ? fly : "Look at a plate";
   }
   const { hook } = me;
   if (hook && hook.flight <= 0) {
     if (!hook.plate) return me.state === "swing" ? "Let go to fly" : "";
     return near || me.state === "zip" ? "Left mouse to cut" : "Left mouse to fly in";
   }
-  if (aimed) return FLY;
+  if (aimed) return fly;
   if (me.state !== "ground" || !light) return "";
   // Small ones only matter on the way. Under the plate they never take the place of its hint.
   const isFar = light.distanceTo(me.pos) > me.rig.range;
-  if (isFar && opening.isAttacked) return strikeGuide(opening, me);
+  const isAttacked = isFar && opening.isAttacked;
+  const strike = isAttacked ? strikeGuide(opening, me) : "";
+  if (strike) return strike;
   if (isLost) return "Move the mouse to look around";
+  if (isAttacked) return "";
   return isFar ? "Run to the light" : "Aim at the light";
 }
 
@@ -100,6 +118,7 @@ export function wayGuide(
   aimed: Plate | null | undefined,
   done: Lessons,
   isBehind: boolean,
+  hasSlipped = false,
 ) {
   const isNew = !knows(done, "stick");
   if (isNew && me.state === "tether" && me.hook?.plate && me.hook.flight <= 0)
@@ -107,7 +126,7 @@ export function wayGuide(
   if (me.state !== "ground") return "";
   if (isBehind) return "It is behind you. Turn around";
   if (!isNew) return "";
-  if (aimed) return FLY;
+  if (aimed) return hasSlipped ? HOLD : FLY;
   return me.pos.distanceTo(g.body) > 95
     ? "Run with the company. W to move"
     : "Aim at a green plate";

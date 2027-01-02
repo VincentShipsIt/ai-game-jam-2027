@@ -11,6 +11,7 @@ import {
   openingGuide,
   STAGE_NAMES,
   wayGuide,
+  wayOf,
 } from "./guide";
 import { Controls } from "./input";
 import { openNumbers } from "./numbers/open";
@@ -1045,25 +1046,28 @@ function hud() {
   wasBare = g.bareFor > 0 && (wasBare || near === g.chest);
   if (target && !isNear && !first)
     point([{ at: target.middle(new Vector3()), label: "Plate" }], view.camera);
-  // Before the camp stands nothing shines there yet, and still that is the way.
-  const isOnWay = first && (first.phase === "plate" || !view.isAway);
-  const lit = isOnWay ? (first.light ?? (first.isPrelude ? CAMP.at : null)) : null;
+  const lit = first && !view.isAway ? wayOf(first, me) : null;
   const isLost = !!lit && !isInPicture(lit, view.camera);
   if (isLost && lit) point([{ at: lit, label: first?.isPrelude ? "Camp" : "Light" }], view.camera);
+  hasSlipped ||= wasTethered && me.state === "ground";
+  wasTethered = me.state === "tether";
   const hasArrived = isNear && me.state === "climb";
   if (hasArrived && !wasThere) learn("stick");
   wasThere = hasArrived;
   const hint =
     (g.chest.broken ? "" : fightGuide(g, me, near, lessons)) ||
-    wayGuide(g, me, aim?.plate, lessons, me.state === "ground" && lostSight(g));
+    wayGuide(g, me, aim?.plate, lessons, me.state === "ground" && lostSight(g), hasSlipped);
   const pace = Math.hypot(me.vel.x, me.vel.z);
   if (me.state === "ground" && pace > 2 && pace < T.fighter.quiet + 1) crept++;
   const words = first
-    ? openingGuide(first, me, near, aim?.plate, isLost)
+    ? openingGuide(first, me, near, aim?.plate, isLost, hasSlipped)
     : hint || swing || hearing(g, me, crept > 90);
   $("hint").textContent = say(words);
 }
 let wasThere = false;
+/** Pressed the hook too long for a tap, and let go again without a flight. */
+let hasSlipped = false;
+let wasTethered = false;
 let wasBare = false;
 /** The wipe that is coming was meant for you. */
 let isWipedAt = false;
