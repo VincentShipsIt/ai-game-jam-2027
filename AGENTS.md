@@ -38,6 +38,12 @@ No game design document, prompts, art, music, story, levels, code or prototype f
 - Git history started on January 1, 2027. Never import or backdate.
 - This folder becomes a public repository: no secrets, private project names, machine names or home paths in any file.
 
+## How we work
+
+- Do the hard, right thing. Reject workarounds, embrace the pain, and fix root causes. Caching, timeouts, limits and caps are a crutch until the code is fast: measure, find the cause, fix it, measure again.
+- Never lower a check's number to make it pass, and never hide a fault in the picture or the camera. Timers that are part of the game, such as a wind-up, are design and stay.
+- Show the work. Every report and pull request names the fault, its real cause, the fix, the evidence, and any workaround still in place with its reason.
+
 ## Code
 
 - Bun, Vite, TypeScript and Three.js. `bun run dev`, `bun run test`, `bun run e2e`, `bun run build`, `bun run format`.
