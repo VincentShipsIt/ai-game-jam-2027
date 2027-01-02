@@ -97,7 +97,7 @@ const CLOSEST = 1.3;
 /** Stone brings it no nearer than this: closer by, the hunter would not fit into the picture. */
 const NEAREST = 2.6;
 /** The frame that holds the hunter is never made for a lens nearer than this. */
-const FITS_FROM = 4.5;
+const FITS_FROM = 3.5;
 /** With this much room behind the hunter the lens stays where it is. */
 const ROOMY = 5;
 /** Places in the picture the hunter may have, as shares of the frame that keeps them inside. */
