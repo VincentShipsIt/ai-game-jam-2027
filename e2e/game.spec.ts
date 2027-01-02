@@ -498,5 +498,13 @@ for (const [width, height, isPhone] of [
     }
     await menu.click({ position: { x: 20, y: 20 } });
     await expect(menu).toBeHidden();
+    await expect(page.locator("#you")).toBeVisible();
+    // What the browser says when somebody leaves the hunt with Escape.
+    await page.evaluate(() => document.dispatchEvent(new Event("pointerlockchange")));
+    await expect(page.locator("#title")).toHaveText("Paused");
+    await expect(page.locator("#you")).toBeHidden();
+    await page.getByRole("button", { name: `${isPhone ? "Tap" : "Click"} to go on` }).click();
+    await expect(menu).toBeHidden();
+    await expect(page.locator("#you")).toBeVisible();
     await device.close();
   });

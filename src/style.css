@@ -712,6 +712,10 @@ section#menu {
   text-align: center;
   text-shadow: 0 2px 10px #000c;
 }
+/* On pause the hunt stays in the picture, but not its hints and bars. */
+#hud:has(~ section#menu:not([hidden])) {
+  visibility: hidden;
+}
 section#menu h1 {
   max-width: none;
   font-size: clamp(44px, min(8vw, 15vh), 104px);
