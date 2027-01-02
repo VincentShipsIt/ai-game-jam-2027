@@ -1,7 +1,8 @@
 import { Euler, Quaternion, Vector3 } from "three";
-import { Box, joint } from "./boxes";
+import { Box, faceNormal, joint } from "./boxes";
 import { Colossus } from "./colossus";
 import type { Fighter } from "./fighter";
+import { faceOf } from "./route";
 import { stageOf } from "./stages";
 import { T } from "./tuning";
 import { Arm, type Stroke, smooth, strokeOf } from "./wipe";
@@ -10,6 +11,9 @@ export { smooth } from "./wipe";
 
 export type PlateKind =
   | "leg"
+  | "thigh"
+  | "flank"
+  | "crest"
   | "shoulder"
   | "chest"
   | "hand"
@@ -22,7 +26,49 @@ export type PlateKind =
   | "reed";
 
 /** Where on Breakpalm a plate sits. Rules, guide and drawing ask for a place and a side. */
-export type Place = "shin" | "thigh" | "shoulder" | "hand" | "chest";
+export type Place =
+  | "shin"
+  | "thigh"
+  | "flank"
+  | "neck"
+  | "shoulder"
+  | "hand"
+  | "chest"
+  /** The bare back of a hand, which can be cut once the heart is open. Not a plate. */
+  | "palm";
+
+/** How far out along the left flank its plate sits. Further in, a waterfall hides it. */
+const FLANK = 12;
+/**
+ * The plates, each in the space of the part it sits on: place, side, part, middle and half size.
+ * Left and right are the giant's own, and +X is its left.
+ */
+const PLATES: readonly (readonly [
+  Exclude<Place, "palm">,
+  0 | 1,
+  (g: Giant) => Box,
+  readonly [number, number, number],
+  readonly [number, number, number],
+])[] = [
+  ["shin", 1, (g) => g.shin[1], [1.5, 0, 1.5], [7, 10, 7]],
+  ["thigh", 0, (g) => g.thigh[0], [-7.6, -1, 0.5], [1.9, 10, 8.5]],
+  ["flank", 1, (g) => g.flanks[1], [FLANK, 0, 20], [10, 7, 2.2]],
+  ["neck", 0, (g) => g.ridge, [0, 9.5, 10], [3.5, 2.4, 11]],
+  ["shoulder", 0, (g) => g.upper[0], [-6.2, 9, 0], [1.4, 10, 7.5]],
+  ["shoulder", 1, (g) => g.shoulders[1], [2, 11, 0], [3, 4.5, 10]],
+  ["hand", 0, (g) => g.hand[0], [0, 5.2, 1], [9.5, 1.3, 11]],
+  ["hand", 1, (g) => g.hand[1], [0, 5.2, 1], [9.5, 1.3, 11]],
+  ["chest", 0, (g) => g.torso, [0, -5, 17.6], [12, 9.5, 1.3]],
+];
+const KINDS = {
+  shin: "leg",
+  thigh: "thigh",
+  flank: "flank",
+  neck: "crest",
+  shoulder: "shoulder",
+  hand: "hand",
+  chest: "chest",
+} as const satisfies Record<Exclude<Place, "palm">, PlateKind>;
 
 /** A piece of armour. `tear` runs from 0 to `toughness`, then it comes off. */
 export class Plate {
@@ -30,6 +76,8 @@ export class Plate {
   tear = 0;
   broken = false;
   seam = false;
+  /** Its two halves have loosened, and light shines out between them. */
+  isAjar = false;
   /** How hard a hand presses it back onto its seat, 0 to 1, now and one step ago. */
   pressed = 0;
   wasPressed = 0;
@@ -61,10 +109,15 @@ export class Plate {
   outward(from: Vector3, out: Vector3) {
     if (this.kind === "leg" || this.kind === "coil" || this.kind === "collar")
       out.copy(from).sub(this.box.pos);
-    else if (this.kind === "chest" || this.kind === "hand")
+    else if (["chest", "hand", "flank", "crest"].includes(this.kind))
       out.set(0, 0, 1).applyQuaternion(this.part.quat);
     else out.set(this.side ? 1 : -1, 0, 0).applyQuaternion(this.part.quat);
     return out.setY(0).normalize();
+  }
+  /** The way out from its outer side. For one round a limb, from the front of that limb. */
+  faces(out: Vector3) {
+    const face = faceOf(this);
+    return face ? faceNormal(face, this.box, out) : out.copy(FRONT).applyQuaternion(this.box.quat);
   }
   follow() {
     this.part.toWorld(this.local, this.box.pos);
@@ -121,6 +174,8 @@ export type GiantEvent =
   /** The hand on its wound comes off. Cut or tricked, the chest gives fully for a while too. */
   | { type: "bared"; way: Way }
   | { type: "fall" }
+  /** Its last other plate is gone, and the two halves over its heart loosen. */
+  | { type: "opens"; at: Vector3 }
   /** One part of a breath begins. */
   | { type: "breath"; part: "whistle" | "gulp" | "hush" }
   /** It put on new armour. */
@@ -190,6 +245,11 @@ export class Giant extends Colossus {
   readonly hand = [0, 1].map((i) => new Box(`hand${i}`, new Vector3(12, 5, 16.5)));
   readonly parts: Box[];
   readonly plates: Plate[];
+  readonly chest: Plate;
+  private readonly all: readonly Plate[];
+  private readonly palms: Plate[];
+  /** Its heart lay shut until the last of the other plates fell. */
+  private wasShut = true;
 
   readonly feet = [0, 1].map(
     (i) => new Vector3(i ? T.giant.stance : -T.giant.stance, 0, T.field.giantStart),
@@ -220,64 +280,35 @@ export class Giant extends Colossus {
   constructor() {
     super();
     this.body.y = T.giant.hip;
-    // Leg plates wrap the whole leg, so they can be hooked from any side.
-    const leg = (i: 0 | 1) => [
-      new Plate(
-        `thigh plate ${i}`,
-        "leg",
-        this.thigh[i],
-        new Vector3(0, -2, 0),
-        new Vector3(8.5, 9.5, 8.5),
+    this.plates = PLATES.map(
+      ([place, side, part, at, half]) =>
+        new Plate(
+          `${place} plate ${side}`,
+          KINDS[place],
+          part(this),
+          new Vector3(...at),
+          new Vector3(...half),
+          side,
+          place,
+        ),
+    );
+    this.chest = this.plateAt("chest");
+    // The flesh on the back of each hand lies where its plate was.
+    this.palms = ([0, 1] as const).map((i) => {
+      const half = new Vector3(9.5, 0.8, 11);
+      const palm = new Plate(
+        `palm ${i}`,
+        "hand",
+        this.hand[i],
+        new Vector3(0, 4.5, 1),
+        half,
         i,
-        "thigh",
-      ),
-      new Plate(
-        `shin plate ${i}`,
-        "leg",
-        this.shin[i],
-        new Vector3(0, 0, 0),
-        new Vector3(8, 10, 8),
-        i,
-        "shin",
-      ),
-    ];
-    const shoulder = (i: 0 | 1) =>
-      new Plate(
-        `shoulder plate ${i}`,
-        "shoulder",
-        this.upper[i],
-        new Vector3(i ? 6.2 : -6.2, 9, 0),
-        new Vector3(1.2, 10, 7.5),
-        i,
-        "shoulder",
+        "palm",
       );
-    this.plates = [
-      ...leg(0),
-      ...leg(1),
-      shoulder(0),
-      shoulder(1),
-      new Plate(
-        "chest plate",
-        "chest",
-        this.torso,
-        new Vector3(0, -5, 17.6),
-        new Vector3(12, 9.5, 1.3),
-        0,
-        "chest",
-      ),
-      ...([0, 1] as const).map(
-        (i) =>
-          new Plate(
-            `hand plate ${i}`,
-            "hand",
-            this.hand[i],
-            new Vector3(0, 5.2, 1),
-            new Vector3(9.5, 1.3, 11),
-            i,
-            "hand",
-          ),
-      ),
-    ];
+      palm.broken = true;
+      return palm;
+    });
+    this.all = [...this.plates, ...this.palms];
     this.parts = [
       this.torso,
       this.ridge,
@@ -311,12 +342,37 @@ export class Giant extends Colossus {
     if (!plate) throw new Error(`Breakpalm has no plate at its ${place}.`);
     return plate;
   }
-  get chest() {
-    return this.plateAt("chest");
-  }
   /** What it stands on: the plates a hunt begins with. */
   get holds() {
-    return this.plates.filter((p) => p.kind === "leg");
+    return this.plates.filter((p) => p.place === "shin" || p.place === "thigh");
+  }
+  override get targets() {
+    return this.all;
+  }
+  /** Its heart gives way last: shut until every other plate is gone. */
+  get isOpen() {
+    return this.plates.every((p) => p.broken || p === this.chest);
+  }
+  /** What can be cut now: not the shut heart, and not a plate that the sea covers for a while. */
+  get open() {
+    return this.plates.filter(
+      (p) => !p.broken && !this.isShut(p) && p.box.pos.y > T.cut.awash,
+    );
+  }
+  override isShut(plate: Plate) {
+    return plate === this.chest && !this.isOpen;
+  }
+  /** What can be cut on the back of this hand: its plate, and its flesh once the heart is open. */
+  backOf(side: 0 | 1) {
+    return this.isOpen ? this.palms[side] : this.plateAt("hand", side);
+  }
+  /** The last plate has fallen: the halves over its heart loosen. */
+  private unlock() {
+    if (!this.wasShut || this.chest.broken || !this.isOpen) return;
+    this.wasShut = false;
+    this.chest.isAjar = true;
+    for (const palm of this.palms) palm.broken = false;
+    this.events.push({ type: "roar" }, { type: "opens", at: this.chest.box.pos.clone() });
   }
   get solids() {
     return [...this.foot, ...this.hand, ...this.shin];
@@ -349,7 +405,7 @@ export class Giant extends Colossus {
     const near = Math.min(flat(target, this.feet[0]), flat(target, this.feet[1]));
     const ahead = target.z > this.body.z + 12 && flat(target, this.body) < 72;
     if (near < 30 && !(ahead && this.heard.call)) this.attack("stomp", target);
-    else if (ahead && !this.isSore(target.x > this.body.x ? 1 : 0)) {
+    else if (ahead && !this.isBare(target.x > this.body.x ? 1 : 0)) {
       // It sweeps after running feet and brings its whole hand down on the horn.
       const mood = this.heard.call || rand() < 0.25 ? "slam" : "sweep";
       // Only the horn makes it take the hand off its wound.
@@ -389,7 +445,7 @@ export class Giant extends Colossus {
   }
   get legsBroken() {
     return [0, 1].filter((i) =>
-      this.plates.every((p) => p.kind !== "leg" || p.side !== i || p.broken),
+      this.holds.every((p) => p.side !== i || p.broken),
     ).length;
   }
   get canAct() {
@@ -402,9 +458,16 @@ export class Giant extends Colossus {
   override get start() {
     return T.field.giantStart + T.cut.start;
   }
-  /** A hand without its plate is too sore to strike with. */
-  isSore(side: 0 | 1) {
+  /** A hand without its plate never strikes at people on the ground again. */
+  isBare(side: 0 | 1) {
     return this.plateAt("hand", side).broken;
+  }
+  /**
+   * Too sore to do anything on its own body. Over an open heart it uses its bare hands all the
+   * same, until their flesh is cut as well.
+   */
+  isSore(side: 0 | 1) {
+    return this.backOf(side).broken;
   }
   /**
    * What it does about whoever clings to it. It does this while it walks on: the next step of that
@@ -806,6 +869,7 @@ export class Giant extends Colossus {
   step(dt: number) {
     this.remember();
     this.events = [];
+    this.unlock();
     this.guard(dt);
     // With a hand on its chest it limps along on the other one.
     const limps = this.mood === "walk" && this.guarding !== null && !this.rebuff;
@@ -1169,7 +1233,7 @@ export class Giant extends Colossus {
         .addScaledVector(reach.set(0, 0, 1).applyQuaternion(turned), FINGERS);
     }
     this.chest.pressed = Math.max(this.arms[0].press, this.arms[1].press);
-    for (const p of this.plates) p.follow();
+    for (const p of this.targets) p.follow();
   }
 }
 const flat = (p: Vector3, q: Vector3) => Math.hypot(p.x - q.x, p.z - q.z);

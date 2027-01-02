@@ -201,6 +201,19 @@ export function faceOf({ box, local }: Plate): Face | null {
   return { axis, sign: local.getComponent(axis) < 0 ? -1 : 1 };
 }
 
+/**
+ * The side of the limb you cling to in order to cut a flat plate. It is the plate's own side, except
+ * for one that stands up from the limb like a horn: you stand beside that one.
+ */
+export function seatOf(plate: Plate): Face | null {
+  const face = faceOf(plate);
+  if (!face) return null;
+  const { part, local, box } = plate;
+  const { axis, sign } = face;
+  const out = sign * local.getComponent(axis) + box.half.getComponent(axis);
+  return out >= part.half.getComponent(axis) ? face : sideOf(part, local);
+}
+
 const X = new Vector3(1, 0, 0);
 const Z = new Vector3(0, 0, 1);
 const turn = new Quaternion();

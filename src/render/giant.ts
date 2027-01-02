@@ -1,7 +1,7 @@
 import { Group, type Object3D, Quaternion, type Scene, Vector3 } from "three";
 import type { Box } from "../sim/boxes";
 import type { Giant, Plate } from "../sim/giant";
-import { armour } from "./look/armour";
+import { armour, formOf, laidDown } from "./look/armour";
 import { bell } from "./look/bell";
 import { chalk } from "./look/chalk";
 import { cliffs, coastline } from "./look/coast";
@@ -122,11 +122,11 @@ export class GiantLook {
   }
 }
 
-/** The plate on the back of a hand: a breastplate that lies flat. */
+/** A plate on a top, such as the back of a hand: one made for a front, lying flat. */
 function gauntlet(p: Plate, metal: ReturnType<typeof bronze>) {
   const { x, y, z } = p.box.half;
   const box = { half: new Vector3(x, z, y) };
-  const flat = armour({ ...p, kind: "chest", box } as Plate, metal);
+  const flat = armour({ ...p, kind: laidDown(p), box } as Plate, metal);
   const group = new Group();
   flat.group.rotation.x = flat.wound.rotation.x = -Math.PI / 2;
   // Pressed flat, so that whoever stands on it is not sunk into its fittings.
@@ -147,7 +147,7 @@ export class PlateLook {
   ) {}
   mount(body: Object3D, plates: Plate[], reflection: boolean) {
     for (const p of plates) {
-      const piece = p.kind === "hand" ? gauntlet(p, this.metal) : armour(p, this.metal);
+      const piece = formOf(p) === "top" ? gauntlet(p, this.metal) : armour(p, this.metal);
       piece.wound.position.copy(p.local);
       piece.wound.visible = false;
       body.add(piece.wound);
@@ -203,8 +203,9 @@ export class PlateLook {
         group.scale.set(1 + 0.094 * peel, 1, 1 + 0.094 * peel);
         group.quaternion.multiply(tilt.setFromAxisAngle(X, peel * 0.036));
       } else {
-        const axis = plate.kind === "chest" ? X : Z;
-        const side = plate.kind === "chest" ? 1 : plate.side ? -1 : 1;
+        const isSide = formOf(plate) === "side";
+        const axis = isSide ? Z : X;
+        const side = isSide && plate.side ? -1 : 1;
         group.position.add(w.set(0, -h.y, 0).applyQuaternion(plate.box.quat));
         group.quaternion.multiply(tilt.setFromAxisAngle(axis, side * peel * 0.074));
         group.position.add(w.set(0, h.y, 0).applyQuaternion(group.quaternion));

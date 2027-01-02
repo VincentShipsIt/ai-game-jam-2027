@@ -300,6 +300,15 @@ function react() {
         if (e.who === me.id) view.strike(e.at, e.hit);
         sound.strike(e.hit);
         break;
+      case "slides":
+        if (e.who !== me.id) break;
+        view.slides(e.at);
+        sound.blow("quick", true, e.weight, "dull");
+        break;
+      case "opens":
+        view.opens(e.at);
+        sound.crack(2);
+        break;
       case "whiff":
         if (e.who === me.id && e.move !== "pass") sound.blow(e.move, false, 0, "fair");
         break;
@@ -408,7 +417,7 @@ function react() {
               ? "Be beside it when it whistles. A shutter only tears while it breathes in."
               : world.map === 1
                 ? "Hook the wheel each time it digs its claws in. Lead its rolls out to sea."
-                : "Cut both plates off one leg first. It cannot walk on its knees."
+                : "Cut off one plate after another. Each one slows it, and the last one opens its heart."
             : "Nobody is left to take your place. Dodge through the rings on the ground.",
         );
         break;
@@ -876,7 +885,7 @@ function hud() {
           me.rig.range,
         ) ?? seen)
       : seen;
-  $("cross").className = aim ? (aim.plate ? "plate" : "stone") : "";
+  $("cross").className = aim ? (aim.plate && !g.isShut(aim.plate) ? "plate" : "stone") : "";
   scale("health", me.health / 100);
   const standing = world.fighters.filter((f) => f.alive).length;
   $("company").textContent = `Company: ${standing + world.reserves}`;
@@ -907,36 +916,27 @@ function hud() {
   const near = world.plateNear(me, sight(from));
   const isNear = !!near;
   plateBar(g, near);
-  const loose = g.plates.find((p) => p.kind === "leg" && stageOf(p) === "loose");
+  const next = g.chest.broken ? null : nextPlate(world, g, me);
+  const left = g.plates.filter((p) => !p.broken && p !== g.chest).length;
   $("goal").textContent = g.chest.broken
     ? "The chest is open. Hook into the light"
     : g.wipeIn !== null && g.threatens(me)
       ? "Its hand comes to wipe you off!"
+      : left > 0
+        ? left === 1
+          ? "Its heart is shut. One plate is left: cut it off"
+          : `Cut off every plate to open its heart. ${left} left`
       : g.low
         ? "It is down! Cut the chest plate"
         : g.bareFor > 0
           ? "Its chest is bare. Cut the plate now!"
           : g.guarding !== null
             ? "Get that hand off, or cut the open half"
-            : g.crippled > 0
-              ? "Cut off the chest plate, or break the other leg"
-              : loose
-                ? "That plate is loose. Cut it off!"
-                : "Cut both plates off one leg";
-  // Always something to fly to.
-  const target = g.chest.broken
-    ? null
-    : g.low || g.crippled > 0 || g.guarding !== null || g.bareFor > 0
-      ? g.chest
-      : g.plates
-          .filter((p) => p.kind === "leg" && !p.broken)
-          .sort(
-            (p, q) =>
-              q.tear - p.tear || p.box.pos.distanceTo(me.pos) - q.box.pos.distanceTo(me.pos),
-          )[0];
+            : "Its heart lies open. Cut the chest plate off";
   if (g.bareFor > 0 && near === g.chest && !wasBare) learn("bare");
   wasBare = g.bareFor > 0 && (wasBare || near === g.chest);
-  if (target && !isNear) point([{ at: target.middle(new Vector3()), label: "Plate" }], view.camera);
+  // Always something to fly to.
+  if (next && !isNear) point([{ at: next.at, label: "Plate" }], view.camera);
   const hasArrived = isNear && me.state === "climb";
   if (hasArrived && !wasThere) learn("stick");
   wasThere = hasArrived;

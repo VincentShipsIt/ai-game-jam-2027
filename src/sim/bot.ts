@@ -1,8 +1,8 @@
 import { Vector3 } from "three";
-import { faceNormal, random } from "./boxes";
+import { type Box, faceNormal, random } from "./boxes";
 import { type Fighter, type Input, idle } from "./fighter";
 import type { Giant, Plate } from "./giant";
-import { bite, canWrench, stageOf, within } from "./stages";
+import { bite, canWrench, stageOf, within, worn } from "./stages";
 import { T } from "./tuning";
 import { eye, type World } from "./world";
 
@@ -17,13 +17,19 @@ const middle = new Vector3();
  */
 const HANDS = { react: 0.3, pause: 0.22, off: 0.035, greed: 0.25 };
 
+/** Seconds it climbs on without getting nearer before it leaps off to look for another way. */
+const CLIMBS = 0.6;
+/** After climbing this many stones in vain it gives the place up. */
+const HOLLOW = 3;
+
 /**
  * Cuts Breakpalm the way a person would: hook a plate, fly in, stick and strike with the move that
  * suits the armour, and get away when a blow comes. Tests use it to prove that a hunt can be won,
  * and the game uses it to check itself on other computers. It sees danger late, pauses between two
- * actions and aims a little off.
+ * actions and aims a little off. `pick` says which plate comes next; with one of its own it lets
+ * nothing else tempt it.
  */
-export function createBot(bait = false) {
+export function createBot(bait = false, pick = choose) {
   let pause = 0;
   let danger = 0;
   let tries = 0;
@@ -49,6 +55,13 @@ export function createBot(bait = false) {
   let flights = 0;
   let isGreedy = false;
   let hasRisen = false;
+  /** How near this climb brought it to a plate it cannot see, and for how long no nearer. */
+  let nearest = Infinity;
+  let climbed = 0;
+  /** Stone that led it nowhere since it last reached a plate. */
+  const vain = new Set<Box>();
+  /** In a hollow with no way on: it drops to the sand and begins anew from there. */
+  let isLeaving = false;
   /** The hand on the wound it has made up its mind about, and whether it goes for that hand. */
   let guard: 0 | 1 | null = null;
   let isForHand = false;
@@ -89,7 +102,12 @@ export function createBot(bait = false) {
       wait = seconds;
     };
     input.strike = hold > 0;
+    if (me.state !== "climb") {
+      climbed = 0;
+      nearest = Infinity;
+    }
     const { moves } = me;
+    const visible = pick === choose ? visibleFrom : () => null;
 
     if (bait && !shoulder && baitHand(world, g, me, input)) {
       if (me.hook?.plate?.kind === "shoulder") shoulder = goal = me.hook.plate;
@@ -100,29 +118,21 @@ export function createBot(bait = false) {
     if (shoulder?.broken) shoulder = null;
     const isDown = g.low && !wasDown;
     wasDown = g.low;
-    if (!goal || goal.broken || (isDown && !shoulder)) {
-      goal = choose(g, me);
+    const isAwash = !!goal && me.state !== "climb" && !me.hook && goal.box.pos.y < T.cut.awash;
+    if (!goal || goal.broken || (isDown && !shoulder) || isAwash) {
+      goal = pick(g, me);
       tries = 0;
-    } else if (
-      goal.kind !== "leg" &&
-      goal !== g.chest &&
-      !shoulder &&
-      g.low &&
-      me.state === "air" &&
-      !me.hook &&
-      sees(world, me, g.chest)
-    )
-      goal = g.chest;
+    }
     const guarding = g.guarding ?? null;
     if (guarding !== guard) {
       guard = guarding;
       // A hand that is cut already is worth finishing. Otherwise now this, now that.
-      if (guard !== null) isForHand = stageOf(g.plateAt("hand", guard)) !== "whole" || rand() < 0.6;
+      if (guard !== null) isForHand = stageOf(g.backOf(guard)) !== "whole" || rand() < 0.6;
     }
-    if (goal === g.chest || goal.kind === "hand") {
+    if (goal === g.chest || goal.place === "palm") {
       const next =
         guard !== null && isForHand && g.resting && !g.low && g.bareFor <= 0
-          ? g.plateAt("hand", guard)
+          ? g.backOf(guard)
           : g.chest;
       if (next !== goal) tries = 0;
       goal = next;
@@ -191,8 +201,8 @@ export function createBot(bait = false) {
         hold = 0;
         if (input.brace || pause > 0) return input;
         // Cut what is here while the way to the other is shut.
-        const other = world.plateNear(me, input.look);
-        if (other && tries > 1 && (other.kind === "leg" || g.legsBroken > 0)) {
+        const other = pick === choose ? world.plateNear(me, input.look) : null;
+        if (other && tries > 1) {
           goal = other;
           tries = 0;
           return input;
@@ -207,11 +217,21 @@ export function createBot(bait = false) {
           hook();
           return input;
         }
-        if (tries >= 0.5 && tries < 3 && around(world, me, goal, input.look)) {
+        if (tries >= 0.5 && tries < 3 && around(world, me, goal, input.look, vain)) {
           tries += 0.5;
           hook();
           return input;
         }
+        // Nothing to hook toward it: up the stone on hands and feet, over whatever hides it.
+        const off = from.distanceTo(aim);
+        climbed = off < nearest - 0.5 ? 0 : climbed + dt;
+        nearest = Math.min(nearest, climbed ? nearest : off);
+        if (climbed < CLIMBS && aim.y > me.pos.y + 4) {
+          input.y = 1;
+          return input;
+        }
+        if (me.on) vain.add(me.on.box);
+        isLeaving = vain.size >= HOLLOW;
         outward(g, me, input.look);
         input.y = 0.5;
         tries += 0.5;
@@ -219,6 +239,7 @@ export function createBot(bait = false) {
         return input;
       }
       tries = 0;
+      vain.clear();
       // Judge by the plate the blows really meet.
       const here = world.plateNear(me, input.look) ?? goal;
       const now = stageOf(here);
@@ -315,6 +336,10 @@ export function createBot(bait = false) {
       return input;
     }
     if (me.state === "air") {
+      if (isLeaving) {
+        input.strike = false;
+        return input;
+      }
       if (plan === "fly") {
         if (since < 0.6 && world.gap(goal, me) < me.cutter.pass.far - 6) {
           if (sweeps > 0) {
@@ -357,7 +382,7 @@ export function createBot(bait = false) {
       plan = "";
       input.strike = false;
       if (from.distanceTo(aim) < me.rig.range - 4 && seek()) hook();
-      else if (goal.kind === "hand" && me.airTime > 0.9 && sees(world, me, g.chest)) {
+      else if (goal.place === "palm" && me.airTime > 0.9 && sees(world, me, g.chest)) {
         // Beside the hand only its edge can be seen. The open half of the chest is right there.
         isForHand = false;
       } else if (me.airTime > 0.35) {
@@ -366,7 +391,7 @@ export function createBot(bait = false) {
         if (other) goal = other;
         else if (
           pause <= 0 &&
-          ((tries < 3 && around(world, me, goal, input.look)) || me.airTime > 0.8)
+          ((tries < 3 && around(world, me, goal, input.look, vain)) || me.airTime > 0.8)
         )
           hook();
       }
@@ -374,6 +399,8 @@ export function createBot(bait = false) {
     }
     plan = "";
     // On foot.
+    isLeaving = false;
+    vain.clear();
     if (ringNear(world, me)) {
       input.dodge = me.dodgeWait <= 0;
       input.y = -1;
@@ -392,7 +419,7 @@ export function createBot(bait = false) {
       if (tries > 1.5) {
         const other = visible(world, g, me, goal);
         if (other) goal = other;
-        else if (around(world, me, goal, input.look)) hook();
+        else if (around(world, me, goal, input.look, vain)) hook();
         tries = 0;
       }
     } else if (across > 40 || (across > 18 && tries < 0.5)) {
@@ -411,16 +438,13 @@ export function createBot(bait = false) {
   };
 }
 
-/** The chest when it gives, else one leg until it breaks. */
+/** The heart once it is open. Before that the plate closest by, and one begun already before others. */
 export function choose(g: Giant, me: Fighter) {
-  const open = g.plates.filter((p) => !p.broken && p.kind === "leg");
-  // Finish a leg that has lost one plate already.
-  const worth = (p: Plate) =>
-    p.tear + (g.plates.some((q) => q.kind === "leg" && q.side === p.side && q.broken) ? 1e4 : 0);
-  const next = open.sort(
-    (p, q) => worth(q) - worth(p) || p.box.pos.distanceTo(me.pos) - q.box.pos.distanceTo(me.pos),
-  )[0];
-  return g.low || g.legsBroken > 0 || !next ? g.chest : next;
+  if (g.isOpen) return g.chest;
+  const worth = (p: Plate) => p.box.pos.distanceTo(me.pos) - 40 * worn(p);
+  // With nothing else left it waits at the shore for the one the sea covers.
+  const open = g.open.length ? g.open : g.plates.filter((p) => !p.broken && p !== g.chest);
+  return open.reduce((best, p) => (worth(p) < worth(best) ? p : best));
 }
 
 const SPOTS = [
@@ -433,7 +457,7 @@ const SPOTS = [
 ] as const;
 
 /** Looks at the place in reach that brings it closest to `goal`. */
-function around(world: World, me: Fighter, goal: Plate, look: Vector3) {
+function around(world: World, me: Fighter, goal: Plate, look: Vector3, vain: Set<Box>) {
   const aim = goal.box.pos;
   let least = from.distanceTo(aim) - 6;
   let found = false;
@@ -442,7 +466,7 @@ function around(world: World, me: Fighter, goal: Plate, look: Vector3) {
     const lift = -0.6 + Math.floor(i / 12) * 0.4;
     way.set(Math.sin(turn), lift, Math.cos(turn)).normalize();
     const seen = world.aimAt(from, way, me.rig.range - 4, 0);
-    if (!seen || seen.distance < 8) continue;
+    if (!seen || seen.distance < 8 || vain.has(seen.box)) continue;
     // An arm swings away, except for the hand that lies on the wound.
     const isStill = seen.box === (world.giant as Giant).resting;
     if (!isStill && /hand|fore|upper/.test(seen.box.name)) continue;
@@ -458,15 +482,14 @@ function around(world: World, me: Fighter, goal: Plate, look: Vector3) {
 const sees = (world: World, me: Fighter, p: Plate) =>
   world.aimAt(from, p.middle(way).sub(from).normalize(), me.rig.range - 6)?.plate === p;
 
-/** Another plate that can be hooked from here, legs first. */
-function visible(world: World, g: Giant, me: Fighter, not: Plate) {
-  const open = g.plates.filter(
-    (p) => !p.broken && p !== not && !g.strikes(p.part) && sees(world, me, p),
+/** Another plate that can be hooked from here, the nearest first. */
+function visibleFrom(world: World, g: Giant, me: Fighter, not: Plate) {
+  return (
+    g.open
+      .filter((p) => p !== not && !g.strikes(p.part))
+      .sort((p, q) => p.box.pos.distanceTo(me.pos) - q.box.pos.distanceTo(me.pos))
+      .find((p) => sees(world, me, p)) ?? null
   );
-  const leg =
-    open.find((p) => p.kind === "leg" && p.side === not.side) ?? open.find((p) => p.kind === "leg");
-  if (g.legsBroken === 0) return leg ?? null;
-  return open.find((p) => p === g.chest) ?? leg ?? open[0] ?? null;
 }
 
 function outward(g: Giant, me: Fighter, out: Vector3) {

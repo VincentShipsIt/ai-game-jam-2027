@@ -303,6 +303,17 @@ export class View {
   seam() {
     this.makeWay();
   }
+  /** A blow or a hook that slid off a plate still shut. */
+  slides(at: Vector3) {
+    this.sparks.strike(at, false);
+    this.scraps.burst(at, 6, 8, 0.05, 0.4);
+    this.chase.bump(0.1, 0.5);
+  }
+  /** The halves over its heart loosen. */
+  opens(at: Vector3) {
+    this.scraps.burst(at, 30, 14, 0.2, 4);
+    this.burst(at, 14, { r: 1, g: 0.75, b: 0.35 });
+  }
   /** Cut while flying in on the cable. */
   arrive(at: Vector3, feel: Feel, me: Fighter) {
     this.hunters.arrive();

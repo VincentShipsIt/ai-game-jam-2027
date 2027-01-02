@@ -18,7 +18,7 @@ import type { Giant, Plate } from "../../sim/giant";
 import { HANG, type Stage, stageOf, within } from "../../sim/stages";
 import { T } from "../../sim/tuning";
 import { glow as glowMap, UP } from "../shapes";
-import { shapeOf } from "./armour";
+import { formOf, laidDown, shapeOf } from "./armour";
 import { coastRadius, halo } from "./coast";
 import { type Point, Sculpt } from "./sculpt";
 import { GLANCE, rocking, smooth, type Weight } from "./weight";
@@ -39,7 +39,7 @@ const v = new Vector3();
 /** A point on the outside of a plate. `u` runs across one face, `y` along it, both -1 to 1. */
 function surface(p: Plate) {
   const h = p.box.half;
-  if (p.kind === "leg")
+  if (formOf(p) === "shell")
     return {
       faces: 4,
       at: (f: number, u: number, y: number, off: number): Point => {
@@ -48,7 +48,7 @@ function surface(p: Plate) {
         return [r * Math.sin(a), y * h.y * 0.95, r * Math.cos(a)];
       },
     };
-  if (p.kind === "shoulder")
+  if (formOf(p) === "side")
     return {
       faces: 1,
       at: (_: number, u: number, y: number, off: number): Point => [
@@ -57,7 +57,7 @@ function surface(p: Plate) {
         u * h.z,
       ],
     };
-  const flat = p.kind === "hand";
+  const flat = formOf(p) === "top";
   const [w, l, d] = flat ? [h.x, h.z, h.y] : [h.x, h.y, h.z];
   return {
     faces: 1,
@@ -132,11 +132,10 @@ function marks(p: Plate) {
 
 /** A bright band along the real edges of a plate. */
 function outline(p: Plate, s: Sculpt) {
-  const isFlat = p.kind === "hand";
+  const isFlat = formOf(p) === "top";
   const { x, y, z } = p.box.half;
-  // The plate on a hand is a breastplate laid down.
   const shape = shapeOf(
-    isFlat ? { kind: "chest", side: p.side, box: { half: new Vector3(x, z, y) } } : p,
+    isFlat ? { kind: laidDown(p), side: p.side, box: { half: new Vector3(x, z, y) } } : p,
   );
   const at = (f: number, k: number, u: number, v: number): [Point, string] => {
     const [a, b, c] = shape.scale(f, k, u, v, 0.45);
@@ -157,7 +156,7 @@ function outline(p: Plate, s: Sculpt) {
 function bed(p: Plate) {
   const { faces, at } = surface(p);
   const s = new Sculpt();
-  const back = p.kind === "leg" ? -0.5 : p.kind === "shoulder" ? -1.6 : -1.2;
+  const back = formOf(p) === "shell" ? -0.5 : formOf(p) === "side" ? -1.6 : -1.2;
   for (let f = 0; f < faces; f++)
     s.grid(12, 12, (u, v) => {
       const x = u * 2 - 1,
@@ -243,7 +242,25 @@ class Gash {
   }
 }
 
+/** The gap between the two halves over its heart, once they have loosened. */
+function gap(p: Plate) {
+  const { at } = surface(p);
+  const s = new Sculpt();
+  s.grid(4, 14, (a, b) => {
+    const open = Math.sin(Math.PI * Math.min(1, b * 1.15)) ** 0.5;
+    const jag = 0.02 * Math.sin(b * 23) + 0.012 * Math.sin(b * 51);
+    return [at(0, (a - 0.5) * 0.1 * open + jag, 1 - 2 * b, 0.4), "#ffffff"];
+  });
+  const mesh = onPlate(s);
+  const light = halo(glowMap(), 15, "#ffb45a");
+  light.position.z = p.box.half.z + 1.2;
+  mesh.add(light);
+  return mesh;
+}
+
 interface Worn {
+  /** Only the plate over its heart has one. */
+  gap: Mesh<BufferGeometry, MeshBasicMaterial> | null;
   splits: Mesh<BufferGeometry, MeshBasicMaterial>;
   rim: Mesh<BufferGeometry, MeshBasicMaterial>;
   seam: Gash;
@@ -278,19 +295,22 @@ export class Wear {
   add(p: Plate, group: Object3D, body: Object3D) {
     const m = marks(p);
     const seam = new Gash(p);
+    const slit = p.kind === "chest" ? gap(p) : null;
     group.add(m.splits, m.rim, seam.mesh);
+    if (slit) group.add(slit);
     const holder = new Group();
     const light = bed(p);
     const glow = halo(glowMap(), 34, "#ffd9a0");
-    glow.position.copy(outOf(p, new Vector3())).multiplyScalar(p.kind === "leg" ? 0 : 2);
-    glow.position.y += p.kind === "hand" ? 3 : p.box.half.y * 0.7;
-    if (p.kind === "hand") holder.scale.y = FLAT;
+    glow.position.copy(outOf(p, new Vector3())).multiplyScalar(formOf(p) === "shell" ? 0 : 2);
+    glow.position.y += formOf(p) === "top" ? 3 : p.box.half.y * 0.7;
+    if (formOf(p) === "top") holder.scale.y = FLAT;
     holder.position.copy(p.local);
     holder.add(light, glow);
     holder.visible = false;
     body.add(holder);
     this.plates.set(p, {
       ...m,
+      gap: slit,
       seam,
       bed: holder,
       light,
@@ -336,7 +356,7 @@ export class Wear {
   drop(p: Plate) {
     const m = this.plates.get(p);
     if (!m) return;
-    for (const o of [m.splits, m.rim, m.seam.mesh, m.bed]) o.removeFromParent();
+    for (const o of [m.splits, m.rim, m.seam.mesh, m.bed, m.gap]) o?.removeFromParent();
     this.plates.delete(p);
   }
 
@@ -362,6 +382,10 @@ export class Wear {
     m.rim.visible = isLoose;
     m.bed.visible = isLoose;
     m.seam.draw(p.seam, dt, time);
+    if (m.gap) {
+      m.gap.visible = p.isAjar;
+      m.gap.material.color.copy(BEHIND).multiplyScalar(0.8 + 0.2 * Math.sin(time * 3));
+    }
     const pulse = 0.75 + 0.25 * Math.sin(time * (isLoose ? 7 : 4));
     if (m.splits.visible) {
       const count = m.splits.geometry.index!.count;
@@ -396,22 +420,22 @@ export class Wear {
 
     group.position.copy(p.box.pos);
     group.quaternion.copy(p.box.quat);
-    const flat = p.kind === "hand" ? FLAT : 1;
+    const flat = formOf(p) === "top" ? FLAT : 1;
     group.scale.set(1, flat, 1);
     const h = p.box.half;
     const sway = m.swing + 0.015 * Math.sin(time * 2.3 + p.side);
     const give = isCracked ? 0.2 * k : 0;
-    if (p.kind === "leg") {
+    if (formOf(p) === "shell") {
       // The shell springs open, slips down and hangs crooked.
       const s = 1 + m.off * HANG.open + m.jolt * 0.006;
       group.scale.set(s, 1, s);
       group.position.add(v.set(0, -m.off * HANG.slip, 0).applyQuaternion(p.box.quat));
       group.quaternion.multiply(q.setFromAxisAngle(X, m.off * (HANG.tilt + sway)));
       group.quaternion.multiply(q.setFromAxisAngle(Z, m.off * (p.side ? 0.06 : -0.06)));
-    } else if (p.kind === "hand") {
+    } else if (formOf(p) === "top") {
       group.position.add(v.set(0, give + m.off * 0.5, 0).applyQuaternion(p.box.quat));
       hinge(group, v.set(0, 0, h.z), X, m.off * (HANG.lean + sway));
-    } else if (p.kind === "shoulder") {
+    } else if (formOf(p) === "side") {
       const side = p.side ? 1 : -1;
       group.position.add(v.set(side * give, 0, 0).applyQuaternion(p.box.quat));
       hinge(group, v.set(0, -h.y, 0), Z, -side * m.off * (HANG.lean + sway));
@@ -427,8 +451,8 @@ export class Wear {
 
 /** The way out from a plate, in its own frame. */
 function outOf(p: Plate, out: Vector3) {
-  if (p.kind === "hand") return out.set(0, 1, 0);
-  if (p.kind === "shoulder") return out.set(p.side ? 1 : -1, 0, 0);
+  if (formOf(p) === "top") return out.set(0, 1, 0);
+  if (formOf(p) === "side") return out.set(p.side ? 1 : -1, 0, 0);
   return out.set(0, 0, 1);
 }
 

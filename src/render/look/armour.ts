@@ -12,11 +12,20 @@ const brass = "#ffd07a",
   patina = "#ffffff";
 const ember = new MeshBasicMaterial({ vertexColors: true, side: DoubleSide, fog: false });
 
+/** How a plate lies: round a limb, on the side of a part, on its top, or on its front. */
+export function formOf({ kind }: Pick<Plate, "kind">) {
+  if (kind === "leg") return "shell";
+  if (kind === "shoulder" || kind === "thigh") return "side";
+  return kind === "hand" || kind === "crest" ? "top" : "front";
+}
+/** What lies on a top is built like a plate on a front, and then laid down. */
+export const laidDown = ({ kind }: Pick<Plate, "kind">) => (kind === "hand" ? "chest" : "flank");
+
 /** The curved surface of a plate and of each scale on it. `x` runs across, -1 to 1. */
 export function shapeOf(p: Pick<Plate, "kind" | "side"> & { box: Pick<Plate["box"], "half"> }) {
   const h = p.box.half,
-    wrap = p.kind === "leg",
-    shoulder = p.kind === "shoulder";
+    wrap = formOf(p) === "shell",
+    shoulder = formOf(p) === "side";
   const width = shoulder ? h.z : h.x;
   const depth = shoulder ? h.x : h.z;
   const count = p.kind === "chest" ? 1 : 2;
@@ -58,8 +67,8 @@ export function armour(p: Plate, metal: Material) {
     splits = new Sculpt(),
     scar = new Sculpt();
   const h = p.box.half,
-    wrap = p.kind === "leg",
-    shoulder = p.kind === "shoulder";
+    wrap = formOf(p) === "shell",
+    shoulder = formOf(p) === "side";
   const fractures: ((step: number) => void)[] = [];
   const rand = random(361 + p.side);
   const shape = shapeOf(p);

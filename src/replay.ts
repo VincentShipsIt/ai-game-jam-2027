@@ -2,7 +2,7 @@
  * Keeps the inputs of a whole hunt, so that the same hunt can be played again from its seed.
  * K saves them as a file. `?replay` opens such a file. Nothing leaves the computer by itself.
  *
- * The file is JSON, format 2: { format, commit, map, seed, size, friends, width, height, notes,
+ * The file is JSON, format 3: { format, commit, map, seed, size, friends, width, height, notes,
  * inputs }. `width` and `height` are the size of the picture in CSS pixels when the key was pressed.
  * `inputs` is base64 of 20 bytes for every step of the rules, all little-endian:
  *   0  x, int8, divided by 127
@@ -88,7 +88,7 @@ export interface Frame {
 }
 /** A saved hunt as it stands in the file. */
 export interface Saved extends Start, Frame {
-  format: 2;
+  format: 3;
   notes: Note[];
   inputs: string;
 }
@@ -302,7 +302,7 @@ export class Recorder {
     notes.splice(after < 0 ? notes.length : after, 0, fault);
     const { commit, map, seed, size, friends } = this.start;
     const saved: Saved = {
-      format: 2,
+      format: 3,
       commit,
       map,
       seed,
@@ -343,7 +343,7 @@ export function readReplay(text: string): Replay {
   }
   const { format, commit, map, seed, size, friends, width, height, notes, inputs } = file;
   if (format === undefined) throw new Error("This is not a saved hunt.");
-  if (format !== 2) throw new Error("This hunt was saved in another format.");
+  if (format !== 3) throw new Error("This hunt was saved in another format.");
   const broken = new Error("This saved hunt is damaged, or comes from another version.");
   if (
     typeof commit !== "string" ||

@@ -10,7 +10,7 @@ import { Giant, type GiantEvent, type Plate } from "./giant";
 import { Hushbill } from "./hushbill";
 import { Keelpicker } from "./keelpicker";
 import type { Act, Footing } from "./moves";
-import { addArmour, faceOf, findWay, type Hold, type Route, routeOf, sideOf } from "./route";
+import { addArmour, faceOf, findWay, type Hold, type Route, routeOf, seatOf, sideOf } from "./route";
 import { bite, canWrench, type Feel, feelOf, hangOff, mark, type Stage, stageOf } from "./stages";
 import { NO_PERKS, type Perks } from "./town";
 import { T } from "./tuning";
@@ -57,6 +57,8 @@ export type WorldEvent =
       /** Cut through an open seam. */
       seam: boolean;
     }
+  /** A blow or a hook slides off a plate that is still shut. */
+  | { type: "slides"; who: number; at: Vector3; weight: number }
   /** A move hits nothing. */
   | { type: "whiff"; who: number; move: Move; at: Vector3 }
   /** The last blow of a chain opened a seam in a plate. */
@@ -67,6 +69,7 @@ export type WorldEvent =
   | { type: "stage"; plate: Plate; from: Stage; to: Stage }
   | Extract<GiantEvent, { type: "warn" }>
   | Extract<GiantEvent, { type: "bared" }>
+  | Extract<GiantEvent, { type: "opens" }>
   | Extract<GiantEvent, { type: "wiped" }>
   /** Its hand came down on its own body. */
   | { type: "slap"; at: Vector3 }
@@ -206,7 +209,7 @@ export class World {
     for (const s of [this.solids, this.wide]) {
       s.clear();
       for (const box of this.stones()) if (!g.strikes(box)) s.add(box);
-      for (const p of g.plates) if (!p.broken && !g.strikes(p.part)) addArmour(s, p, g.isDirect);
+      for (const p of g.targets) if (!p.broken && !g.strikes(p.part)) addArmour(s, p, g.isDirect);
     }
   }
   private get air() {
@@ -278,14 +281,14 @@ export class World {
         };
     };
     for (const p of this.stones()) if (!this.giant.strikes(p)) test(p, null);
-    for (const p of this.giant.plates) if (!p.broken && !this.giant.strikes(p.part)) test(p.box, p);
+    for (const p of this.giant.targets) if (!p.broken && !this.giant.strikes(p.part)) test(p.box, p);
     const hit = best as Aim | null;
     if (hit?.plate || assist <= 0) return hit;
     // A little help: a plate just beside the crosshair wins over bare stone.
     let helped: Aim | null = null;
     let closest = assist;
-    for (const p of this.giant.plates) {
-      if (p.broken || this.giant.strikes(p.part)) continue;
+    for (const p of this.giant.targets) {
+      if (p.broken || this.giant.strikes(p.part) || this.giant.isShut(p)) continue;
       a.copy(p.box.pos).sub(from);
       const dist = a.length();
       if (dist > range) continue;
@@ -320,15 +323,16 @@ export class World {
   aimPast(own: Box, from: Vector3, dir: Vector3, range: number): Aim | null {
     const start = from.clone().addScaledVector(dir, T.cut.past);
     const isOwn = (box: Box) =>
-      box === own || this.giant.plates.some((p) => p.box === box && p.part === own);
+      box === own || this.giant.targets.some((p) => p.box === box && p.part === own);
     const near = this.aimAt(from, dir, range);
     if (near && (!isOwn(near.box) || near.distance > T.cut.past)) return near;
     // Plates further on, close to the line of the throw and with an open way to them, come first.
     let best: Aim | null = null;
     let least: number = T.cut.along;
     const feet = from.clone().setY(from.y - 1.7);
-    for (const p of this.giant.plates) {
-      if (p.broken || p.part === own || this.giant.strikes(p.part)) continue;
+    for (const p of this.giant.targets) {
+      if (p.broken || p.part === own || this.giant.strikes(p.part) || this.giant.isShut(p))
+        continue;
       const at = this.seat(p, from, new Vector3());
       const way = at.clone().sub(from);
       const d = way.length();
@@ -512,7 +516,7 @@ export class World {
     for (const e of this.giant.events.splice(0)) {
       if (e.type === "roar") this.events.push({ type: "roar" });
       else if (e.type === "fall") this.events.push({ type: "knees" });
-      else if (e.type === "mend" || e.type === "breath" || e.type === "warn" || e.type === "bared")
+      else if (e.type === "mend" || e.type === "breath" || e.type === "warn" || e.type === "bared" || e.type === "opens")
         this.events.push(e);
       else if (e.type === "wiped") {
         this.events.push(e);
@@ -557,7 +561,7 @@ export class World {
     }
     // It only breaks its own armour when it misses.
     if (isCaught) return;
-    for (const p of this.giant.plates)
+    for (const p of this.giant.targets)
       if (!p.broken && p.part !== hand && this.edge(p, at, b).distanceTo(at) < S.radius * 0.8)
         this.tear(p, S.tear);
     this.giant.missed(on);
@@ -1271,8 +1275,8 @@ export class World {
     const from = eye(f, new Vector3());
     let best: Plate | null = null;
     let least: number = isDown ? T.cut.assist : most;
-    for (const p of this.giant.plates) {
-      if (p.broken || this.giant.strikes(p.part)) continue;
+    for (const p of this.giant.targets) {
+      if (p.broken || this.giant.strikes(p.part) || this.giant.isShut(p)) continue;
       if (isDown && this.edge(p, from, a).y > from.y + 4) continue;
       const at = this.seat(p, from, a);
       b.copy(at).sub(from);
@@ -1509,12 +1513,14 @@ export class World {
     f: Fighter,
     look: Vector3,
     reach = f.cutter.reach,
+    isShut = false,
   ): { plate: Plate; at: Vector3 } | null {
     const from = eye(f, new Vector3());
     let best: { plate: Plate; at: Vector3 } | null = null;
     let least = Number.POSITIVE_INFINITY;
-    for (const plate of this.giant.plates) {
+    for (const plate of this.giant.targets) {
       if (plate.broken || this.giant.strikes(plate.part)) continue;
+      if (this.giant.isShut(plate) !== isShut) continue;
       const at = this.edge(plate, from, new Vector3());
       const d = at.distanceTo(from);
       if (d > reach) continue;
@@ -1568,6 +1574,11 @@ export class World {
       const at = this.edge(aimed, from, new Vector3());
       if (move === "wrench" || at.distanceTo(from) <= reach + 4) near = { plate: aimed, at };
     }
+    const shut = near || move === "wrench" ? null : this.inReach(f, input.look, reach, true);
+    if (shut) {
+      this.slides(f, shut.at, act.weight);
+      return;
+    }
     const aim = near ? null : this.aimAt(from, input.look, w.reach);
     // A rise runs up the stone beside it, wherever you look.
     const wall = move === "rise" ? f.course?.box : null;
@@ -1618,6 +1629,12 @@ export class World {
     }
   }
 
+  /** A blow or a hook glances off a heart that is still shut. */
+  private slides(f: Fighter, at: Vector3, weight: number) {
+    this.events.push({ type: "slides", who: f.id, at, weight });
+    this.noise(f.pos, T.noise.strike, f.id);
+  }
+
   /**
    * Better barbs bite deeper into the plate the hook last held: blows there tear more, and so do
    * the cuts that come out of flight.
@@ -1638,8 +1655,8 @@ export class World {
     if (!moves.isOut && f.passed.size === 0) return;
     const flies = f.state === "air" || f.state === "swing" || f.state === "tether";
     b2.copy(f.pos).setY(f.pos.y + 1);
-    for (const p of this.giant.plates) {
-      if (p.broken || this.edge(p, b2, a).distanceTo(b2) > pass.reach) {
+    for (const p of this.giant.targets) {
+      if (p.broken || this.giant.isShut(p) || this.edge(p, b2, a).distanceTo(b2) > pass.reach) {
         f.passed.delete(p);
         continue;
       }
@@ -1732,6 +1749,11 @@ export class World {
       return;
     }
     const at = h.box.toWorld(h.local, new Vector3());
+    if (h.plate && this.giant.isShut(h.plate)) {
+      f.release();
+      this.slides(f, at, 0.4);
+      return;
+    }
     this.events.push({ type: "hook", at, plate: !!h.plate });
     if (link(f)) this.flow(f, "chain");
     if (h.plate) {
@@ -1954,7 +1976,7 @@ export class World {
     pull: number,
     share = p === this.giant.chest && !this.giant.gives ? T.hook.chestStanding : 1,
   ) {
-    if (p.broken) return;
+    if (p.broken || this.giant.isShut(p)) return;
     const was = stageOf(p);
     p.tear += pull * this.perks.tear * share;
     if (p.tear >= p.toughness) {
@@ -1973,7 +1995,9 @@ export class World {
     this.isStale = true;
     p.seam = false;
     if (this.giant.isDirect) this.events.push({ type: "stage", plate: p, from: was, to: "gone" });
-    this.events.push({ type: "rip", plate: p, at: p.box.pos.clone() });
+    // Flesh does not come away like a plate.
+    if (this.giant.plates.includes(p))
+      this.events.push({ type: "rip", plate: p, at: p.box.pos.clone() });
     for (const f of this.fighters) {
       if (f.hook?.plate !== p) continue;
       f.release();
@@ -2233,7 +2257,7 @@ export class World {
   private holdAt(f: Fighter, hit: Contact) {
     const limb = hit.limb!;
     const local = limb.toLocal(f.pos, new Vector3());
-    const flat = hit.plate && faceOf(hit.plate);
+    const flat = hit.plate && seatOf(hit.plate);
     const face = flat || (hit.plate ? sideOf(limb, local) : { ...hit.face });
     return this.holdNear(limb, f.pos, hit.plate, face, 3);
   }
@@ -2248,7 +2272,7 @@ export class World {
   /** The free hold on `limb` nearest to `p`, no further than `far` from it. */
   private holdNear(limb: Box, p: Vector3, plate: Plate | null, face?: Face, far = 9): Hold | null {
     const local = limb.toLocal(p, new Vector3());
-    const side = (plate && faceOf(plate)) || face || sideOf(limb, local);
+    const side = (plate && seatOf(plate)) || face || sideOf(limb, local);
     const hold = holdOf(limb, local, side);
     if (this.isOpen(hold) && tried.distanceTo(p) <= far) return hold;
     const found = this.search(
@@ -2331,8 +2355,11 @@ export class World {
         offer(limb.toLocal(box.toWorld(p, p), p), side, i * 3);
       });
     } else if (plate && flat) {
-      offer(local, flat, 0, 14);
       const { box } = plate;
+      const seat = seatOf(plate)!;
+      // Beside a plate that stands up there has to be room for the body.
+      const beside = seat.axis === flat.axis ? 0 : flat.sign * BESIDE;
+      offer(local.setComponent(flat.axis, local.getComponent(flat.axis) + beside), seat, 0, 14);
       const u = ((flat.axis + 1) % 3) as Axis,
         w = ((flat.axis + 2) % 3) as Axis;
       for (const [i, j] of [
@@ -2347,8 +2374,8 @@ export class World {
         const p = new Vector3()
           .setComponent(u, i * box.half.getComponent(u))
           .setComponent(w, j * box.half.getComponent(w))
-          .setComponent(flat.axis, flat.sign * box.half.getComponent(flat.axis));
-        const hold = holdOf(limb, limb.toLocal(box.toWorld(p, p), p), flat);
+          .setComponent(flat.axis, flat.sign * box.half.getComponent(flat.axis) + beside);
+        const hold = holdOf(limb, limb.toLocal(box.toWorld(p, p), p), seat);
         if (!this.isOpen(hold)) continue;
         options.push({ hold, end: tried.clone(), cost: tried.distanceTo(at) + 4 });
       }
@@ -3162,6 +3189,8 @@ const sight = new Vector3();
 const perch = new Vector3();
 const tried = new Vector3();
 const across = new Vector3();
+/** How far from a plate that stands up you stand, in metres. */
+const BESIDE = 2;
 /** How far loose armour stands out from its seat at the point `local` of it. */
 function hangs(plate: Plate, local: Vector3) {
   if (stageOf(plate) !== "loose") return 0;

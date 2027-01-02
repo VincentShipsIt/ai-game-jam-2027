@@ -1,3 +1,4 @@
+import { Vector3 } from "three";
 import type { Colossus } from "./sim/colossus";
 import type { Fighter } from "./sim/fighter";
 import type { Friend } from "./sim/friend";
@@ -5,9 +6,10 @@ import type { Giant, Plate } from "./sim/giant";
 import type { Hushbill } from "./sim/hushbill";
 import type { Keelpicker } from "./sim/keelpicker";
 import { LANDS } from "./sim/round";
-import { bite, canWrench, feelOf, type Stage, stageOf } from "./sim/stages";
+import { bite, canWrench, feelOf, type Stage, stageOf, worn } from "./sim/stages";
 import { T } from "./sim/tuning";
 import type { Move } from "./sim/weapons";
+import { eye, type World } from "./sim/world";
 
 /** How often each thing has been done. Its hint goes away once it is known. */
 export type Lessons = Partial<
@@ -38,6 +40,35 @@ export const STAGE_NAMES: Record<Stage, string> = {
   loose: "Loose",
   gone: "",
 };
+
+/** How far beside a plate out of sight the mark stands, in metres. */
+const ASIDE = 16;
+/** A plate out of sight counts as this much further away. */
+const ROUND = 45;
+
+/**
+ * Where to go next on Breakpalm: the nearest plate that can be seen from here, and the one begun
+ * already before a fresh one. When every one is hidden, the mark stands in the open air beside the
+ * nearest, so that the way there leads round the body and never through it.
+ */
+export function nextPlate(world: World, g: Giant, me: Fighter) {
+  const from = eye(me, new Vector3());
+  const look = new Vector3();
+  let best: { plate: Plate; at: Vector3 } | null = null;
+  let least = Infinity;
+  for (const plate of g.open) {
+    const at = plate.middle(new Vector3());
+    const far = at.distanceTo(from);
+    look.copy(at).sub(from).normalize();
+    const isSeen = world.aimAt(from, look, far + 2, 0)?.plate === plate;
+    const cost = far - 30 * worn(plate) + (isSeen ? 0 : ROUND);
+    if (cost >= least) continue;
+    least = cost;
+    if (!isSeen) at.addScaledVector(plate.faces(look), ASIDE);
+    best = { plate, at };
+  }
+  return best;
+}
 
 /** What to do against Breakpalm right now: the move that fits this moment, until it is known. */
 export function fightGuide(g: Giant, me: Fighter, near: Plate | null, done: Lessons) {
@@ -115,6 +146,7 @@ export function fightGuide(g: Giant, me: Fighter, near: Plate | null, done: Less
           : "Leap sideways, then left mouse";
     return teach("seam", `Seam open! ${next}`);
   }
+  if (near.place === "palm") return "";
   if (stage === "whole")
     return teach(
       "quick",

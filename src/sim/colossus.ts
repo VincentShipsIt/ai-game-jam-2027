@@ -8,6 +8,14 @@ import { T } from "./tuning";
 export abstract class Colossus {
   abstract readonly parts: Box[];
   abstract readonly plates: Plate[];
+  /** Everything on it that can be cut or hooked: its plates, and for some giants bare flesh. */
+  get targets(): readonly Plate[] {
+    return this.plates;
+  }
+  /** Nothing gets through this plate yet: blows and hooks slide off. */
+  isShut(_plate: Plate) {
+    return false;
+  }
   abstract readonly torso: Box;
   abstract readonly head: Box;
   /** The plate over the wound. When it goes, the giant is open. */
@@ -163,7 +171,7 @@ export abstract class Colossus {
   }
   protected remember() {
     for (const p of this.parts) p.remember();
-    for (const p of this.plates) {
+    for (const p of this.targets) {
       p.box.remember();
       p.wasPressed = p.pressed;
     }

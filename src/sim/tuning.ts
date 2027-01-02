@@ -305,6 +305,8 @@ export const T = {
   stages: [0.3, 0.75],
   /** Cutting the giant with what you hold. */
   cut: {
+    /** A plate whose middle is lower than this lies in the sea, and nobody is sent to it. */
+    awash: 3,
     /** How far in front of the giant the company sets out. */
     start: 130,
     /** Share that the plate over the wound lets through while the giant stands. */
@@ -327,10 +329,13 @@ export const T = {
     tall: 2,
   },
   plate: {
-    leg: 360,
-    shoulder: 200,
+    leg: 300,
+    thigh: 260,
+    flank: 200,
+    crest: 200,
+    shoulder: 180,
     chest: 660,
-    hand: 200,
+    hand: 180,
     guardian: 90,
     coil: 150,
     collar: 260,
