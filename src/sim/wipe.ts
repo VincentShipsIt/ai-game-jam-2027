@@ -107,6 +107,22 @@ export class Arm {
     return Math.min(slid, this.up);
   }
 
+  /** How much a hand that stays is at its place, 0 to 1, also on its way there and back. */
+  get hold() {
+    return this.stroke?.stays ? smooth((this.up - 0.3) / 0.65) : 0;
+  }
+  /** The same while it wipes across the whole chest, past the middle. */
+  get crosses() {
+    return this.stroke?.beyond && !this.isDone ? this.hold : 0;
+  }
+  /**
+   * How hard that hand presses on what lies under it, 0 to 1. It closes a loose plate along the
+   * length of the hand: whoever clings there is pushed, and can keep up.
+   */
+  get press() {
+    return this.hold * smooth((this.along + 24) / 12) * (1 - smooth(this.off));
+  }
+
   /** How far its middle is past the end of the way. Negative before it. */
   get along() {
     const s = this.stroke;
