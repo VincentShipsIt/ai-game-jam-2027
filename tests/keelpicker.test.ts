@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { Vector3 } from "three";
+import type { Box } from "../src/sim/boxes";
 import { type Input, idle } from "../src/sim/fighter";
 import type { Keelpicker } from "../src/sim/keelpicker";
 import { createKeelpickerBot } from "../src/sim/keelpicker-bot";
@@ -172,4 +173,24 @@ test("nobody rides a rolling wheel", () => {
     thrown ||= world.events.some((e) => e.type === "thrown");
   }
   expect(thrown).toBe(true);
+});
+
+test("no gap opens between the winch house and the turning rim", () => {
+  const { world, giant } = hunt(1, 1);
+  const at = new Vector3();
+  const local = new Vector3();
+  const holds = (box: Box) => {
+    box.toLocal(at, local);
+    const { x, y, z } = box.half;
+    return Math.abs(local.x) <= x && Math.abs(local.y) <= y && Math.abs(local.z) <= z;
+  };
+  for (let turn = 0; turn < 1; turn += 0.05) {
+    giant.spin = (turn * Math.PI) / 4;
+    world.step();
+    for (let down = 20; down < 34; down += 0.5)
+      for (const z of [-10, -5, 0, 5, 10]) {
+        at.set(0, -down, z).applyQuaternion(giant.axle.quat).add(giant.hub);
+        expect([giant.axle, ...giant.rim].some(holds)).toBe(true);
+      }
+  }
 });
