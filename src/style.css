@@ -631,11 +631,14 @@ body:not(.touched) .thumbs {
 .touched #call {
   display: none;
 }
-/* On a narrow screen the thumb buttons take the place of the hint, once the giant was introduced. */
+/* On a narrow screen the thumb buttons take the place of the hint. It waits until the giant was introduced. */
 @media (max-width: 620px) {
-  .touched #hud:not(:has(#intro:not([hidden]))) #hint {
+  .touched #hint {
     top: 132px;
     bottom: auto;
+  }
+  .touched #hud:has(#intro:not([hidden])) #hint {
+    display: none;
   }
 }
 /* The thumbs need the lower half, so the choice stands above them. */
