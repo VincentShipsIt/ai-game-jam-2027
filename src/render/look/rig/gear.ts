@@ -111,6 +111,7 @@ export class Gear {
     reduced: boolean,
     arrival: number,
     cut: ReturnType<typeof cutPose>,
+    duel: boolean,
   ) {
     this.guide(me, cable);
     const { reel } = this;
@@ -124,10 +125,22 @@ export class Gear {
     const cutting = act
       ? act.isCarried || Math.abs(act.age - act.lands) < 0.11
       : moves.isOut || moves.isDrawn || arrival < 0.15 || me.strike > 0;
-    this.flare.visible = charge > 0 && !this.sheathed;
+    this.flare.visible = !duel && charge > 0 && !this.sheathed;
     for (const [i, { blade, slash, arc }] of this.blades.entries()) {
       if (this.sheathed) break;
       const active = takesPart(stroke, i, 2);
+      slash.behindHunter(duel);
+      if (duel) {
+        // Sample only the last few centimetres of the real cutting edge.
+        // Never join the previous swing to the new wind-up.
+        arc.clear();
+        if (key !== this.swing) slash.clear();
+        blade.tip.getWorldPosition(tip);
+        blade.edgeFrom.getWorldPosition(root).lerp(tip, 0.94);
+        const trace = active && !reduced && !!act && cutting && cut.arcing;
+        slash.draw(tip, root, trace ? 0.78 : 0, dt);
+        continue;
+      }
       if (key && key !== this.swing && active && !reduced) {
         const span = this.length * stroke.wide;
         arc.lay((t, end, start) => {

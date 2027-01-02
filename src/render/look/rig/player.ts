@@ -25,11 +25,12 @@ import { glow } from "../../shapes";
 import { halo } from "../coast";
 import { dyeCloth } from "../dye";
 import { noOutline } from "../outfit";
-import { takesPart } from "../strokes";
+import { along, takesPart } from "../strokes";
 import { reflect } from "../tide";
 import { Brace } from "./brace";
 import { finish } from "./cloth";
 import { Pin, rigEnabled } from "./contact";
+import { closePose, type Duel, defend, stepTarget } from "./duel";
 import { cutPose, Gear, sweep } from "./gear";
 import { clamp, Motion, smooth } from "./motion";
 
@@ -87,6 +88,7 @@ export class Player {
   readonly motion = new Motion();
   readonly gear: Gear;
   private body;
+  private lantern;
   private joints: Record<string, Object3D> = {};
   private skin;
   private mixer;
@@ -151,6 +153,7 @@ export class Player {
     shine.position.set(0, -0.183, -0.09);
     light.position.set(0.03, -0.21, -0.105);
     j.lamp.add(flame, shine, light);
+    this.lantern = { flame, shine, light };
     this.gear = new Gear(scene, body, j.belt, [j["grip-right"], j["grip-left"]], owner, sheathed);
     this.mixer = new AnimationMixer(body);
     this.actions = Object.fromEntries(
@@ -219,6 +222,7 @@ export class Player {
     reduced: boolean,
     direct: boolean,
     shaking: boolean,
+    duel?: Duel,
   ) {
     const { body, joints: j, motion } = this;
     const { state, hook, vel, pos, on, moves } = me;
@@ -228,7 +232,22 @@ export class Player {
 
     const previous = body.quaternion.clone();
     const stride = Math.floor(2 * motion.stride);
-    const pose = motion.next(me, dt, time, wall, shaking, reduced, direct);
+    const close = closePose(me, duel);
+    const pose = motion.next(me, dt, time, wall, shaking, reduced, direct || !!duel);
+    if (close?.guard) {
+      const parry = close.guard === "parry";
+      Object.assign(pose, {
+        name: "Idle_Loop",
+        progress: (time / 2.5) % 1,
+        id: parry ? -2 : -1,
+        blend: parry ? 0.025 : 0.085,
+      });
+    }
+    const { flame, shine, light } = this.lantern;
+    light.intensity = duel ? 0 : 0.46;
+    shine.visible = !duel;
+    flame.material.color.set("#ffdf81").multiplyScalar(duel ? 0.72 : 3.2);
+    this.skin.userData.wick.value = duel ? 0 : 1;
     const { name, progress: p } = pose;
     const weight = this.sample(pose, dt);
     const flying = state === "air" || state === "zip" || state === "swing" || !!hook?.hanging;
@@ -237,10 +256,10 @@ export class Player {
     const aimAt =
       flying && Math.hypot(vel.x, vel.z) > 2
         ? vel
-        : (line ?? (moves.act || moves.charge ? look : null));
+        : (line ?? (!duel && (moves.act || moves.charge) ? look : null));
     const yaw = aimAt ? Math.atan2(aimAt.x, aimAt.z) : me.facing;
     const turn = Math.atan2(Math.sin(yaw - this.yaw), Math.cos(yaw - this.yaw));
-    this.yaw += turn * (1 - Math.exp(-dt * 20));
+    this.yaw += turn * (duel && close ? 1 : 1 - Math.exp(-dt * 20));
     // Sample the continuous heading 100 ms earlier, independent of frame rate.
     const turns = this.turns;
     const earlier = time - 0.1;
@@ -340,9 +359,20 @@ export class Player {
       j.spine_02.rotateX(-0.29 * leap);
     }
     const cut = cutPose(me, motion.arrival, motion.impact);
+    if (close) {
+      // The armature's root turns local Z up and -Y forward.
+      j.pelvis.position.lerp(v(close.shift, -close.advance, close.height), weight);
+      j.spine_01.rotateX(close.lean * weight);
+      j.spine_02.rotateY(close.twist * weight);
+      j.Head.rotateX(-close.lean * weight * 0.7);
+      if (close.stroke) {
+        cut.stroke = close.stroke;
+        cut.progress = close.progress;
+      } else cut.arcing = false;
+    }
     const wide = (cut.arcing && cut.move !== "dive") || moves.isDrawn || !!moves.charge;
     const through = cut.progress;
-    if (wide) {
+    if (wide && !close) {
       const [from, to] = cut.stroke.twist;
       j.spine_02.rotateY(
         (cut.stroke.by === "next" ? 1 : -1) *
@@ -437,7 +467,19 @@ export class Player {
       const pin = this.hands[i];
       if (!climbing || !planted) pin.release();
       const pole = v(s, -0.75, -0.42).applyQuaternion(body.quaternion);
-      if (braced) {
+      if (close?.guard) {
+        const wrist = v(),
+          axis = v();
+        defend(close, s, wrist, axis);
+        plant(
+          upper,
+          j[`lowerarm_${side}`],
+          hand,
+          world(hand).lerp(body.localToWorld(wrist), weight),
+          pole,
+        );
+        orient(hand, knifeFrame(s, axis).premultiply(body.quaternion), weight);
+      } else if (braced) {
         const { weight, lean } = this.brace;
         const target = body.localToWorld(
           v(s * (0.29 + 0.12 * lean), 1.16 + 0.15 * s, 0.42 - 0.27 * lean),
@@ -460,8 +502,14 @@ export class Player {
       } else if (wide && takesPart(cut.stroke, i, 2)) {
         const target = v(),
           axis = v();
-        sweep(cut, s, through, target, axis);
-        target.y += 0.95;
+        if (close?.stroke) {
+          along(close.stroke, s, through, target, axis);
+          target.z += 0.36 * Math.sin(Math.PI * through);
+          target.y += close.height + 0.07;
+        } else {
+          sweep(cut, s, through, target, axis);
+          target.y += 0.95;
+        }
         if (wall) axis.z = Math.min(axis.z, (0.49 - target.z) / this.gear.length);
         axis.normalize();
         const blend = moves.charge ? smooth(moves.charge * 3) : weight;
@@ -472,7 +520,11 @@ export class Player {
           world(hand).lerp(body.localToWorld(target), blend),
           pole,
         );
-        const x = forward.clone().projectOnPlane(axis).normalize().multiplyScalar(-s);
+        // The edge passes straight ahead at contact. Use a vertical reference
+        // there so the grip cannot flip as the edge crosses the forward axis.
+        const x = close
+          ? v(0, -1, 0).cross(axis).normalize()
+          : forward.clone().projectOnPlane(axis).normalize().multiplyScalar(-s);
         const q = new Quaternion().setFromRotationMatrix(
           new Matrix4().makeBasis(x, v().crossVectors(axis, x), axis),
         );
@@ -550,7 +602,21 @@ export class Player {
       const foot = j[`foot_${side}`];
       const thigh = j[`thigh_${side}`],
         calf = j[`calf_${side}`];
-      if (soles) {
+      if (close) {
+        const target = body.localToWorld(stepTarget(close, s));
+        plant(
+          thigh,
+          calf,
+          foot,
+          world(foot).lerp(target, weight),
+          v(s * 0.38, 0, 1).applyQuaternion(body.quaternion),
+        );
+        orient(
+          foot,
+          body.quaternion.clone().multiply(new Quaternion().setFromAxisAngle(v(1, 0, 0), 2.107)),
+          weight,
+        );
+      } else if (soles) {
         plant(
           thigh,
           calf,
@@ -652,7 +718,7 @@ export class Player {
     j.pelvis.getWorldPosition(this.lastHip);
     if (wall) j.foot_r.getWorldPosition(this.pushOff);
     this.lamp(this.skin.userData.lamp.value);
-    this.gear.draw(me, this.cable, dt, time, reduced, motion.arrival, cut);
+    this.gear.draw(me, this.cable, dt, time, reduced, motion.arrival, cut, !!duel);
     this.cable.trail(this.lamp(v()), reduced ? 0 : edge.value, dt);
     if (stride !== Math.floor(2 * motion.stride)) {
       const foot = world(stride % 2 ? j.foot_l : j.foot_r);

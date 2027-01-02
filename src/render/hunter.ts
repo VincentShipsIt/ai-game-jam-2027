@@ -37,6 +37,7 @@ import {
   oilskin,
   tail,
 } from "./look/outfit";
+import type { Duel } from "./look/rig/duel";
 import { type Player, player } from "./look/rig/player";
 import { Sculpt } from "./look/sculpt";
 import { Arc, FAINT, Slash } from "./look/slash";
@@ -151,6 +152,8 @@ function reach(parent: Group, material: Material, leg: boolean) {
 
 /** The player's hunter and the company around them. */
 export class HunterLook {
+  /** The duel view supplies its live state here, alongside the shared company. */
+  duel?: Duel;
   private rig?: Player;
   get rigged() {
     return !!this.rig;
@@ -504,6 +507,7 @@ export class HunterLook {
         reduced,
         isDirect,
         world.giant instanceof Giant && world.giant.heaves,
+        this.duel,
       );
     this.drawHero(me, look, dt, time, onBell, reduced, isDirect);
     const fast = (me.vel.length() - T.swing.flow) / (T.swing.fast - T.swing.flow);
