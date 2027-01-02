@@ -336,7 +336,7 @@ test("who only runs is caught up by the attackers and passes the company at its 
     until(24, (i) => {
       i.y = 1;
       const { runts } = world.opening!;
-      if (world.time < 6 || runts.standing.some((r) => r.pos.distanceTo(me.pos) < 18))
+      if (world.time < 6 || runts.standing.some((r) => r.pos.distanceTo(me.pos) < 6))
         last = world.time;
       most = Math.max(most, world.time - last);
       if (me.pos.z > CAMP.at.z)
