@@ -12,7 +12,7 @@ import {
   WebGLRenderTarget,
 } from "three";
 import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";
-import { drawAll } from "./prepare";
+import { drawAll, drawInPieces } from "./prepare";
 import type { Quality } from "./quality";
 import { breakLight } from "./storm";
 
@@ -209,12 +209,22 @@ class Picture {
     this.quad.render(this.renderer);
   }
 
+  /** Without light beyond white the scene goes straight to the screen. */
+  private get isDirect() {
+    const { quality } = this;
+    return !this.supported || !quality.hdr || (quality.smooth && !this.samples);
+  }
+  /** What changes the shaders a scene needs. */
+  get kind() {
+    return `${this.quality.shadows} ${this.quality.hdr}`;
+  }
+
   /**
    * Builds every shader this scene can need, so that none stops the game later. A picture that
    * has become lighter needs others, so it prepares once more.
    */
   prepare(scene: Scene, camera: PerspectiveCamera) {
-    const kind = `${this.quality.shadows} ${this.quality.hdr}`;
+    const kind = this.kind;
     if (this.prepared.get(scene) === kind) return;
     this.prepared.set(scene, kind);
     const { info } = this.renderer;
@@ -227,9 +237,17 @@ class Picture {
     }
   }
 
+  /** The same for a scene that shows later, in small pieces between the pictures of another. */
+  *ahead(scene: Scene, camera: PerspectiveCamera): Generator<"work" | "wait", void> {
+    const kind = this.kind;
+    const target = this.isDirect ? null : this.frame;
+    yield* drawInPieces(this.renderer, scene, camera, target, this.quality.hdr, 1);
+    this.prepared.set(scene, kind);
+  }
+
   render(scene: Scene, camera: PerspectiveCamera, mood: keyof typeof grades) {
     const { renderer, quality } = this;
-    if (!this.supported || !quality.hdr || (quality.smooth && !this.samples)) {
+    if (this.isDirect) {
       this.prepare(scene, camera);
       return renderer.render(scene, camera);
     }

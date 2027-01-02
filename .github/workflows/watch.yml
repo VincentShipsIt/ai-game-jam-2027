@@ -1,0 +1,35 @@
+# Asks every few minutes whether a player gets in: the page, its files and the village server.
+# GitHub mails whoever wrote this schedule when it fails. Under load GitHub runs it late.
+name: Is it up
+on:
+  schedule: [{ cron: "*/5 * * * *" }]
+  workflow_dispatch:
+permissions: {}
+concurrency: { group: is-it-up, cancel-in-progress: false }
+jobs:
+  ask:
+    name: Ask like a player
+    if: vars.TOWN_ONLINE == 'yes'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          site=https://play.goliathfalls.com
+          try() {
+            curl -fsS -m 15 "$site/" -o page || { why="the page does not open"; return 1; }
+            files="$(grep -oE '(src|href)="[^"]*assets/[^"]*"' page | cut -d '"' -f 2)"
+            [[ "$files" ]] || { why="the page names no files"; return 1; }
+            for file in $files; do
+              [[ "$file" == https://* ]] || file="$site/${file#./}"
+              curl -fsS -m 20 -H "origin: $site" -o /dev/null "$file" || { why="$file does not load"; return 1; }
+            done
+            said="$(curl -fsS -m 15 "$site/api/health" -w ' after %{time_total} s')" || { why="the village server does not answer"; return 1; }
+          }
+          # A release stops the server for some seconds, which is no reason for a mail.
+          for _ in 1 2 3; do
+            if try; then echo "$said"; exit 0; fi
+            echo "$why"
+            sleep 30
+          done
+          echo "::error::Players do not get in: $why"
+          exit 1

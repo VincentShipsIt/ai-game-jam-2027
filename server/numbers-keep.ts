@@ -53,7 +53,7 @@ function* forget({ db }: Store, day: number): Work<void> {
   const some = db.query<{ seq: number }, [number, number]>(
     "SELECT seq FROM visits WHERE day = ? ORDER BY seq LIMIT ?",
   );
-  const drops = ["hunts", "places", "errors", "visits"].map((table) =>
+  const drops = ["hunts", "places", "errors", "starts", "visits"].map((table) =>
     db.query(`DELETE FROM ${table} WHERE seq = ?`),
   );
   const drop = db.transaction((visits: { seq: number }[]) => {

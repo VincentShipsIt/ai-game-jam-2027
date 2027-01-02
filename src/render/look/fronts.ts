@@ -1,8 +1,9 @@
 import { CanvasTexture, DoubleSide, MeshBasicMaterial, SRGBColorSpace } from "three";
 import { random } from "../../sim/boxes";
 import { TUBE } from "../../sim/street";
+import type { Made } from "../steps";
 import { block } from "./masonry";
-import { type Point, paint, Sculpt, tau } from "./sculpt";
+import { type Point, paint, Sculpt, solid, tau } from "./sculpt";
 
 const width = (TUBE.front - TUBE.back) / 5;
 const height = TUBE.half - 0.6;
@@ -20,7 +21,25 @@ const plaster = [
 ];
 const shutters = ["#30565a", "#643b38", "#334656", "#834734", "#424754"];
 const brass = "#d49b5c";
-type Brush = CanvasRenderingContext2D;
+type Brush = Pick<
+  CanvasRenderingContext2D,
+  | "arc"
+  | "beginPath"
+  | "clip"
+  | "closePath"
+  | "createLinearGradient"
+  | "ellipse"
+  | "fill"
+  | "fillRect"
+  | "fillStyle"
+  | "lineTo"
+  | "moveTo"
+  | "rect"
+  | "restore"
+  | "save"
+  | "scale"
+  | "translate"
+>;
 type Opening = { x: number; y: number; w: number; h: number; arch: number };
 
 // Paint in metres from the threshold up. A single sheet holds ten different fronts.
@@ -169,36 +188,54 @@ function shop(c: Brush, index: number, rand: () => number) {
   return { windows, eaves, peak };
 }
 
-export function harbour() {
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = 2048;
-  const c = canvas.getContext("2d")!,
-    rand = random(77);
-  const fronts = plaster.map((_, i) => {
+const SHEET = 2048;
+/** Paints all fronts and says where their windows are. */
+function* paintFronts(c: Brush, rand: () => number) {
+  const fronts = [];
+  for (let i = 0; i < plaster.length; i++) {
+    yield;
     c.save();
-    c.translate(((i % 5) * canvas.width) / 5, ((1 + Math.floor(i / 5)) * canvas.height) / 2);
-    c.scale(canvas.width / (5 * width), -canvas.height / (2 * height));
+    c.translate(((i % 5) * SHEET) / 5, ((1 + Math.floor(i / 5)) * SHEET) / 2);
+    c.scale(SHEET / (5 * width), -SHEET / (2 * height));
     c.beginPath();
     c.rect(0, 0, width, height);
     c.clip();
-    const front = shop(c, i, rand);
+    fronts.push(shop(c, i, rand));
     c.restore();
-    return front;
-  });
-  // Scuff the painted panels with the same dry brush as the fittings.
-  const finish = paint().clone();
-  const strokes = finish.map!.image as HTMLCanvasElement;
-  c.globalCompositeOperation = "multiply";
-  c.globalAlpha = 0.68;
-  for (let y = 0; y < canvas.height; y += 384)
-    for (let x = 0; x < canvas.width; x += 384) c.drawImage(strokes, x, y, 384, 384);
-  const map = new CanvasTexture(canvas);
-  map.colorSpace = SRGBColorSpace;
-  map.anisotropy = 4;
-  finish.map = finish.emissiveMap = map;
-  // A cool wash keeps the shaded shops legible opposite the sun.
-  finish.emissive.set("#7286a2");
-  return (wall: number) => {
+  }
+  return fronts;
+}
+
+/** A brush that leaves no paint, for when only the places of the windows count. */
+function blankBrush(): Brush {
+  const nothing = () => {};
+  return {
+    arc: nothing,
+    beginPath: nothing,
+    clip: nothing,
+    closePath: nothing,
+    createLinearGradient: () => ({ addColorStop: nothing }),
+    ellipse: nothing,
+    fill: nothing,
+    fillRect: nothing,
+    fillStyle: "",
+    lineTo: nothing,
+    moveTo: nothing,
+    rect: nothing,
+    restore: nothing,
+    save: nothing,
+    scale: nothing,
+    translate: nothing,
+  };
+}
+
+/** The four walls. The windows follow the same random numbers as the painted sheet. */
+export function* harbourShapes(walls: number) {
+  const rand = random(77);
+  const fronts = yield* paintFronts(blankBrush(), rand);
+  const made = [];
+  for (let wall = 0; wall < walls; wall++) {
+    yield;
     const surface = new Sculpt(),
       frame = new Sculpt(),
       panes = new Sculpt();
@@ -209,6 +246,7 @@ export function harbour() {
       TUBE.front - x,
     ];
     for (let row = 0; row < 2; row++) {
+      yield;
       let start = 0;
       for (let i = 0; i < 5; i++) {
         const end = (i + 1) * width + (i === 4 ? 0 : rand() * 1.5 - 0.75);
@@ -266,9 +304,38 @@ export function harbour() {
     block(frame, brass, length - 0.37, TUBE.half, 0.08, 0.08, TUBE.half * 2, 0.16, at);
     for (let i = 0; i < 17; i++)
       block(frame, "#7da69c", length - 0.18, 1 + i * 2, -0.48, 0.41, 0.26, 1.33, at);
-    const homes = surface.mesh(finish),
-      trim = frame.mesh(paint());
-    const glass = panes.mesh(new MeshBasicMaterial({ vertexColors: true, side: DoubleSide }));
+    yield;
+    made.push({ homes: surface.cast(), trim: frame.cast(), glass: panes.cast() });
+  }
+  return made;
+}
+
+export function* harbour() {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = SHEET;
+  const c = canvas.getContext("2d")!;
+  yield* paintFronts(c, random(77));
+  yield;
+  // Scuff the painted panels with the same dry brush as the fittings.
+  const finish = paint().clone();
+  const strokes = finish.map!.image as HTMLCanvasElement;
+  c.globalCompositeOperation = "multiply";
+  c.globalAlpha = 0.68;
+  for (let y = 0; y < canvas.height; y += 384)
+    for (let x = 0; x < canvas.width; x += 384) c.drawImage(strokes, x, y, 384, 384);
+  const map = new CanvasTexture(canvas);
+  map.colorSpace = SRGBColorSpace;
+  map.anisotropy = 4;
+  finish.map = finish.emissiveMap = map;
+  // A cool wash keeps the shaded shops legible opposite the sun.
+  finish.emissive.set("#7286a2");
+  return (shapes: Made<typeof harbourShapes>[number]) => {
+    const homes = solid(shapes.homes, finish),
+      trim = solid(shapes.trim, paint());
+    const glass = solid(
+      shapes.glass,
+      new MeshBasicMaterial({ vertexColors: true, side: DoubleSide }),
+    );
     homes.castShadow = trim.castShadow = glass.castShadow = false;
     return { homes, trim, glass };
   };

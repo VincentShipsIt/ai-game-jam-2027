@@ -1,7 +1,8 @@
 import { CanvasTexture, RepeatWrapping } from "three";
 import { random } from "../../sim/boxes";
 import { BED, FOLD, type Lung } from "../../sim/lung";
-import { paint, Sculpt } from "./sculpt";
+import type { Made } from "../steps";
+import { paint, Sculpt, solid } from "./sculpt";
 
 const brass = "#edb45f";
 const ivory = "#ffebbd";
@@ -10,12 +11,13 @@ const sides = [-1, 1];
 export const hem = 0.035;
 
 /** The gores gather at each seam. Only their bellies inflate, so the join never slips. */
-export function membrane(lung: Lung) {
+export function* membraneShapes(lung: Lung) {
   const rand = random(471);
   const quilt = new Sculpt();
   const reeds = new Sculpt();
   let near = BED.z + BED.hz;
   for (let k = 0; k <= lung.folds.length; k++) {
+    yield;
     const far = k === lung.folds.length ? BED.z - BED.hz : lung.folds[k].z + FOLD;
     const ribs = 17;
     quilt.grid(ribs * 8, 10, (u, v, i) => {
@@ -46,6 +48,7 @@ export function membrane(lung: Lung) {
         [x / 4, z / 4],
       ];
     });
+    yield;
     for (const side of sides) {
       // The wind has combed the seed heads down the length of the banks.
       for (let n = 0; n < 16; n++) {
@@ -100,8 +103,13 @@ export function membrane(lung: Lung) {
       v ? ink : ivory,
     ]);
   }
-  const bank = reeds.mesh(paint());
-  const floor = quilt.mesh(paint());
+  yield;
+  return { quilt: quilt.cast(), reeds: reeds.cast() };
+}
+
+export function membrane(shapes: Made<typeof membraneShapes>) {
+  const bank = solid(shapes.reeds, paint());
+  const floor = solid(shapes.quilt, paint());
   floor.position.y = bank.position.y = BED.top;
   floor.castShadow = bank.castShadow = false;
   return { floor, bank };
@@ -164,7 +172,7 @@ function silk() {
 }
 
 /** A pleated sail. Keep both lips straight, bow the cloth between them by at most 15 cm. */
-export function sail() {
+export function* sailShapes() {
   const cloth = new Sculpt();
   const seam = new Sculpt();
   const rand = random(617);
@@ -212,6 +220,7 @@ export function sail() {
     seam.grid(1, 1, (u, v) => [[(2 * u - 1) * BED.hx, -hem * v, side * FOLD], ink]);
     seam.grid(1, 1, (u, v) => [[side * BED.hx, -hem * v, (2 * u - 1) * FOLD], ink]);
   }
+  yield;
   const border = [FOLD, FOLD - 0.09, FOLD - 0.17, FOLD - 0.29, 0.93, 0.46, 0.15, 0];
   const colors = [ink, ivory, brass, "#689190", "#4f787c", "#41646b", ink, "#bc8f54"];
   seam.grid(34, 14, (u, v, i, j) => {
@@ -236,10 +245,15 @@ export function sail() {
       ]);
     }
   }
+  yield;
+  return { cloth: cloth.cast(), seam: seam.cast() };
+}
+
+export function sail(shapes: Made<typeof sailShapes>) {
   const skin = paint().clone();
   skin.emissive.set("#ffb64c");
   skin.emissiveIntensity = 0;
-  const top = seam.mesh(skin);
+  const top = solid(shapes.seam, skin);
   top.castShadow = false;
-  return { wall: cloth.mesh(silk()), top };
+  return { wall: solid(shapes.cloth, silk()), top };
 }

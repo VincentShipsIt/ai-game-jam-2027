@@ -13,9 +13,11 @@ import {
 import { Controls } from "./input";
 import { openNumbers } from "./numbers/open";
 import { hasTools } from "./numbers/origin";
+import { Ahead } from "./render/ahead";
 import { Sound } from "./render/audio";
 import { watchLook } from "./render/camera";
-import { InsideView } from "./render/inside";
+import Forge from "./render/forge.worker?worker&inline";
+import type { InsideView } from "./render/inside";
 import { View } from "./render/scene";
 import { openTape } from "./replay";
 import { createBot } from "./sim/bot";
@@ -96,6 +98,11 @@ let spared = query.get("bot") === "spare" || query.has("spared");
 const spoils = noGoods();
 let visits = 0;
 const view = openView();
+/** Makes the next hall ready while you are still outside. */
+const ahead = new Ahead(view.renderer, view.quality, () => new Forge());
+/** The country in this giant. How many can follow you in is known at the wound. */
+const country = new Inside(seed, 1, 1, WAYS[world.map]);
+let den: Hollow | null = null;
 const controls = new Controls($("view"));
 numbers.watch(world, view, controls, () => hall);
 const sound = new Sound();
@@ -420,7 +427,8 @@ function react() {
 function enter() {
   announce(false);
   const standing = world.fighters.filter((f) => f.alive).length;
-  goInto(new Inside(seed, 1, Math.max(1, standing + world.reserves), WAYS[world.map]));
+  country.company = Math.max(1, standing + world.reserves);
+  goInto(country);
   sound.inside();
   $("town").hidden = true;
 }
@@ -432,16 +440,20 @@ function announce(isFalling: boolean) {
   $("banner").querySelector("p")!.textContent =
     "You go in through the wound. Find its heart, past the guards inside.";
 }
+/** The small dungeon of the next visit. Each visit has its own. */
+const nextDen = () => new Hollow(seed + 977 * (visits + 1), 1, 1, spared, bodyGood(world.map));
 /** Through the split on its back: a small dungeon in the body. */
 function descend() {
-  goInto(new Hollow(seed + 977 * ++visits, 1, 1, spared, bodyGood(world.map)));
+  if (den?.living !== spared) den = nextDen();
+  visits++;
+  goInto(den);
   sound.inside(spared);
   $("town").hidden = false;
 }
 function goInto(place: Inside) {
   hallView?.leave();
   hall = place;
-  hallView = new InsideView(view.renderer, view.quality, place);
+  hallView = ahead.take(place);
   me = place.fighters[0];
   me.rig = outside.rig;
   tape.into(place);
@@ -489,6 +501,8 @@ function goOut() {
   tape.out(spared, isFirstTrip);
   hallView?.leave();
   hall = hallView = null;
+  den = nextDen();
+  ahead.start(den);
   me = outside;
   if (world.outcome === "calm") world.stepOut(outside);
   else world.rest(spared);
@@ -1110,6 +1124,8 @@ function frame(now: number) {
       else hud();
     }
   }
+  // The menu already makes the country inside ready, so a fight seldom has to.
+  if (!hall) ahead.step();
   $("intro").hidden = !!hall || world.outcome !== "fighting" || world.time > INTRO_TIME;
   light = Math.max(0, light - dt * 0.55);
   $("light").style.opacity = String(light);
@@ -1193,6 +1209,7 @@ const skip = (seconds: number) => {
   for (let i = 0; i < seconds * 60 && (!ended || tape.isReplay); i++) tape.advance(advance, true);
 };
 if (query.has("inside")) enter();
+else ahead.start(country);
 // Straight to the shore after the hunt, or into the dead body.
 if (query.has("body") || query.has("hollow")) goOut();
 if (query.has("hollow")) descend();
@@ -1200,6 +1217,7 @@ Object.assign(window, {
   hunt: {
     world,
     view,
+    ahead,
     controls,
     hold,
     onward: () => $("play").click(),

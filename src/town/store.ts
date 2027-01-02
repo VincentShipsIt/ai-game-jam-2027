@@ -125,6 +125,9 @@ class LocalTown implements TownStore {
 
 const SWITCH = "Open the town from this link? It replaces the town on this device.";
 const LOST = "No connection to the town. Trying again";
+/** How long a page waits before it asks for the town again. Only where people gather do others
+ * change what it shows. */
+const wait = (town: Town) => (town.round.phase === "hunt" ? 15_000 : 4_000);
 
 /** The town lives on a server. The browser keeps the last answer and lets time pass in it. */
 class OnlineTown implements TownStore {
@@ -137,6 +140,9 @@ class OnlineTown implements TownStore {
   private ahead = 0;
   /** Requests go out one after another, so an old answer never replaces a newer one. */
   private line: Promise<unknown> = Promise.resolve();
+  private next?: ReturnType<typeof setTimeout>;
+  /** The number of the hunt under way, or 0. */
+  private hunting = 0;
 
   constructor(private readonly server: string) {
     const invited = new URLSearchParams(location.hash.slice(1)).get("town");
@@ -153,8 +159,17 @@ class OnlineTown implements TownStore {
     this.key = load(KEY) ?? "";
     this.town = readTown(load(TOWN)) ?? newTown(Date.now());
     this.ready = this.ask("town");
-    setInterval(() => document.hidden || this.ask("town"), 4000);
+    this.askLater();
     document.addEventListener("visibilitychange", () => document.hidden || this.ask("town"));
+  }
+
+  /** Counts from the last answer. */
+  private askLater() {
+    clearTimeout(this.next);
+    this.next = setTimeout(() => {
+      if (!document.hidden) this.ask("town");
+      this.askLater();
+    }, wait(this.town));
   }
 
   read() {
@@ -198,6 +213,7 @@ class OnlineTown implements TownStore {
     this.others = mates ?? [];
     this.ahead = now - Date.now();
     save(TOWN, JSON.stringify(mended));
+    this.askLater();
   }
 
   async build(id: BuildingId) {
@@ -210,9 +226,19 @@ class OnlineTown implements TownStore {
     return (await this.ask("improve", { id })).error ?? "";
   }
   async hunt() {
-    return (await this.ask("hunt")).error ?? "";
+    // Without this message the server pays nothing at the end, so it is repeated as long as the hunt
+    // lasts. The number tells the server that it is still the same hunt.
+    const number = 1 + Math.floor(Math.random() * 2 ** 50);
+    this.hunting = number;
+    for (;;) {
+      const { error = "" } = await this.ask("hunt", { number });
+      if (error !== LOST || this.hunting !== number) return error;
+      await new Promise((go) => setTimeout(go, 3000));
+      if (this.hunting !== number) return error;
+    }
   }
   finish(plates: number, ending: Ending, felled: Felled = {}) {
+    this.hunting = 0;
     return this.insist("finish", { plates, ending, felled });
   }
   haul(goods: Goods) {

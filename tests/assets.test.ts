@@ -145,6 +145,7 @@ test("the CDN answers our own pages and refuses code on other websites", () => {
     expect(ask("viewer-request", ours).statusCode).toBeUndefined();
     const { headers } = ask("viewer-response", ours);
     expect(headers["access-control-allow-origin"]).toEqual({ value: ours });
+    expect(headers["timing-allow-origin"]).toEqual({ value: ours });
   }
   for (const other of [
     "https://example.com",
@@ -157,6 +158,7 @@ test("the CDN answers our own pages and refuses code on other websites", () => {
     expect(ask("viewer-request", other).statusCode).toBe(403);
     const { headers } = ask("viewer-response", other);
     expect(headers["access-control-allow-origin"]).toBeUndefined();
+    expect(headers["timing-allow-origin"]).toBeUndefined();
   }
   expect(ask("viewer-request").statusCode).toBeUndefined();
   expect(ask("viewer-response").headers.vary).toEqual({ value: "origin" });
