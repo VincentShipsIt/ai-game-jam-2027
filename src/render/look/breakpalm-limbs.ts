@@ -14,8 +14,8 @@ import {
   ss,
   tau,
 } from "./breakpalm-form";
-import { BACK, BELLY, BONE, GAP, HIDE, HORN, OLD_BONE } from "./breakpalm-hide";
-import { type Surf, shingle, shingles } from "./breakpalm-kit";
+import { BACK, BELLY, BONE, GAP, HIDE, HORN, OLD_BONE, SLATE, SLATE2 } from "./breakpalm-hide";
+import { type Surf, scar, shingle, shingles } from "./breakpalm-kit";
 
 /** Angle wrapped to -PI..PI. */
 export const wrapA = (a: number) => a - tau * Math.round(a / tau);
@@ -163,13 +163,20 @@ function limb(
     const sq = (Math.abs(Math.sin(a)) ** 2.6 + Math.abs(Math.cos(a)) ** 2.6) ** (-1 / 2.6);
     r *= h.x * sq;
     if (o.limit) r = o.limit(y, r, a);
+    const end = Math.min(y - o.from, o.to - y);
+    const bend = clamp(end / 1.45);
+    r *= Math.sqrt(1 - (1 - bend) ** 2);
     return { r, t, m, ex, ox: ox * cap, oz: oz * cap };
   };
   f.grid(
     o.cols,
     o.rows,
     (u, v) => {
-      const y = mix(o.from, o.to, v);
+      // Give the compressed folds more rings and wrap the texture under the joint.
+      const end = Math.min(v, 1 - v);
+      const d = end * (o.to - o.from);
+      const distance = d < 3 ? (d * d) / 3 : d;
+      const y = v < 0.5 ? o.from + distance : o.to - distance;
       // a = 0 faces forward, positive a turns to the outside of the body.
       const a = (u - 0.5) * tau;
       const { r, t, m, ex, ox, oz } = sample(a, y);
@@ -187,9 +194,15 @@ function limb(
         ao: clamp(0.85 + m * 1.5 + ex * 5, 0.35, 1.15),
         wet: 0.5,
         wear: 0.08 + 0.2 * ss(0.05, 0.15, m),
-        uv: [u * tau * h.x, y],
+        uv: [u * tau * h.x, y + Math.sign(y) * h.x * ss(1.65, 0, distance)],
         ...o.paint?.(t, a, y, m + ex),
       };
+      if (distance < 1.65) {
+        const seam = ss(1.65, 0, distance);
+        s.c = blend(s.c, GAP, 0.65 * seam);
+        s.ao = (s.ao ?? 1) * (1 - seam * 0.45);
+        s.wear = 0;
+      }
       return [[x, y, z], s];
     },
     { wrap: true, inside: (p) => [0, p[1], 0] },
@@ -197,7 +210,7 @@ function limb(
   /** The same surface for laying slabs: x in metres around, never far outside the box. */
   const surf: Surf = (x, y, lift) => {
     const a = wrapA(x / h.x);
-    const r = Math.min(sample(a, clamp(y, o.from, o.to)).r + lift, h.x * 1.22);
+    const r = sample(a, clamp(y, o.from + 1.35, o.to - 1.35)).r + lift;
     return [o.side * Math.sin(a) * r, y, Math.cos(a) * r];
   };
   return surf;
@@ -211,14 +224,14 @@ export function upperArm(h: Vector3, side: number) {
   const f = new Form();
   const rand = random(40 + side);
   // Slabs cover the front, outside and back; the inside stays soft.
-  const cover = (a: number, t: number) => ss(-1.3, -0.7, a) * ss(0.08, 0.2, t);
+  const cover = (a: number, t: number) => ss(-1.3, -0.7, a) * ss(0.49, 0.64, t);
   const surf = limb(f, h, {
     side,
     seed: 3 + side,
     cols: 24,
     rows: 32,
-    from: -h.y - 4.5,
-    to: h.y + 5,
+    from: -h.y - 0.35,
+    to: h.y + 0.35,
     profile: [
       [-0.11, 0],
       [-0.08, 0.6],
@@ -253,8 +266,8 @@ export function upperArm(h: Vector3, side: number) {
   shingles(f, surf, rand, {
     x0: -1.1 * h.x,
     x1: 3.6 * h.x,
-    y0: -12,
-    y1: 24,
+    y0: 4,
+    y1: 21,
     w: 3.0,
     len: 8,
     lift: 1.3,
@@ -266,27 +279,26 @@ export function upperArm(h: Vector3, side: number) {
       return 1;
     },
   });
+  f.fit(h);
   return f;
 }
 
 export function foreArm(h: Vector3, side: number) {
   const f = new Form();
-  const rand = random(70 + side);
-  const cover = (a: number, t: number) => ss(-1.6, -1.0, a < -2.6 ? 3 : a) * ss(0.12, 0.25, t);
   const surf = limb(f, h, {
     side,
     seed: 11 + side,
-    cols: 28,
-    rows: 42,
-    from: -h.y - 3,
-    to: h.y + 5.5,
+    cols: 29,
+    rows: 51,
+    from: -h.y - 0.35,
+    to: h.y + 0.35,
     profile: [
       [-0.075, 0],
       [-0.05, 0.55],
-      [0, 0.78],
-      [0.1, 0.76],
+      [0, 0.86],
+      [0.1, 0.81],
       [0.25, 0.74],
-      [0.5, 0.82],
+      [0.5, 0.9],
       [0.75, 0.88],
       [0.92, 0.86],
       [1.02, 0.8],
@@ -310,41 +322,47 @@ export function foreArm(h: Vector3, side: number) {
     extra: (t, a, y) => {
       const wrist = ss(0.24, 0.1, t);
       const elbow = ss(0.86, 0.97, t) * (0.4 + 0.6 * Math.max(0, Math.cos(a)));
-      return 0.09 * folds(y * 0.5 + 0.5 * Math.sin(a * 2 + 1), 4) * (wrist + elbow * 0.8);
+      const line = y * 0.54 + 0.65 * Math.cos(a) + 0.24 * Math.sin(2 * a + side);
+      return 0.14 * folds(line, 4) * (wrist + elbow * 0.7);
     },
-    paint: (t, a) => ({ wet: mix(0.9, 0.5, ss(0.1, 0.5, t)), ...between(cover(a, t)) }),
+    paint: (t, a) => ({
+      wet: mix(0.91, 0.55, ss(0.1, 0.5, t)),
+      ...between(ss(0.66, 0.85, t) * ss(0.5, 1.2, a)),
+    }),
   });
-  f.cavity(0.8);
-  shingles(f, surf, rand, {
-    x0: -1.3 * h.x,
-    x1: 3.7 * h.x,
-    y0: -10,
-    y1: 25,
-    w: 3.6,
-    len: 9.5,
-    lift: 1.5,
-    thick: 1.3,
-    point: 0.65,
-    dir: (x) => (x / h.x - 1.2) * 0.12,
-    keep: (_x, y) => mix(0.7, 1.15, ss(-10, 15, y)),
-  });
-  // A rank of great blades down the outside of the forearm, where it breaks the surf.
-  for (let i = 0; i < 4; i++) {
-    const y = 22 - i * 8.5 - rand();
+  f.cavity(0.75);
+  // Only the outside of the elbow takes the surf. The long extensor below
+  // it stays bare down to the creased wrist.
+  for (const [a, y, w, len] of [
+    [1.8, 20, 4.2, 10],
+    [1.14, 18, 3.8, 9],
+    [2.43, 17, 3.6, 8],
+    [1.66, 14, 3.3, 9],
+  ])
     shingle(f, surf, {
-      x: (1.9 + (i % 2) * 0.4) * h.x,
+      x: a * h.x,
       y,
-      w: 4.6 - i * 0.5,
-      len: 12 - i,
-      lift: 2.2,
-      thick: 1.6,
-      keel: 1.4,
-      point: 0.95,
-      dir: 0.25,
-      seed: 200 + i + side * 9,
-      sink: 1.5,
+      w,
+      len,
+      lift: 1.05,
+      thick: 0.9,
+      keel: 0.6,
+      dir: 0.13,
+      seed: 200 + y + side * 9,
+      sink: 0.8,
+      point: 0.42,
     });
+  if (side < 0) {
+    for (const offset of [0, 1.4]) {
+      const points: P[] = [];
+      for (let i = 0; i <= 8; i++) {
+        const t = i / 8;
+        points.push(surf(-5 + 9 * t + offset, 6 - 7 * t - offset + 0.32 * Math.sin(t * 7), 0.02));
+      }
+      scar(f, points, 0.18 - offset * 0.04, [0, 0, 1]);
+    }
   }
+  f.fit(h);
   return f;
 }
 
@@ -362,21 +380,27 @@ export function leg(
   const surf = limb(f, h, {
     side,
     seed: (thigh ? 21 : 31) + side,
-    cols: 28,
-    rows: 48,
-    from: -h.y - 5.5,
-    to: h.y + 6,
-    profile: [
-      [-0.2, 0],
-      [-0.15, 0.5],
-      [-0.06, 0.78],
-      [0.05, 0.9],
-      [0.5, 0.95],
-      [0.95, 0.9],
-      [1.06, 0.8],
-      [1.15, 0.55],
-      [1.2, 0],
-    ],
+    cols: 36,
+    rows: 56,
+    from: -h.y - 0.35,
+    to: h.y + 0.35,
+    profile: thigh
+      ? [
+          [0, 0.73],
+          [0.06, 0.85],
+          [0.18, 0.91],
+          [0.62, 0.94],
+          [0.82, 1.02],
+          [1, 0.86],
+        ]
+      : [
+          [0, 0.77],
+          [0.12, 0.86],
+          [0.64, 0.95],
+          [0.86, 0.88],
+          [0.94, 0.78],
+          [1, 0.72],
+        ],
     muscles: [
       { a: 0, t: thigh ? 0.02 : 0.98, len: 0.1, wide: 0.5, h: 0.12 },
       { a: 1.2, t: thigh ? 0.0 : 1.0, len: 0.08, wide: 0.4, h: 0.12 },
@@ -388,7 +412,12 @@ export function leg(
       const knee = thigh ? ss(0.2, 0.05, t) : ss(0.82, 0.95, t);
       const back = 0.35 + 0.65 * ss(0.3, -0.7, Math.cos(a));
       const ankle = thigh ? ss(0.85, 1, t) : ss(0.18, 0.04, t);
-      return 0.08 * folds(y * 0.6 + 0.4 * Math.sin(a * 3), 7) * (knee * back + ankle);
+      const line = y * 0.57 - 0.65 * Math.cos(a) + 0.24 * Math.sin(3 * a + side);
+      const cord = bell(Math.abs(a) - 0.73, 0.19);
+      return (
+        0.165 * folds(line, 7) * (knee * back + ankle * 0.6) +
+        knee * (0.12 * cord - 0.1 * bell(a, 0.6))
+      );
     },
     limit: (y, r, a) => {
       const wob = 0.6 * Math.sin(a * 3 + side) + 0.3 * Math.sin(a * 7);
@@ -404,34 +433,82 @@ export function leg(
   });
   f.cavity(0.7);
   const rand = random((thigh ? 300 : 310) + side);
-  // Slabs over the hip, and a guard on the knee that ends above the plate.
-  if (thigh)
-    for (let i = 0; i < 7; i++) {
-      const a = -2.4 + i * 0.8 + (rand() - 0.5) * 0.3;
-      shingle(f, surf, {
-        x: a * h.x,
-        y: top + 7 + rand(),
-        w: 3.2,
-        len: 7,
-        lift: 1.2,
-        thick: 1.1,
-        point: 0.8,
-        seed: rand() * 99,
-        sink: 1.5,
-      });
-    }
-  for (const a of [-0.9, 0, 0.9, 1.8])
+  // The patella sits between the two tendons. A broad, abraded shield
+  // overlaps the shorter leaves on each cheek of the joint.
+  const edge = thigh ? -h.y : h.y;
+  for (const sign of [-1, 1]) {
+    const x = sign * h.x;
     shingle(f, surf, {
-      x: a * h.x,
-      y: thigh ? bot + 0.5 : top + 4.5,
-      w: a ? 2.6 : 3.4,
-      len: thigh ? 4.5 : 4.8,
-      lift: 1.0,
-      thick: 1,
-      point: 0.9,
-      seed: rand() * 99,
-      sink: 1.2,
+      x,
+      y: edge + (thigh ? 4.3 : 0),
+      w: 2.45,
+      len: thigh ? 4.2 : 3.8,
+      lift: 0.85,
+      thick: 0.85,
+      point: 0.45,
+      dir: sign * 0.19,
+      c: SLATE,
+      seed: rand() * 51,
+      sink: 0.7,
     });
+  }
+  // Continue the knee around the end of each bone. The lower lip
+  // disappears into the hinge, so it can fold back on itself when kneeling.
+  // Distance from the hinge, depth, half width, and light across the bevel.
+  const profile = thigh
+    ? [
+        [4.8, 5, 3.2, 0.4],
+        [3.4, 6.7, 4.35, 0.74],
+        [2.35, 7.66, 4.8, 1],
+        [1.0, 7.72, 4.6, 1.08],
+        [0.26, 7.42, 4.25, 1.16],
+        [-0.24, 6.84, 3.9, 0.82],
+        [-0.42, 4.2, 3.1, 0.64],
+        [-0.21, 3.55, 2.85, 0.48],
+        [0.85, 3.38, 2.65, 0.32],
+      ]
+    : [
+        [4.6, 4.2, 1.2, 0.3],
+        [3.2, 6.35, 1.9, 0.67],
+        [2.0, 6.75, 2.65, 0.92],
+        [1.45, 6.45, 3.35, 0.68],
+        [1.05, 6.14, 3.85, 0.38],
+        [0.48, 6.48, 4.2, 0.85],
+        [0.07, 6.27, 4.4, 1.1],
+        [-0.34, 5.44, 4.6, 0.85],
+        [-0.38, 3.54, 4.7, 0.56],
+        [0.48, 2.5, 4.65, 0.32],
+      ];
+  f.grid(
+    20,
+    profile.length - 1,
+    (u, v, _i, j) => {
+      const [y, z, w, l] = profile[j];
+      const k = 2 * u - 1;
+      const lip = ss(0.65, 1, Math.abs(k));
+      const roll = folds(k * 2 + v * 3, side);
+      const ridge = 1 - Math.abs(k + 0.07 * side);
+      const chip = bell(k - side * 0.46, 0.12) * bell(v - 0.57, 0.17);
+      const x = w * k + side * 0.25 * v;
+      const dy = y + lip * 1.35 + k * k * 0.48 + 0.3 * chip;
+      const depth =
+        z - k * k * 1.15 - lip * 1.7 + 0.35 * ridge + (thigh ? 0.085 : 0.23) * roll - 0.4 * chip;
+      return [
+        [x, edge + (thigh ? dy : -dy), depth],
+        {
+          c: thigh ? blend(SLATE, SLATE2, ridge) : blend(HIDE, BACK, lip),
+          shell: thigh ? -1 : 0,
+          ring: v * 3 + k * k * 0.36,
+          l: l * (0.86 + ridge * 0.25),
+          ao: (1 - lip * 0.64) * (0.86 + 0.16 * roll),
+          wear: (thigh ? 0.32 : 0.21) * bell(v - 0.54, 0.18) * (1 - lip),
+          wet: 0.71,
+        },
+      ];
+    },
+    { inside: [0, edge + (thigh ? 2 : -2), 3], hard: thigh ? [3, 4, 5, 7] : [] },
+  );
+  f.fit(h);
   return f;
 }
 
@@ -521,6 +598,7 @@ export function foot(h: Vector3, side: number) {
     );
   }
   f.cavity(0.5);
+  f.fit(h);
   return f;
 }
 

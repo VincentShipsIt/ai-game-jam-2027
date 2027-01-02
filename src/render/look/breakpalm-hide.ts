@@ -445,6 +445,15 @@ const FRAG_LIGHT = `
   float g1=pow(saturate(dot(r,key)),sh), g2=pow(saturate(dot(r,warmD)),sh);
   vec3 tintS=mix(vec3(1.),diffuseColor.rgb*3.,metal);
   reflectedLight.indirectSpecular+=(vec3(.75,.85,1.)*g1+vec3(1.,.6,.28)*g2)*tintS*gloss*gloss*min(ao,1.)*1.8;
+  // The storm already colours the animal. Keep the sky reflection on wet
+  // graphite broad and nearly silver, especially in the shade of the mantle.
+  if(HAS_slate && !HAS_shellK){
+    float hide=1.-saturate(bone+raw+kelp);
+    vec3 balance=mix(vec3(1.),vec3(1.11,1.05,.86),hide);
+    reflectedLight.indirectDiffuse*=balance;
+    reflectedLight.directDiffuse*=balance;
+    reflectedLight.indirectSpecular*=mix(vec3(1.),vec3(.94,1.,.83),hide);
+  }
 }
 `;
 
@@ -622,15 +631,15 @@ export function layDepth(mesh: Mesh, head = "", move = "", state?: { value: Vect
 }
 
 /** Colours of the animal. */
-export const HIDE = "#5c6676";
-export const BACK = "#454f60";
-export const BELLY = "#8e8c88";
-export const SLATE = "#4d5a6e";
-export const SLATE2 = "#6f7c90";
-export const GAP = "#121722";
+export const HIDE = "#595e5c";
+export const BACK = "#3c4041";
+export const BELLY = "#807f78";
+export const SLATE = "#4a504f";
+export const SLATE2 = "#6c7170";
+export const GAP = "#151b19";
 export const KELP = "#3a4426";
 export const KELP2 = "#5a4e2a";
-export const TAUT = "#737a86";
+export const TAUT = "#696d6a";
 export const SCAR = "#a88c86";
 export const TOOTH = "#b9ab8c";
 export const BONE = "#b3a78e";
