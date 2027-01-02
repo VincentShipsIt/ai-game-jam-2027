@@ -10,8 +10,8 @@ import type { Box, Face } from "../src/sim/boxes";
 import type { Solids } from "../src/sim/collide";
 import { type Input, idle } from "../src/sim/fighter";
 import type { Giant, Plate } from "../src/sim/giant";
-import type { Stroke } from "../src/sim/wipe";
 import { T } from "../src/sim/tuning";
+import type { Stroke } from "../src/sim/wipe";
 import { eye, World, type WorldEvent } from "../src/sim/world";
 import { forThumbs } from "../src/words";
 
@@ -579,7 +579,10 @@ test("a hand that is held looks as flat as the rules have it, and bends once it 
   (f.g as unknown as { unguard(s: number): void }).unguard(9);
   see(0.15);
   const heel = [...flat.keys()].filter((i) => i % 3 === 2 && flat[i] < -14);
-  const moved = heel.reduce((m, i) => Math.max(m, Math.abs(position.array[i - 1] - flat[i - 1])), 0);
+  const moved = heel.reduce(
+    (m, i) => Math.max(m, Math.abs(position.array[i - 1] - flat[i - 1])),
+    0,
+  );
   expect(bent()).toBeGreaterThan(4);
   expect(moved).toBeLessThan(0.1);
   see(2);

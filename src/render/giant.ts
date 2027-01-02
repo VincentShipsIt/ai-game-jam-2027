@@ -108,7 +108,8 @@ export class GiantLook {
         g.shin.includes(part),
         this.grips.find(({ bed }) => bed === holder),
       );
-      if (part === g.torso || g.thigh.includes(part) || g.shin.includes(part)) this.mark(body, stone);
+      if (part === g.torso || g.thigh.includes(part) || g.shin.includes(part))
+        this.mark(body, stone);
       if (g.foot.includes(part) || part === g.head) reflect(body);
       scene.add(body);
       this.parts.push([part, body]);

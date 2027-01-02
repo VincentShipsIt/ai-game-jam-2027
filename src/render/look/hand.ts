@@ -120,7 +120,13 @@ export class Grip {
 
   draw(dt: number) {
     const arm = this.g.arms[this.side];
-    this.age = arm.isLeaving ? (this.age > 8 ? 0 : this.age + dt) : this.age < 1.5 ? this.age + dt : 9;
+    this.age = arm.isLeaving
+      ? this.age > 8
+        ? 0
+        : this.age + dt
+      : this.age < 1.5
+        ? this.age + dt
+        : 9;
     const isHeld = this.people.some((f) => this.holds(f));
     this.free += ((isHeld ? 0 : 1) - this.free) * (1 - Math.exp(-(isHeld ? 30 : 8) * dt));
     if (this.free < 0.01) this.free = 0;

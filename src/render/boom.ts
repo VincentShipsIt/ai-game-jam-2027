@@ -346,7 +346,8 @@ export class Boom {
       best.normalize();
     }
     let bp = pitchOf(best);
-    if (!on && !aside) bp += Math.atan2(1 + (me.on?.face.axis === 1 && me.on.face.sign > 0 ? 3.6 : 0), want);
+    if (!on && !aside)
+      bp += Math.atan2(1 + (me.on?.face.axis === 1 && me.on.face.sign > 0 ? 3.6 : 0), want);
     const hurry = this.choose(yawOf(best), clamp(bp, -1.2, 1.25), want, least, !!on);
 
     if (this.isNew) {

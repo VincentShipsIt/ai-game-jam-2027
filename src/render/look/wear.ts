@@ -1,6 +1,6 @@
 import {
   AdditiveBlending,
-  BufferGeometry,
+  type BufferGeometry,
   Color,
   DoubleSide,
   Group,
@@ -478,8 +478,8 @@ export class Warning {
     const k = Math.min(1, left / (T.slap.aim + T.slap.down));
     this.edge.scale.setScalar(r);
     this.closing.scale.setScalar(r * (1 + 1.1 * k));
+    // Thin and quiet: the hunter and the blades are in front of it.
     for (const m of [this.edge, this.closing])
-      // Thin and quiet: the hunter and the blades are in front of it.
       if (g.isSet) m.material.color.setScalar(0.9 + 0.1 * Math.sin(time * 12));
       else m.material.color.setRGB(1, 0.1, 0.05);
   }
