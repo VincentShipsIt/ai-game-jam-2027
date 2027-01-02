@@ -124,29 +124,9 @@ export class KeelpickerLook {
           smooth((t - 0.37) / 0.43) * (1 - smooth((t - release + 0.52) / 0.52)) -
           0.6 * Math.sin(Math.PI * Math.min(1, t / 0.6))
         : 0;
-    const impact = g.mood === "eat" ? 2 : 1.6;
-    const span = (a: number, b: number, c: number) =>
-      smooth((t - a) / b) * (1 - smooth((t - c) / 0.5));
-    let open = 0;
-    if (g.mood === "bite" || g.mood === "eat")
-      open = smooth(t / 0.9) * (1 - smooth((t - impact + 0.28) / 0.28));
-    else if (g.mood === "brace") {
-      // It roars as it digs in, and snarls through both heaves.
-      const pull = (n: number) =>
-        Math.sin(
-          Math.PI * Math.min(1, Math.max(0, (t - k.warn - n * (k.pull + k.breath)) / k.pull)),
-        );
-      const heave = Math.max(pull(0), pull(1));
-      open = Math.max(
-        span(0, 0.6, k.warn - 0.2),
-        span(0, 0.6, release - 0.6) * (0.45 + 0.45 * heave),
-      );
-    } else if (g.mood === "shake") open = span(0, 0.6, T.giant.shakeWarn + T.giant.shake - 0.6);
-    // The roll is announced: a last roar while the body starts to fold into the wheel.
-    else if (g.mood === "roll") open = span(0, 0.15, 0.45);
-    else if (g.mood === "kneel" || g.mood === "rest") open = 0.8 * span(0, 0.3, 1.2);
-    const shake = open * 0.03 * Math.sin(time * 31);
-    const gape = g.lying ? 0.06 : 0.015 + 0.012 * Math.sin(time * 1.9) + open * 0.62 + shake;
+    // The rules open the mouth. Breathing and trembling add a little to it.
+    const shake = g.gape * 0.05 * Math.sin(time * 31);
+    const gape = g.gape + (g.lying ? 0.06 : 0.015 + 0.012 * Math.sin(time * 1.9) + shake);
     this.skin.mood.z = g.lying ? 0 : 1;
     pose(this.body.now, g, gape, 0.3 * dig);
     this.shape.moved();

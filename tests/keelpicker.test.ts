@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { Vector3 } from "three";
 import type { Box } from "../src/sim/boxes";
 import { type Input, idle } from "../src/sim/fighter";
-import type { Keelpicker } from "../src/sim/keelpicker";
+import { type Keelpicker, SIZE } from "../src/sim/keelpicker";
 import { createKeelpickerBot } from "../src/sim/keelpicker-bot";
 import { T } from "../src/sim/tuning";
 import { eye, World } from "../src/sim/world";
@@ -241,4 +241,166 @@ test("a dig that is broken off and a roll right after it are announced once each
   for (const mood of ["brace", "rest", "roll", "walk", "brace"] as const) giant.setMood(mood);
   const kinds = giant.events.flatMap((e) => (e.type === "warn" ? [e.kind] : []));
   expect(kinds).toEqual(["dig", "roll", "dig"]);
+});
+
+const holds = (box: Box, at: Vector3) => {
+  const p = box.toLocal(at, new Vector3());
+  return Math.abs(p.x) <= box.half.x && Math.abs(p.y) <= box.half.y && Math.abs(p.z) <= box.half.z;
+};
+/** How far the front of a box points down. */
+const tiltOf = (box: Box) => -Math.asin(new Vector3(0, 0, 1).applyQuaternion(box.quat).y);
+
+test("it holds its head up and roars as it braces, then ducks to heave", () => {
+  const { giant, step } = beside(150, 0);
+  const high = () =>
+    giant.head.toWorld(SIZE.skullAt.clone().negate(), new Vector3()).y - giant.body.y;
+  expect(high()).toBeCloseTo(SIZE.headAt.y);
+  giant.setMood("brace");
+  for (let i = 0; i < 60 * 1.5; i++) step();
+  expect(high()).toBeGreaterThan(17);
+  expect(tiltOf(giant.head)).toBeLessThan(-0.15);
+  expect(giant.gape).toBeGreaterThan(0.5);
+  for (let i = 0; i < 60 * (K.warn + K.pull + K.breath / 2 - 1.5); i++) step();
+  expect(high()).toBeLessThan(16);
+  expect(tiltOf(giant.head)).toBeGreaterThan(-0.15);
+});
+
+test("the jaw lies close under the shut head and its box follows the chin down in a roar", () => {
+  const { giant, step } = beside(150, 0);
+  const { jaw, head, beak } = giant;
+  const at = new Vector3();
+  const shut = () => holds(head, at) || holds(beak, at);
+  const near = () =>
+    [head, beak].some((box) => {
+      const p = box.toLocal(at, new Vector3());
+      const gap = p.clone().clamp(box.half.clone().negate(), box.half);
+      return p.distanceTo(gap) <= 1.5;
+    });
+  for (let i = 0; i < 8; i++) {
+    at.set(
+      (i & 1 ? 1 : -1) * jaw.half.x,
+      (i & 2 ? 1 : -1) * jaw.half.y,
+      (i & 4 ? 1 : -1) * jaw.half.z,
+    );
+    jaw.toWorld(at, at);
+    expect(near()).toBe(true);
+  }
+  giant.setMood("brace");
+  for (let i = 0; i < 60 * 1.5; i++) step();
+  // The front of the chin has left the beak.
+  jaw.toWorld(at.set(0, -jaw.half.y / 2, jaw.half.z / 2), at);
+  expect(shut()).toBe(false);
+  expect(holds(jaw, at)).toBe(true);
+  expect(giant.parts).toContain(jaw);
+  expect(giant.parts).toContain(beak);
+});
+
+test("a bite lands where and when it always did", () => {
+  const { world, giant, step } = beside(150, 0);
+  giant.setMood("bite");
+  const from = giant.body.clone();
+  let landed: { t: number; at: Vector3 } | null = null;
+  for (let i = 1; i <= 60 * 3 && !landed; i++) {
+    step();
+    for (const e of world.events)
+      if (e.type === "impact") landed = { t: i * T.step, at: e.at.clone() };
+  }
+  expect(landed).not.toBeNull();
+  expect(Math.abs(landed!.t - 1.6)).toBeLessThan(0.05);
+  expect(Math.hypot(landed!.at.x - from.x, landed!.at.z - from.z - 42)).toBeLessThan(0.01);
+});
+
+test("every plate of the wheel and the plate over the hub can be hooked from the ground", () => {
+  for (let n = 0; n < 5; n++) {
+    const { me, giant, step } = beside(30, 0);
+    const plate = giant.plates[n];
+    if (plate === giant.hubPlate) {
+      giant.setMood("kneel");
+      for (let i = 0; i < 60; i++) step();
+    } else {
+      giant.spin = 1.2 - (giant.rim.indexOf(plate.part) * Math.PI) / 4;
+      step();
+    }
+    for (let i = 0; i < 90 && me.state !== "tether"; i++)
+      step({ look: plate.box.pos.clone().sub(eye(me, new Vector3())).normalize(), hook: true });
+    expect([plate.name, me.state, me.hook?.plate?.name]).toEqual([
+      plate.name,
+      "tether",
+      plate.name,
+    ]);
+  }
+});
+
+test("the open wound in the hub lets you in", () => {
+  const { world, me, giant, step } = beside(36, 0);
+  giant.hubPlate.broken = true;
+  giant.setMood("open");
+  for (let i = 0; i < 600 && world.outcome === "fighting"; i++)
+    step({
+      look: giant.hubPlate.box.pos.clone().sub(eye(me, new Vector3())).normalize(),
+      hook: i % 40 === 0,
+    });
+  expect(world.outcome).toBe("won");
+});
+
+test("the way in on its back is reached from the front and from both sides", () => {
+  for (const spared of [true, false])
+    for (const turn of [-100, -60, -30, 0, 30, 60, 100]) {
+      const { world, me, giant } = hunt(5);
+      world.rest(spared);
+      world.stepOut(me);
+      const a = (turn * Math.PI) / 180;
+      me.pos.set(giant.body.x + Math.sin(a) * 100, 0, giant.body.z + Math.cos(a) * 100);
+      const way = world.mouth(new Vector3());
+      for (const box of giant.parts) if (box !== giant.torso) expect(holds(box, way)).toBe(false);
+      let isIn = false;
+      for (let i = 0; i < 60 * 30 && !isIn; i++) {
+        const input = idle();
+        world.mouth(way).y += 2;
+        input.look.copy(way).sub(eye(me, new Vector3())).normalize();
+        input.y = 1;
+        input.hook = !me.onGiant && i % 80 < 8;
+        world.send(me.id, input);
+        world.step();
+        isIn = world.events.some((e) => e.type === "enter");
+      }
+      expect([spared, turn, isIn]).toEqual([spared, turn, true]);
+    }
+});
+
+test("a hunter climbs up and stands on its head, its neck hump, its back and its claws", () => {
+  const stands = (me: ReturnType<typeof beside>["me"], box: Box, inset = 0) =>
+    me.state === "climb" &&
+    me.on?.box === box &&
+    me.on.face.axis === 1 &&
+    me.on.face.sign === 1 &&
+    Math.abs(me.on.local.x) <= box.half.x - inset &&
+    Math.abs(me.on.local.z) <= box.half.z - inset;
+  for (const [name, x, z] of [
+    ["beak", 0, 95],
+    ["head", 40, 60],
+    ["neck", 0, 95],
+    ["torso", 55, -5],
+  ] as const) {
+    const { me, giant, step } = beside(x, z + K.behind);
+    const box = giant[name];
+    for (let i = 0; i < 60 * 10 && !stands(me, box, 3); i++) {
+      const top = box.toWorld(new Vector3(0, box.half.y + 1, 0), new Vector3());
+      step({
+        look: top.sub(eye(me, new Vector3())).normalize(),
+        y: me.state === "climb" ? 1 : 0,
+        hook: me.state === "ground" && i % 60 < 5,
+      });
+    }
+    for (let i = 0; i < 30; i++) step();
+    expect([name, stands(me, box)]).toEqual([name, true]);
+  }
+  for (const i of [0, 1]) {
+    const { me, giant, step } = beside(0, 0);
+    const foot = giant.foot[i];
+    me.pos.set(foot.pos.x + (i ? 20 : -20), 0, foot.pos.z);
+    for (let n = 0; n < 300 && !(stands(me, foot) && !me.route?.via.length); n++)
+      step({ look: foot.pos.clone().sub(me.pos).setY(0).normalize(), y: 1 });
+    expect(stands(me, foot)).toBe(true);
+  }
 });

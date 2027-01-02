@@ -1,5 +1,6 @@
-import { type Color, Vector3 } from "three";
+import { type Color, Matrix4, Vector3 } from "three";
 import { random } from "../../sim/boxes";
+import { SIZE } from "../../sim/keelpicker";
 import type { Strand } from "./keelpicker-hang";
 import {
   bump,
@@ -21,7 +22,7 @@ import {
   tau,
   WET,
 } from "./keelpicker-mesh";
-import { B, JAW, rest } from "./keelpicker-rig";
+import { B, JAW, rest, stretch } from "./keelpicker-rig";
 import { bedOn, coat, type Layer, layer, outward, tones } from "./keelpicker-scute";
 
 const mask = rgb("#101416"),
@@ -80,6 +81,27 @@ const jawSt = [
 ];
 const jawRows = curve(jawSt.map((r, i) => [i, ...r]));
 const J_END = jawSt.length - 1;
+
+const most = (rows: number[][], c: number) => Math.max(...rows.map((r) => r[c]));
+const least = (rows: number[][], c: number) => Math.min(...rows.map((r) => r[c]));
+/** Half the size of skull and beak together. */
+const whole = new Vector3(
+  SIZE.half.head.x,
+  SIZE.half.head.y,
+  (SIZE.beakAt.z + SIZE.half.beak.z - (SIZE.skullAt.z - SIZE.half.head.z)) / 2,
+);
+export const headFit = stretch(
+  whole,
+  V(
+    most(skullSt, 4),
+    (most(skullSt, 1) - least(jawSt, 1)) / 2,
+    (most(skullSt, 0) - least(skullSt, 0)) / 2,
+  ),
+  0.99,
+  0.94,
+  1.08,
+);
+const fitted = new Matrix4().makeScale(headFit.x, headFit.y, headFit.z);
 
 /** Straight runs between corners, for edges that are cut rather than moulded. */
 function cut(pts: number[][]) {
@@ -1044,19 +1066,21 @@ export function head(h: Hide, strands: Strand[]) {
     jaw(rr(1.5, 3.5), s * 0.45, tmp);
     strands.push({
       on: B.jaw,
-      at: tmp.clone().sub(JAW),
+      at: tmp.clone().applyMatrix4(fitted).sub(JAW),
       out: V(s, 0, 0),
       len: rr(6, 10),
       wide: rr(0.6, 0.9),
       seed: 10 + i,
     });
   }
+  h.move(first, fitted);
   // Keep spurs and slabs near the box of the head.
+  const { x: wide, y: high } = whole;
   for (let k = first; k < h.count; k++) {
     const x = h.pos[k * 3],
       y = h.pos[k * 3 + 1];
-    h.pos[k * 3] = Math.sign(x) * softly(Math.abs(x), 14);
-    h.pos[k * 3 + 1] = Math.sign(y) * softly(Math.abs(y), 11.5);
+    h.pos[k * 3] = Math.sign(x) * softly(Math.abs(x), wide + 1);
+    h.pos[k * 3 + 1] = Math.sign(y) * softly(Math.abs(y), high - 0.5);
   }
   h.move(first, rest[B.head]);
 }

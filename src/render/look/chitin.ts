@@ -1,7 +1,8 @@
 import { Matrix4, Vector3 } from "three";
 import { random } from "../../sim/boxes";
+import { SIZE } from "../../sim/keelpicker";
 import type { Strand } from "./keelpicker-hang";
-import { head } from "./keelpicker-head";
+import { head, headFit } from "./keelpicker-head";
 import {
   bump,
   clamp,
@@ -20,7 +21,7 @@ import {
   tau,
   withShadow,
 } from "./keelpicker-mesh";
-import { B, rest } from "./keelpicker-rig";
+import { B, frame, rest, stretch } from "./keelpicker-rig";
 import {
   band,
   bedAt,
@@ -123,8 +124,12 @@ function courses(
 
 // ---------------------------------------------------------------- trunk and neck
 
+/** Where trunk and head stood in the drawing of the trunk. */
+const DRAWN_TORSO = frame(0, 24, 0);
+const DRAWN_HEAD = frame(0, 17, 42, 0.04);
+
 // z, half width, top, bottom, widest
-const trunkRows = curve([
+const trunkSt = [
   [-23, 2, 25, 21, 23],
   [-20, 11, 31.5, 15, 23],
   [-14, 15.5, 34.5, 12.5, 23.5],
@@ -138,7 +143,37 @@ const trunkRows = curve([
   [36, 13, 28.8, 11, 19.5],
   [37.5, 10, 27, 16, 21],
   [38.5, 5, 25, 19, 22],
-]);
+];
+const trunkRows = curve(trunkSt);
+
+const torsoRow = trunkRows(-4),
+  neckRow = trunkRows(28);
+const torsoFit = stretch(
+  SIZE.half.torso,
+  new Vector3(torsoRow[1], (torsoRow[2] - torsoRow[3]) / 2, -trunkSt[0][0]),
+  1,
+  0.97,
+  1.1,
+);
+// Its length is the way from the trunk to the head, wherever the rules hold them.
+const neckFit = stretch(
+  SIZE.half.neck,
+  new Vector3(neckRow[1], (neckRow[2] - neckRow[3]) / 2, SIZE.half.neck.z),
+  1.04,
+  0.91,
+  1,
+);
+/** From the drawing of the trunk into the pose and the sizes of the rules. */
+const carried = (() => {
+  const into = (drawn: Matrix4, now: Matrix4, k: Vector3) =>
+    new Matrix4().makeScale(k.x, k.y, k.z).multiply(drawn.clone().invert()).premultiply(now);
+  const torso = into(DRAWN_TORSO, rest[B.torso], torsoFit);
+  const m: Matrix4[] = [];
+  m[B.torso] = m[B.rump] = m[B.chest] = torso;
+  m[B.neck] = into(DRAWN_HEAD, rest[B.neck], neckFit);
+  m[B.head] = into(DRAWN_HEAD, rest[B.head], headFit);
+  return m;
+})();
 
 function folds(z: number, m: number, side: number) {
   const k = ease(15, 23, z) * (1 - ease(33, 41, z));
@@ -270,7 +305,8 @@ function body(h: Hide, strands: Strand[]) {
   for (const s of [-1, 1])
     for (const [k, [z, a, len, wide, drift]] of flow.entries()) {
       const j = noise(k * 3.7, s * 5);
-      const back = ease(26, 14, z);
+      // Flatter on the back and on top of the hump, where hunters stand.
+      const back = Math.max(ease(26, 14, z), 0.7 * ease(1.0, 0.5, a));
       layer(h, bedOn(skin, z + j * 1.2, s * a, z - len, s * (a + drift), 17, 0.1), {
         len: len * (1 + 0.08 * j),
         wide: wide * (1 - 0.08 * j),
@@ -288,8 +324,8 @@ function body(h: Hide, strands: Strand[]) {
       len: 12 + i,
       wide: 3.6 + i * 0.4,
       thick: 2.4,
-      lift: i < 3 ? 2.6 : 1.6,
-      keel: i < 3 ? 2.2 : 1.2,
+      lift: i < 3 ? 1.6 : 1.2,
+      keel: i < 3 ? 1.4 : 1,
       point: 0.5,
       skew: 0,
       slant: 0,
@@ -299,10 +335,29 @@ function body(h: Hide, strands: Strand[]) {
     });
   }
 
+  const carry = (p: Vector3, a: number, b: number, w: number) =>
+    p.lerpVectors(q1.copy(p).applyMatrix4(carried[b]), q0.copy(p).applyMatrix4(carried[a]), w);
+  const n = new Vector3(),
+    e = new Vector3();
+  for (let k = 0; k < h.count; k++) {
+    const a = h.bone[k * 4],
+      b = h.bone[k * 4 + 1],
+      w = h.weight[k * 4];
+    e.fromArray(h.pos, k * 3);
+    n.fromArray(h.nor, k * 3)
+      .multiplyScalar(0.2)
+      .add(e);
+    carry(e, a, b, w).toArray(h.pos, k * 3);
+    carry(n, a, b, w)
+      .sub(e)
+      .normalize()
+      .toArray(h.nor, k * 3);
+  }
+
   // Kelp and a torn rope caught on the neck.
   const rand = random(91);
   const p = new Vector3();
-  const unNeck = rest[B.neck].clone().invert();
+  const unNeck = carried[B.neck].clone().premultiply(rest[B.neck].clone().invert());
   for (let i = 0; i < 10; i++) {
     const s = i % 2 ? 1 : -1;
     const z = mix(23, 34, rand());
@@ -419,7 +474,8 @@ function shoulder(h: Hide, i: number) {
     base: { thick: 2.3, lift: 1.9, keel: 1.3, wear: 0.85 },
     seed: 21 + i,
   });
-  h.move(first, new Matrix4().makeScale(s, 1, 1).premultiply(rest[B.girdle + i]));
+  const k = upperFit;
+  h.move(first, new Matrix4().makeScale(s * k.x, k.x, k.z).premultiply(rest[B.girdle + i]));
 }
 
 // ---------------------------------------------------------------- arms
@@ -440,6 +496,24 @@ const armRows = curve([
   [44, 6.4, 8.4],
   [47, 1, 1],
 ]);
+
+/** Length of each bone in the drawing of the arm. */
+const DRAWN_BONE = 21;
+/** The box of an arm may roll about its bone, so the drawn arm takes its mean girth all round. */
+function armFit(half: Vector3, at: number, share: number) {
+  const [, a, b] = armRows(at);
+  const girth = (half.x + half.z) / 2,
+    flesh = (a + b) / 2;
+  return stretch(
+    new Vector3(girth, half.y, girth),
+    new Vector3(flesh, DRAWN_BONE / 2, flesh),
+    share,
+    1,
+    share,
+  );
+}
+const upperFit = armFit(SIZE.half.upper, 0, 0.97),
+  foreFit = armFit(SIZE.half.fore, 26, 0.87);
 
 function armFolds(l: number, m: number) {
   const inner = ease(1.4, 2.4, m);
@@ -508,10 +582,16 @@ const wts = [0, 0, 0];
 /** From the straight arm into the pose it is built in. */
 function onArm(i: number, p: Vector3, out: Vector3, at = p.y) {
   const f = i ? 1 : -1;
+  const t = ease(DRAWN_BONE - 6, DRAWN_BONE + 6, p.y);
+  const x = p.x * mix(upperFit.x, foreFit.x, t),
+    z = f * p.z * mix(upperFit.z, foreFit.z, t);
+  const down = Math.min(p.y, DRAWN_BONE) * upperFit.y + Math.max(0, p.y - DRAWN_BONE) * foreFit.y;
+  const up = SIZE.half.upper.y,
+    fo = SIZE.half.fore.y;
   const put = (bone: number, v: Vector3) => {
-    if (bone === B.upper + i) return v.set(p.x, 10.5 - p.y, f * p.z).applyMatrix4(rest[bone]);
-    if (bone === B.elbow + i) return v.set(p.x, 21 - p.y, f * p.z).applyMatrix4(rest[bone]);
-    return v.set(p.x, 31.5 - p.y, f * p.z).applyMatrix4(rest[B.fore + i]);
+    if (bone === B.upper + i) return v.set(x, up - down, z).applyMatrix4(rest[bone]);
+    if (bone === B.elbow + i) return v.set(x, 2 * up - down, z).applyMatrix4(rest[bone]);
+    return v.set(x, 2 * up + fo - down, z).applyMatrix4(rest[B.fore + i]);
   };
   armWeights(at, i, wts);
   put(wts[0], q0);
@@ -724,13 +804,17 @@ const toes = [
   [8.6, 12.5, 2.8],
 ];
 
+/** The paw as drawn: half width, half height, and how far back the heel reaches. */
+const PAW = new Vector3(12, 4.2, 15);
+const footFit = stretch(SIZE.half.foot, PAW, 1, 0.93, 1);
+
 function paw(z: number, a: number, out: Vector3) {
   const c = Math.cos(a),
     s = Math.sin(a);
-  const t = clamp((z + 15) / 21);
+  const t = clamp((z + PAW.z) / 21);
   const end = z > 2 ? Math.max(0, 1 - ((z - 2) / 4.5) ** 2) ** 0.5 : 1;
-  const w = mix(9, 12, ease(0.1, 0.7, t)) * Math.min(1, (t / 0.3) ** 0.5) * end;
-  const hh = 4.2 * Math.min(1, (t / 0.25) ** 0.5) * Math.max(0.05, end);
+  const w = mix(9, PAW.x, ease(0.1, 0.7, t)) * Math.min(1, (t / 0.3) ** 0.5) * end;
+  const hh = PAW.y * Math.min(1, (t / 0.25) ** 0.5) * Math.max(0.05, end);
   const x = w * sq(s, 0.65);
   let y = c > 0 ? hh * c ** 0.5 : -hh * (-c) ** 0.6;
   if (c > 0) y += 0.6 * (Math.cos(((x + 8.6) / 5.8) * tau) - 0.5) * ease(-8, 1, z) * c;
@@ -804,7 +888,7 @@ function foot(h: Hide, i: number) {
     14,
     (u, v, d) => {
       const a = (u - 0.5) * tau,
-        z = mix(-15, 6.5, v);
+        z = mix(-PAW.z, 6.5, v);
       paw(z, a, d.p);
       flesh(d, a * 10, z, 0);
       d.c.lerp(tones.wet, 0.7);
@@ -902,7 +986,8 @@ function foot(h: Hide, i: number) {
       k + i * 4,
     );
   }
-  h.move(first, new Matrix4().makeScale(s, 1, 1).premultiply(rest[B.foot + i]));
+  const k = footFit;
+  h.move(first, new Matrix4().makeScale(s * k.x, k.y, k.z).premultiply(rest[B.foot + i]));
 }
 
 // ---------------------------------------------------------------- curled up

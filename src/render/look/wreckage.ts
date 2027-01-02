@@ -1,5 +1,6 @@
 import { type Color, Vector3 } from "three";
 import { random } from "../../sim/boxes";
+import { SIZE } from "../../sim/keelpicker";
 import { T } from "../../sim/tuning";
 import type { Strand } from "./keelpicker-hang";
 import {
@@ -20,9 +21,9 @@ import { bedAt, layer, tones } from "./keelpicker-scute";
 import { barnacles, type Timber, timber, woods } from "./keelpicker-timber";
 
 const R = T.keelpicker.radius;
-/** The eight boxes of the rim, as the rules have them. */
-const MID = R - 8.5;
-const BOX = { x: 13, y: 8, z: 18.5 };
+/** The boxes of the rim, as the rules have them. */
+const MID = R - SIZE.rimInset;
+const BOX = SIZE.half.rim;
 const QUARTER = Math.PI / 2;
 /** Metres along the rim from one plate to the next. */
 const SPAN = QUARTER * MID;
@@ -37,8 +38,8 @@ const X = new Vector3(1, 0, 0);
 /** Signed distance from a point to the nearest box of the rim. */
 function outside(x: number, y: number, z: number) {
   let best = Infinity;
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * tau,
+  for (let i = 0; i < SIZE.spokes; i++) {
+    const a = (i / SIZE.spokes) * tau,
       c = Math.cos(a),
       s = Math.sin(a);
     const dy = Math.abs(y * c + z * s - MID) - BOX.y,
@@ -53,7 +54,7 @@ function outside(x: number, y: number, z: number) {
 }
 
 /** How far out the wheel may reach at `x` across it: round, with rounded shoulders. */
-const reach = (x: number) => R + 0.6 - 3 * ease(8, 13.5, Math.abs(x)) ** 1.5;
+const reach = (x: number) => R + 0.6 - 3 * ease(BOX.x - 5, BOX.x + 0.5, Math.abs(x)) ** 1.5;
 
 /** Draw every corner that strays out of the boxes of the rim back toward the heart of the wheel. */
 function contain(h: Hide, room: number) {
@@ -276,7 +277,7 @@ export function wreckage(strands: Strand[] = [], holder = 0) {
  * Under the plates it fills the rim. Between them it winds from side to side, and gaps open
  * beside it. Halfway along each stretch it swells across the wheel and binds both edges.
  */
-const FULL = [0, 0, 0.5, 12, 7.3];
+const FULL = [0, 0, 0.5, BOX.x - 1, BOX.y - 0.7];
 const hearts = [
   [
     FULL,

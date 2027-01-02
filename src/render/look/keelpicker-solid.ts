@@ -8,6 +8,7 @@ class Posed extends BufferAttribute {
   private readonly out: Float32Array;
   private stale = true;
   private readonly skin = rest.map(() => new Matrix4());
+  private readonly back = new Matrix4();
 
   constructor(
     private readonly home: Float32Array,
@@ -29,7 +30,10 @@ class Posed extends BufferAttribute {
   private posed() {
     if (!this.stale) return this.out;
     this.stale = false;
-    for (let b = 0; b < this.now.length; b++) this.skin[b].multiplyMatrices(this.now[b], unbind[b]);
+    const o = this.now[B.torso].elements;
+    this.back.makeTranslation(-o[12], -o[13], -o[14]);
+    for (let b = 0; b < this.now.length; b++)
+      this.skin[b].multiplyMatrices(this.now[b], unbind[b]).premultiply(this.back);
     const { home, out, bones, share } = this;
     for (let i = 0, n = share.length; i < n; i++) {
       const x = home[i * 3],
@@ -102,6 +106,9 @@ export function solidBody(coarse: BufferGeometry, now: Matrix4[], material: Mate
   g.setAttribute("position", posed);
   g.setIndex(body.tris);
   const mesh = unseen(g, material, "body");
+  // The corners stay around the trunk and the mesh travels with it, so that checks which
+  // remember where a mesh was still find the body after it has walked on.
+  mesh.matrixAutoUpdate = false;
 
   // The curled body is folded away to nothing while the animal stands, so it is kept apart.
   const coil = part(coarse, (b) => b === B.coil);
@@ -110,13 +117,18 @@ export function solidBody(coarse: BufferGeometry, now: Matrix4[], material: Mate
   c.setIndex(coil.tris);
   const curled = unseen(c, material, "curled body");
   curled.matrixAutoUpdate = false;
-  curled.matrix = now[B.coil];
   mesh.add(curled);
+  const back = new Matrix4();
 
   return {
     mesh,
     moved() {
       posed.moved();
+      const o = now[B.torso].elements;
+      mesh.matrix.makeTranslation(o[12], o[13], o[14]);
+      mesh.matrixWorldNeedsUpdate = true;
+      back.makeTranslation(-o[12], -o[13], -o[14]);
+      curled.matrix.multiplyMatrices(back, now[B.coil]);
       const e = now[B.coil].elements;
       curled.visible = Math.hypot(e[0], e[1], e[2]) > 0.5;
       curled.matrixWorldNeedsUpdate = true;

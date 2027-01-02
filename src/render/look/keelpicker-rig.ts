@@ -10,7 +10,7 @@ import {
   Vector3,
 } from "three";
 import { joint } from "../../sim/boxes";
-import type { Keelpicker } from "../../sim/keelpicker";
+import { type Keelpicker, SIZE } from "../../sim/keelpicker";
 
 export const B = {
   torso: 0,
@@ -32,12 +32,16 @@ export const B = {
 const X = new Vector3(1, 0, 0);
 /** Curled up, the body rides this far above the hub plate, clear of the wound. */
 const COIL_RISE = 24;
-/** How far the head may rear above its box to roar. */
-const MAX_RISE = 4;
-export const BONE = 10.5;
 /** Where the jaw and the claws hinge. */
-export const JAW = new Vector3(0, -1.5, -7);
+export const JAW = SIZE.hinge;
 export const KNUCKLE = new Vector3(0, -0.5, 5);
+
+/**
+ * How far to stretch a shape along each axis so that its flesh, which measures `flesh` from its
+ * middle, fills the given share of the box that the rules give it. Armour and muscle take the rest.
+ */
+export const stretch = (half: Vector3, flesh: Vector3, x: number, y: number, z: number) =>
+  new Vector3((half.x * x) / flesh.x, (half.y * y) / flesh.y, (half.z * z) / flesh.z);
 
 export const frame = (x: number, y: number, z: number, tilt = 0) =>
   new Matrix4().makeRotationX(tilt).setPosition(x, y, z);
@@ -82,24 +86,23 @@ export function elbowFrame(upper: Matrix4, fore: Matrix4, at: Vector3, out: Matr
 /** The pose in which the body is built, measured from the middle of the body on the ground. */
 export const rest = (() => {
   const m = Array.from({ length: B.count }, () => new Matrix4());
-  m[B.torso] = frame(0, 24, 0);
-  m[B.rump] = frame(0, 24, 0);
-  m[B.chest] = frame(0, 24, 0);
-  m[B.head] = frame(0, 17, 42, 0.04);
-  m[B.neck] = frame(0, 17, 42, 0.04);
+  const { torsoAt: t, headAt: h, shoulder: S, stance: F, elbow: E } = SIZE;
+  for (const b of [B.torso, B.rump, B.chest]) m[b] = frame(t.x, t.y, t.z);
+  m[B.head] = frame(h.x, h.y, h.z, SIZE.headTilt);
+  m[B.neck] = m[B.head].clone();
   m[B.jaw] = frame(JAW.x, JAW.y, JAW.z).premultiply(m[B.head]);
   for (const i of [0, 1]) {
     const s = i ? 1 : -1;
-    const sh = new Vector3(s * 20, 26, 7),
-      wr = new Vector3(s * 32, 5, 24),
+    const sh = new Vector3(s * S.x, S.y, S.z),
+      wr = new Vector3(s * F.x, SIZE.wrist, F.z),
       el = new Vector3();
-    joint(sh, wr, 21, 21, new Vector3(s, 0.5, 0.2), el);
+    joint(sh, wr, 2 * SIZE.half.upper.y, 2 * SIZE.half.fore.y, new Vector3(s * E.x, E.y, E.z), el);
     const bend = bendOf(sh, el, wr, new Vector3(s, 0.5, 0), new Vector3());
     m[B.girdle + i] = frame(sh.x, sh.y, sh.z);
     limb(sh, el, bend, m[B.upper + i]);
     limb(el, wr, bend, m[B.fore + i]);
     elbowFrame(m[B.upper + i], m[B.fore + i], el, m[B.elbow + i]);
-    m[B.foot + i] = frame(s * 32, 4.5, 24);
+    m[B.foot + i] = frame(s * F.x, SIZE.half.foot.y, F.z);
     m[B.claws + i] = frame(KNUCKLE.x, KNUCKLE.y, KNUCKLE.z).premultiply(m[B.foot + i]);
   }
   return m;
@@ -150,6 +153,8 @@ const sh = new Vector3(),
   core = new Matrix4(),
   spin = new Quaternion(),
   tuck = new Vector3();
+const origin = new Vector3();
+const level = new Quaternion().setFromAxisAngle(X, -SIZE.neckTilt);
 const unTorso = rest[B.torso].clone().invert();
 const smooth = (x: number) => {
   const t = Math.min(1, Math.max(0, x));
@@ -199,43 +204,34 @@ export function pose(now: Matrix4[], g: Keelpicker, gape: number, dig: number) {
   flex(now[B.chest], now[B.torso], 7, 1.1 * k);
 
   const small = (1 - 0.5 * smooth(c)) * keep;
-  now[B.head].compose(g.head.pos, g.head.quat, one.set(1, 1, 1));
-  gape *= 1 - smooth(c * 1.6);
-  // To open wide the skull rears up as the jaw drops, and the chin stays out of the water.
-  const low = 1 - smooth((g.head.pos.y - 11) / 10);
-  const rear = Math.max(0, gape - 0.1) * (0.45 + 0.3 * low);
-  if (rear > 0) {
-    tmpM.makeTranslation(0, 0, 4).premultiply(goal.makeRotationX(-rear));
-    now[B.head].multiply(goal.makeTranslation(0, 0, -4)).multiply(tmpM);
-  }
-  hinge(now[B.head], JAW, gape, now[B.jaw]);
+  g.head.toWorld(pc.copy(SIZE.skullAt).negate(), pc);
+  now[B.head].compose(pc, g.head.quat, one.set(1, 1, 1));
   if (c <= 0) {
-    const chin = pb.set(0, -10, 26).applyMatrix4(now[B.jaw]).y;
-    const floor = 2;
-    const up = Math.min(MAX_RISE, Math.max(0, floor - chin)) * smooth(gape / 0.25);
-    now[B.head].elements[13] += up;
-    now[B.jaw].elements[13] += up;
+    // The rules move skull, jaw and neck. The bones sit where their boxes are.
+    g.jaw.toWorld(pc.copy(SIZE.jawAt).negate(), pc);
+    hinge(tmpM.compose(pc, g.jaw.quat, one), origin, gape - g.gape, now[B.jaw]);
+    g.neck.toWorld(pc.copy(SIZE.neckAt).negate(), pc);
+    now[B.neck].compose(pc, qc.copy(g.neck.quat).multiply(level), one);
   } else {
     curled(0, -9, 6, 2.3);
     toward(now[B.head], k, small);
     hinge(now[B.head], JAW, gape, now[B.jaw]);
+    // Folding in, the neck sits halfway between where the trunk and the head would have it.
+    tmpM.multiplyMatrices(now[B.chest], unTorso).multiply(rest[B.neck]);
+    tmpM.decompose(pa, qa, one);
+    now[B.head].decompose(pb, qb, tuck);
+    now[B.neck].compose(pa.lerp(pb, 0.5), qa.slerp(qb, 0.5), one.lerp(tuck, 0.5));
   }
-
-  // The neck sits halfway between where the trunk and the head would have it.
-  tmpM.multiplyMatrices(now[B.chest], unTorso).multiply(rest[B.neck]);
-  tmpM.decompose(pa, qa, one);
-  now[B.head].decompose(pb, qb, tuck);
-  now[B.neck].compose(pa.lerp(pb, 0.5), qa.slerp(qb, 0.5), one.lerp(tuck, 0.5));
 
   for (const i of [0, 1]) {
     const s = i ? 1 : -1;
     const up = g.upper[i],
       fo = g.fore[i];
     const limbK = (1 - 0.55 * smooth(c)) * keep;
-    up.toWorld(sh.set(0, BONE, 0), sh);
-    fo.toWorld(wr.set(0, -BONE, 0), wr);
-    up.toWorld(el.set(0, -BONE, 0), el);
-    fo.toWorld(pb.set(0, BONE, 0), pb);
+    up.toWorld(sh.set(0, up.half.y, 0), sh);
+    fo.toWorld(wr.set(0, -fo.half.y, 0), wr);
+    up.toWorld(el.set(0, -up.half.y, 0), el);
+    fo.toWorld(pb.set(0, fo.half.y, 0), pb);
     el.lerp(pb, 0.5);
     if (c > 0) {
       // Fold the arms in against the belly.
@@ -252,7 +248,7 @@ export function pose(now: Matrix4[], g: Keelpicker, gape: number, dig: number) {
     const f = g.foot[i];
     qc.copy(f.quat).slerp(spin, k);
     pc.copy(wr);
-    pc.y -= 0.5 * limbK;
+    pc.y -= (SIZE.wrist - SIZE.half.foot.y) * limbK;
     if (c <= 0) pc.copy(f.pos);
     else pc.lerp(f.pos, 1 - smooth(c * 4));
     now[B.foot + i].compose(pc, qc, one.setScalar(limbK));

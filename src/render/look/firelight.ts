@@ -13,6 +13,7 @@ import {
 import type { Fighter } from "../../sim/fighter";
 import { Giant, type Plate } from "../../sim/giant";
 import { Hushbill } from "../../sim/hushbill";
+import { Keelpicker } from "../../sim/keelpicker";
 import type { World } from "../../sim/world";
 import { comesOn } from "../prepare";
 
@@ -104,8 +105,9 @@ export class Firelight {
       }
       if (!target) {
         // The long bill would bury a light placed directly in front of the head.
-        p.set(0, g instanceof Hushbill ? head.half.y + 4 : 0, head.half.z * 1.11 + 5);
-        head.toWorld(p, this.light.position);
+        const front = g instanceof Keelpicker ? g.beak : head;
+        p.set(0, g instanceof Hushbill ? head.half.y + 4 : 0, front.half.z * 1.11 + 5);
+        front.toWorld(p, this.light.position);
         this.light.intensity = g instanceof Giant ? 71 : 112;
       }
       for (const plate of g.plates) {

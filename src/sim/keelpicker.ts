@@ -9,9 +9,95 @@ const K = T.keelpicker;
 const UP = new Vector3(0, 1, 0);
 const SIDE = new Vector3(1, 0, 0);
 const FRONT = new Vector3(0, 0, 1);
+const at = (x: number, y: number, z: number) => new Vector3(x, y, z);
+
+/**
+ * Every size of Keelpicker and every place its body is carried, in metres. The rules and the
+ * drawn body both read them here. `half` holds half the size of each box. Places are in its own
+ * space: x to one side, y up, z ahead.
+ */
+export const SIZE = {
+  half: {
+    torso: at(17, 12, 21),
+    neck: at(15, 12, 9),
+    head: at(13, 12, 13.5),
+    beak: at(6.5, 9.5, 8),
+    jaw: at(6.5, 4, 10),
+    axle: at(12, 9.75, 11),
+    rim: at(13, 8, 18.5),
+    // Thicker than this, its top stands above the back and stops whoever climbs in from the side.
+    upper: at(9.5, 10.5, 9.5),
+    fore: at(8.5, 10.5, 8.5),
+    foot: at(12, 4.5, 15),
+    track: at(13, 8, 24),
+    ring: at(14.4, 8.8, 11),
+    hub: at(13.2, 8.7, 12.5),
+  },
+  /** Pieces of the ring, and how far inside its radius their middles lie. */
+  spokes: 8,
+  rimInset: 8.5,
+  /** Where the plates sit on their parts. */
+  ringAt: at(0, 0.6, 0),
+  hubAt: at(0, 2.25, 0),
+  /** How far below the middle of the wheel the axle hangs. */
+  axleDrop: 21.25,
+  torsoAt: at(0, 24, 0),
+  /** How far ahead on its back the way in lies. */
+  wayIn: 11,
+  shoulder: at(20, 26, 7),
+  /** Where a claw rests, how high above that the wrist is, and which way the elbow bends. */
+  stance: at(32, 0, 24),
+  wrist: 5,
+  elbow: at(1, 0.5, 0.2),
+  /** The point by which the whole head is carried at rest, and how it tilts. */
+  headAt: at(0, 22, 42),
+  headTilt: 0.04,
+  /** The middles of skull and upper beak, seen from that point. */
+  skullAt: at(0, 0.5, -4),
+  beakAt: at(0, -1, 17),
+  /** How much steeper than the head the neck hump slopes, and its middle seen from that point. */
+  neckTilt: 0.08,
+  neckAt: at(0, 1.6, -16.7),
+  /** Where the jaw hinges, seen from that point, and the middle of the jaw seen from the hinge. */
+  hinge: at(0, -1.5, -7),
+  jawAt: at(0, -6, 18.5),
+  /** How far ahead of that point the skull rears. */
+  pivot: 4,
+  /** The chin, seen from the hinge. */
+  chin: at(0, -10, 26),
+};
+
+/** How it carries its head and opens its mouth. */
+const CARRY = {
+  /** Height of the head when it ducks fully, the lowest it goes, and how much it nods. */
+  low: 11,
+  lowest: 9,
+  nod: 0.1,
+  /** Metres it rises for each unit it rears up. */
+  rise: 4,
+  /** Seconds it roars at you when it braces, how it holds its head then, and how fast. */
+  roar: 2,
+  roarAt: 18,
+  roarTilt: -0.2,
+  lift: 0.6,
+  lower: 0.8,
+  /** Radians between the jaws when wide open. */
+  wide: 0.62,
+  /** Share of that which the skull rears, high up and near the ground. */
+  rear: 0.45,
+  rearLow: 0.3,
+  /** The chin stays this far above the water, by lifting the head at most this far. */
+  floor: 2,
+  most: 4,
+  /** Radians a second at which the mouth closes when something cuts a roar short. */
+  close: 3,
+};
+
+/** Seconds into a bite and into a meal at which the jaws come down. */
+const BITE = { from: 1.35, over: 0.25 };
+const MEAL = 2;
+
 const BOTH = [0, 1] as const;
-const SPOKES = 8;
-const BONE = 21;
 
 const v = new Vector3();
 const shoulder = new Vector3();
@@ -19,6 +105,12 @@ const elbow = new Vector3();
 const bend = new Vector3();
 const facing = new Quaternion();
 const turned = new Quaternion();
+const carried = new Quaternion();
+const slope = new Quaternion().setFromAxisAngle(SIDE, SIZE.neckTilt);
+const hold = new Vector3();
+const off = new Vector3();
+const span = (t: number, a: number, b: number, c: number) =>
+  smooth((t - a) / b) * (1 - smooth((t - c) / 0.5));
 
 /**
  * The giant that tears out piers and wears them as a wheel. Four ringed plates hold the wheel
@@ -26,23 +118,29 @@ const turned = new Quaternion();
  * After each torn plate it curls up inside the wheel and rolls at whoever is near.
  */
 export class Keelpicker extends Colossus {
-  readonly torso = new Box("torso", new Vector3(17, 12, 21));
-  readonly head = new Box("head", new Vector3(13, 10, 24));
+  readonly torso = new Box("torso", SIZE.half.torso);
+  /** The hump of muscle from the shoulders down to the skull. */
+  readonly neck = new Box("neck", SIZE.half.neck);
+  /** The skull. */
+  readonly head = new Box("head", SIZE.half.head);
+  /** The upper beak, narrower than the skull, and fixed to it. */
+  readonly beak = new Box("beak", SIZE.half.beak);
+  /** The lower jaw. It swings down out of the beak when the mouth opens. */
+  readonly jaw = new Box("jaw", SIZE.half.jaw);
+  /** Radians between skull and jaw. */
+  gape = 0;
   /**
    * The winch house low in the eye of the wheel. It stays still while the wheel turns around it,
    * and leaves the eye open. The wound is there. The box reaches down into the rim, below the drawn
    * cradle: the rim has flat sides, and a slit between them would let hunters in.
    */
-  readonly axle = new Box("axle", new Vector3(12, 9.75, 11));
-  readonly rim = Array.from(
-    { length: SPOKES },
-    (_, i) => new Box(`rim${i}`, new Vector3(13, 8, 18.5)),
-  );
-  readonly upper = BOTH.map((i) => new Box(`upper${i}`, new Vector3(9.5, BONE / 2, 9.5)));
-  readonly fore = BOTH.map((i) => new Box(`fore${i}`, new Vector3(8.5, BONE / 2, 8.5)));
-  readonly foot = BOTH.map((i) => new Box(`foot${i}`, new Vector3(12, 4.5, 15)));
+  readonly axle = new Box("axle", SIZE.half.axle);
+  readonly rim = Array.from({ length: SIZE.spokes }, (_, i) => new Box(`rim${i}`, SIZE.half.rim));
+  readonly upper = BOTH.map((i) => new Box(`upper${i}`, SIZE.half.upper));
+  readonly fore = BOTH.map((i) => new Box(`fore${i}`, SIZE.half.fore));
+  readonly foot = BOTH.map((i) => new Box(`foot${i}`, SIZE.half.foot));
   /** Where the wheel stands. It stops people on the ground, and hits them when it rolls. */
-  readonly track = new Box("track", new Vector3(13, 8, 24));
+  readonly track = new Box("track", SIZE.half.track);
   readonly parts: Box[];
   readonly plates: Plate[];
   readonly rings: Plate[];
@@ -58,6 +156,8 @@ export class Keelpicker extends Colossus {
   curl = 0;
   private sink = 0;
   private duck = 0;
+  /** 1 while it holds its head up to roar. */
+  private roar = 0;
   private readonly feet = BOTH.map(() => new Vector3());
   private readonly goals = BOTH.map(() => new Vector3());
   private readonly from = new Vector3();
@@ -88,13 +188,23 @@ export class Keelpicker extends Colossus {
     super();
     this.rings = BOTH.flatMap((n) => [n, n + 2]).map(
       (i) =>
-        new Plate(`ring plate ${i}`, "ring", this.rim[i * 2], new Vector3(0, 0.6, 0), ringHalf, 0),
+        new Plate(
+          `ring plate ${i}`,
+          "ring",
+          this.rim[i * 2],
+          SIZE.ringAt.clone(),
+          SIZE.half.ring,
+          0,
+        ),
     );
-    this.hubPlate = new Plate("hub plate", "hub", this.axle, new Vector3(0, 2.25, 0), hubHalf, 0);
+    this.hubPlate = new Plate("hub plate", "hub", this.axle, SIZE.hubAt.clone(), SIZE.half.hub, 0);
     this.plates = [...this.rings, this.hubPlate];
     this.parts = [
       this.torso,
+      this.neck,
       this.head,
+      this.beak,
+      this.jaw,
       this.axle,
       ...this.rim,
       ...this.upper,
@@ -116,14 +226,16 @@ export class Keelpicker extends Colossus {
   }
   get solids() {
     // A rolling wheel does not push people aside. It hits them.
-    return this.mood === "roll" ? [] : [this.torso, this.head, this.track, ...this.foot];
+    return this.mood === "roll"
+      ? []
+      : [this.torso, this.neck, this.head, this.beak, this.jaw, this.track, ...this.foot];
   }
   get ridge() {
     return this.torso;
   }
   /** On the part of its back that sticks out of the wheel. Further in, the wheel closes over it. */
   override split(out: Vector3) {
-    return this.torso.toWorld(out.set(0, this.torso.half.y, 11), out);
+    return this.torso.toWorld(out.set(0, this.torso.half.y, SIZE.wayIn), out);
   }
   get torn() {
     return this.rings.filter((p) => p.broken).length;
@@ -200,7 +312,11 @@ export class Keelpicker extends Colossus {
       this.rolls++;
       this.setMood("roll");
     } else if (this.braced && rand() < K.whim) this.setMood("roll");
-    else if (flat(target, this.head.pos) < 34 && target.z > this.body.z && rand() < 0.45)
+    else if (
+      flat(target, this.out(v.copy(SIZE.headAt))) < 34 &&
+      target.z > this.body.z &&
+      rand() < 0.45
+    )
       this.setMood("bite");
     else this.setMood("brace");
   }
@@ -256,7 +372,7 @@ export class Keelpicker extends Colossus {
     return p.applyAxisAngle(UP, this.yaw).add(this.body);
   }
   private resting(i: number, out: Vector3) {
-    return this.out(out.set(i ? 32 : -32, -this.body.y, 24));
+    return this.out(out.set(i ? SIZE.stance.x : -SIZE.stance.x, -this.body.y, SIZE.stance.z));
   }
   /** Move the wheel along the ground. It turns with it. */
   private drive(metres: number) {
@@ -336,7 +452,7 @@ export class Keelpicker extends Colossus {
         this.yaw = to * k;
         duck = 2 * smooth((t - 0.9) / 0.6) * (1 - smooth((t - 2.4) / 1));
         quick = 8;
-        if (t > 2 && !this.landed) {
+        if (t > MEAL && !this.landed) {
           this.impact("stomp", meal.at);
           meal.gone = true;
           this.wear();
@@ -346,10 +462,10 @@ export class Keelpicker extends Colossus {
       }
       case "bite": {
         const up = smooth(t / 1.1);
-        const down = smooth((t - 1.35) / 0.25);
+        const down = smooth((t - BITE.from) / BITE.over);
         duck = -1.2 * up * (1 - down) + 1.5 * down * (1 - smooth((t - 2.6) / 0.8));
         quick = down > 0 ? 18 : 5;
-        if (down >= 1 && !this.landed) this.impact("stomp", this.head.pos);
+        if (down >= 1 && !this.landed) this.impact("stomp", this.out(v.copy(SIZE.headAt)));
         if (t > 3.5) this.setMood("walk");
         break;
       }
@@ -433,6 +549,13 @@ export class Keelpicker extends Colossus {
     const k = 1 - Math.exp(-quick * dt);
     this.sink += (sink - this.sink) * k;
     this.duck += (duck - this.duck) * k;
+    const roars = this.mood === "brace" && this.clock < CARRY.roar;
+    this.roar = roars
+      ? Math.min(1, this.roar + dt / CARRY.lift)
+      : Math.max(0, this.roar - dt / CARRY.lower);
+    const gape = this.opening() * CARRY.wide;
+    // A mood that is cut short lets the mouth close, and never snaps it.
+    this.gape = gape > this.gape ? gape : Math.max(gape, this.gape - CARRY.close * dt);
     this.place();
     const walks = this.mood === "walk" || this.mood === "brace";
     for (const i of BOTH) {
@@ -440,6 +563,39 @@ export class Keelpicker extends Colossus {
       this.feet[i].lerp(this.goals[i], 1 - Math.exp(-claws * dt));
     }
     this.solve();
+  }
+  /** How wide its mouth is open now, 0 to 1. */
+  private opening() {
+    const t = this.clock;
+    switch (this.mood) {
+      case "bite":
+      case "eat": {
+        const impact = this.mood === "eat" ? MEAL : BITE.from + BITE.over;
+        return smooth(t / 0.9) * (1 - smooth((t - impact + 0.28) / 0.28));
+      }
+      case "brace": {
+        // It roars as it digs in, and snarls through both heaves.
+        const pull = (n: number) =>
+          Math.sin(
+            Math.PI * Math.min(1, Math.max(0, (t - K.warn - n * (K.pull + K.breath)) / K.pull)),
+          );
+        const release = K.warn + 2 * (K.pull + K.breath);
+        return Math.max(
+          span(t, 0, CARRY.lift, CARRY.roar),
+          span(t, 0, CARRY.lift, release - 0.6) * (0.45 + 0.45 * Math.max(pull(0), pull(1))),
+        );
+      }
+      case "shake":
+        return span(t, 0, 0.6, T.giant.shakeWarn + T.giant.shake - 0.6);
+      // The roll is announced: a last roar while the body starts to fold into the wheel.
+      case "roll":
+        return span(t, 0, 0.15, 0.45) * (1 - smooth(this.curl * 1.6));
+      case "kneel":
+      case "rest":
+        return 0.8 * span(t, 0, 0.3, 1.2);
+      default:
+        return 0;
+    }
   }
   /** The wood becomes armour: a new plate for a lost one, or the worst one mended. */
   private wear() {
@@ -477,6 +633,49 @@ export class Keelpicker extends Colossus {
     this.body.set(this.hub.x + this.way.x, -this.sink * 0.72, this.hub.z + this.way.z);
   }
 
+  /**
+   * Carries the head. To open wide the skull rears up as the jaw drops, and the chin stays out of
+   * the water. The neck sits halfway between where the trunk and the head would have it.
+   */
+  private carry(d: number) {
+    const { head, beak, jaw, neck, gape } = this;
+    const H = SIZE.headAt;
+    const C = CARRY;
+    const up = smooth(this.roar);
+    const y = d > 0 ? Math.max(C.lowest, H.y - (H.y - C.low) * d) : H.y - C.rise * d;
+    const tilt = SIZE.headTilt + C.nod * d;
+    this.out(hold.set(H.x, y + (C.roarAt - y) * up, H.z));
+    carried.setFromAxisAngle(SIDE, tilt + (C.roarTilt - tilt) * up).premultiply(facing);
+
+    const low = 1 - smooth((hold.y - C.low) / 10);
+    const rear = Math.max(0, gape - 0.1) * (C.rear + C.rearLow * low);
+    head.quat.setFromAxisAngle(SIDE, -rear).premultiply(carried);
+    beak.quat.copy(head.quat);
+    hold
+      .add(off.set(0, 0, SIZE.pivot).applyQuaternion(carried))
+      .add(off.set(0, 0, -SIZE.pivot).applyQuaternion(head.quat));
+    jaw.quat.setFromAxisAngle(SIDE, gape).premultiply(head.quat);
+    off.copy(SIZE.hinge).applyQuaternion(head.quat).add(hold);
+    const chin = off.y + v.copy(SIZE.chin).applyQuaternion(jaw.quat).y;
+    const clear = smooth(gape / 0.25) * (1 - smooth(this.curl * 4));
+    hold.y += Math.min(C.most, Math.max(0, C.floor - chin)) * clear;
+    head.pos.copy(SIZE.skullAt).applyQuaternion(head.quat).add(hold);
+    beak.pos.copy(SIZE.beakAt).applyQuaternion(head.quat).add(hold);
+    jaw.pos
+      .copy(SIZE.jawAt)
+      .applyQuaternion(jaw.quat)
+      .add(off.copy(SIZE.hinge).applyQuaternion(head.quat))
+      .add(hold);
+
+    this.torso.toWorld(off.copy(H).sub(SIZE.torsoAt), neck.pos).lerp(hold, 0.5);
+    neck.quat
+      .setFromAxisAngle(SIDE, SIZE.headTilt)
+      .premultiply(facing)
+      .slerp(head.quat, 0.5)
+      .multiply(slope);
+    neck.pos.add(off.copy(SIZE.neckAt).applyQuaternion(neck.quat));
+  }
+
   private solve() {
     facing.setFromAxisAngle(UP, this.yaw);
     turned.setFromAxisAngle(SIDE, this.spin).premultiply(facing);
@@ -485,39 +684,50 @@ export class Keelpicker extends Colossus {
       box.quat.setFromAxisAngle(SIDE, tilt).premultiply(facing);
     };
     const d = this.duck;
-    put(this.torso, 0, 24 - d, 0);
-    put(this.head, 0, Math.max(9, 17 - 6 * d), 42, 0.04 + 0.1 * d);
-    this.axle.pos.copy(this.hub).y -= 21.25;
+    put(this.torso, SIZE.torsoAt.x, SIZE.torsoAt.y - d, SIZE.torsoAt.z);
+    this.carry(d);
+    this.axle.pos.copy(this.hub).y -= SIZE.axleDrop;
     this.axle.quat.copy(facing);
     for (const [i, box] of this.rim.entries()) {
-      box.quat.setFromAxisAngle(SIDE, this.spin + (i * Math.PI * 2) / SPOKES).premultiply(facing);
+      box.quat
+        .setFromAxisAngle(SIDE, this.spin + (i * Math.PI * 2) / SIZE.spokes)
+        .premultiply(facing);
       box.pos
-        .set(0, K.radius - 8.5, 0)
+        .set(0, K.radius - SIZE.rimInset, 0)
         .applyQuaternion(box.quat)
         .add(this.hub);
     }
     for (const i of BOTH) {
       const s = i ? 1 : -1;
-      this.out(shoulder.set(s * 20, 26, 7));
+      const S = SIZE.shoulder,
+        E = SIZE.elbow;
+      this.out(shoulder.set(s * S.x, S.y, S.z));
       const foot = this.feet[i];
-      v.copy(foot).setY(foot.y + 5);
-      bend.set(s, 0.5, 0.2).applyQuaternion(facing);
-      joint(shoulder, v, BONE, BONE, bend, elbow);
+      v.copy(foot).setY(foot.y + SIZE.wrist);
+      bend.set(s * E.x, E.y, E.z).applyQuaternion(facing);
+      joint(shoulder, v, 2 * SIZE.half.upper.y, 2 * SIZE.half.fore.y, bend, elbow);
       this.upper[i].setBone(shoulder, elbow, FRONT);
       this.fore[i].setBone(elbow, v, FRONT);
-      this.foot[i].pos.copy(foot).setY(Math.max(0, foot.y) + 4.5);
+      this.foot[i].pos.copy(foot).setY(Math.max(0, foot.y) + SIZE.half.foot.y);
       this.foot[i].quat.copy(facing);
     }
     if (this.curl > 0.001)
-      for (const box of [this.torso, this.head, ...this.upper, ...this.fore, ...this.foot]) {
+      for (const box of [
+        this.torso,
+        this.neck,
+        this.head,
+        this.beak,
+        this.jaw,
+        ...this.upper,
+        ...this.fore,
+        ...this.foot,
+      ]) {
         box.pos.lerp(this.hub, this.curl);
         box.quat.slerp(turned, this.curl);
       }
-    this.track.pos.copy(this.hub).setY(8);
+    this.track.pos.copy(this.hub).setY(SIZE.half.track.y);
     this.track.quat.copy(facing);
     for (const p of this.plates) p.follow();
   }
 }
-const ringHalf = new Vector3(14.4, 8.8, 11);
-const hubHalf = new Vector3(13.2, 8.7, 12.5);
 const flat = (p: Vector3, q: Vector3) => Math.hypot(p.x - q.x, p.z - q.z);
