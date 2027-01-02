@@ -4,6 +4,7 @@ import { T } from "../sim/tuning";
 import { lanternShapes, lanterns } from "./look/axle";
 import { harbour, harbourShapes } from "./look/fronts";
 import { type Cast, paint, Sculpt, solid, tau } from "./look/sculpt";
+import type { Made, Steps } from "./steps";
 
 const evening = new Color("#435c70");
 const gold = new Color("#ffb856");
@@ -63,9 +64,11 @@ function latch(shape: Cast) {
   return mesh;
 }
 
-export function streetShapes(street: Street) {
+export function* streetShapes(street: Street) {
+  const walls = yield* harbourShapes(street.walls.length);
+  yield;
   return {
-    walls: harbourShapes(street.walls.length),
+    walls,
     wheel: wheel(),
     latch: latchShape(),
     lanterns: lanternShapes(street),
@@ -81,13 +84,21 @@ export class StreetLook {
   private readonly lit = [0, 0, 0, 0];
   private readonly fixtures;
 
-  constructor(
+  static *build(
+    scene: Scene,
+    street: Street,
+    shapes: Made<typeof streetShapes>,
+  ): Steps<StreetLook> {
+    return new StreetLook(scene, street, shapes, yield* harbour());
+  }
+
+  private constructor(
     scene: Scene,
     private readonly street: Street,
-    shapes: ReturnType<typeof streetShapes>,
+    shapes: Made<typeof streetShapes>,
+    build: Made<typeof harbour>,
   ) {
     this.latch = latch(shapes.latch);
-    const build = harbour();
     for (let i = 0; i < street.walls.length; i++) {
       const { homes, trim, glass } = build(shapes.walls[i]);
       const wall = new Group();

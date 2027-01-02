@@ -5,6 +5,7 @@ import { T } from "../sim/tuning";
 import { fishShapes, flyingFish } from "./look/flying-fish";
 import { hem, membrane, membraneShapes, sail, sailShapes } from "./look/membrane";
 import { type Cast, geometryOf, Sculpt } from "./look/sculpt";
+import type { Made } from "./steps";
 
 const STREAKS = 84;
 const o = new Object3D();
@@ -39,13 +40,11 @@ function seeds(shape: Cast) {
   return mesh;
 }
 
-export function lungShapes(lung: Lung) {
-  return {
-    seeds: seedShape(),
-    membrane: membraneShapes(lung),
-    sail: sailShapes(),
-    fish: fishShapes(),
-  };
+export function* lungShapes(lung: Lung) {
+  const quilt = yield* membraneShapes(lung);
+  const cloth = yield* sailShapes();
+  yield;
+  return { seeds: seedShape(), membrane: quilt, sail: cloth, fish: fishShapes() };
 }
 
 export class LungLook {
@@ -60,7 +59,7 @@ export class LungLook {
   constructor(
     scene: Scene,
     private readonly lung: Lung,
-    shapes: ReturnType<typeof lungShapes>,
+    shapes: Made<typeof lungShapes>,
   ) {
     this.streaks = seeds(shapes.seeds);
     const { floor, bank } = membrane(shapes.membrane);

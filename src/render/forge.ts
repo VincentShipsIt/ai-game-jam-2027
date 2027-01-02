@@ -6,6 +6,7 @@ import { flowerShapes, heartShapes } from "./look/heart";
 import { spiritShapes } from "./look/spirits";
 import { lungShapes } from "./lung";
 import { saltShapes } from "./salt";
+import type { Made, Steps } from "./steps";
 import { streetShapes } from "./street";
 
 /** Which hall it is. The shapes in it depend on nothing else. */
@@ -31,8 +32,14 @@ const hallOf = ({ way, hollow }: Place) =>
 const RECIPES = {
   country: (place: Place) => countryShapes(hallOf(place)),
   spirits: (place: Place) => spiritShapes(place.hollow),
-  hunter: () => hunterShapes(),
-  flower: () => flowerShapes(),
+  *hunter() {
+    yield;
+    return hunterShapes();
+  },
+  *flower() {
+    yield;
+    return flowerShapes();
+  },
   heart: () => heartShapes(),
   salt: (place: Place) => saltShapes(hallOf(place), true),
   /** The picture may get lighter until the hunter goes in, so both are made ready. */
@@ -41,7 +48,7 @@ const RECIPES = {
   lung: (place: Place) => lungShapes(hallOf(place).lung!),
 };
 export type Name = keyof typeof RECIPES;
-export type Result<N extends Name = Name> = ReturnType<(typeof RECIPES)[N]>;
+export type Result<N extends Name = Name> = Made<(typeof RECIPES)[N]>;
 /** What the worker says: one result at a time, and at last that there are no more. */
 export type Forged = { name: Name; result: Result } | { done: true };
 
@@ -56,7 +63,9 @@ export function namesFor({ way, hollow }: Place): Name[] {
   return names;
 }
 
-export const forge = <N extends Name>(name: N, place: Place) => RECIPES[name](place) as Result<N>;
+/** Makes one group of shapes in steps. */
+export const forge = <N extends Name>(name: N, place: Place) =>
+  RECIPES[name](place) as unknown as Steps<Result<N>>;
 
 /** The memory behind a result. Handing it over copies nothing. */
 export function buffersOf(result: unknown, found = new Set<ArrayBuffer>()) {
@@ -66,14 +75,15 @@ export function buffersOf(result: unknown, found = new Set<ArrayBuffer>()) {
   return found;
 }
 
-/** The shapes of one hall: what is ready, and the rest made on the spot. */
+/** The shapes of one hall: what is ready, and the rest made here in steps. */
 export class Shapes {
   constructor(
     readonly place: Place,
     private readonly ready: ReadonlyMap<Name, Result> = new Map(),
   ) {}
 
-  of<N extends Name>(name: N) {
-    return (this.ready.get(name) as Result<N> | undefined) ?? forge(name, this.place);
+  *of<N extends Name>(name: N): Steps<Result<N>> {
+    const made = this.ready.get(name) as Result<N> | undefined;
+    return made ?? (yield* forge(name, this.place));
   }
 }

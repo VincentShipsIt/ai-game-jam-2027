@@ -13,6 +13,7 @@ import {
 } from "three";
 import { random } from "../../sim/boxes";
 import { TUBE } from "../../sim/street";
+import type { Made, Steps } from "../steps";
 import { castOf, geometryOf, type Point, Sculpt, solid, tau } from "./sculpt";
 import { rock, rockShape } from "./terraces";
 import { noise, reflect } from "./tide";
@@ -28,7 +29,7 @@ const surface = `
   }`;
 
 /** A tile of capillaries. Main vessels are modelled separately and cast their own silhouettes. */
-function capillaries() {
+function* capillaries(): Steps<CanvasTexture> {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 1024;
   const g = canvas.getContext("2d")!;
@@ -71,8 +72,10 @@ function capillaries() {
         width * 0.56,
       );
   }
-  for (let i = 0; i < 18; i++)
+  for (let i = 0; i < 18; i++) {
+    yield;
     fork(1024 * rand(), 1024 * rand(), rand() * tau, 156 + rand() * 133, 8 + rand() * 13);
+  }
   const map = new CanvasTexture(canvas);
   map.wrapS = map.wrapT = RepeatWrapping;
   return map;
@@ -81,7 +84,7 @@ function capillaries() {
 /** Where the middle of the roof lies along the gorge. */
 const ROOF = -103;
 
-export function vaultShapes(rand: () => number, falls: Sculpt, street: boolean) {
+export function* vaultShapes(rand: () => number, falls: Sculpt, street: boolean) {
   // The square street sweeps out a cylinder. Arch the vault above both sets of bearings.
   function clearance(z: number) {
     if (!street) return 0;
@@ -101,6 +104,7 @@ export function vaultShapes(rand: () => number, falls: Sculpt, street: boolean) 
     shafts = new Sculpt();
   for (let i = 0; i < 17; i++)
     for (const side of [-1, 1]) {
+      yield;
       const z = 24 - 18 * i + rand() * 5;
       const rise = 27 + rand() * 9 + 31 * Math.max(clearance(z), clearance(z + 9));
       const span = 1.31 + rand() * 0.21;
@@ -183,24 +187,25 @@ export function vaultShapes(rand: () => number, falls: Sculpt, street: boolean) 
     }
   return {
     roof: castOf(roof),
-    ribs: rockShape(ribs),
-    cords: rockShape(cords),
+    ribs: yield* rockShape(ribs),
+    cords: yield* rockShape(cords),
     shafts: shafts.cast(),
   };
 }
 
-export function vault(
+export function* vault(
   scene: Scene,
   air: Color,
   living: boolean,
   time: { value: number },
-  shapes: ReturnType<typeof vaultShapes>,
+  shapes: Made<typeof vaultShapes>,
 ) {
+  const veins = yield* capillaries();
   const skin = new ShaderMaterial({
     side: BackSide,
     uniforms: {
       time,
-      veins: { value: capillaries() },
+      veins: { value: veins },
       fog: { value: air },
       alive: { value: Number(living) },
     },

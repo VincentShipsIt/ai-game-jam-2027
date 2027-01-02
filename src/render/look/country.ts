@@ -14,6 +14,7 @@ import { Hollow } from "../../sim/hollow";
 import { type Floor, HEART, type Inside } from "../../sim/inside";
 import { LANDING } from "../../sim/salt";
 import { TUBE } from "../../sim/street";
+import type { Made } from "../steps";
 import { mist, mistShape } from "./banks";
 import { Sculpt, solid, tau } from "./sculpt";
 import { type Island, island, islandShape, rock, terraceShapes } from "./terraces";
@@ -29,14 +30,15 @@ export const drowned = new Color("#587079");
  * Everything that stands in the country. `hall` belongs to this recipe alone. One stream of random
  * numbers runs through all of it, so the order matters.
  */
-export function countryShapes(hall: Inside) {
+export function* countryShapes(hall: Inside) {
   const rand = random(57);
   const hollow = hall instanceof Hollow;
   const falls = new Sculpt(),
     trees = new Plants(),
     lilies = new Plants();
-  const roof = vaultShapes(rand, falls, !!hall.street);
+  const roof = yield* vaultShapes(rand, falls, !!hall.street);
   const fog = mistShape(rand, true);
+  yield;
   // Each hunt throws the steps of a small dungeon to the left or to the right. Both are made, with
   // the same random numbers, and the hunt picks one.
   const tapes: number[][] = [];
@@ -80,7 +82,7 @@ export function countryShapes(hall: Inside) {
       tape.push(x);
       return x;
     };
-    const land = islandShape(f, hollow ? write : rand, trees, hall);
+    const land = yield* islandShape(f, hollow ? write : rand, trees, hall);
     // Plane off the landing's loose stones where the moving floor passes its edge.
     if (hall.street && f.z === LANDING.z) {
       const p = land.shape.attributes.position;
@@ -112,10 +114,10 @@ export function countryShapes(hall: Inside) {
     for (const [i, f] of hall.floors.entries()) {
       if (!f.x) continue;
       let k = 0;
-      islands[i].push(islandShape(f, () => tapes[i][k++], trees, hall));
+      islands[i].push(yield* islandShape(f, () => tapes[i][k++], trees, hall));
     }
   }
-  const { banks, fringe } = terraceShapes(rand, trees, falls, hollow);
+  const { banks, fringe } = yield* terraceShapes(rand, trees, falls, hollow);
   return {
     vault: roof,
     mist: fog,
@@ -125,7 +127,7 @@ export function countryShapes(hall: Inside) {
     falls: falls.cast(),
     trees: trees.places(),
     lilies: lilies.places(),
-    plants: undergrowthShapes(hollow),
+    plants: yield* undergrowthShapes(hollow),
   };
 }
 
@@ -143,11 +145,11 @@ function joined(lists: Float64Array[]) {
 }
 
 /** `tideAt` gives the height of the rising sea in a small dungeon. */
-export function country(
+export function* country(
   scene: Scene,
   hall: Inside,
   living: boolean,
-  shapes: ReturnType<typeof countryShapes>,
+  shapes: Made<typeof countryShapes>,
   tideAt?: () => number,
 ) {
   const air = living ? dusk : drowned;
@@ -220,7 +222,7 @@ export function country(
   }`;
   const time = water.uniforms.time;
   const falling = new Vector4(0, 0, 0, 0);
-  const rays = vault(scene, air, living, time, shapes.vault);
+  const rays = yield* vault(scene, air, living, time, shapes.vault);
   scene.add(mist(shapes.mist, true, time));
   const deep = new Mesh(new PlaneGeometry(160, 400).rotateX(-Math.PI / 2), water);
   deep.position.set(0, -10, -110);
@@ -234,6 +236,7 @@ export function country(
   const ferns: Float64Array[] = [];
   for (const [i, f] of hall.floors.entries()) {
     if (f.moves) continue;
+    yield;
     const own = sideOf(shapes.islands[i], f);
     ferns.push(own.ferns);
     scene.add(island(f, own, falling));
@@ -247,11 +250,19 @@ export function country(
     wet.position.set(f.x, f.top + 0.014, f.z);
     scene.add(wet);
   }
+  yield;
   const banks = rock(shapes.banks),
     fringe = rock(shapes.fringe);
   scene.add(banks, fringe);
   reflect(banks);
-  const sway = undergrowth(scene, time, shapes.plants, shapes.trees, shapes.lilies, joined(ferns));
+  const sway = yield* undergrowth(
+    scene,
+    time,
+    shapes.plants,
+    shapes.trees,
+    shapes.lilies,
+    joined(ferns),
+  );
   const stream = solid(
     shapes.falls,
     new ShaderMaterial({

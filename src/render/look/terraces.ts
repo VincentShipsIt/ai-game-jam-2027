@@ -1,6 +1,7 @@
 import type { Vector4 } from "three";
 import type { Floor, Inside } from "../../sim/inside";
 import { BED } from "../../sim/lung";
+import type { Steps } from "../steps";
 import { type Cast, paint, Sculpt, solid, tau } from "./sculpt";
 import { noise } from "./tide";
 import { Plants } from "./undergrowth";
@@ -33,8 +34,10 @@ const paving = `
 `;
 
 /** Project the same broken brush strokes across the rock and down its flutes. */
-export function rockShape(s: Sculpt) {
+export function* rockShape(s: Sculpt): Steps<Cast> {
+  yield;
   const shape = s.cast();
+  yield;
   const { position: p, uv } = shape.attributes;
   for (let i = 0; i < uv.length / 2; i++) {
     uv[i * 2] = (p[i * 3] + p[i * 3 + 1] * 0.45) / 6;
@@ -169,10 +172,18 @@ export interface Island {
 }
 
 /** Erode the wall below the lip. The walkable top still goes all the way to each corner. */
-export function islandShape(f: Floor, rand: () => number, trees: Plants, hall: Inside): Island {
+export function* islandShape(
+  f: Floor,
+  rand: () => number,
+  trees: Plants,
+  hall: Inside,
+): Steps<Island> {
+  yield;
   const s = new Sculpt();
   const ferns = new Plants();
-  const done = () => ({ x: f.x, shape: rockShape(s), ferns: ferns.places() });
+  function* done(): Steps<Island> {
+    return { x: f.x, shape: yield* rockShape(s), ferns: ferns.places() };
+  }
   const n = f.round ? 168 : 8 * Math.ceil((f.hx + f.hz) / 2.3);
   const edge = Array.from({ length: n }, (_, i) => {
     const a = (tau * i) / n,
@@ -224,8 +235,9 @@ export function islandShape(f: Floor, rand: () => number, trees: Plants, hall: I
     ];
   });
   // Only the cliff belongs here. The lung lays its own skin over the rock.
-  if (f === BED) return done();
+  if (f === BED) return yield* done();
   for (const [i, { x, z, rx, rz, bulge: b, moss }] of edge.entries()) {
+    if (i % 16 === 0) yield;
     // At a low step the apron of scree rests on the lower playable floor.
     if (step) {
       const bx = f.x + x + rx * 0.45,
@@ -390,6 +402,7 @@ export function islandShape(f: Floor, rand: () => number, trees: Plants, hall: I
   }
   const scatter = f.wet ? Math.floor(f.hx * 2) : Math.ceil(f.hx * f.hz * 0.082);
   for (let i = 0; i < scatter; i++) {
+    if (i % 16 === 0) yield;
     const x = (rand() - 0.5) * 2 * (f.hx - 1.4),
       z = (rand() - 0.5) * 2 * (f.hz - 1.4);
     if (f.round && Math.hypot(x, z) > f.hx - 1.6) continue;
@@ -430,7 +443,7 @@ export function islandShape(f: Floor, rand: () => number, trees: Plants, hall: I
         ferns.add(x, 0.2, z, 0.48 + rand() * 1.08, rand() * tau);
       }
   }
-  return done();
+  return yield* done();
 }
 
 export function island(f: Floor, { shape }: Island, falling: Vector4) {
@@ -441,11 +454,12 @@ export function island(f: Floor, { shape }: Island, falling: Vector4) {
 }
 
 /** Vary the shelf profile continuously along the gorge. Plant trees and waterfalls at its crests. */
-export function terraceShapes(rand: () => number, trees: Plants, falls: Sculpt, hollow: boolean) {
+export function* terraceShapes(rand: () => number, trees: Plants, falls: Sculpt, hollow: boolean) {
   const s = new Sculpt(),
     detail = new Sculpt();
   for (const side of [-1, 1])
     for (let layer = 0; layer < 3; layer++) {
+      yield;
       const phase = layer * 8 + side * 2;
       const profile = (z: number) => {
         const reach = Math.min(1, Math.max(0, (-z - 132) / 32));
@@ -496,6 +510,7 @@ export function terraceShapes(rand: () => number, trees: Plants, falls: Sculpt, 
           0.59 + rand() * 0.64,
         ];
       });
+      yield;
       for (const { x, y, z, cut } of wall) {
         if (cut > 0.79) stone(detail, rand, x + side * 1.2, y + 0.46, z, 2.1, 2.3, 3.8, true);
         if (cut > 0.66) {
@@ -520,6 +535,7 @@ export function terraceShapes(rand: () => number, trees: Plants, falls: Sculpt, 
           trees.add(x + side * 2, y + 0.12, z, height, angle);
         }
       }
+      yield;
       const cascades =
         side < 0
           ? [-8, -37, -41, -79, -123, -144, -178, -217, -250]
@@ -546,6 +562,7 @@ export function terraceShapes(rand: () => number, trees: Plants, falls: Sculpt, 
   // Scalloped coves behind the last pool and behind the arrival shelf.
   for (const end of [-1, 1])
     for (let layer = 0; layer < 3; layer++) {
+      yield;
       const ridge = Array.from({ length: 94 }, (_, i) => {
         const x = i - 47,
           z =
@@ -582,5 +599,5 @@ export function terraceShapes(rand: () => number, trees: Plants, falls: Sculpt, 
           );
       }
     }
-  return { banks: rockShape(s), fringe: rockShape(detail) };
+  return { banks: yield* rockShape(s), fringe: yield* rockShape(detail) };
 }

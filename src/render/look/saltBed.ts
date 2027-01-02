@@ -4,7 +4,7 @@ import type { Floor } from "../../sim/inside";
 import { LANDING } from "../../sim/salt";
 
 /** A height field shared across every tile. Broad pressure ridges have no relation to the cuts. */
-export function saltRelief(floors: Floor[], detail: boolean) {
+export function* saltRelief(floors: Floor[], detail: boolean) {
   const n = detail ? 512 : 256;
   const pixels = new Uint8Array(n * n * 4);
   const rand = random(733);
@@ -13,7 +13,8 @@ export function saltRelief(floors: Floor[], detail: boolean) {
     z: (Math.floor(i / 8) + rand()) * 6 - 24,
   }));
   const rocks = floors.filter((f) => f.top > LANDING.top);
-  for (let j = 0; j < n; j++)
+  for (let j = 0; j < n; j++) {
+    if (j % 8 === 0) yield;
     for (let i = 0; i < n; i++) {
       const x = ((i + 0.5) / n - 0.5) * 48,
         z = ((j + 0.5) / n - 0.5) * 48;
@@ -43,6 +44,7 @@ export function saltRelief(floors: Floor[], detail: boolean) {
       pixels[k + 2] = rand() * 255;
       pixels[k + 3] = 255;
     }
+  }
   return pixels;
 }
 

@@ -3,6 +3,7 @@ import { joint } from "../../sim/boxes";
 import { CHAMBER, type Spirit } from "../../sim/inside";
 import { T } from "../../sim/tuning";
 import { UP } from "../shapes";
+import type { Made } from "../steps";
 import { type Cast, geometryOf, paint, Sculpt, solid, tau } from "./sculpt";
 import { reflect } from "./tide";
 
@@ -302,7 +303,7 @@ function segment(leg: boolean, lower: boolean) {
 }
 
 /** Every piece a defender is made of. Only the big halls have a guardian. */
-export function spiritShapes(hollow: boolean) {
+export function* spiritShapes(hollow: boolean) {
   const common = {
     body: body(),
     skirt: skirt(false),
@@ -313,6 +314,7 @@ export function spiritShapes(hollow: boolean) {
     upperLeg: segment(true, false),
     lowerLeg: segment(true, true),
   };
+  yield;
   if (hollow) return { common, guardian: null };
   const guardian = {
     skirt: skirt(true),
@@ -324,7 +326,7 @@ export function spiritShapes(hollow: boolean) {
 }
 
 /** All defenders of a hall share these. Nothing changes them later. */
-export function spiritPieces({ common, guardian }: ReturnType<typeof spiritShapes>) {
+export function spiritPieces({ common, guardian }: Made<typeof spiritShapes>) {
   const geometries = <N extends string>(casts: Record<N, Cast>) =>
     Object.fromEntries(
       Object.entries<Cast>(casts).map(([name, cast]) => [name, geometryOf(cast)]),

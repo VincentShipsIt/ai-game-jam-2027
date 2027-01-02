@@ -13,6 +13,7 @@ import { random } from "../../sim/boxes";
 import { type Bud, HEART } from "../../sim/inside";
 import { goesOut } from "../prepare";
 import { glow } from "../shapes";
+import type { Made } from "../steps";
 import { halo } from "./coast";
 import { geometryOf, type Point, paint, Sculpt, solid, tau } from "./sculpt";
 import { noise, reflect } from "./tide";
@@ -104,7 +105,7 @@ function flower(
   };
 }
 
-export function heartShapes() {
+export function* heartShapes() {
   const s = new Sculpt(),
     veins = new Sculpt(),
     branches = new Sculpt(),
@@ -126,6 +127,7 @@ export function heartShapes() {
   };
   s.grid(84, 46, (u, v) => [surface(tau * u, v), "#ffffff"]);
   for (let i = 0; i < 13; i++) {
+    yield;
     const offset = (i * tau) / 13 + rand() * 0.23;
     const path = (v: number) =>
       offset +
@@ -193,6 +195,7 @@ export function heartShapes() {
       5,
     );
   }
+  yield;
   // Raised lobes twist away from the core and up into the roots.
   const lobes = new Sculpt();
   for (let i = 0; i < 8; i++) {
@@ -209,6 +212,7 @@ export function heartShapes() {
       ];
     });
   }
+  yield;
   const drop = new Sculpt();
   drop.loft("#ffd379", [
     [0, 0, 0],
@@ -217,16 +221,20 @@ export function heartShapes() {
     [0.48, 0.094, 0.094],
     [1, 0, 0],
   ]);
+  const flesh = s.cast();
+  yield;
+  const fibre = veins.cast();
+  yield;
   return {
-    flesh: s.cast(),
+    flesh,
     lobes: lobes.cast(),
-    veins: veins.cast(),
+    veins: fibre,
     branches: branches.cast(),
     drop: drop.cast(),
   };
 }
 
-export function heart(scene: Scene, shapes: ReturnType<typeof heartShapes>) {
+export function heart(scene: Scene, shapes: Made<typeof heartShapes>) {
   const root = new Group();
   root.position.copy(HEART);
   const flesh = new ShaderMaterial({

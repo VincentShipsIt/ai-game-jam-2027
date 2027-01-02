@@ -14,6 +14,7 @@ import {
 } from "../src/render/forge";
 import { InsideView } from "../src/render/inside";
 import type { Quality } from "../src/render/quality";
+import { finish } from "../src/render/steps";
 import { Hollow } from "../src/sim/hollow";
 import { Inside, WAYS } from "../src/sim/inside";
 
@@ -47,7 +48,7 @@ const renderer = new Proxy({}, { get: () => () => null }) as WebGLRenderer;
 /** Each thing in the hall with its place and its shape. */
 function look(hall: Inside, shapes?: Shapes, shadows = true) {
   const quality = { shadows, hdr: true, smooth: true } as Quality;
-  const view = new InsideView(renderer, quality, hall, shapes);
+  const view = finish(InsideView.build(renderer, quality, hall, shapes));
   // The plants only get their places in the first picture.
   (view as unknown as { breathe(detail: boolean, eye: Vector3): void }).breathe(
     shadows,
@@ -110,7 +111,7 @@ for (const [title, make] of halls) {
   test(`${title}: every shape survives the way out of the worker`, () => {
     const place = placeOf(make());
     for (const name of namesFor(place)) {
-      const made = forge(name, place);
+      const made = finish(forge(name, place));
       expect([name, print(structuredClone(made))]).toEqual([name, print(made)]);
     }
   });

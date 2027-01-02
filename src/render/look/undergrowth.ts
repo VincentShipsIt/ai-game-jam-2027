@@ -11,6 +11,7 @@ import {
   Vector3,
 } from "three";
 import { random } from "../../sim/boxes";
+import type { Made, Steps } from "../steps";
 import { type Cast, geometryOf, paint, Sculpt, solid, tau } from "./sculpt";
 
 function fern() {
@@ -77,7 +78,7 @@ function lily() {
 }
 
 /** Fold the crown into overlapping sprays. The low twigs follow the bend of the trunk. */
-function needles() {
+function* needles(): Steps<CanvasTexture> {
   const canvas = document.createElement("canvas");
   canvas.width = 256;
   canvas.height = 128;
@@ -85,6 +86,7 @@ function needles() {
     rand = random(52);
   // Clusters of broken strokes leave sky visible through the needles.
   for (let i = 0; i < 64; i++) {
+    if (i % 16 === 0) yield;
     const x = 24 + rand() * 208,
       y = 42 + rand() * 42 + (x - 128) ** 2 * 0.0011;
     for (let j = 0; j < 21; j++) {
@@ -271,27 +273,27 @@ export class Plants {
 }
 
 /** A small dungeon has no pools for lilies, and no pine behind its entrance. */
-export function undergrowthShapes(hollow: boolean) {
-  return {
-    pine: pine(),
-    fern: fern(),
-    lily: hollow ? null : lily(),
-    bough: hollow ? null : entrance(),
-  };
+export function* undergrowthShapes(hollow: boolean) {
+  yield;
+  const small = { pine: pine(), fern: fern(), lily: hollow ? null : lily() };
+  yield;
+  return { ...small, bough: hollow ? null : entrance() };
 }
 
 /** Instance the silhouettes and bend the tips only, so the roots never slide. */
-export function undergrowth(
+export function* undergrowth(
   scene: Scene,
   time: { value: number },
-  shapes: ReturnType<typeof undergrowthShapes>,
+  shapes: Made<typeof undergrowthShapes>,
   trees: Float64Array,
   pads: Float64Array,
   plants: Float64Array,
 ) {
+  const spray = yield* needles();
+  yield;
   function batch(shape: Cast, list: Float64Array, canopy = false) {
     const material = new MeshStandardMaterial({
-      map: canopy ? needles() : paint().map,
+      map: canopy ? spray : paint().map,
       alphaTest: canopy ? 0.44 : 0,
       vertexColors: true,
       side: DoubleSide,
@@ -327,7 +329,7 @@ export function undergrowth(
     const pad = solid(
       shapes.bough.crown,
       new MeshBasicMaterial({
-        map: needles(),
+        map: spray,
         alphaTest: 0.48,
         vertexColors: true,
         side: DoubleSide,

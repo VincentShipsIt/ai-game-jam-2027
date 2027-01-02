@@ -42,6 +42,9 @@ export const SCENES: Scene[] = [
   outside("rip", "a plate comes off breakpalm", 0, "rip"),
   outside("blow", "a chain of blows and the cut through the seam it opens", 0, "blow"),
   outside("fall", "breakpalm falls", 0, "fall"),
+  ...GIANTS.map((g, map) =>
+    outside(`enter-${g}`, `the first pictures inside ${g}`, map, "enter"),
+  ),
   ...GIANTS.map(
     (g, map): Scene => ({
       name: `inside-${g}`,

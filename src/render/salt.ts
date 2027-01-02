@@ -22,19 +22,23 @@ import { fracture, pan } from "./look/saltCuts";
 import { SaltDust } from "./look/saltDust";
 import { saltworks, saltworksShapes } from "./look/saltworks";
 import { geometryOf } from "./look/sculpt";
+import type { Made } from "./steps";
 
 const at = new Vector3();
 const m = new Matrix4();
 const CRUST = 1.94;
 
 /** `detail` is off in the light picture, which gets a coarser floor. */
-export function saltShapes({ salt, floors }: Inside, detail: boolean) {
-  return {
-    works: saltworksShapes(salt!, detail),
-    relief: saltRelief(floors, detail),
-    whole: pan(detail),
-    cuts: [0, 1, 2, 3].map((i) => fracture(i, detail)),
-  };
+export function* saltShapes({ salt, floors }: Inside, detail: boolean) {
+  const works = yield* saltworksShapes(salt!, detail);
+  const relief = yield* saltRelief(floors, detail);
+  const whole = pan(detail);
+  const cuts = [];
+  for (let i = 0; i < 4; i++) {
+    yield;
+    cuts.push(fracture(i, detail));
+  }
+  return { works, relief, whole, cuts };
 }
 
 /** Draw only the populated batches. The intact surface needs neither fragments nor joints. */
@@ -79,7 +83,7 @@ export class SaltFloor {
     private readonly salt: Salt,
     detail: boolean,
     private readonly waterY: number,
-    shapes: ReturnType<typeof saltShapes>,
+    shapes: Made<typeof saltShapes>,
     water: ShaderMaterial,
   ) {
     this.drips = saltworks(scene, shapes.works);
