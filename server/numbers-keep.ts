@@ -49,7 +49,7 @@ function* forgetBefore(store: Store, oldest: number): Work<void> {
   }
 }
 
-function* forget({ db, flusher }: Store, day: number): Work<void> {
+function* forget({ db }: Store, day: number): Work<void> {
   const some = db.query<{ seq: number }, [number, number]>(
     "SELECT seq FROM visits WHERE day = ? ORDER BY seq LIMIT ?",
   );
@@ -63,12 +63,11 @@ function* forget({ db, flusher }: Store, day: number): Work<void> {
     const visits = some.all(day, PIECE);
     if (!visits.length) return;
     drop(visits);
-    flusher.wrote(5);
     yield;
   }
 }
 
-function* forgetPlayers({ db, flusher }: Store, before: number): Work<void> {
+function* forgetPlayers({ db }: Store, before: number): Work<void> {
   const some = db.query<{ player: number; seen: number }, [number]>(
     "SELECT player, seen FROM players WHERE player > ? ORDER BY player LIMIT 500",
   );
@@ -81,10 +80,7 @@ function* forgetPlayers({ db, flusher }: Store, before: number): Work<void> {
     const rows = some.all(after);
     if (!rows.length) return;
     const old = rows.filter((r) => r.seen < before).map((r) => r.player);
-    if (old.length) {
-      dropAll(old);
-      flusher.wrote(5);
-    }
+    if (old.length) dropAll(old);
     after = rows[rows.length - 1].player;
     yield;
   }

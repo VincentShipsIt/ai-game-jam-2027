@@ -93,8 +93,14 @@ const oneOf = (list: readonly string[], value: unknown) =>
   typeof value === "string" && list.includes(value);
 const fits = (shape: RegExp, value: unknown) => typeof value === "string" && shape.test(value);
 const fitsOrEmpty = (shape: RegExp, value: unknown) => value === "" || fits(shape, value);
-const counts = (value: unknown, length: number, most: number) =>
-  Array.isArray(value) && value.length === length && value.every((v) => whole(v, most));
+/** Names are only ever added at the end, so a tab from before an update sends a shorter list. */
+const counts = (value: unknown, length: number, most: number, least = length) =>
+  Array.isArray(value) &&
+  value.length >= least &&
+  value.length <= length &&
+  value.every((v) => whole(v, most));
+const filled = (values: number[], length: number) =>
+  values.concat(new Array<number>(length - values.length).fill(0));
 const list = <T>(value: unknown, most: number, each: (v: unknown) => v is T): value is T[] =>
   Array.isArray(value) && value.length <= most && value.every(each);
 const once = (keys: (string | number)[]) => new Set(keys).size === keys.length;
@@ -108,8 +114,8 @@ function isHunt(h: unknown): h is HuntReport {
     oneOf(WEAPONS, h.weapon) &&
     [h.outside, h.within, h.idle, h.firstDrop].every((s) => whole(s, MOST_SECONDS)) &&
     whole(h.plates, 1000) &&
-    counts(h.moves, MOVES.length, 1_000_000) &&
-    counts(h.deaths, KILLERS.length, 10_000) &&
+    counts(h.moves, MOVES.length, 1_000_000, 1) &&
+    counts(h.deaths, KILLERS.length, 10_000, 1) &&
     whole(h.lowered, 1000)
   );
 }
@@ -156,7 +162,12 @@ export function readReport(text: string): Report | undefined {
   if (text.length > REPORT_LIMIT) return undefined;
   try {
     const report: unknown = JSON.parse(text);
-    return isReport(report) ? report : undefined;
+    if (!isReport(report)) return undefined;
+    for (const h of report.hunts) {
+      h.moves = filled(h.moves, MOVES.length);
+      h.deaths = filled(h.deaths, KILLERS.length);
+    }
+    return report;
   } catch {
     return undefined;
   }

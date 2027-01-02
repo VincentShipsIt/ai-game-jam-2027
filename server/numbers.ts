@@ -232,11 +232,9 @@ export function openNumbers(options: NumbersOptions) {
     if (!store || !hasRoom(t)) return;
     try {
       const today = dayOf(t);
-      const { flusher } = store;
       // Nobody waits for this work, so it leaves most of the time to the towns.
-      await gently(guard(tidy(store, t, swept !== today)), () => (flusher.busy ? 20 : 4));
+      await gently(guard(tidy(store, t, swept !== today)), () => 4);
       swept = today;
-      store.flusher.flush();
       faults.delete("tidy");
     } catch (error) {
       if (!stopped) fail("tidy", error);

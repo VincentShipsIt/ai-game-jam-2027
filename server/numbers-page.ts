@@ -1,4 +1,4 @@
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import type { Source } from "./numbers";
 import { MINUTE } from "./numbers-days";
 import { Html, html } from "./numbers-html";
@@ -76,17 +76,17 @@ const missing = () => new Response("Not found", { status: 404 });
 export function numbersPage(keyHash: string | undefined, source: Source) {
   if (!keyHash || !/^[0-9a-f]{64}$/.test(keyHash)) return async () => missing();
   const hash = Buffer.from(keyHash, "hex");
-  // Made from the hash alone, so that the page opens also when the numbers file is broken.
-  // A new key signs everybody out.
-  const pass = createHmac("sha256", hash).update("numbers page").digest("base64url");
-  const passHash = sha(pass);
+  // The cookie is the key itself. The hash passes through the log of each update, so nothing that
+  // can be made from the hash may open the page.
+  const opens = (key: string) => timingSafeEqual(sha(key), hash) && /^[\w-]+$/.test(key);
   const tries = new Allowance(TRIES, MINUTE);
   let line: Promise<unknown> = Promise.resolve();
 
   async function enter(request: Request, url: URL, who: string) {
     if (!tries.take(who, source.now())) return gate("Too many tries. Please wait a minute.", 429);
     const form = new URLSearchParams(await request.text());
-    if (timingSafeEqual(sha(form.get("key") ?? ""), hash)) return goHome(url, pass, STAYS);
+    const key = form.get("key")?.trim() ?? "";
+    if (opens(key)) return goHome(url, key, STAYS);
     return gate("That key is not right. Please try again.", 403);
   }
 
@@ -119,7 +119,7 @@ export function numbersPage(keyHash: string | undefined, source: Source) {
       if (url.pathname !== "/numbers" && url.pathname !== "/numbers/") return missing();
       if (method === "POST") return await enter(request, url, who);
       if (method !== "GET") return missing();
-      if (!timingSafeEqual(sha(cookieOf(request)), passHash)) return gate();
+      if (!opens(cookieOf(request))) return gate();
       // One page at a time, so that many open tabs cannot pile up work.
       const next = line.then(() => show(url));
       line = next.catch(() => undefined);

@@ -28,7 +28,6 @@ import {
   stepsFit,
 } from "./numbers-check";
 import { dayOf } from "./numbers-days";
-import { Flusher, MOST_WAITING } from "./numbers-flush";
 
 // Visit numbers are random. Rows are kept in the order they came (`seq`), so that the rows of one
 // day lie together on the disk and reading or writing them touches few pages.
@@ -189,6 +188,8 @@ function writer<T extends object>(db: Database, table: string) {
   return (row: T) => statement.run(row as Record<string, number | string | Uint8Array>);
 }
 
+/** SQLite moves changes from its second file into the main one after this many pages. */
+const WAITING = 500;
 /** Pages kept free inside the file for closing days. */
 const SPARE = 1000;
 
@@ -208,9 +209,10 @@ function open(data: string, pages: number | undefined, ceiling: number) {
     db.run("PRAGMA mmap_size = 0");
     db.run("PRAGMA cache_size = -8000");
     const { page_size } = db.query<{ page_size: number }, []>("PRAGMA page_size").get()!;
-    db.run(`PRAGMA journal_size_limit = ${1000 * page_size}`);
+    db.run(`PRAGMA wal_autocheckpoint = ${WAITING}`);
+    db.run(`PRAGMA journal_size_limit = ${WAITING * page_size}`);
     // Room for the second file stays free below the ceiling.
-    const most = pages ?? Math.floor(ceiling / page_size) - MOST_WAITING - 1000;
+    const most = pages ?? Math.floor(ceiling / page_size) - 2 * WAITING;
     // And a little room inside it, so that a full file can still close and forget old days.
     const spare = pages === undefined ? SPARE : 0;
     db.run(`PRAGMA max_page_count = ${most - spare}`);
@@ -225,7 +227,6 @@ export class Foreign extends Error {}
 
 export class Store {
   readonly db: Database;
-  readonly flusher: Flusher;
   private readonly room: { most: number; spare: number };
   private readonly secret: Buffer;
   private readonly before: number;
@@ -262,7 +263,6 @@ export class Store {
         .all())
         this.remember(id, name);
       this.whole = db.transaction((a: Arrival, may: MayBegin) => this.merge(a, may));
-      this.flusher = new Flusher(db, data);
     } catch (error) {
       db.close();
       throw error;
@@ -322,7 +322,6 @@ export class Store {
         this.q.setMeta.run("closed", String(day));
       })();
       this.closed = day;
-      this.flusher.wrote();
     } finally {
       if (spare) this.db.run(`PRAGMA max_page_count = ${most - spare}`);
     }
@@ -332,7 +331,6 @@ export class Store {
   keep(a: Arrival, mayBegin: MayBegin) {
     const [outcome, added] = this.whole(a, mayBegin);
     if (added !== undefined) this.remember(added, a.report.version);
-    this.flusher.wrote();
     return outcome;
   }
 
@@ -567,7 +565,6 @@ export class Store {
   }
 
   close() {
-    this.flusher.stop();
     this.db.close();
   }
 }

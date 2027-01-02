@@ -7,7 +7,6 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
-  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -363,9 +362,9 @@ test("wrong data in any shape is refused and nothing of it is kept", async () =>
     h({ weapon: "sword" }),
     h({ weapon: "hook-lance" }),
     h({ outside: 1.2 }),
-    h({ moves: [1, 2] }),
+    h({ moves: [] }),
     h({ moves: [...zeros(MOVES.length), 0] }),
-    h({ deaths: zeros(KILLERS.length - 1) }),
+    h({ deaths: [...zeros(KILLERS.length), 0] }),
     h({ deaths: at(KILLERS.length, { 0: -1 }) }),
     h({ name: "Ren" }),
     p({ place: "moon" }),
@@ -775,7 +774,6 @@ test("the right key opens the page for 180 days, and signing out closes it", asy
   for (const part of ["Path=/numbers", "HttpOnly", "SameSite=Strict", "Max-Age=15552000"])
     expect(cookie).toContain(part);
   expect(cookie).not.toContain("Secure");
-  expect(cookie).not.toContain(KEY);
   const online = await login(n, KEY, "x", "http://play.example.com");
   expect(online.headers.get("set-cookie")).toContain("; Secure");
 
@@ -801,9 +799,24 @@ test("the right key opens the page for 180 days, and signing out closes it", asy
 
   expect(await (await get(n, "/numbers", "numbers=forged")).text()).toContain("private");
   expect(await (await get(n, `/numbers?key=${KEY}`)).text()).not.toContain("Playing right now");
+  // Whoever reads the hash in the log of an update must not get in with it.
+  const hash = createHash("sha256").update(KEY).digest("hex");
+  const made = createHmac("sha256", Buffer.from(hash, "hex")).update("numbers page");
+  for (const forged of [hash, made.digest("base64url")])
+    expect(await (await get(n, "/numbers", `numbers=${forged}`)).text()).toContain("private");
   const out = await get(n, "/numbers/out", pass, { method: "POST" });
   expect(out.status).toBe(303);
   expect(out.headers.get("set-cookie")).toContain("Max-Age=0");
+});
+
+test("a tab from before an update, which knows fewer moves, still counts", async () => {
+  const n = open();
+  const old = hunt({ moves: [0, 0, 7], deaths: [3] });
+  expect(await send(n, report({ hunts: [old] }))).toBe(204);
+  const totals = (await n.totalsOf(today(), "person", ""))!;
+  expect(totals.moves[2]).toBe(7);
+  expect(totals.moves).toHaveLength(MOVES.length);
+  expect(JSON.stringify(totals)).not.toContain("null");
 });
 
 test("ten tries a minute are all one address gets", async () => {
@@ -1191,28 +1204,4 @@ test("the store counts one version alone as it counts all together", () => {
     atOnce(totalsOf(store, today(), "person", "", clock)),
   );
   store.close();
-});
-
-test("waiting changes move into the main file beside the requests", async () => {
-  const store = new Store(file, 0, 1e9);
-  const empty = statSync(file).size;
-  for (let i = 0; i < 100; i++)
-    store.keep(
-      {
-        report: report({ visit: i, hunts: [hunt()] }),
-        town: i,
-        browser: "chrome",
-        machine: false,
-        t: clock,
-      },
-      () => true,
-    );
-  expect(store.flusher.busy).toBe(true);
-  for (let i = 0; i < 500 && store.flusher.busy; i++) await Bun.sleep(10);
-  expect(store.flusher.busy).toBe(false);
-  expect(statSync(file).size).toBeGreaterThan(empty);
-  store.flusher.wrote(1000);
-  expect(store.flusher.busy).toBe(true);
-  store.close();
-  expect(count("visits")).toBe(100);
 });

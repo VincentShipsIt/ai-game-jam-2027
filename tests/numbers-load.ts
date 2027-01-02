@@ -377,7 +377,7 @@ async function meanwhile<T>(work: () => Promise<T>) {
 }
 
 /** Processor time of the costliest piece of work between two pauses. */
-async function costliest(store: Store, work: Work<unknown>) {
+function costliest(work: Work<unknown>) {
   const cpu = () => {
     const { user, system } = process.threadCpuUsage?.() ?? process.cpuUsage();
     return (user + system) / 1000;
@@ -390,7 +390,6 @@ async function costliest(store: Store, work: Work<unknown>) {
     const spent = cpu() - before;
     most = Math.max(most, spent);
     all += spent;
-    while (store.flusher.busy) await Bun.sleep(1);
   }
   return `${ms(all)} of processor time, costliest piece ${ms(most)}`;
 }
@@ -469,9 +468,7 @@ async function measure(data: string) {
   console.log(`report into the full file: ${quantiles(times)}, ${busy.wait}`);
 
   const store = new Store(data, 0, 1e9);
-  console.log(
-    `reading 90 days: ${await costliest(store, period(store, 90, "person", "", clock.t))}`,
-  );
+  console.log(`reading 90 days: ${costliest(period(store, 90, "person", "", clock.t))}`);
   store.close();
 
   clock.t = startOf(today + 2) + HOUR;
@@ -487,7 +484,7 @@ async function measure(data: string) {
   if (faults.length) console.log(faults.join(" "));
   numbers.stop();
   const again = new Store(data, 0, 1e9);
-  console.log(`forgetting one more day: ${await costliest(again, tidy(again, clock.t + DAY))}`);
+  console.log(`forgetting one more day: ${costliest(tidy(again, clock.t + DAY))}`);
   again.close();
 
   let out = 0;
