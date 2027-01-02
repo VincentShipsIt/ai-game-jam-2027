@@ -188,7 +188,7 @@ Built on January 2, 2027. The rules are in `src/sim/company.ts`, the numbers in 
 - A step, a ring on the ground or the giant dropping to its knees throws them down and never kills. A shudder only throws them off.
 - They move past stone and armour by the same rule as you (`src/sim/collide.ts`), with more room in flight. On foot they keep out of every part that reaches the ground. They cling only where there is open air around them, and let go when another limb comes close. Keelpicker and Hushbill say how far their bodies reach beyond their boxes. `bun run faults --company` counts how often one of them is inside the drawn giant.
 - Where armour is cut, those who cling to a plate or hang from it wear it down. Where cables tear plates, only the cables held from the ground do. Either way the company stops a little past half, and a person has to finish the plate.
-- Nobody comes within five metres of you or between you and the camera. Their cables are thin and faint, fade out between 36 and 60 metres from the camera, and leave a gap around your own cable.
+- Nobody comes within five metres of you or between you and the camera. Their cables are thin and faint, grow fainter from 20 metres and are gone 60 metres from the camera, and leave a gap around your own cable.
 - When you fall and carry on as another hunter, you start on your feet on open ground below where that hunter was.
 - All of them move together in one step of the rules, and the graphics card draws the moments between two steps. `?company=199` fills the company for a look.
 

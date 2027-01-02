@@ -29,7 +29,7 @@ test("the company's ropes are thinner than the player's cable and gone beyond 60
   expect(ROPES.alpha).toBeGreaterThan(0.25);
   expect(ROPES.alpha).toBeLessThan(0.7);
   expect(ROPES.gone).toBeLessThanOrEqual(60);
-  expect(ROPES.fade).toBeGreaterThan(20);
+  expect(ROPES.fade).toBeGreaterThanOrEqual(20);
   expect(ROPES.fade).toBeLessThan(ROPES.gone);
   const { fragmentShader } = drawn().look.company.ropes.material;
   expect(fragmentShader).toContain(

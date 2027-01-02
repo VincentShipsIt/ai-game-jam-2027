@@ -16,16 +16,18 @@ import { T } from "../../sim/tuning";
  * They are drawn before the player's own cable, which always lies over them.
  */
 export const ROPES = {
-  tint: "#a8a49c",
+  tint: "#7f8388",
   /** Width in metres, and the least and most it takes on screen. */
-  thick: 0.035,
-  least: 1.2,
-  most: 2,
+  thick: 0.025,
+  least: 1,
+  most: 1.5,
   /** How much of a rope shows close by. */
-  alpha: 0.6,
+  alpha: 0.4,
   /** From here on they fade, and here they are gone. */
-  fade: 36,
+  fade: 20,
   gone: 60,
+  /** Share of that which is left at the hook, so that long ropes do not cross the whole sky. */
+  tail: 0.35,
   /** Pixels kept clear on each side of the player's cable, and over how many more ropes return. */
   clear: 10,
   soft: 16,
@@ -81,7 +83,7 @@ export function ropeMaterial(head: string, uniforms: Record<string, { value: unk
     forceSinglePass: true,
     vertexShader: `${head}
       uniform vec2 screen;
-      varying float alpha, side, far;
+      varying float alpha, side, far, along;
       varying vec3 onClip;
       #include <fog_pars_vertex>
       void main(){
@@ -91,11 +93,10 @@ export function ropeMaterial(head: string, uniforms: Record<string, { value: unk
         vec3 hip=at+vec3(0.,1.,0.);
         vec3 way=hk-hip; float len=max(length(way),1e-3); way/=len;
         vec3 end=hip+way*len*paid;
-        // A rope that is far off all along is not drawn at all.
-        vec3 span=end-hip;
-        float nearest=length(hip+span*clamp(dot(cameraPosition-hip,span)/max(dot(span,span),1e-3),0.,1.)-cameraPosition);
-        alpha=side=far=0.; onClip=vec3(0.,0.,1.);
-        if(paid<.01||now.w<.01||nearest>${f(ROPES.gone + 4)}){ gl_Position=vec4(2.,2.,2.,1.); return; }
+        // A rope belongs to the one who holds it. Far from the lens it is not drawn at all.
+        float off=length(hip-cameraPosition);
+        alpha=side=far=along=0.; onClip=vec3(0.,0.,1.);
+        if(paid<.01||now.w<.01||off>${f(ROPES.gone)}){ gl_Position=vec4(2.,2.,2.,1.); return; }
         vec3 go=(now.xyz-was.xyz)*${(1 / T.step).toFixed(1)};
         float k=position.x, bow=4.*k*(1.-k)*len*paid;
         // Tight on a pull, a little bowed on a swing, slack on the way out and back.
@@ -103,29 +104,30 @@ export function ropeMaterial(head: string, uniforms: Record<string, { value: unk
         vec3 p=mix(hip,end,k);
         p.y-=slack*bow;
         p-=clamp(go/40.,-1.,1.)*.012*bow;
-        vec3 toEye=cameraPosition-p; far=length(toEye);
+        vec3 toEye=cameraPosition-p; float d=length(toEye); far=max(d,off);
         vec3 across=cross(way,toEye);
         across=dot(across,across)<1e-8?vec3(1.,0.,0.):normalize(across);
-        float scale=projectionMatrix[1].y*screen.y*.5/max(far,.1);
+        float scale=projectionMatrix[1].y*screen.y*.5/max(d,.1);
         float wide=clamp(${f(ROPES.thick)}*scale,${f(ROPES.least)},${f(ROPES.most)});
         // Half a pixel more on each side softens the edge.
         float reach=wide*.5+.5;
         side=position.y;
         alpha=shown(at);
-        vec3 c=ward-eye; float along=clamp(dot(p-eye,c)/max(dot(c,c),1e-3),0.,1.);
-        alpha*=mix(1.,smoothstep(1.,3.,length(p-eye-c*along)),guard);
+        along=k;
+        vec3 c=ward-eye; float t=clamp(dot(p-eye,c)/max(dot(c,c),1e-3),0.,1.);
+        alpha*=mix(1.,smoothstep(1.,3.,length(p-eye-c*t)),guard);
         vec4 mvPosition=viewMatrix*vec4(p+across*position.y*reach/scale,1.);
         gl_Position=projectionMatrix*mvPosition;
         onClip=gl_Position.xyw;
         #include <fog_vertex>
       }`,
     fragmentShader: `uniform vec3 tint; uniform vec4 cable; uniform float kept; uniform vec2 screen;
-      varying float alpha, side, far;
+      varying float alpha, side, far, along;
       varying vec3 onClip;
       #include <fog_pars_fragment>
       void main(){
         float a=alpha*${f(ROPES.alpha)}*(1.-smoothstep(${f(ROPES.fade)},${f(ROPES.gone)},far));
-        a*=1.-smoothstep(.5,1.,abs(side));
+        a*=(1.-smoothstep(.3,1.,abs(side)))*mix(1.,${f(ROPES.tail)},along);
         if(kept>.5){
           vec2 px=onClip.xy/onClip.z*screen*.5;
           vec2 d=cable.zw-cable.xy;
