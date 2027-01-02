@@ -40,7 +40,10 @@ export interface Fault {
   depth: number;
   seconds: number;
   part: string;
+  /** What the hunter did at the deepest step. */
   doing: string;
+  /** What the hunter did when it began. */
+  began: string;
   state: string;
   speed: number;
   limbSpeed: number;
@@ -50,6 +53,8 @@ export interface Fault {
   local: number[];
   /** Signed distance of that spot from the nearest box of the rules. Negative is inside a box. */
   box: number;
+  /** The same for the nearest box of unbroken armour. */
+  plate: number;
   /** The giant's mood then. */
   mood: string;
   /** The part the hunter clung to or was hooked to. */
@@ -72,6 +77,7 @@ interface Open {
   count: number;
   /** Depth before the costly measure, to know when to measure again. */
   rough: number;
+  isStruck: boolean;
 }
 
 export interface Setup {
@@ -152,6 +158,8 @@ export class Detector {
     if (this.moved.length() > Math.max(100, me.vel.length() * 2)) this.moved.copy(me.vel);
     const flies = me.state !== "ground" && me.state !== "climb";
     if (flies && (this.state === "ground" || this.state === "climb")) this.jumped = now;
+    // A hook that bites in mid flight starts a new launch too.
+    if (this.state === "air" && (me.state === "swing" || me.state === "tether")) this.jumped = now;
     this.state = me.state;
     this.tally.steps++;
 
@@ -387,14 +395,22 @@ export class Detector {
     const now = this.step * T.step;
     let nearest = Infinity;
     for (const b of world.giant.parts) nearest = Math.min(nearest, toBox(b, at));
+    let plate = 99;
+    for (const b of world.giant.plates) if (!b.broken) plate = Math.min(plate, toBox(b.box, at));
     const held = me.on?.box ?? me.hook?.box ?? null;
     if (!o) {
       const carried = !!held && !!box && this.carrier(held) === this.carrier(box);
       const limbSpeed = this.limb.length();
-      // The limb's way into the hunter, against the hunter's way into the limb.
-      const toward = this.p.subVectors(at, piece?.centre ?? at).normalize();
-      const push = this.limb.dot(toward);
-      const isStruck = kind === "hunter" && !carried && push > 3 && push > -this.moved.dot(toward);
+      // Struck: had the limb stayed where it was 0.1 s ago the hunter would be clear, and had
+      // the hunter stayed the limb would still have reached them.
+      let isStruck = false;
+      if (kind === "hunter" && piece && !carried && limbSpeed > 2) {
+        const edge = radius - LIMIT.hunter;
+        const inside = (v: Vector3) => this.drawn.one(piece, v, radius, this.h2, true).d < edge;
+        isStruck =
+          !inside(this.p.copy(at).addScaledVector(this.limb, 0.1)) &&
+          inside(this.p.copy(at).addScaledVector(this.moved, -0.1));
+      }
       const fault: Fault = {
         kind,
         map: world.map,
@@ -406,7 +422,8 @@ export class Detector {
         depth: 0,
         seconds: 0,
         part: "",
-        doing: doing(me, { sinceThrown: now - this.thrown, isStruck }),
+        doing: "",
+        began: doing(me, { sinceThrown: now - this.thrown, isStruck }),
         state: me.state,
         speed: round(this.moved.length(), 10),
         limbSpeed: round(limbSpeed, 10),
@@ -414,10 +431,11 @@ export class Detector {
         at: [],
         local: [],
         box: 0,
+        plate: 0,
         mood: world.giant.mood,
         held: held?.name ?? "",
       };
-      o = { fault, last: -1, count: 0, rough };
+      o = { fault, last: -1, count: 0, rough, isStruck };
       this.open.set(kind, o);
       this.keep(o);
     }
@@ -428,6 +446,11 @@ export class Detector {
     f.at = list(at);
     f.local = box ? list(box.toLocal(at, this.p)) : [];
     f.box = round(nearest);
+    f.plate = round(plate);
+    f.doing = doing(me, { sinceThrown: now - this.thrown, isStruck: o.isStruck });
+    f.state = me.state;
+    f.held = held?.name ?? "";
+    f.sinceJump = this.jumped < 0 ? -1 : round(now - this.jumped);
     if (isNew) this.setup.watch?.(f, this);
   }
 

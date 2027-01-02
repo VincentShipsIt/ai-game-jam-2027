@@ -4,6 +4,8 @@
  * shell is judged alone by its generalized winding number, and the solid is their union.
  */
 
+import { gathered, shellsOf } from "./shells";
+
 const TAU2 = 4 * Math.PI;
 /** Beyond this many radii of a cluster its triangles are summed as one dipole. */
 const BETA = 2.6;
@@ -116,82 +118,6 @@ function solidAngle(T: Float64Array, t: number, px: number, py: number, pz: numb
   return 2 * Math.atan2(det, den);
 }
 
-/** Splits a mesh into its connected shells. Returns the shell of each triangle. */
-export function shellsOf(pos: ArrayLike<number>, index: ArrayLike<number> | null): Int32Array {
-  const verts = pos.length / 3;
-  if (index) {
-    const up = new Int32Array(verts).map((_, i) => i);
-    const find = (i: number) => {
-      while (up[i] !== i) {
-        up[i] = up[up[i]];
-        i = up[i];
-      }
-      return i;
-    };
-    for (let i = 0; i < index.length; i += 3) {
-      const a = find(index[i]);
-      up[find(index[i + 1])] = a;
-      up[find(index[i + 2])] = a;
-    }
-    const ids = new Map<number, number>();
-    const out = new Int32Array(index.length / 3);
-    for (let t = 0; t < out.length; t++) {
-      const r = find(index[t * 3]);
-      let id = ids.get(r);
-      if (id === undefined) {
-        id = ids.size;
-        ids.set(r, id);
-      }
-      out[t] = id;
-    }
-    return out;
-  }
-  // Loose triangles: corners at the same place are one corner.
-  const seen = new Map<string, number>();
-  const weld = new Int32Array(verts);
-  for (let i = 0; i < verts; i++) {
-    const key = `${Math.round(pos[i * 3] * 2000)},${Math.round(pos[i * 3 + 1] * 2000)},${Math.round(pos[i * 3 + 2] * 2000)}`;
-    let id = seen.get(key);
-    if (id === undefined) {
-      id = seen.size;
-      seen.set(key, id);
-    }
-    weld[i] = id;
-  }
-  const tris = verts / 3;
-  const same = (i: number, j: number) => weld[i] === weld[j];
-  // Sculpted grids that lost their index still come quad by quad, one grid after another. Two
-  // grids that touch along an edge stay two shells that way.
-  let quads = tris % 2 === 0;
-  for (let t = 0; quads && t < tris; t += 2)
-    quads = same(t * 3 + 2, t * 3 + 3) && same(t * 3 + 1, t * 3 + 4);
-  if (quads) {
-    const out = new Int32Array(tris);
-    let id = 0;
-    let row = 0;
-    let width = 0;
-    for (let t = 2; t < tris; t += 2) {
-      const a = t * 3;
-      const along = same(a, (t - 2) * 3 + 1) && same(a + 2, (t - 1) * 3 + 2);
-      const next = same(a, row * 3 + 2) && same(a + 1, (row + 1) * 3 + 2);
-      const count = (t - row) / 2;
-      if (along && (!width || count < width)) {
-        // same row
-      } else if (next && (!width || count === width)) {
-        width = count;
-        row = t;
-      } else {
-        id++;
-        row = t;
-        width = 0;
-      }
-      out[t] = out[t + 1] = id;
-    }
-    return out;
-  }
-  return shellsOf(new Float32Array(seen.size * 3), weld);
-}
-
 interface Shell {
   root: number;
   first: number;
@@ -213,6 +139,7 @@ export class Solid {
   readonly tri: Float64Array;
   readonly shells: Shell[] = [];
   private readonly order: Int32Array;
+  private readonly flip: Uint8Array;
   private readonly owner: Int32Array;
   private box: Float64Array;
   /** Per node: centre x y z, dipole x y z, squared reach. */
@@ -233,9 +160,11 @@ export class Solid {
   constructor(
     pos: ArrayLike<number>,
     private readonly index: ArrayLike<number> | null,
+    whole = false,
   ) {
     const count = (index ? index.length : pos.length / 3) / 3;
-    const of = shellsOf(pos, index);
+    const { of, flip, closed } = whole ? gathered(pos, index) : shellsOf(pos, index);
+    this.flip = flip;
     let n = 0;
     for (let t = 0; t < count; t++) n = Math.max(n, of[t] + 1);
     const sizes = new Int32Array(n + 1);
@@ -265,14 +194,17 @@ export class Solid {
     }
     if (n) this.top = this.group(this.shells.map((s) => s.root));
     this.refit();
-    for (const s of this.shells) this.judge(s);
+    this.shells.forEach((s, i) => {
+      this.judge(s, closed[i]);
+    });
   }
 
   private load(pos: ArrayLike<number>) {
     const { index, order, tri } = this;
     for (let i = 0; i < order.length; i++)
       for (let k = 0; k < 3; k++) {
-        const v = (index ? index[order[i] * 3 + k] : order[i] * 3 + k) * 3;
+        const c = order[i] * 3 + (k && this.flip[order[i]] ? 3 - k : k);
+        const v = (index ? index[c] : c) * 3;
         const o = i * 9 + k * 3;
         tri[o] = pos[v];
         tri[o + 1] = pos[v + 1];
@@ -435,22 +367,23 @@ export class Solid {
   }
 
   /** Does this shell enclose anything? Tried at its middle and just behind some of its faces. */
-  private judge(s: Shell) {
+  private judge(s: Shell, closed: boolean) {
     s.area = this.areas[s.root];
     const T = this.tri,
       B = this.box,
       o = s.root * 6;
     const size = Math.hypot(B[o + 3] - B[o], B[o + 4] - B[o + 1], B[o + 5] - B[o + 2]);
     let solid =
-      s.end - s.first >= 4 &&
-      Math.abs(
-        this.wind(
-          s.root,
-          (B[o] + B[o + 3]) / 2,
-          (B[o + 1] + B[o + 4]) / 2,
-          (B[o + 2] + B[o + 5]) / 2,
-        ),
-      ) > 0.5;
+      closed ||
+      (s.end - s.first >= 4 &&
+        Math.abs(
+          this.wind(
+            s.root,
+            (B[o] + B[o + 3]) / 2,
+            (B[o + 1] + B[o + 4]) / 2,
+            (B[o + 2] + B[o + 5]) / 2,
+          ),
+        ) > 0.5);
     const tries = 24;
     for (let i = 0; i < tries && !solid && s.end - s.first >= 4; i++) {
       const p = (s.first + Math.floor(((i + 0.5) / tries) * (s.end - s.first))) * 9;
@@ -465,7 +398,7 @@ export class Solid {
         z = ux * vy - uy * vx;
       const l = Math.hypot(x, y, z);
       if (l < 1e-9) continue;
-      for (const off of [0.01, -0.01, 0.05, -0.05]) {
+      for (const off of [0.002, -0.002, 0.01, -0.01, 0.05, -0.05]) {
         const k = (off * size) / l;
         const w = this.wind(
           s.root,
@@ -738,6 +671,14 @@ export class Solid {
       }
     }
     return hit ? best : Infinity;
+  }
+
+  bounds(shell: number) {
+    const o = this.shells[shell].root * 6;
+    return {
+      min: Array.from(this.box.subarray(o, o + 3)),
+      max: Array.from(this.box.subarray(o + 3, o + 6)),
+    };
   }
 
   /** The middle of a shell's bounds. */

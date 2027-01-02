@@ -1,14 +1,13 @@
 import "./canvas";
 import {
-  BatchedMesh,
   type BufferAttribute,
   type BufferGeometry,
-  InstancedMesh,
+  type InstancedMesh,
   type InterleavedBufferAttribute,
   type Material,
   Matrix4,
-  Mesh,
-  Object3D,
+  type Mesh,
+  type Object3D,
   Scene,
   Vector3,
 } from "three";
@@ -112,6 +111,12 @@ const m = new Matrix4();
 const n: Near = near();
 const n2: Near = near();
 
+// Checked by flag, so that a look built with another copy of three works too.
+const isMesh = (o: object): o is Mesh => "isMesh" in o && o.isMesh === true;
+const isMany = (o: object): o is InstancedMesh =>
+  "isInstancedMesh" in o && o.isInstancedMesh === true;
+const isNode = (o: object): o is Object3D => "isObject3D" in o && o.isObject3D === true;
+
 const versionOf = (a: BufferAttribute | InterleavedBufferAttribute) =>
   "version" in a ? a.version : a.data.version;
 
@@ -135,8 +140,8 @@ function cornersOf(mesh: Mesh, out?: Float32Array) {
 /** Why a drawn thing is no stone or armour, or "" when it is. */
 export function leftOut(o: Object3D): string {
   if (o.userData.solid === false) return "marked as not solid";
-  if (!(o instanceof Mesh)) return `${o.type.toLowerCase()}: glow, mist or spray`;
-  if (o instanceof BatchedMesh) return "batch that repeats other meshes";
+  if (!isMesh(o)) return `${o.type.toLowerCase()}: glow, mist or spray`;
+  if ("isBatchedMesh" in o) return "batch that repeats other meshes";
   if (o.userData.solid === true) return "";
   const mat: Material = Array.isArray(o.material) ? o.material[0] : o.material;
   if (!mat.visible) return "invisible material";
@@ -179,14 +184,14 @@ function platesIn(look: object, scene: Object3D, plates: readonly Plate[]) {
   const known = new Set<unknown>(plates);
   const take = (v: unknown, plate: Plate, depth: number) => {
     if (!v || typeof v !== "object") return;
-    if (v instanceof Object3D) {
+    if (isNode(v)) {
       if (v.parent === scene) found.set(v, plate);
       return;
     }
     if (depth > 0) for (const w of Object.values(v)) take(w, plate, depth - 1);
   };
   const seek = (v: unknown, depth: number) => {
-    if (!v || typeof v !== "object" || v instanceof Object3D) return;
+    if (!v || typeof v !== "object" || isNode(v)) return;
     if (v instanceof Map) {
       for (const [k, w] of v) if (known.has(k)) take(w, k as Plate, 1);
       return;
@@ -251,16 +256,16 @@ export class Drawn {
       const box =
         plate?.box ?? this.boxes.find((b) => b.pos.distanceToSquared(root.position) < 1e-6) ?? null;
       root.traverse((o) => {
-        if (!(o instanceof Mesh) && !("isPoints" in o || "isSprite" in o || "isLine" in o)) return;
+        if (!isMesh(o) && !("isPoints" in o || "isSprite" in o || "isLine" in o)) return;
         const why = leftOut(o);
-        const mesh = o instanceof Mesh ? o : null;
+        const mesh = isMesh(o) ? o : null;
         const mat = (o as Object3D & { material?: Material | Material[] }).material;
         const g = mesh?.geometry;
         const listed: Listed = {
           part: box?.name ?? o.name,
           material: (Array.isArray(mat) ? mat[0] : mat)?.type ?? o.type,
           triangles: g ? (g.index ? g.index.count : (g.attributes.position?.count ?? 0)) / 3 : 0,
-          copies: mesh instanceof InstancedMesh ? mesh.count : 1,
+          copies: mesh && isMany(mesh) ? mesh.count : 1,
           shells: 0,
           solid: 0,
           weed: 0,
@@ -276,7 +281,16 @@ export class Drawn {
         const id = this.key && `${this.key}:${count}:${corners.length}`;
         let solid = id ? kept.get(id) : undefined;
         if (!solid) {
-          solid = new Solid(corners, g.index ? g.index.array : null);
+          const index = g.index ? g.index.array : null;
+          solid = new Solid(corners, index);
+          if (
+            solid.shells.length > 2 &&
+            solid.shells.length <= 24 &&
+            solid.shells.every((s) => !s.solid)
+          ) {
+            const whole = new Solid(corners, index, true);
+            if (whole.shells[0].solid) solid = whole;
+          }
           solid.prepare();
           if (id) kept.set(id, solid);
         }
@@ -302,7 +316,13 @@ export class Drawn {
           const reach = Math.hypot(...[0, 1, 2].map((a) => solid.max[a] - solid.min[a])) / 2;
           const own = box.half.length();
           const others = this.boxes.filter((b) => b !== box && b.pos.distanceTo(box.pos) < reach);
-          if (reach > own * 1.8 && others.length > 2) {
+          let spread = false;
+          if (isMany(mesh))
+            for (let i = 0; i < mesh.count && !spread; i++) {
+              mesh.getMatrixAt(i, m);
+              spread = q.setFromMatrixPosition(m).length() > own * 1.5;
+            }
+          if (spread || (reach > own * 1.8 && others.length > 2)) {
             source.box = null;
             listed.part = `${box.name} and others`;
           }
@@ -361,7 +381,7 @@ export class Drawn {
           continue;
         }
         piece.before.copy(piece.world);
-        if (s.mesh instanceof InstancedMesh) {
+        if (isMany(s.mesh)) {
           if (piece.copy >= s.mesh.count) {
             piece.isShown = false;
             continue;
@@ -484,6 +504,53 @@ export class Drawn {
     return out;
   }
 
+  /** A new piece with only some shells of another, for measuring one box of a shared mesh. */
+  part(piece: Piece, keep: (shell: number) => boolean): Piece | null {
+    const solid = this.solidOf(piece);
+    const list: number[] = [];
+    solid.shells.forEach((s, i) => {
+      if (s.isWeed || !keep(i)) return;
+      for (let k = s.first * 9; k < s.end * 9; k++) list.push(solid.tri[k]);
+    });
+    if (!list.length) return null;
+    const corners = new Float32Array(list);
+    // Each kept shell stays apart: give every shell its own corners.
+    const index: number[] = [];
+    const pos: number[] = [];
+    solid.shells.forEach((s, i) => {
+      if (s.isWeed || !keep(i)) return;
+      const seen = new Map<string, number>();
+      const first = pos.length / 3;
+      for (let k = s.first * 9; k < s.end * 9; k += 3) {
+        const key = `${solid.tri[k]},${solid.tri[k + 1]},${solid.tri[k + 2]}`;
+        let id = seen.get(key);
+        if (id === undefined) {
+          id = pos.length / 3;
+          seen.set(key, id);
+          pos.push(solid.tri[k], solid.tri[k + 1], solid.tri[k + 2]);
+        }
+        index.push(id);
+      }
+      // Ties the shell together even where corners of it do not meet.
+      const end = pos.length / 3;
+      for (let id = first + 1; id < end; id++) index.push(first, id, id);
+    });
+    const sub = new Piece(
+      { ...piece.source, solid: new Solid(pos, index), corners, pieces: [] },
+      0,
+    );
+    sub.source.pieces.push(sub);
+    sub.world.copy(piece.world);
+    sub.back.copy(piece.back);
+    sub.isShown = true;
+    this.bound(sub);
+    return sub;
+  }
+
+  holds(piece: Piece, at: Vector3) {
+    return this.isNear(piece, at, 0) && piece.source.solid.holder(p.x, p.y, p.z) >= 0;
+  }
+
   /** The piece that holds this point. */
   holder(at: Vector3): Piece | null {
     for (const piece of this.pieces)
@@ -534,11 +601,17 @@ export class Drawn {
   }
 
   /** Distance along a ray to the first drawn surface, or Infinity. */
-  ray(from: Vector3, dir: Vector3, far: number, only?: (piece: Piece) => boolean) {
+  ray(
+    from: Vector3,
+    dir: Vector3,
+    far: number,
+    only?: (piece: Piece) => boolean,
+    among: readonly Piece[] = this.pieces,
+  ) {
     let best = far;
     let found = false;
     const end = new Vector3();
-    for (const piece of this.pieces) {
+    for (const piece of among) {
       if (!piece.isShown || (only && !only(piece))) continue;
       const along = Math.max(0, Math.min(best, q.copy(piece.centre).sub(from).dot(dir)));
       if (q.copy(from).addScaledVector(dir, along).distanceTo(piece.centre) > piece.radius)
