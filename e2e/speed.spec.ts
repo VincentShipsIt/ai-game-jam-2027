@@ -1,9 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("?speed measures by itself and gives a result to copy", { tag: "@quick" }, async ({
-  page,
-  context,
-}) => {
+test("?speed measures by itself and gives a result to copy", async ({ page, context }) => {
   test.setTimeout(240_000);
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -29,7 +26,6 @@ test("?speed measures by itself and gives a result to copy", { tag: "@quick" }, 
   await copy.click();
   await expect(page.getByRole("status")).toHaveText("Copied.");
   const text = await page.evaluate(() => navigator.clipboard.readText());
-  console.log(text);
   expect(text.length).toBeLessThan(12_000);
   expect(text).toContain("Pictures a second");
   const result = JSON.parse(text.trim().split("\n").pop()!);

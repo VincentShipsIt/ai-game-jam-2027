@@ -506,7 +506,7 @@ function loaded(): Loaded[] {
       name: nameOf(e.name),
       start: e.startTime,
       end: e.responseEnd,
-      // Older browsers and pages opened from a folder do not tell.
+      // Older browsers, pages opened from a folder and files from another address do not tell.
       bytes:
         typeof e.transferSize !== "number" ||
         (e.transferSize === 0 && !e.decodedBodySize && !e.encodedBodySize)
@@ -693,7 +693,7 @@ export function watch(
         all.part[i] = phase === "fight" ? 0 : phase === "entry" ? 1 : 2;
         all.began[i] = began;
         all.since[i] = before < 0 ? 0 : Math.max(0, at - before);
-        all.took[i] = Math.max(done - began, all.since[i]);
+        all.took[i] = done - began;
         all.work[i] = done - began;
         all.shaders[i] = nowShaders - shaders;
         all.shapes[i] = nowShapes - shapes;
@@ -810,6 +810,16 @@ export function watch(
     setTimeout(run, 50);
   };
 
+  /** Ends a part once the next picture is due, so that its last picture has a real length. */
+  const later = (then: () => void) => {
+    phase = "jump";
+    hunt().hold(true);
+    requestAnimationFrame((now) => {
+      start(now, performance.now());
+      then();
+    });
+  };
+
   return {
     begin(now) {
       if (phase === "jump" || phase === "done") return;
@@ -837,13 +847,13 @@ export function watch(
         from = -1;
         countdown(inside);
       } else if (phase === "fight") {
-        if (passed >= fight || all.isFull || world.outcome === "lost") leap();
+        if (passed >= fight || all.isFull || world.outcome === "lost") later(leap);
         else if (world.outcome === "won") phase = "entry";
         else countdown(fight - passed + BEFORE + inside);
       } else if (phase === "inside") {
-        if (passed >= inside || all.isFull || game.hall()?.outcome !== "fighting") finish();
+        if (passed >= inside || all.isFull || game.hall()?.outcome !== "fighting") later(finish);
         else countdown(inside - passed);
-      } else if (all.isFull) finish();
+      } else if (all.isFull) later(finish);
       else countdown(Math.max(0, (fallSteps - fallen) * T.step) + inside);
     },
   };
