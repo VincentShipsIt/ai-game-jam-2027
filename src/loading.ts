@@ -521,7 +521,8 @@ export function load(game: Game, begin: () => void) {
   const canvas = view.renderer.domElement;
   const gl = view.renderer.getContext() as WebGL2RenderingContext;
   isLost = () => gl.isContextLost();
-  const isWatched = menu.hidden;
+  const isWatched = query.has("bot") || query.has("replay");
+  const hadMenu = !menu.hidden;
   const hadHud = !hud.hidden;
   menu.hidden = false;
   hud.hidden = true;
@@ -548,10 +549,8 @@ export function load(game: Game, begin: () => void) {
       report(error);
     }
     canvas.style.visibility = "";
-    if (isWatched) {
-      menu.hidden = true;
-      hud.hidden = !hadHud;
-    }
+    menu.hidden = !hadMenu;
+    hud.hidden = !hadHud;
     reveal();
     if (goesOn) begin();
   };

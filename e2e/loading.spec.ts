@@ -403,6 +403,7 @@ async function open(page: Page, query: string, drawsPixels = false) {
   page.on("pageerror", (e) => errors.push(e.message));
   await page.addInitScript(watch, drawsPixels);
   await page.goto(`/?${query}`);
+  await page.waitForFunction(() => "hunt" in window, undefined, slow);
   return errors;
 }
 const loaded = (page: Page) => page.evaluate(() => (globalThis as Watched).loading.loaded());

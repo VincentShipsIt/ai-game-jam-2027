@@ -48,6 +48,9 @@ const only = (some: Object3D[]) =>
     traverseVisible() {},
   }) as unknown as Object3D;
 
+const root = new Object3D();
+root.matrixWorldAutoUpdate = false;
+
 /**
  * Lets Three.js go through a draw of a few things without drawing them. They stand in a holder of
  * their own meanwhile, so that one piece does not walk the whole scene.
@@ -59,8 +62,6 @@ function dry(
   note: WebGLRenderer["renderBufferDirect"],
   work: (root: Object3D) => void,
 ) {
-  const root = new Object3D();
-  root.matrixWorldAutoUpdate = false;
   root.children = some;
   const was = renderer.getRenderTarget();
   const viewport = renderer.getViewport(new Vector4());
