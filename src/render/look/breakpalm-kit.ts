@@ -124,7 +124,7 @@ export function shingle(f: Form, at: Surf, o: Shingle) {
   const topS = (v: number, k = 1) =>
     S(tone, mix(0.55, 1.05, clamp(v)) * k, mix(0.3, 1.1, ss(0.1, 0.8, v)), wear * v, v);
   const uvOf = (u: number, v: number): [number, number] => [u * o.w + seed * 3, v * o.len + seed];
-  const rim = blend(tone, bone ? BONE : "#98a2b0", 0.4);
+  const rim = blend(tone, bone ? BONE : "#a4a599", 0.4);
   const dark = blend(tone, GAP, 0.7);
   // Top: two long planes either side of the keel and a few at the tip.
   const face = (ids: number[], from: 0 | 1 | 2, k: number) => {
@@ -476,7 +476,7 @@ export function blade(
         k === 2
           ? blend(tone, GAP, 0.6)
           : k === 1 || i === 5
-            ? blend(tone, bone ? BONE : "#a4b0c0", 0.3 + 0.3 * chip)
+            ? blend(tone, bone ? BONE : "#aaa99a", 0.3 + 0.3 * chip)
             : tone;
       return [
         p,

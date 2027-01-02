@@ -154,7 +154,8 @@ function slope(f: Form, o: Slope) {
             1.15,
           ),
           wear:
-            Math.max(worn * 0.95, 0.22 * topness + 0.25 * Math.max(0, ribK) * ribAmt) * (1 - notch),
+            Math.max(worn * (0.32 + n * 0.2), 0.12 * topness + 0.23 * Math.max(0, ribK) * ribAmt) *
+            (1 - notch),
           wet: Math.max(notch, ss(0.2, -0.8, y0) * 0.7 + 0.2),
           uv: [c + sgn * (1 - y0) * H * side, s],
         },
@@ -205,6 +206,8 @@ export function trunk(g: Giant) {
   const put = (part: Box, build: (f: Form, h: Vector3, rand: () => number) => void) => {
     const f = new Form();
     build(f, part.half, random(31 + g.parts.indexOf(part) * 7));
+    if (g.shoulders.includes(part) || g.arches.includes(part)) f.fit(part.half);
+    else if (part !== g.torso) f.fit(part.half, true);
     f.cavity(0.6);
     const from = all.count;
     all.add(f, relative(g, part));
@@ -235,6 +238,7 @@ export function trunk(g: Giant) {
         thick: lift * 0.8,
         point: 0.75,
         dir: -0.9,
+        keep: (x) => Math.abs(x) > h.z * 0.55,
       });
   };
 

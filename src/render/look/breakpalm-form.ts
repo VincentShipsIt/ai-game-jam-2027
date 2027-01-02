@@ -429,6 +429,26 @@ export class Form {
     for (const i of t) this.idx.push(first + i);
   }
 
+  /** Ease the last metre of relief into a climbable box, preserving the
+   * direction of its surface normals. The deep underside of a slope hangs free. */
+  fit(half: Vector3, openBelow = false) {
+    for (let i = 0; i < this.count; i++) {
+      if (this.soft[i]) continue;
+      for (const axis of [0, 1, 2]) {
+        const j = 3 * i + axis;
+        const x = this.pos[j];
+        if (openBelow && axis === 1 && x < 0) continue;
+        const h = half.getComponent(axis);
+        const over = Math.abs(x) - (h - 0.35);
+        if (over <= 0) continue;
+        const slope = 1 / (1 + over / 0.63);
+        this.pos[j] = Math.sign(x) * (h - 0.35 + over * slope);
+        this.nor[j] /= slope * slope;
+      }
+      this.unit(i);
+    }
+  }
+
   /** Adds another form, moved. */
   add(f: Form, m?: Matrix4) {
     const base = this.count;
