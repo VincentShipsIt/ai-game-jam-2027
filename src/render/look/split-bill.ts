@@ -2,7 +2,18 @@ import { Color, Matrix4, Vector3 } from "three";
 import { random } from "../../sim/boxes";
 import type { Hushbill } from "../../sim/hushbill";
 import { DARK, HIDE, RAW, SHELL } from "./hushbill-body";
-import { bump, type Corner, clamp, ease, Kind, mix, type Rig, table, tau } from "./hushbill-rig";
+import {
+  bump,
+  type Corner,
+  clamp,
+  ease,
+  Kind,
+  mix,
+  type Rig,
+  table,
+  tau,
+  through,
+} from "./hushbill-rig";
 import { GAP, type Ground, kelp, SLATE, SLATE_DARK, slab } from "./hushbill-slate";
 
 const GUM = new Color("#6a2a2a"),
@@ -99,6 +110,11 @@ function cut(S: Section, k: number): [number, number] {
 /** Where hide ends and horn begins. */
 const cere = (top: boolean, k: number) =>
   top ? 8 + 5 * ease(0.1, 0.55, k) - 7 * ease(0.65, 1, k) : 8 - 8 * ease(0.2, 1, k);
+/** The same line, drawn out into uneven tongues. */
+const ragged = (top: boolean, k: number, side: number) =>
+  cere(top, k) +
+  (2.2 * Math.sin(k * 13 + side * 2 + (top ? 0 : 1)) + 1.2 * Math.sin(k * 29 - side)) *
+    ease(0, 0.2, k);
 
 /**
  * Skull and bill. Both are shaped as one head with the bill nearly shut. The face rides on the
@@ -107,7 +123,7 @@ const cere = (top: boolean, k: number) =>
 export function head(rig: Rig, skull: number, bill: number, jaw: number) {
   rig.on(skull, Kind.hide);
   rig.shared = true;
-  const feat = { sock: 0, brow: 0, gape: 0, temple: 0 };
+  const feat = { sock: 0, brow: 0, gape: 0, temple: 0, cheek: 0 };
   const rand = random(4242);
   const q = new Vector3();
 
@@ -169,12 +185,7 @@ export function head(rig: Rig, skull: number, bill: number, jaw: number) {
       let x = Math.max(0, mix(sx, bx, grown)) * w,
         y = mix(edge, ridge, mix(mix(sy, by, grown), 1 - k ** 1.5, blade));
       y += sign * nick(z, side) * 0.8 * ease(0.85, 1, k);
-      const lip = cere(top, k);
-      const rim = 0.8 * bump(z, lip + 1.2, 1.3) - 0.5 * bump(z, lip - 1.2, 1);
-      x += rim * sx;
-      y += sign * rim * sy;
-
-      feat.sock = feat.brow = feat.temple = 0;
+      feat.sock = feat.brow = feat.temple = feat.cheek = 0;
       const flank = ease(0.35, 0.6, k);
       feat.gape = bump(k, 1, 0.12) * ease(-13, -5, z) * (1 - ease(8, 16, z));
       x -= feat.gape * 1.5;
@@ -188,8 +199,24 @@ export function head(rig: Rig, skull: number, bill: number, jaw: number) {
           (dy > line ? bump(dy, line, 4) : bump(dy, line, 1)) *
           ease(0.15, 0.45, k);
         feat.temple = bump(z, -11, 3.5) * bump(y, 2, 3) * flank;
-        const cheek = bump(dz, 0, 7) * bump(dy, -5, 1.6) * flank;
-        x += feat.brow * 2.5 + cheek * 1.5 - feat.sock * 3.6 - feat.temple * 1.5;
+        // The cheekbone swells out of the root of the bill, runs under the eye and ends in the
+        // knot of the jaw hinge.
+        const arch = -5.5 + 0.08 * Math.max(0, -dz);
+        feat.cheek =
+          ease(16, 6, dz) *
+          ease(-20, -12, dz) *
+          (dy > arch ? bump(dy, arch, 2) : bump(dy, arch, 3)) *
+          flank;
+        // Bone fills in behind the brow, so that the brow grows out of the skull.
+        const mass = bump(dz, -3, 10) * bump(dy, line + 3, 4.5) * ease(0.15, 0.45, k);
+        const knot = bump(z, -13, 4) * bump(y, 0.5, 3.5) * flank;
+        x +=
+          feat.brow * 2.5 +
+          mass * 1.2 +
+          feat.cheek * 2.6 +
+          knot * 1.2 -
+          feat.sock * 3.6 -
+          feat.temple * 1.5;
         y += feat.brow * 1.2;
       } else x += bump(z, -9, 6) * bump(k, 0.7, 0.25) * 1;
       return curl(z, out.set(side * x, y, z));
@@ -205,67 +232,100 @@ export function head(rig: Rig, skull: number, bill: number, jaw: number) {
       return curl(z, out.set(side * x, edge + sign * (d + 0.3 * (1 - ease(0, 0.1, k))), z));
     };
 
-    for (const horn of [false, true]) {
-      rig.kind = horn ? Kind.horn : Kind.hide;
-      const S = top ? UPPER : LOWER,
-        tone = top ? UPPER_TONE : LOWER_TONE,
-        worn = top ? UPPER_WEAR : LOWER_WEAR;
-      // On the horn every corner of the section has a column of its own, so the planes stay crisp.
-      const half = horn ? (S.length - 1) * 2 : 16;
-      rig.grid(
-        half * 2,
-        horn ? 36 : 28,
-        (o, u, v, i) => {
-          const side = u < 0.5 ? -1 : 1,
-            k = Math.abs(u * 2 - 1);
-          const lip = cere(top, k);
-          const z = horn
-            ? v < 0.6
-              ? mix(lip, 48, v / 0.6)
-              : mix(48, end, (v - 0.6) / 0.4)
-            : mix(NAPE, lip, v);
-          outer(z, k, side, o.p);
-          o.u = (u * 2 - 1) * 20;
-          o.v = z;
-          if (!horn) {
-            o.c
-              .copy(HIDE)
-              .lerp(SLATE_DARK, 0.5)
-              .lerp(RAW, 0.2 * ease(0.5, 0.9, k));
-            o.c.lerp(SOOT, clamp(feat.sock * 3.5 + feat.gape));
-            o.shade = clamp(0.9 - 1.6 * feat.sock - 0.7 * feat.gape - 0.3 * feat.temple, 0.08, 1);
-            return;
-          }
-          const c = Math.abs(i - half) / 2,
-            c0 = Math.floor(c),
-            c1 = Math.min(S.length - 1, c0 + 1);
-          const light = mix(tone[c0], tone[c1], c - c0),
-            edge = mix(worn[c0], worn[c1], c - c0);
-          const t = (z - 6) / 56;
-          // Dark where it grows out of the face, bleached toward the point that does the work.
-          const age = ease(lip, lip + 30, z);
-          o.c.copy(SLATE_DARK).lerp(BILL, clamp(light * (0.4 + 0.6 * age) * (top ? 1 : 0.85)));
-          o.c.lerp(TIP, ease(0.8, 1.25, t) * (0.2 + 0.5 * light));
-          o.wear = clamp(edge * (0.45 + 0.6 * age) + ease(0.95, 1.2, t) * 0.5);
-          // Broad shallow facets cut across the planes, as if the horn had split.
-          const chisel = Math.sin(z * 0.3 + c0 * 2.1 + side * 2) * Math.sin(z * 0.17 + c0 * 0.7);
-          o.p.y += sign * 0.5 * chisel * (1 - ease(0.75, 1, k));
-          o.shade = (0.55 + 0.45 * light) * (0.65 + 0.35 * ease(lip, lip + 4, z)) - 0.4 * feat.gape;
-          if (top) {
-            const nose = bump(z, 22, 3.5) * bump(c, 3.5, 0.7);
-            o.shade -= 0.9 * nose;
-            o.wear *= 1 - clamp(nose * 2);
-            o.p.y -= nose * 1;
-            o.p.x -= side * nose * 0.8;
-          }
-          o.shade = Math.max(0.08, o.shade);
-        },
-        { facing: new Vector3(0, sign, 0) },
-      );
+    const S = top ? UPPER : LOWER,
+      tone = top ? UPPER_TONE : LOWER_TONE,
+      worn = top ? UPPER_WEAR : LOWER_WEAR;
+    const hornAt = (o: { c: Color }, z: number, lip: number, light: number) => {
+      const t = (z - 6) / 56;
+      // Dark where it grows out of the face, bleached toward the point that does the work.
+      const age = ease(lip - 4, lip + 26, z);
+      o.c.copy(SLATE_DARK).lerp(BILL, clamp(light * (0.5 + 0.5 * age) * (top ? 1 : 0.85)));
+      o.c.lerp(TIP, ease(0.8, 1.25, t) * (0.2 + 0.5 * light));
+      return age;
+    };
+    const hideTone = new Color();
+    // One skin from nape to hook. Every corner of the section has columns of its own, so the
+    // planes stay crisp. The shader decides where hide hardens into horn.
+    const per = 3;
+    const half = (S.length - 1) * per;
+    // The grain follows the true distance round the skull, so that it never stretches.
+    const girth = [0];
+    const g0 = new Vector3(),
+      g1 = new Vector3();
+    outer(-4, 0, 1, g0);
+    for (let i = 1; i <= half; i++) {
+      outer(-4, i / half, 1, g1);
+      girth.push(girth[i - 1] + g0.distanceTo(g1));
+      g0.copy(g1);
     }
+    const grainAt = (k: number, z: number, side: number) => {
+      const c = clamp(k) * half,
+        i = Math.min(half - 1, Math.floor(c));
+      return side * mix(mix(girth[i], girth[i + 1], c - i), k * 20, ease(16, 40, z));
+    };
+    rig.kind = Kind.cere;
+    rig.grid(
+      half * 2,
+      64,
+      (o, u, v, i) => {
+        const side = i < half ? -1 : 1,
+          k = Math.abs(u * 2 - 1);
+        const lip = ragged(top, k, side);
+        const z =
+          v < 0.5
+            ? mix(NAPE, 24, v / 0.5)
+            : v < 0.75
+              ? mix(24, 48, (v - 0.5) / 0.25)
+              : mix(48, end, (v - 0.75) / 0.25);
+        outer(z, k, side, o.p);
+        o.u = grainAt(k, z, side);
+        o.v = z;
+        const c = Math.abs(i - half) / per,
+          c0 = Math.floor(c),
+          c1 = Math.min(S.length - 1, c0 + 1);
+        const light = mix(tone[c0], tone[c1], c - c0),
+          edge = mix(worn[c0], worn[c1], c - c0);
+        const t = (z - 6) / 56;
+        const hard = ease(lip - 6, lip + 6, z);
+        o.more = hard;
+        o.extra[0] = ease(lip - 10, lip, z);
+        hideTone
+          .copy(HIDE)
+          .lerp(SLATE_DARK, 0.5)
+          .lerp(RAW, 0.2 * ease(0.5, 0.9, k))
+          .lerp(BONE, 0.6 * clamp(feat.cheek * 1.2 + feat.brow * 0.5));
+        const hideShade = clamp(
+          0.9 - 1.6 * feat.sock - 0.7 * feat.gape - 0.3 * feat.temple,
+          0.08,
+          1,
+        );
+        const age = hornAt(o, z, cere(top, k), light);
+        o.c.lerp(hideTone, 1 - ease(0.3, 0.6, hard));
+        o.c.lerp(SOOT, clamp(feat.sock * 3.5 + feat.gape * (1 - hard)));
+        o.wear = Math.max(
+          clamp(edge * (0.5 + 0.55 * age) + ease(0.95, 1.2, t) * 0.5) * ease(0.5, 0.9, hard),
+          0.5 * ease(0.6, 1, feat.cheek) * (1 - ease(0, 0.4, hard)),
+        );
+        // Broad shallow facets cut across the planes, as if the horn had split.
+        const chisel = Math.sin(z * 0.3 + c0 * 2.1 + side * 2) * Math.sin(z * 0.17 + c0 * 0.7);
+        o.p.y += sign * 0.5 * chisel * (1 - ease(0.75, 1, k)) * ease(lip - 4, lip + 6, z);
+        const hornShade =
+          (0.55 + 0.45 * light) * (0.9 + 0.1 * ease(lip, lip + 6, z)) - 0.4 * feat.gape;
+        o.shade = mix(hideShade, hornShade, hard);
+        if (top) {
+          const nose = bump(z, 22, 3.5) * bump(c, 3.5, 0.7);
+          o.shade -= 0.9 * nose;
+          o.wear *= 1 - clamp(nose * 2);
+          o.p.y -= nose * 1;
+          o.p.x -= side * nose * 0.8;
+        }
+        o.shade = Math.max(0.08, o.shade);
+      },
+      { facing: new Vector3(0, sign, 0) },
+    );
 
     // The inside of the mouth: dark, wet, ribbed toward the throat.
-    rig.kind = Kind.flesh;
+    rig.kind = Kind.maw;
     rig.grid(
       16,
       40,
@@ -289,8 +349,16 @@ export function head(rig: Rig, skull: number, bill: number, jaw: number) {
         o.p.y -= sign * rib * 0.7 * soft;
         o.c.copy(MOUTH).lerp(GUM, ease(0.05, 0.2, k) * (1 - ease(0.25, 0.6, k)));
         if (!top) o.c.lerp(GUM, 0.8 * ease(0.45, 0.8, k) * (1 - ease(0.4, 0.8, t)));
-        o.glow = (1 - ease(-0.2, 0.1, t)) ** 2 * ease(0.6, 1, k) * 0.2;
         o.shade = (0.55 + 0.45 * ease(0, 0.6, t)) * (1 - 0.45 * (1 - rib) * soft);
+        // Toward the back the floor and roof of the mouth sink away into the throat.
+        const back = 1 - ease(0, 22, z);
+        o.p.y += sign * 4 * back * ease(0.1, 0.5, k);
+        o.c.lerp(MOUTH, 0.7 * back);
+        // Behind the hinge both are drawn together, so that they never cross in a hard line.
+        o.a = bill;
+        o.b = jaw;
+        const drawn = 0.5 * (1 - ease(-8, 10, z)) * ease(0, 0.4, k);
+        o.w = top ? drawn : 1 - drawn;
       },
       { facing: new Vector3(0, -sign, 0) },
     );
@@ -356,8 +424,83 @@ export function head(rig: Rig, skull: number, bill: number, jaw: number) {
         n.set(out.x, (out.y + 2) * 1.1, Math.min(0, z + 12) * 0.8).normalize();
       };
 
+    const own = random(top ? 911 : 577);
+    const faceTone = HIDE.clone().lerp(SLATE_DARK, 0.35);
+    const lightAt = (k: number) => {
+      const c = clamp(k) * (S.length - 1),
+        c0 = Math.floor(c);
+      return mix(tone[c0], tone[Math.min(S.length - 1, c0 + 1)], c - c0);
+    };
     for (const side of [1, -1]) {
       const G = ground(side);
+      // Horn grows out of the skin in uneven plates. Each lies flush in the bill and reaches
+      // back over the hide as far as it has grown.
+      const plates: [number, number, number][] = top
+        ? [
+            [0.1, 0.08, 7],
+            [0.5, 0.075, 9],
+            [0.66, 0.06, 6],
+            [0.77, 0.055, 8],
+            [0.9, 0.06, 6],
+          ]
+        : [
+            [0.2, 0.13, 8],
+            [0.45, 0.12, 5],
+            [0.68, 0.11, 7],
+          ];
+      for (const [k0, wide, back] of plates) {
+        const at = k0 + (own() - 0.5) * 0.03;
+        const lip = ragged(top, at, side);
+        const from = lip + 12 + own() * 4,
+          to = lip - back * (0.6 + own() * 0.7);
+        const high = 0.8 + own() * 0.4;
+        const skew = (own() - 0.5) * 0.8;
+        const tip = 0.35 + own() * 0.4;
+        const rows: [number, number][] = [
+          [0, -1.4],
+          [0.2, -0.5],
+          [0.4, 0.05],
+          [0.6, 0.45],
+          [0.8, 0.85],
+          [0.94, 1],
+          [1, 0.7],
+          [0.97, -0.8],
+        ];
+        rig.kind = Kind.cere;
+        rig.grid(
+          6,
+          rows.length - 1,
+          (o, u, _v, i, j) => {
+            const [v, ht] = rows[j];
+            const x = u * 2 - 1;
+            const w =
+              wide * 1.15 * mix(1.1, 1, ease(0, 0.4, v)) * mix(1, 1 - tip, ease(0.55, 1, v));
+            const z = mix(from, to, v - Math.abs(x) * 0.25 * tip * ease(0.5, 1, v));
+            const k = at + (x + skew * v) * w;
+            G(z, k, o.p, q);
+            const h = [-0.8, 0.5, 0.9, 1.15, 0.9, 0.5, -0.8][i];
+            const edge = h < 0 || j === rows.length - 1;
+            o.p.addScaledVector(q, edge ? -0.8 : ht < 0 ? ht : h * ht * high);
+            const light = lightAt(k);
+            const shown = ease(0.45, 0.85, v);
+            const age = hornAt(o, z, cere(top, k), clamp(mix(light, 0.9, shown)));
+            o.c.lerp(TIP, 0.12 * shown);
+            o.more = 1;
+            o.extra[0] = 1;
+            const c = clamp(k) * (S.length - 1),
+              c0 = Math.floor(c);
+            const wornHere =
+              clamp(mix(worn[c0], worn[Math.min(S.length - 1, c0 + 1)], c - c0) * (0.5 + 0.55 * age)) *
+              ease(lip, lip + 5, z);
+            o.wear = edge ? 0 : Math.max(wornHere, j === 6 ? 0.8 : i === 3 && j >= 4 ? 0.55 : 0);
+            const under = (0.55 + 0.45 * light) * (0.9 + 0.1 * ease(lip, lip + 6, z));
+            o.shade = edge ? mix(under, 0.3, shown) : mix(under, h < 0.6 ? 0.8 : 1, shown);
+            o.u = grainAt(k, z, side);
+            o.v = z;
+          },
+          { inside: new Vector3(0, -2, lip) },
+        );
+      }
       if (!top) {
         // Plates along the jaw.
         for (let i = 3; i >= 0; i--)
@@ -365,13 +508,14 @@ export function head(rig: Rig, skull: number, bill: number, jaw: number) {
             rig,
             G,
             {
-              from: 10 - i * 6.5,
-              to: -5 - i * 5,
+              from: 6 - i * 6,
+              to: -8 - i * 5,
               at: 0.66 - (i % 2) * 0.2,
               wide: 0.24,
               thick: 1.8,
               point: 0.6,
               fine: true,
+              len: 15,
             },
             rand,
           );
@@ -379,12 +523,19 @@ export function head(rig: Rig, skull: number, bill: number, jaw: number) {
           slab(
             rig,
             G,
-            { from: 4 - i * 7, to: -10 - i * 5, at: 0.22, wide: 0.22, thick: 1.5, point: 0.7 },
+            {
+              from: 4 - i * 7,
+              to: -10 - i * 5,
+              at: 0.22,
+              wide: 0.24,
+              thick: 1.5,
+              point: 0.7,
+            },
             rand,
           );
         continue;
       }
-      // Layers of slate over the back of the skull and the cheek.
+      // Layers of slate over the back of the skull.
       for (let i = 2; i >= 0; i--) {
         const z0 = 6 - i * 8;
         slab(
@@ -392,13 +543,16 @@ export function head(rig: Rig, skull: number, bill: number, jaw: number) {
           G,
           {
             from: z0,
-            to: z0 - 17,
+            to: z0 - 18,
             at: 0.3,
-            wide: 0.2,
-            thick: 2 + i * 0.4,
-            point: 0.6,
+            wide: 0.21,
+            thick: 2.2 + i * 0.4,
+            point: 0.65,
             reach: i * 1.5,
             fine: true,
+            blade: true,
+            salt: 0.5,
+            len: 18,
           },
           rand,
         );
@@ -413,41 +567,16 @@ export function head(rig: Rig, skull: number, bill: number, jaw: number) {
             to: z0 - 15,
             at: 0.64,
             wide: 0.2,
-            thick: 2.4 + i * 0.4,
+            thick: 2.6 + i * 0.4,
             point: 0.7,
             reach: 2 + i * 2,
             fine: true,
+            blade: true,
+            len: 15,
           },
           rand,
         );
       }
-      // Plates run from the brow down onto the root of the bill.
-      slab(
-        rig,
-        G,
-        { from: 22, to: 8, at: 0.4, wide: 0.12, thick: 1.3, point: 0.8, fine: true },
-        rand,
-      );
-      slab(
-        rig,
-        G,
-        { from: 18, to: 6, at: 0.62, wide: 0.1, thick: 1.5, point: 0.7, fine: true },
-        rand,
-      );
-      // A plate of bone under the eye.
-      slab(
-        rig,
-        G,
-        { from: 9, to: -8, at: 0.9, wide: 0.08, thick: 1.8, point: 0.7, tone: BONE, fine: true },
-        rand,
-      );
-      // Cheekbone behind and under the eye.
-      slab(
-        rig,
-        G,
-        { from: -6, to: -21, at: 0.85, wide: 0.12, thick: 2.6, point: 0.8, reach: 3, fine: true },
-        rand,
-      );
     }
     if (!top) continue;
 
@@ -477,6 +606,20 @@ export function head(rig: Rig, skull: number, bill: number, jaw: number) {
       );
     }
 
+    /** The nearest place on the side of the skull to a point, as a share round the section. */
+    const nearest = (p: Vector3, side: number) => {
+      let best = 0.5,
+        far = Infinity;
+      for (let k = 0.05; k <= 1; k += 0.02) {
+        const d = outer(p.z, k, side, q).distanceToSquared(p);
+        if (d < far) {
+          far = d;
+          best = k;
+        }
+      }
+      return best;
+    };
+
     for (const side of [1, -1]) {
       let best = 0,
         most = -1;
@@ -489,7 +632,7 @@ export function head(rig: Rig, skull: number, bill: number, jaw: number) {
       }
       const e = outer(EYE.z, best, side, new Vector3());
       const look = new Vector3(side * 0.84, -0.1, 0.53).normalize();
-      e.addScaledVector(look, 2.3);
+      e.addScaledVector(look, 2.5);
       const r = new Vector3().crossVectors(new Vector3(0, 1, 0), look).normalize(),
         up = new Vector3().crossVectors(look, r);
       if (r.z < 0) r.negate();
@@ -536,51 +679,75 @@ export function head(rig: Rig, skull: number, bill: number, jaw: number) {
       );
 
       // The heavy bone brow: thick wedges stacked over the eye, each jutting past the last.
+      // Their inner side spreads wide and sinks into the skull, so they grow out of it.
       const at = (f: number, h: number, o: number) =>
         e.clone().addScaledVector(r, f).addScaledVector(up, h).addScaledVector(look, o);
-      // Section: top, outer edge, underside, inner side.
-      const sec: [number, number][] = [
-        [1.3, -1.4],
-        [0.85, 0],
-        [0.15, 1.1],
-        [-0.35, 1],
-        [-0.7, -0.4],
-        [0.2, -2.4],
+      // Section: up, out, and how far each corner is drawn onto the skull.
+      const sec: [number, number, number][] = [
+        [2.2, -1.2, 1],
+        [1.5, -0.9, 0.4],
+        [0.9, 0, 0],
+        [0.15, 1.1, 0],
+        [-0.35, 1, 0],
+        [-0.75, -0.4, 0],
+        [-0.6, -1.8, 0.3],
+        [0, -2.4, 0.8],
       ];
-      const wedge = (pts: Vector3[], sz: number[], tone: Color, kind: number) => {
+      const wedge = (pts: Vector3[], sz: number[], tone: Color, kind: number, worn = 0.9) => {
         rig.kind = kind;
         const n = pts.length - 1;
         const c = new Vector3(),
           T = new Vector3(),
           A = new Vector3(),
-          B = new Vector3();
+          B = new Vector3(),
+          root = new Vector3(),
+          nrm = new Vector3();
         const seed = rand() * 30;
-        const rough = Array.from({ length: (n + 1) * 6 }, () => 0.85 + rand() * 0.3);
+        const steps = n * 2;
+        const rough = Array.from({ length: (steps + 1) * 8 }, () => 0.9 + rand() * 0.2);
+        const curve = through(pts.map((p) => p.toArray()));
+        const size = (v: number) => {
+          const f = v * n,
+            i = Math.min(n - 1, Math.floor(f));
+          return mix(sz[i], sz[i + 1], f - i);
+        };
+        const ks = Array.from({ length: steps + 1 }, (_, j) => nearest(curve(j / steps, c), side));
         rig.grid(
-          sec.length,
-          n,
+          sec.length - 1,
+          steps,
           (o, _u, v, i, j) => {
-            const m = i % sec.length;
-            c.copy(pts[j]);
-            T.subVectors(pts[Math.min(n, j + 1)], pts[Math.max(0, j - 1)]).normalize();
+            curve(v, c);
+            curve(Math.min(1, v + 0.05), T)
+              .sub(curve(Math.max(0, v - 0.05), root))
+              .normalize();
             A.copy(up).addScaledVector(T, -up.dot(T)).normalize();
             B.crossVectors(T, A);
             if (B.dot(look) < 0) B.negate();
-            const [a, b] = sec[m];
-            const s = sz[j] * rough[j * 6 + m];
+            const [a, b, hold] = sec[i];
+            const s = size(v) * rough[j * 8 + i];
             o.p
               .copy(c)
               .addScaledVector(A, a * s * 0.85)
               .addScaledVector(B, b * s);
-            o.c.copy(tone).lerp(SLATE_DARK, a < 0 ? 0.7 : a > 1 ? 0.5 : 0.1);
-            o.wear = (m === 2 ? 0.9 : m === 1 ? 0.3 : 0) * (kind === Kind.shell ? 0.7 : 1);
-            o.shade = (a < -0.3 ? 0.3 : 1) * mix(0.5, 1, ease(0, 0.5, v));
-            o.u = i * 3 + seed;
-            o.v = v * 16 + seed;
+            if (hold > 0) {
+              // Up the skull is toward the crown, a smaller share of the section.
+              const k = clamp(ks[j] - (a * Math.max(s, 1.5)) / 26, 0.02, 0.99);
+              G2(c.z, k, root, nrm);
+              root.addScaledVector(nrm, hold < 1 ? 0.6 : -0.8);
+              o.p.lerp(root, hold);
+            }
+            o.c.copy(tone).lerp(SLATE_DARK, a < 0 ? 0.7 : a > 1.2 ? 0.4 : 0.1);
+            if (kind !== Kind.shell) o.c.lerp(faceTone, hold * 0.9);
+            o.wear = (i === 3 ? worn : i === 2 ? worn * 0.33 : 0) * (kind === Kind.shell ? 0.7 : 1);
+            o.shade = (a < -0.3 ? 0.3 : 1) * mix(0.6, 1, ease(0, 0.5, v)) * (hold === 1 ? 0.8 : 1);
+            if (kind === Kind.slate && i === 2) o.extra[2] = 0.25;
+            o.u = o.p.y + Math.abs(o.p.x) * 0.7 + seed;
+            o.v = o.p.z + seed;
           },
-          { wrap: true },
+          { facing: look },
         );
       };
+      const G2 = ground(side);
       wedge(
         [at(4, 6.5, -6), at(-3, 8.2, -4), at(-9, 8.6, -4.8), at(-13, 8, -7)],
         [1, 3, 2.8, 0.5],
@@ -605,30 +772,51 @@ export function head(rig: Rig, skull: number, bill: number, jaw: number) {
         BONE,
         Kind.slate,
       );
+      // A low plate of bone lies along the cheekbone behind the eye, sunk into the skull.
+      slab(
+        rig,
+        G2,
+        {
+          from: -5,
+          to: -21,
+          at: 0.84,
+          wide: 0.11,
+          thick: 2,
+          point: 0.75,
+          reach: 2,
+          lean: 0,
+          fine: true,
+          len: 16,
+          tone: BONE.clone().lerp(SLATE, 0.5),
+          dress: (o, z) => {
+            o.c.lerp(faceTone, 0.7 * ease(-14, -5, z));
+          },
+        },
+        own,
+      );
     }
   }
 
   // Kelp caught behind the crest hangs down beside the nape.
   rig.bone0 = bill;
-  for (let i = 0; i < 14; i++) {
+  for (let i = 0; i < 12; i++) {
     const side = i % 2 ? 1 : -1;
-    const x = side * (6 + rand() * 7),
+    const x = side * (7 + rand() * 6),
       y = 10 - Math.abs(x) * 0.5 - rand() * 4,
       z = -14 - rand() * 4;
-    const len = 16 + rand() * 16;
-    const sway = (rand() - 0.5) * 6;
-    // In the usual pose the head points down, so down is forward and under.
+    const len = 14 + rand() * 14;
+    const sway = (rand() - 0.5) * 5;
     kelp(
       rig,
       [
-        [x * 0.7, y, z + 4],
-        [x * 1.25 + side * 2, y - 3, z - 4],
-        [x * 1.35 + side * 3, y - len * 0.45, z - 6 + sway],
-        [x * 1.3 + side * 3, y - len, z - 2 + sway],
+        [x * 0.6, y, z + 5],
+        [x * 1.15 + side * 2, y - 2, z - 3],
+        [x * 1.2 + side * 3, y - 2 - len * 0.5, z - 4 + sway],
+        [x * 1.2 + side * 3, y - 2 - len, z - 3 + sway],
       ],
-      0.9 + rand() * 0.9,
+      1.1 + rand() * 0.9,
       rand,
-      new Vector3(side, 0, 0.3),
+      new Vector3(side, 0, -0.3),
     );
   }
 
@@ -638,38 +826,91 @@ export function head(rig: Rig, skull: number, bill: number, jaw: number) {
     o.b = v < 0.5 ? skull : jaw;
     o.w = v < 0.5 ? v * 2 : v * 2 - 1;
   };
-  // The throat: a deep, dark funnel with faint gold far down. Its sides stretch across the
-  // corners of the mouth.
-  rig.kind = Kind.flesh;
+  // The throat: a deep, dark funnel. The light far down it comes from the skin shader.
+  rig.kind = Kind.maw;
   rig.grid(
     36,
-    14,
+    16,
     (o, u, v) => {
       const a = u * tau;
       const cx = Math.cos(a),
         cy = Math.sin(a);
-      const k = 1 - v ** 1.3;
-      const pleat = Math.sin(a * 12 + Math.sin(a * 3) * 1.5 + v * 2);
-      const folds = 1 + 0.1 * pleat * ease(0.1, 0.5, v) + 0.04 * Math.sin(v * 22);
-      const lipZ = mix(7, 20, Math.abs(cy) ** 1.2);
-      const z = mix(lipZ, -3, v ** 0.8);
+      const k = Math.sqrt(Math.max(0, 1 - v ** 1.6));
+      const pleat = Math.sin(a * 9 + Math.sin(a * 3) * 1.5 + v * 2);
+      const soft = ease(0.1, 0.4, v) * (1 - ease(0.6, 0.95, v));
+      const folds = 1 + 0.04 * pleat * soft + 0.03 * Math.sin(v * 22) * soft;
+      const lipZ = mix(6, 26, Math.abs(cy) ** 1.2);
+      const z = mix(lipZ, -4, v ** 0.9);
       const [, w, , mid] = profile(Math.max(z, -12), row);
-      const rx = Math.min(w - 2.6, 11.5);
-      // Deep down the opening narrows to a slit.
-      const slit = ease(0.4, 1, v);
-      o.p.set(
-        cx * rx * k * folds * (1 + 0.5 * slit),
-        mid + cy * (cy > 0 ? 5.5 : 5) * k * folds * (1 - 0.4 * slit),
-        z,
-      );
-      between(o, clamp(0.5 - cy * 0.75));
-      o.c.copy(GUM).lerp(MOUTH, 0.25 + 0.75 * ease(0, 0.45, v));
-      o.glow = ease(0.45, 1, v) ** 2 * (0.65 + 0.35 * pleat) * 1.1;
-      o.shade = (0.85 - 0.55 * v) * (0.75 + 0.25 * pleat);
-      o.u = a * 10;
-      o.v = v * 20;
+      const rx = Math.min(w - 3.4, 10.5);
+      const open = 1 + 0.3 * (1 - ease(0, 0.5, v));
+      o.p.set(cx * rx * k * folds, mid + cy * (cy > 0 ? 5.5 : 5) * k * folds * open, z);
+      // Shared evenly between the halves, so that no crease runs across the throat.
+      o.a = bill;
+      o.b = jaw;
+      o.w = mix(clamp(0.5 - cy * 0.75), 0.5 - cy * 0.25, ease(0.2, 0.8, v));
+      o.c.copy(GUM).lerp(MOUTH, 0.25 + 0.7 * ease(0, 0.5, v));
+      o.shade = (0.85 - 0.25 * v) * (1 - 0.2 * soft * (0.5 - 0.5 * pleat));
+      o.glow = ease(0, 0.6, v);
+      // Laid out flat, so that the grain does not pinch into a star.
+      o.u = cx * 14 * k;
+      o.v = cy * 30 * k;
     },
     { wrap: true, flip: true },
   );
+
+  // In each corner of the mouth a web of folded skin stretches between the halves. Its front
+  // edge is torn into a few uneven bites, and one rent runs through it.
+  for (const side of [1, -1]) {
+    const bites = Array.from({ length: 3 }, (_, i) => [
+      0.25 + i * 0.25 + (rand() - 0.5) * 0.1,
+      0.08 + rand() * 0.05,
+      1.5 + rand() * 2.5,
+    ]);
+    const phase = rand() * 6;
+    const rent = 0.38 + rand() * 0.2;
+    const web = (inset: number, reach: number, torn: boolean) =>
+      rig.grid(
+        torn ? 16 : 8,
+        torn ? 28 : 12,
+        (o, u, v) => {
+          // u runs from the hinge forward, v from the upper half to the lower.
+          const slack = Math.sin(Math.PI * v);
+          let bite = 0;
+          if (torn)
+            for (const [at, wide, deep] of bites)
+              bite += deep * Math.max(0, 1 - Math.abs(v - at) / wide) ** 1.2;
+          const front = reach - 6 * slack ** 0.8 - bite;
+          const z = mix(-10, front, u);
+          const [, w, , mid] = profile(z, row);
+          // Three broad folds run from one half to the other and gather toward the hinge.
+          const ph = u * 2.6 + 0.2 * Math.sin(v * 4 + phase) + inset;
+          const fold = Math.sin(ph * tau);
+          const x = w - 1.6 - inset - 1 * slack * u + 1.4 * fold * slack * (0.3 + 0.7 * u);
+          o.p.set(side * x, mid + (0.5 - v) * 4, z);
+          between(o, v);
+          o.c
+            .copy(GUM)
+            .lerp(RAW, 0.45)
+            .lerp(MOUTH, clamp(0.4 - 0.3 * fold + inset * 0.25 + 0.3 * (1 - u)));
+          if (torn) o.c.lerp(RAW, 0.6 * ease(0.85, 1, u));
+          o.shade = clamp(0.6 + 0.45 * fold + (torn ? 0.3 * ease(0.85, 1, u) : 0));
+          o.u = v * 24;
+          o.v = z;
+          if (torn) {
+            o.extra[0] = z * 1.5;
+            o.extra[1] = v * 30;
+            // A rent opens in the middle of the web.
+            const hole = Math.hypot((u - 0.68) / 0.08, (v - rent) / 0.13);
+            o.extra[2] =
+              Math.max(ease(0.88, 1, u) * 0.9, 1.3 - hole * 0.5) * ease(0.05, 0.3, slack);
+            o.extra[3] = 0.2 + phase * 0.1;
+          }
+        },
+        { facing: new Vector3(side, 0, 0) },
+      );
+    web(1.8, 11, false);
+    web(0, 18, true);
+  }
   rig.shared = false;
 }

@@ -187,12 +187,15 @@ function scars() {
 }
 
 const moving = (n: number) => `
-attribute vec4 hang; attribute vec4 look; attribute vec3 grow; attribute vec4 tint; attribute vec2 grain;
+attribute vec4 hang; attribute vec4 look; attribute vec3 grow; attribute vec4 tint; attribute vec2 grain; attribute vec4 drape;
 uniform vec4 bones[${n * 3}];
 uniform vec4 state[8];
 uniform vec4 breath;
+uniform vec4 drift;
 vec3 moved(){
   vec3 p=position;
+  if(look.x>5.5&&look.x<6.5) return p;
+  if(look.x>9.5) return p;
   if(look.x>6.5&&look.x<7.5){
     float t=state[int(hang.w+.5)].x;
     p+=grow*(1.-smoothstep(look.w,look.w+.12,t));
@@ -209,15 +212,35 @@ mat4 carried(){
   if(hang.z<=0.) return a;
   return a*(1.-hang.z)+boneAt(hang.y)*hang.z;
 }
+// Kelp hangs from its anchor under its own weight. It leaves the body outward and then falls.
+vec3 hung(mat4 by,vec3 p,inout vec3 nrm){
+  if(look.x<5.5||look.x>6.5||drape.w<=0.) return p;
+  vec3 a=(by*vec4(grow,1.)).xyz;
+  vec3 o=normalize(mat3(by)*drape.xyz);
+  float ph=dot(grow,vec3(.37,.21,.53));
+  vec3 flat1=o*vec3(1.,0.,1.);
+  flat1=dot(flat1,flat1)<1e-3?vec3(1.,0.,0.):normalize(flat1);
+  vec3 fall=normalize(vec3(0.,-1.,0.)+flat1*.12+drift.xyz*.45);
+  vec3 out1=normalize(flat1-fall*dot(flat1,fall));
+  vec3 side=cross(fall,out1);
+  float k=drape.w;
+  vec3 sway=(side*sin(drift.w*1.3+ph+k*2.)+out1*sin(drift.w*.9+ph*1.7+k*3.))*k*k*1.;
+  // The first stretch bows away from the body.
+  float bow=1.6*(1.-exp(-k*5.));
+  vec3 q=a+side*look.y+out1*(look.z+bow)+fall*look.w+sway;
+  q.y=max(q.y,.3+abs(look.y)*.15);
+  nrm=normalize(out1+side*.5*sin(ph+k*3.)+vec3(0.,.15,0.));
+  return mix(p,q,smoothstep(0.,.12,k));
+}
 `;
 
 const vary = `
-varying vec4 vTint; varying vec4 vLook; varying vec2 vGrain; varying vec4 vState; varying vec3 vAt; flat varying float vKind; flat varying float vSlot;
+varying vec4 vTint; varying vec4 vLook; varying vec2 vGrain; varying vec4 vState; varying vec3 vAt; flat varying float vKind; flat varying float vSlot; varying vec4 vMore;
 `;
 
 const surface = `
 uniform sampler2D pattern; uniform sampler2D marks; uniform float clay; uniform float alive; uniform float clock;
-uniform vec3 sunDir;
+uniform vec3 sunDir; uniform vec4 maw;
 vec4 pat(vec2 p){return texture2D(pattern,p);}
 `;
 
@@ -237,7 +260,18 @@ vec4 rw=vec4(0.); vec2 rscale=vec2(10.);
 vec2 slope=vec2(0.);
 vec3 glow=vec3(0.);
 float heat=vLook.z*vState.y;
+float inner=0.;
+vec3 gilt=vec3(.6,.36,.11);
 vec4 mark=texture2D(marks,g/48.);
+float tear=0.;
+// Hide hardens into horn along an uneven line, drawn out in the direction of growth.
+float hard=1.;
+if(kind>10.5&&kind<11.5){
+  float tongue=pat(vec2(g.x/20.,g.y/80.)+.13).r*.75+pat(vec2(g.x/6.,g.y/24.)).r*.25;
+  hard=smoothstep(-.1,.12,vLook.w-.5+(tongue-.5)*1.);
+  kind=hard>.5?2.:0.;
+  base*=1.-.15*(1.-smoothstep(0.,.5,abs(hard-.5)));
+}
 if(kind<.5){
   // Bare wet hide in broad folds.
   vec2 wq=g+(broad.rg-.5)*6.;
@@ -247,9 +281,12 @@ if(kind<.5){
   base=mix(base,base*vec3(1.12,.94,.9),smoothstep(.5,.8,pat(g/41.+.3).r)*.4);
   base*=(1.-.3*crease)*mix(.94,1.05,fine.r);
   float scar=max(mark.r*smoothstep(.5,.65,pat(g/120.+.7).r),wear*smoothstep(.3,.6,mid.r));
+  if(vKind>10.5) scar*=.3;
   base=mix(base,base*1.9+vec3(.03,.028,.025),scar*.6);
   rscale=vec2(34.,22.); rw=vec4(1.,0.,0.,-.5); relief=.3;
-  rough=mix(.55,.36,smoothstep(.3,.7,mid.r)); wet=.7;
+  rough=mix(.5,.3,smoothstep(.3,.7,mid.r)); wet=.8;
+  if(vKind<.5&&vMore.x>.5){ rough=.6; wet=.4; }
+  if(vKind>10.5){ facet=.35*vMore.x; relief=.22; }
 }else if(kind<1.5){
   // Coarse scales.
   vec2 warp=g+(mid.r-.5)*1.5;
@@ -257,7 +294,7 @@ if(kind<.5){
   base*=mix(.6,1.15,sc.g)*mix(.75,1.2,broad.r*.6+mid.r*.4);
   base=mix(base,base*1.9,max(wear*.6,mark.r*.5)*smoothstep(.4,.8,sc.g));
   rscale=vec2(14.); rw=vec4(.4,.7,0.,0.); relief=.4;
-  rough=mix(.65,.42,sc.g); wet=.5;
+  rough=mix(.5,.3,sc.g); wet=.85;
 }else if(kind<2.5){
   // Horn, grained along its length and scored.
   float streak=pat(vec2(g.x/14.,g.y/50.)).r;
@@ -271,7 +308,8 @@ if(kind<.5){
   vec4 m2=texture2D(marks,g/60.+.37);
   float score=max(m2.g*.8,m2.r);
   base*=1.-.6*m2.b;
-  base=mix(base,vec3(.56,.38,.17),clamp(score*.4*shade+wear*wear*smoothstep(.3,.65,mid.r*.6+streak*.6)*.9,0.,1.));
+  base=mix(base,base*2.+vec3(.04,.038,.034),clamp(score*.5*shade,0.,1.));
+  base=mix(base,gilt,clamp(wear*wear*smoothstep(.35,.7,mid.r*.6+streak*.6)*.85,0.,1.)*hard);
   rscale=vec2(14.,40.); rw=vec4(.8,0.,-.15,-.2); relief=.25;
   rough=mix(.45,.3,wear); wet=.6; facet=.9;
 }else if(kind<3.5){
@@ -317,13 +355,41 @@ if(kind<.5){
 }else if(kind<6.5){
   // Kelp, slick and a little translucent.
   float fib=pat(vec2(g.x/4.,g.y/30.)).r;
-  base*=mix(.7,1.3,fib);
+  base*=mix(.6,1.15,fib);
   glow+=base*.08;
-  rough=.38; wet=.6;
+  rough=.6; wet=.15; facet=.3;
 }else if(kind<7.5){
   base=vec3(.05,.02,.01);
   glow=vec3(1.,.5,.12)*(1.+3.*vLook.z)*(1.+.2*sin(clock*20.));
   wet=0.;
+}else if(kind>11.5){
+  // A hold of old horn: dull, grained along its length, pitted, pale only where it is rubbed.
+  float fibre=pat(vec2(g.x/4.,g.y/20.)).r*.6+pat(vec2(g.x/9.,g.y/30.)).r*.4;
+  float pits=smoothstep(.6,.9,pat(g/8.).b);
+  base*=mix(.75,1.25,fibre)*(1.-.35*pits);
+  base=mix(base,vec3(.09,.09,.05),smoothstep(.5,.75,mid.r)*(1.-wear)*.5);
+  float rub=smoothstep(.4,.9,wear+(mid.r-.5)*.6+(fibre-.5)*.5);
+  base=mix(base,vec3(.55,.4,.21),rub*.75);
+  rscale=vec2(5.,16.); rw=vec4(.8,0.,-.3,0.); relief=.3;
+  rough=mix(.58,.4,rub); wet=.4; facet=.55;
+}else if(kind>9.5){
+  // Inside the mouth. Light from deep in the throat falls off along the wet walls.
+  float fib=pat(vec2(g.x/9.,g.y/18.)).a;
+  base*=mix(.8,1.2,mid.r)*(1.-.25*fib);
+  rscale=vec2(9.,18.); rw=vec4(.7,0.,0.,-.4); relief=.35*(1.-.7*vLook.z);
+  base=mix(base,vTint.rgb,vLook.z*.7);
+  rough=.28; wet=.9;
+  inner=1.;
+  // Torn skin at the corners of the mouth: the edge frays and holes open behind it.
+  if(vMore.w>0.){
+    vec2 tq=vMore.xy;
+    float fray=pat(vec2(tq.x/40.,tq.y/30.)+vMore.w).r*.8+pat(tq/10.+vMore.w).r*.2;
+    tear=vMore.z+(fray-.5)*.3*smoothstep(.4,.8,vMore.z);
+    if(tear>1.) discard;
+    float rim=smoothstep(.8,1.,tear);
+    base=mix(base,vec3(.22,.07,.06),rim*.5);
+    shade=mix(shade,1.,rim);
+  }
 }else if(kind>8.5){
   // Teeth: smooth, stained, wet.
   float streak=pat(vec2(g.x/3.,g.y/12.)).r;
@@ -331,22 +397,58 @@ if(kind<.5){
   base=mix(base,vec3(.5,.42,.3),wear*.4);
   rscale=vec2(4.,14.); rw=vec4(1.,0.,0.,0.); relief=.15;
   rough=.4; wet=.45; facet=.4;
+  inner=.5;
 }else{
-  // Hide hardened into split layers like slate.
+  // Hide hardened into split layers like slate, grained along the way it grew.
   float layer=pat(vec2(g.x/40.,g.y/9.)).r;
-  float strata=smoothstep(.35,.65,fract(g.y*.35+broad.r*2.5+mid.r*.6));
+  float grainL=pat(vec2(g.x/5.,g.y/45.)).r;
+  float strata=smoothstep(.35,.65,fract(g.y*.3+broad.r*2.5+mid.r*.6));
   float mottle=smoothstep(.3,.7,broad.r*.5+mid.r*.5);
-  base*=mix(.78,1.22,mottle)*mix(.88,1.1,layer)*mix(.93,1.05,strata);
-  base=mix(base,base*vec3(.92,.99,1.08),smoothstep(.45,.75,pat(g/37.+.5).r)*.6);
-  float chip=smoothstep(.45,.8,wear+(mid.r-.5)*.7+(fine.r-.5)*.3);
-  base=mix(base,base*2.2+vec3(.02,.022,.025),chip*.75);
-  base=mix(base,base*1.8,mark.r*.5*smoothstep(.45,.6,broad.r));
-  rscale=vec2(40.,12.); rw=vec4(.8,0.,-.3,-.3); relief=.25;
-  rough=mix(.55,.36,chip); wet=.65; facet=.9;
+  base*=mix(.72,1.22,mottle)*mix(.9,1.08,layer)*mix(.94,1.04,strata)*mix(.85,1.15,grainL);
+  base=mix(base,base*vec3(1.08,1.,.92),smoothstep(.45,.75,pat(g/37.+.5).r)*.6);
+  // Bronze and green run down from the covers in soft streaks.
+  float run=pat(vec2(g.x/12.,g.y/50.)+.4).r*.6+mid.r*.4;
+  float stain=smoothstep(.15,.95,vMore.w+(run-.5)*.9);
+  vec3 ore=mix(vec3(.16,.105,.045),vec3(.07,.105,.06),smoothstep(.35,.65,pat(g/31.+.9).r));
+  base=mix(base,ore*mix(.65,1.3,mottle),stain*.8);
+  metal=stain*.15;
+  // Pale salt dries in broad crusts along the keels.
+  float crust=smoothstep(.45,.95,vMore.z+(broad.r-.5)*.7+(mid.r-.5)*.6+(grainL-.5)*.5);
+  base=mix(base,vec3(.3,.29,.27)*mix(.85,1.1,fine.r),crust*.6);
+  float rough2=(mid.r-.5)*.7+(fine.r-.5)*.3+(grainL-.5)*.3;
+  float chip=smoothstep(.45,.85,wear+rough2);
+  base=mix(base,base*2.+vec3(.04,.038,.034),chip*.7);
+  // Only the most worn tips show warm gold, in narrow broken lines.
+  float gold=smoothstep(.9,1.02,wear+rough2*.8);
+  base=mix(base,gilt,gold*.85);
+  metal=max(metal,gold*.3);
+  base=mix(base,base*1.7,mark.r*.5*smoothstep(.45,.6,broad.r));
+  // A few old wounds: ragged gouges raked across the plate.
+  float scar=vLook.z;
+  if(scar>.1){
+    float ang=.55+scar*.7;
+    vec2 sq2=mat2(cos(ang),-sin(ang),sin(ang),cos(ang))*((vMore.xy-vec2(0.,.72))*vec2(8.,30.));
+    sq2.x+=(mid.r-.5)*1.6+(fine.r-.5)*.5+.6*sin(sq2.y*.5);
+    float lane=floor(sq2.x/3.+.5);
+    float lx=sq2.x-lane*3.;
+    float h1=fract(sin(lane*12.9+scar*78.2)*437.5);
+    float reachL=6.+h1*5.-abs(lane)*2.;
+    float along2=1.-smoothstep(reachL*.2,reachL,abs(sq2.y+(h1-.5)*6.));
+    float on=step(abs(lane),1.5)*along2;
+    float gouge=(1.-smoothstep(.1,.2+.45*along2,abs(lx)))*on;
+    float bruise=(1.-smoothstep(.3,1.5,abs(lx)))*on;
+    base*=1.-.6*bruise;
+    base=mix(base,vec3(.3,.25,.21),gouge*.8);
+    slope.x+=gouge*.5*sign(lx);
+  }
+  rscale=vec2(12.,40.); rw=vec4(.8,0.,-.3,-.3); relief=.25;
+  // Gaps stay dark and wet.
+  float damp=1.-smoothstep(.2,.7,shade);
+  rough=mix(mix(.55,.36,chip),.35,damp); rough=mix(rough,.75,crust); wet=mix(mix(.6,.85,damp),.2,crust); facet=.9;
 }
 // The sea darkens and slicks whatever wades in it.
-float soaked=1.-smoothstep(2.,16.,vAt.y+broad.r*6.);
-if(kind<3.5||kind>7.5){ base*=1.-.3*soaked; wet=max(wet,soaked); rough=mix(rough,.3,soaked); }
+float soaked=1.-smoothstep(4.,26.,vAt.y+broad.r*8.);
+if(kind<3.5||(kind>7.5&&kind<8.5)){ base*=1.-.4*soaked; wet=max(wet,soaked); rough=mix(rough,.3,soaked); }
 base=mix(vec3(dot(base,vec3(.33)))*.85,base,.5+.5*alive);
 diffuseColor.rgb=base*shade;
 totalEmissiveRadiance+=glow;
@@ -389,22 +491,53 @@ const finish = `
   vec3 spec=sky*(.04+.96*fres)*gloss*shade;
   spec+=sky*base*metal*2.2*shade;
   if(clay<.5){
+    if(inner>.75){
+      // Deep inside, little of the sky reaches the walls.
+      outgoingLight*=.7;
+      spec*=.5;
+    }
     outgoingLight+=spec;
-    // Storm light from above and one side, so that every cut plane has its own value.
-    vec3 key=normalize(vec3(-.6,.7,.4));
+    // Storm light from above and to the right of whoever looks, so that every cut plane has its
+    // own value from any side.
+    vec3 ahead=normalize((vec4(0.,0.,-1.,0.)*viewMatrix).xyz*vec3(1.,0.,1.)+vec3(0.,0.,1e-4));
+    vec3 right=vec3(-ahead.z,0.,ahead.x);
+    vec3 key=normalize(right*.5+vec3(0.,.7,0.)-ahead*.55);
     float lit=smoothstep(0.,.9,dot(Nw,key));
     float top=Nw.y*.5+.5;
-    vec3 fill=mix(vec3(.11,.13,.17),vec3(.22,.26,.33),top)+vec3(.52,.58,.68)*lit;
-    // The last warm light of the evening grazes it low from the other side.
-    vec3 dusk=normalize(vec3(.75,.1,-.65));
-    fill+=vec3(.3,.18,.09)*smoothstep(.3,1.,dot(Nw,dusk));
+    vec3 fill=mix(vec3(.1,.11,.14),vec3(.23,.26,.32),top)+vec3(.56,.59,.66)*lit;
+    // The last warm light of the evening grazes it low from behind on the other side.
+    vec3 dusk=normalize(-right*.75+vec3(0.,.15,0.)+ahead*.7);
+    fill+=vec3(.42,.24,.11)*smoothstep(.3,1.,dot(Nw,dusk));
     // Light off the sea grazes the underside, so ribs and muscle read from below.
-    fill+=vec3(.18,.21,.26)*max(dot(Nw,normalize(vec3(.2,-.8,.55))),0.);
-    outgoingLight+=diffuseColor.rgb*fill*(.85+.25*near);
+    fill+=vec3(.15,.17,.21)*max(dot(Nw,normalize(-ahead*.5+vec3(0.,-.8,0.)+right*.35)),0.);
+    float open=inner>.75?.55:kind>5.5&&kind<6.5?.6:1.;
+    outgoingLight+=diffuseColor.rgb*fill*(.85+.25*near)*open;
     // Wet glints.
     float shine=mix(70.,16.,rough);
-    outgoingLight+=vec3(.65,.72,.85)*pow(max(dot(Nw,normalize(key+Vw)),0.),shine)*gloss*.6*shade;
-    outgoingLight+=vec3(.9,.6,.3)*pow(max(dot(Nw,normalize(dusk+Vw)),0.),shine)*gloss*.5*shade;
+    outgoingLight+=vec3(.65,.72,.85)*pow(max(dot(Nw,normalize(key+Vw)),0.),shine)*gloss*.6*shade*open;
+    outgoingLight+=vec3(.95,.62,.3)*pow(max(dot(Nw,normalize(dusk+Vw)),0.),shine)*gloss*.5*shade*open;
+    if(inner>0.&&maw.w>0.){
+      // A soft light far down the throat.
+      vec3 L=maw.xyz-vAt;
+      float d=length(L);
+      L/=max(d,1e-3);
+      float reach=1./(1.+d*d/60.);
+      reach*=1.-smoothstep(10.,32.,d);
+      float face=clamp(dot(Nw,L)*.6+.4,0.,1.);
+      vec3 warm=mix(vec3(1.,.28,.05),vec3(1.,.52,.18),reach);
+      vec3 wall=diffuseColor.rgb*2.4+vec3(.03,.01,.006);
+      outgoingLight+=warm*wall*reach*face*maw.w*2.*inner;
+      outgoingLight+=warm*pow(max(dot(Nw,normalize(L+Vw)),0.),20.)*reach*maw.w*.6*inner;
+      if(inner>.75){
+        // The glow itself hangs in the air of the throat: round and soft from every side.
+        vec3 ray=-Vw;
+        vec3 to=maw.xyz-cameraPosition;
+        float off=length(cross(ray,to));
+        float halo=exp(-off*off/36.)*(.3+.7*vLook.z);
+        float core=exp(-off*off/12.)*vLook.z;
+        outgoingLight+=(vec3(1.,.3,.06)*halo*.35+vec3(1.,.55,.2)*core*.3)*maw.w*(.8+.4*broad.r);
+      }
+    }
   }
   if(clay>1.5) outgoingLight=vec3(0.);
 }
@@ -424,6 +557,10 @@ export function skin(count: number) {
     pattern: { value: patterns() },
     marks: { value: scars() },
     sunDir: { value: breakLight },
+    /** Where the light deep in the throat is, and how strong. */
+    maw: { value: new Vector4() },
+    /** How kelp trails behind a moving body, and the time for its sway. */
+    drift: { value: new Vector4() },
   };
   const material = new MeshStandardMaterial({ side: DoubleSide, roughness: 0.6 });
   material.customProgramCacheKey = () => `hushbill-${count}`;
@@ -447,7 +584,12 @@ export function skin(count: number) {
         .replace(
           "#include <begin_vertex>",
           `vec3 transformed=(carriedBy*vec4(moved(),1.)).xyz;
-          vTint=tint; vLook=look; vKind=look.x; vSlot=hang.w; vGrain=grain; vState=state[int(hang.w+.5)];
+          if(look.x>5.5&&look.x<6.5&&drape.w>0.){
+            vec3 hn=vec3(0.);
+            transformed=hung(carriedBy,transformed,hn);
+            vNormal=normalize(normalMatrix*hn);
+          }
+          vTint=tint; vLook=look; vMore=drape; vKind=look.x; vSlot=hang.w; vGrain=grain; vState=state[int(hang.w+.5)];
           vAt=(modelMatrix*vec4(transformed,1.)).xyz;`,
         );
     shader.fragmentShader =
@@ -469,7 +611,7 @@ export function skin(count: number) {
       moving(count) +
       shader.vertexShader.replace(
         "#include <begin_vertex>",
-        "vec3 transformed=(carried()*vec4(moved(),1.)).xyz;",
+        "mat4 carriedBy=carried(); vec3 hn=vec3(0.); vec3 transformed=hung(carriedBy,(carriedBy*vec4(moved(),1.)).xyz,hn);",
       );
   };
   return {

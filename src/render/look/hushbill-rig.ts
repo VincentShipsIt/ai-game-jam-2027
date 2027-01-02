@@ -23,6 +23,12 @@ export const Kind = {
   crack: 7,
   slate: 8,
   tooth: 9,
+  /** The wet inside of the mouth, lit from deep in the throat. */
+  maw: 10,
+  /** Where hide hardens into horn. `more` says how far. */
+  cere: 11,
+  /** A hold of grown horn and shell, dull and ringed. */
+  hold: 12,
 };
 
 /** Smooth values through a table of rows, looked up by the first column. */
@@ -77,6 +83,13 @@ export class Corner {
   b = 0;
   w = 0;
   slot = 0;
+  /** For what hangs: the point it hangs from, and the way out from the body there. */
+  readonly anchor = new Vector3();
+  readonly away = new Vector3();
+  /** How much of it hangs free. 0 keeps it where it was shaped. */
+  free = 0;
+  /** Four more measures for the skin shader, read differently by each kind. */
+  readonly extra = [0, 0, 0, 0];
 }
 
 export interface Patch {
@@ -113,7 +126,9 @@ export class Rig {
   private hang: number[] = [];
   private look: number[] = [];
   private grow: number[] = [];
+  private drape: number[] = [];
   private idx: number[] = [];
+  private loose: number[] = [];
   private readonly o = new Corner();
   bone0 = 0;
   slot = 0;
@@ -127,6 +142,8 @@ export class Rig {
   mirrored = false;
   /** Bends every new corner before it is placed. */
   warp: ((p: Vector3) => void) | null = null;
+  /** Every new corner is soft, like kelp, and goes into a mesh of its own. */
+  soft = false;
   /** Shares every new corner between two bones. */
   share: ((o: Corner) => void) | null = null;
 
@@ -151,7 +168,7 @@ export class Rig {
     return this.pos.length / 3;
   }
   get triangles() {
-    return this.idx.length / 3;
+    return (this.idx.length + this.loose.length) / 3;
   }
 
   grid(
@@ -172,7 +189,8 @@ export class Rig {
         o.u = i / cols;
         o.v = j / rows;
         o.kind = this.kind;
-        o.wear = o.glow = o.w = o.more = 0;
+        o.wear = o.glow = o.w = o.more = o.free = 0;
+        o.extra.fill(0);
         o.shade = 1;
         o.a = o.b = this.bone0;
         o.slot = this.slot;
@@ -193,7 +211,16 @@ export class Rig {
         this.tex.push(o.u, o.v);
         this.hang.push(o.a, o.b, o.w, o.slot);
         this.look.push(o.kind, o.wear, o.glow, o.more);
-        this.grow.push(o.swell.x, o.swell.y, o.swell.z);
+        if (this.soft) {
+          // Hanging things keep their anchor and the way out in place of a breath.
+          o.anchor.applyMatrix4(m);
+          o.away.applyMatrix3(turn3(m)).normalize();
+          this.grow.push(o.anchor.x, o.anchor.y, o.anchor.z);
+          this.drape.push(o.away.x, o.away.y, o.away.z, o.free);
+        } else {
+          this.grow.push(o.swell.x, o.swell.y, o.swell.z);
+          this.drape.push(o.extra[0], o.extra[1], o.extra[2], o.extra[3]);
+        }
       }
     const at = (i: number, j: number, out: Vector3) => out.fromArray(local, (j * stride + i) * 3);
     if (how.metres) {
@@ -272,8 +299,9 @@ export class Rig {
       if (!this.shared) A.transformDirection(this.bind[this.hang[(first + k) * 4]]);
       A.toArray(this.nor, (first + k) * 3);
     }
+    const into = this.soft ? this.loose : this.idx;
     for (let k = 0; k < faces.length; k += 3)
-      this.idx.push(
+      into.push(
         first + faces[k],
         first + faces[k + (turn ? 2 : 1)],
         first + faces[k + (turn ? 1 : 2)],
@@ -362,7 +390,10 @@ export class Rig {
     return this.idx.length;
   }
 
-  /** The skin, and a second skin over the same corners for what the water does not mirror. */
+  /**
+   * The skin, a second skin over the same corners for what the water does not mirror, and a
+   * third, wholly apart, for what hangs loose. Whoever measures the hard skin finds no kelp in it.
+   */
   geometry() {
     const wet: number[] = [],
       dry: number[] = [];
@@ -372,22 +403,49 @@ export class Rig {
       for (; at < b; at++) dry.push(this.idx[at]);
     }
     for (; at < this.idx.length; at++) wet.push(this.idx[at]);
-    const g = new BufferGeometry();
-    const put = (name: string, data: number[], size: number) =>
-      g.setAttribute(name, new BufferAttribute(new Float32Array(data), size));
-    put("position", this.pos, 3);
-    put("normal", this.nor, 3);
-    put("tint", this.col, 4);
-    put("grain", this.tex, 2);
-    put("hang", this.hang, 4);
-    put("look", this.look, 4);
-    put("grow", this.grow, 3);
-    const other = new BufferGeometry();
-    for (const [name, data] of Object.entries(g.attributes)) other.setAttribute(name, data);
-    g.setIndex(wet);
-    other.setIndex(dry);
+    const parts: [string, number[], number][] = [
+      ["position", this.pos, 3],
+      ["normal", this.nor, 3],
+      ["tint", this.col, 4],
+      ["grain", this.tex, 2],
+      ["hang", this.hang, 4],
+      ["look", this.look, 4],
+      ["grow", this.grow, 3],
+      ["drape", this.drape, 4],
+    ];
+    const apart = (...lists: number[][]) => {
+      const moved = new Int32Array(this.count).fill(-1);
+      const kept: number[] = [];
+      const indices = lists.map((list) =>
+        list.map((i) => {
+          if (moved[i] < 0) {
+            moved[i] = kept.length;
+            kept.push(i);
+          }
+          return moved[i];
+        }),
+      );
+      const first = new BufferGeometry();
+      for (const [name, data, size] of parts) {
+        const out = new Float32Array(kept.length * size);
+        kept.forEach((i, k) => {
+          for (let q = 0; q < size; q++) out[k * size + q] = data[i * size + q];
+        });
+        first.setAttribute(name, new BufferAttribute(out, size));
+      }
+      return indices.map((index, n) => {
+        const g = n ? new BufferGeometry() : first;
+        if (n)
+          for (const [name, data] of Object.entries(first.attributes)) g.setAttribute(name, data);
+        g.setIndex(index);
+        return g;
+      });
+    };
+    const [g, other] = apart(wet, dry);
+    const [loose] = apart(this.loose);
     this.pos = this.nor = this.col = this.tex = this.hang = this.look = this.grow = this.idx = [];
-    return [g, other];
+    this.drape = this.loose = [];
+    return [g, other, loose];
   }
 }
 

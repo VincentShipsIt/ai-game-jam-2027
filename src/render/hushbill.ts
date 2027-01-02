@@ -57,6 +57,10 @@ export class HushbillLook {
   private readonly rigid: [Box, number][] = [];
   private readonly legs: [Box, number][] = [];
   private readonly neck: (origin: Vector3) => void;
+  private readonly toes: ((pose: Matrix4, lift: number) => void)[] = [];
+  private readonly lift = [0, 0];
+  private readonly was = new Vector3();
+  private readonly trail = new Vector3();
   private readonly covers: Cover[] = [];
   private readonly spray = new HushbillSpray();
   private readonly origin = new Vector3();
@@ -86,7 +90,7 @@ export class HushbillLook {
         f = rig.bone();
       thigh(rig, g, t, side);
       shin(rig, g, s, side);
-      foot(rig, g, f, side);
+      this.toes.push(foot(rig, g, f, side));
       this.legs.push([g.thigh[i], t], [g.shin[i], s]);
       this.rigid.push([g.foot[i], f]);
     }
@@ -113,7 +117,7 @@ export class HushbillLook {
     rig.dry.push([from, rig.mark]);
     this.skin = skin(rig.bones.length);
     // Head, neck and legs are mirrored in the water; the trunk high above them is not.
-    const [low, high] = rig.geometry().map((shape) => {
+    const [low, high, loose] = rig.geometry().map((shape) => {
       const mesh = new Mesh(shape, this.skin.material);
       mesh.customDepthMaterial = this.skin.depth;
       mesh.frustumCulled = false;
@@ -121,9 +125,13 @@ export class HushbillLook {
       return mesh;
     });
     this.mesh = low;
-    low.add(high);
+    low.add(high, loose);
     reflect(low);
     high.layers.disable(1);
+    loose.layers.disable(1);
+    // Kelp and spray give way to anything that passes through them.
+    loose.userData.soft = true;
+    this.spray.mesh.userData.soft = true;
     scene.add(low, this.spray.mesh);
     this.draw(0, 0);
   }
@@ -189,13 +197,19 @@ export class HushbillLook {
     const g = this.g,
       dead = g.mood === "dead",
       asleep = g.mood === "asleep";
-    const { state, breath, alive, clock } = this.skin.uniforms;
+    const { state, breath, alive, clock, maw, drift } = this.skin.uniforms;
     const toward = (now: number, goal: number, rate: number) =>
       now + (goal - now) * (1 - Math.exp(-rate * dt));
     this.origin.set(g.body.x, 0, g.body.z);
     this.mesh.position.copy(this.origin);
     this.rig.pose(this.trunk, this.trunkPose(m));
     for (const [box, bone] of this.rigid) this.rig.pose(bone, this.follow(box, m));
+    for (const i of [0, 1]) {
+      const box = g.foot[i];
+      const up = clamp((box.pos.y - box.half.y - 0.5) / 11);
+      this.lift[i] = dt > 0 ? toward(this.lift[i], up, up > this.lift[i] ? 10 : 18) : up;
+      this.toes[i](this.follow(box, m), this.lift[i]);
+    }
     for (let i = 0; i < 4; i += 2) {
       const [up, upper] = this.legs[i],
         [low, lower] = this.legs[i + 1];
@@ -230,6 +244,16 @@ export class HushbillLook {
     const gape = clamp((g.gape - 0.1) / 0.45);
     state.value[0].set(0, dead ? 0 : asleep ? 0.1 : 0.15 + 0.4 * gape + 0.2 * this.pull, 0, 0);
     alive.value = dead ? 0 : asleep ? 0.6 : 1;
+    g.head.toWorld(at.set(0, -3, 1), at);
+    maw.value.set(at.x, at.y, at.z, state.value[0].y * 1.4);
+    // Kelp trails behind the head as it moves.
+    if (dt > 0) {
+      at.subVectors(this.was, g.head.pos).divideScalar(dt * 40);
+      if (at.length() > 1) at.setLength(1);
+      this.trail.lerp(at, 1 - Math.exp(-4 * dt));
+    }
+    this.was.copy(g.head.pos);
+    drift.value.set(this.trail.x, this.trail.y, this.trail.z, time);
     clock.value = time;
 
     const drawing = g.breath === "in" || g.isPinned;

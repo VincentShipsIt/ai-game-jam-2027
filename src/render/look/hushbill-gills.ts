@@ -3,11 +3,13 @@ import { random } from "../../sim/boxes";
 import type { Plate } from "../../sim/giant";
 import { flank, HIDE, HORN, RAW, SHELL } from "./hushbill-body";
 import { bump, clamp, ease, Kind, mix, type Rig, sq, tau } from "./hushbill-rig";
-import { GAP } from "./hushbill-slate";
+import { GAP, STAIN } from "./hushbill-slate";
 
 const GILL = new Color("#b04a38"),
   DEEP = new Color("#3a1214"),
-  WORN = new Color("#b89a62"),
+  WORN = new Color("#a8844f"),
+  ROOT = new Color("#5a4a32"),
+  GRISTLE = new Color("#a8806c"),
   SAC = new Color("#9a6a5c");
 
 const LEAN = 0.32;
@@ -67,11 +69,12 @@ export function frame(p: Plate, reed: boolean) {
 }
 
 /**
- * The hold for a cable: a thick lip of shell that grows out of the cover, arches over a dark
- * hollow and curls back under itself, like the rolled lip of a conch.
+ * The hold for a cable: a thick curl of horn that grows out of the cover, arches over a dark
+ * hollow and winds back under itself. Its section is cut in three faces with a keel on top, and
+ * each season of growth leaves a step across it, as on the horn of a ram.
  */
 function hold(rig: Rig, depth: (x: number, y: number) => number, R: number, ox = 0, oy = 0) {
-  rig.kind = Kind.shell;
+  rig.kind = Kind.hold;
   const path = (t: number, out: Vector3) => {
     // A ridge runs in from the side, rises over the hollow and winds inward.
     const a = 2.9 - t * 6.4;
@@ -79,24 +82,75 @@ function hold(rig: Rig, depth: (x: number, y: number) => number, R: number, ox =
     const x = Math.cos(a) * r * 1.15,
       y = Math.sin(a) * r;
     const arch = Math.sin(Math.PI * clamp(t * 1.25)) ** 0.7;
-    return out.set(x + ox, y + oy, depth(x, y) - 0.8 + 2.6 * arch + 1.2 * t);
+    return out.set(x + ox, y + oy, depth(x, y) - 1.6 + 0.8 * ease(0, 0.2, t) + 2.4 * arch + 1.2 * t);
   };
-  rig.tube(
-    path,
-    (t) => {
-      const k = (1.3 - 1.1 * t) * (0.6 + 0.4 * ease(0, 0.25, t));
-      const knurl = 1 + 0.1 * Math.max(0, Math.sin(t * 60));
-      return [Math.max(0.1, 1.2 * k * knurl), Math.max(0.1, 1.3 * k * knurl)];
+  // across (outward from the middle of the curl), up, light, wear
+  const sec = [
+    [-0.5, -1, 0.35, 0],
+    [-1, -0.1, 0.6, 0],
+    [-0.7, 0.65, 0.85, 0.4],
+    [0.1, 1.1, 1, 1],
+    [0.8, 0.6, 0.9, 0.6],
+    [1.05, -0.2, 0.65, 0],
+    [0.5, -1, 0.35, 0],
+  ];
+  const steps = 11;
+  const rand = random(Math.round(R * 100 + oy));
+  const jitter = Array.from({ length: steps + 1 }, () => 0.93 + rand() * 0.14);
+  // The steps are unevenly spaced.
+  const marks = [0];
+  for (let i = 0; i < steps; i++) marks.push(marks[i] + 0.6 + rand() * 0.8);
+  const c = new Vector3(),
+    T = new Vector3(),
+    A = new Vector3();
+  rig.grid(
+    sec.length,
+    steps * 3,
+    (o, u, _v, i, j) => {
+      const n = Math.min(steps - 1, Math.floor(j / 3)),
+        part = j % 3;
+      // Each step swells slowly and drops off sharply.
+      const t =
+        j === steps * 3 ? 1 : mix(marks[n], marks[n + 1], [0, 0.5, 0.85][part]) / marks[steps];
+      path(t, c);
+      path(Math.min(1, t + 0.01), T)
+        .sub(path(Math.max(0, t - 0.01), A))
+        .setZ(0)
+        .normalize();
+      A.set(-T.y, T.x, 0);
+      if (A.x * (c.x - ox) + A.y * (c.y - oy) < 0) A.negate();
+      const [x, y, light, worn] = sec[i % sec.length];
+      const k = (1.4 - 1.2 * t ** 1.1) * (0.6 + 0.4 * ease(0, 0.25, t));
+      const step = [0.93, 1, 1.06][part] * jitter[n];
+      const s = Math.max(0.1, k * mix(step, 1, ease(0.6, 1, t)));
+      // The root spreads flat into the cover.
+      const spread = 1 + 0.5 * (1 - ease(0, 0.3, t));
+      o.p.copy(c).addScaledVector(A, x * s * 1.35 * spread);
+      o.p.z += y * s * 1.2 - (y < 0 ? 1.5 * (1 - ease(0, 0.35, t)) : 0);
+      const grown = ease(0, 0.45, t);
+      o.c
+        .copy(ROOT)
+        .lerp(WORN, clamp(grown * (0.4 + 0.6 * light) + 0.25 * worn))
+        .lerp(SHELL, 0.6 * (1 - grown));
+      o.wear = worn * ease(0.05, 0.4, t);
+      o.shade = light * (part === 0 ? 0.8 : 1);
+      o.u = u * 8;
+      o.v = t * 24;
     },
-    32,
-    8,
-    (o, t, a) => {
-      const crest = ease(0.1, 1, Math.cos(a));
-      o.c.copy(SHELL).lerp(WORN, 0.1 + 0.4 * crest * ease(0.1, 0.5, t));
-      o.wear = (0.3 + 0.7 * crest) * ease(0.05, 0.4, t);
-      o.shade = 0.5 + 0.5 * crest;
+    {
+      wrap: true,
+      inside: (p, out) => {
+        let far = Infinity;
+        for (let t = 0; t <= 1; t += 0.02) {
+          const d = path(t, c).distanceToSquared(p);
+          if (d < far) {
+            far = d;
+            out.copy(c);
+          }
+        }
+        return out;
+      },
     },
-    new Vector3(0, 0, 1),
   );
 }
 
@@ -176,10 +230,10 @@ const round = (a: number, w: number, h: number, out: Vector3) =>
   out.set(sq(Math.cos(a), 0.85) * w * (1 - 0.18 * Math.max(0, -Math.sin(a))), Math.sin(a) * h, 0);
 
 /** The flesh under a cover: folds of gill around a deep opening. */
-function bed(rig: Rig, w: number, h: number, deep: number, reed: boolean) {
+function bed(rig: Rig, w: number, h: number, deep: number, reed: boolean, seed = 4) {
   const e = new Vector3();
   const edge = reed ? round : outline;
-  const rand = random(reed ? 8 : 4);
+  const rand = random(reed ? 8 : 40 + seed);
   rig.kind = Kind.flesh;
   rig.grid(
     40,
@@ -187,8 +241,8 @@ function bed(rig: Rig, w: number, h: number, deep: number, reed: boolean) {
     (o, u, v) => {
       const a = u * tau;
       edge(a, w, h, e);
-      const x = e.x * v,
-        y = e.y * v;
+      const x = e.x * v * (reed ? 1 : 1.12),
+        y = e.y * v * (reed ? 1 : 1.12);
       // Folds run around the opening like the inside of a throat.
       const folds = 0.5 + 0.5 * Math.sin(a * 22 + 2 * Math.sin(a * 3) + v * 5);
       const wall = ease(0.25, 1, v);
@@ -201,37 +255,81 @@ function bed(rig: Rig, w: number, h: number, deep: number, reed: boolean) {
     },
     { wrap: true, facing: new Vector3(0, 0, 1) },
   );
-  // Soft arches of gill cross the opening, so the light shows between living tissue.
+  // Gill arches bow across the opening, each at its own slant and depth, fringed with soft
+  // filaments. The light shows between them.
+  const floor = (x: number, y: number) =>
+    -deep * 1.3 * (1 - ease(0.25, 1, Math.min(1, Math.hypot(x / w, y / h))));
   const count = reed ? 0 : 4;
+  const spots = [-0.42, -0.12, 0.16, 0.42];
   for (let i = 0; i < count; i++) {
-    const f = (i + 0.5) / count;
-    const x0 = mix(-w * 0.62, w * 0.62, f) + (rand() - 0.5);
-    const span = h * Math.sqrt(Math.max(0.1, 1 - (x0 / w) ** 2)) * 1.02;
-    const bow = 2 + rand() * 1.5,
-      thick = 0.8 + rand() * 0.5;
+    const cx = w * (spots[i] + (rand() - 0.5) * 0.12);
+    const span = h * Math.sqrt(Math.max(0.15, 1 - (cx / w) ** 2)) * 1.02;
+    const bow = 2.5 + rand() * 3,
+      slant = (rand() - 0.5) * 4,
+      thick = 0.7 + rand() * 0.4,
+      lift = rand() * 1.2,
+      kink = rand() * 6;
+    const torn = i === 1 + (seed % 2);
+    const arch = (t: number, out: Vector3) => {
+      const y = mix(-span, span, t);
+      const lx =
+        cx +
+        bow * Math.sin(Math.PI * t ** 0.8) -
+        bow * 0.6 +
+        slant * (t - 0.5) +
+        0.6 * Math.sin(t * 7 + kink);
+      return out.set(
+        lx - (y / h) * w * LEAN * 0.6,
+        y,
+        floor(lx, y) - 1.8 + (2.2 + lift) * Math.sin(Math.PI * t) ** 0.6,
+      );
+    };
+    // One arch has snapped and hangs short.
+    const end = torn ? 0.7 : 1;
     rig.tube(
-      (t, out) => {
-        const y = mix(-span, span, t),
-          lx = x0 + bow * Math.sin(Math.PI * t) - 1;
-        const r = Math.min(1, Math.hypot(lx / w, y / h));
-        return out.set(
-          lx - (y / h) * w * LEAN * 0.6,
-          y,
-          -deep * 1.3 * (1 - ease(0.25, 1, r)) - 0.2 + 0.8 * Math.sin(Math.PI * t),
-        );
+      (t, out) => arch(t * end, out),
+      (s) => {
+        const t = s * end;
+        const k =
+          (0.75 + 0.3 * Math.sin(Math.PI * t) + 0.4 * (1 - ease(0, 0.2, t))) *
+          thick *
+          (1 + 0.12 * Math.sin(t * 17 + kink)) *
+          (torn ? 1 - 0.85 * ease(0.75, 1, s) : 1);
+        return [k, k * 0.9];
       },
-      (t) => {
-        const s = (0.5 + 0.6 * Math.sin(Math.PI * t)) * thick * (1 + 0.12 * Math.sin(t * 40 + i));
-        return [s * 1.1, s * 0.8];
-      },
-      14,
+      16,
       6,
-      (o, t, a) => {
-        o.c.copy(GILL).lerp(DEEP, 0.35 + 0.3 * Math.cos(a));
+      (o, s, a) => {
+        const t = s * end;
+        const top = Math.max(0, Math.cos(a));
+        o.c
+          .copy(GILL)
+          .lerp(DEEP, 0.7 - 0.35 * top)
+          .lerp(GRISTLE, 0.3 * top * top * (0.6 + 0.4 * Math.sin(t * 17 + kink)));
         o.glow = 0.25 * Math.sin(Math.PI * t) * Math.max(0, -Math.cos(a) + 0.3);
-        o.shade = 0.8 + 0.2 * Math.sin(t * 40 + i);
+        o.shade = 0.6 + 0.4 * top;
       },
       new Vector3(0, 0, 1),
+    );
+    // Filaments trail back from the arch in a ragged comb.
+    const teeth = 36;
+    const lens = Array.from({ length: teeth + 1 }, () => 1.8 + rand() * 1.4);
+    const root = new Vector3();
+    rig.grid(
+      teeth,
+      2,
+      (o, u, v, j) => {
+        const t = mix(0.1, Math.min(0.9, end - 0.05), u);
+        arch(t, root);
+        const l = lens[j] * (j % 2 ? 1 : 0.75) * Math.sin(Math.PI * t) ** 0.7;
+        o.p.set(root.x + l * v, root.y - l * 0.45 * v, root.z - 0.2 - 0.6 * v + (j % 2) * 0.3 * v);
+        o.c.copy(GILL).lerp(DEEP, 0.6 * (1 - v) + (j % 2 ? 0.15 : 0.45));
+        o.glow = 0.03 + 0.12 * v;
+        o.shade = 0.7 + 0.3 * v;
+        o.u = u * 16;
+        o.v = v * 3;
+      },
+      { facing: new Vector3(0, 0, 1) },
     );
   }
   if (reed)
@@ -269,7 +367,9 @@ function bed(rig: Rig, w: number, h: number, deep: number, reed: boolean) {
       const z = mix(-1.8, crest, ease(0, 0.35, v)) - ease(0.35, 1, v) * (crest + (reed ? 7 : 5));
       o.p.set(e.x * r, e.y * r, z);
       o.c.copy(GAP).lerp(HIDE, ease(0, 0.5, v));
+      if (!reed) o.c.lerp(RAW, 0.6 * (1 - ease(0, 0.5, v))).lerp(STAIN, 0.5 * ease(0.3, 0.8, v));
       o.shade = 0.65 + 0.35 * v;
+      o.extra[0] = 1;
       o.u = a * 10;
       o.v = v * 5;
     },
@@ -320,7 +420,7 @@ export function gill(
   };
   rig.on(body, Kind.flesh, slot);
   rig.place = frame(p, false);
-  bed(rig, w * 0.9, h * 0.86, 3, false);
+  bed(rig, w * 0.9, h * 0.86, 3, false, n);
   rig.place = null;
 
   rig.on(bone, Kind.shell, slot);

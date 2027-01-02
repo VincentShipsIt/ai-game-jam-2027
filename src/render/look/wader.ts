@@ -33,14 +33,14 @@ export function swan(rig: Rig, g: Hushbill) {
   );
   // along, half width, back, throat
   const girth = table([
-    [0, 14, 13, 14],
-    [0.12, 12.5, 12, 13.5],
+    [0, 11, 13, 14],
+    [0.12, 11.5, 12, 13.5],
     [0.25, R + 1.5, R + 1.5, R + 3],
     [0.42, R - 0.5, R - 0.3, R + 0.5],
     [0.6, R - 1.6, R - 1, R - 1],
     [0.76, R - 1.8, R - 1.5, R - 1.2],
-    [0.9, R - 0.8, R - 0.6, R - 0.6],
-    [1, R - 3, R - 2, R - 4],
+    [0.88, R - 1, R - 0.6, R - 1.2],
+    [1, R - 3.5, R - 3, R - 5],
   ]);
   const hang = (o: { a: number; b: number; w: number }, d: number) => {
     const f = clamp(d / total) * (LINKS - 1),
@@ -95,89 +95,82 @@ export function swan(rig: Rig, g: Hushbill) {
     n.set(s, c, 0);
   };
   const dress = (o: Corner, d: number) => hang(o, d);
-  for (let i = 0; i < 9; i++) {
-    const d = 8 + i * 7.5;
-    const size = 1.2 - i * 0.05;
-    for (const side of [1, -1]) {
-      slab(
-        rig,
-        G,
-        {
-          from: d + 14,
-          to: d - 2,
-          at: side * (1.3 + (i % 2) * 0.15),
-          wide: 0.6,
-          thick: 1.8 * size,
-          point: 0.5,
-          len: 16,
-          span: 11,
-          dress,
-          fine: true,
-        },
-        rand,
-      );
-      slab(
-        rig,
-        G,
-        {
-          from: d + 16,
-          to: d,
-          at: side * 0.7,
-          wide: 0.6,
-          thick: 2.3 * size,
-          point: 0.5,
-          len: 16,
-          span: 11,
-          dress,
-          fine: true,
-        },
-        rand,
-      );
-    }
+  for (let i = 0; i < 11; i++) {
+    const d = 6 + i * 6.3;
+    const size = 1.25 - i * 0.05;
+    for (const side of [1, -1])
+      for (const [a, w, th, l] of [
+        [1.7, 0.36, 1.3, 12],
+        [1.2, 0.48, 1.9, 16],
+        [0.62, 0.52, 2.3, 18],
+      ])
+        slab(
+          rig,
+          G,
+          {
+            from: Math.min(total - 2, d + l),
+            to: d - 2 + rand() * 2,
+            at: side * (a + (i % 2) * 0.12),
+            wide: w,
+            thick: th * size,
+            point: 0.65,
+            lean: side * 0.25,
+            len: l,
+            span: w * 18,
+            dress,
+            fine: true,
+            blade: true,
+            salt: a < 1 ? 0.5 : 0.1,
+            lift: (2 - a) * 0.6,
+            tone: a > 1.5 ? SLATE_DARK.clone().lerp(SLATE, 0.5) : SLATE,
+            scarred: i === 4 && a < 1 && side > 0,
+          },
+          rand,
+        );
     slab(
       rig,
       G,
       {
-        from: d + 16,
-        to: d - 1,
+        from: Math.min(total, d + 18),
+        to: d - 2,
         at: 0,
-        wide: 0.5,
-        thick: 3.8 * size,
-        point: 0.85,
+        wide: 0.42,
+        thick: 4 * size,
+        point: 0.9,
         reach: 3,
-        len: 16,
-        span: 9,
+        len: 20,
+        span: 8,
         kind: Kind.shell,
         tone: SHELL,
         dress,
         fine: true,
+        blade: true,
         lean: 0,
+        wear: 0.9,
       },
       rand,
     );
   }
   // A mane of kelp caught between the plates.
-  for (let i = 0; i < 16; i++) {
-    const t = 0.18 + (i / 16) * 0.72 + rand() * 0.03,
+  for (let i = 0; i < 12; i++) {
+    const t = 0.2 + (i / 12) * 0.6 + rand() * 0.04,
       d = t * total;
     const [, w, back] = girth(t, row);
     const side = i % 2 ? 1 : -1;
-    const len = 12 + rand() * 14;
-    // Past the bend the neck runs down, so there kelp falls toward the head.
-    const fall = t < 0.5 ? -1 : 1;
-    const x = side * (w + 2.5);
+    const len = 8 + rand() * 10;
+    const x = side * (w + 2.2);
     kelp(
       rig,
       [
         [side * 2, back, d],
-        [side * (w * 0.8), back * 0.8 + 2, d + fall * 2],
-        [x, 0, d + fall * len * 0.4],
-        [x + side * rand() * 2, -len * 0.5, d + fall * len * 0.8],
+        [x, back * 0.4, d],
+        [x + side, back * 0.5 - len * 0.5, d],
+        [x + side * (1 + rand() * 2), back * 0.5 - len, d + (rand() - 0.5) * 3],
       ],
-      0.9 + rand() * 0.9,
+      1.2 + rand() * 0.9,
       rand,
       new Vector3(side, 0, 0),
-      (o, k) => hang(o, d + fall * len * 0.6 * k),
+      (o) => hang(o, d),
     );
   }
   rig.shared = false;
@@ -238,7 +231,7 @@ export function swan(rig: Rig, g: Hushbill) {
     n0.toWorld(root.set(0, -n0.half.y, 0), root);
     n0.toWorld(bend.set(0, n0.half.y, 0), bend);
     // It ends in the back of the skull, behind the throat.
-    g.head.toWorld(end.set(0, 3, -6), end);
+    g.head.toWorld(end.set(0, 2, -11), end);
     shape();
     g.torso.toWorld(start.set(0, 6, 23 - before), start);
     headX.set(1, 0, 0).applyQuaternion(g.head.quat);
@@ -268,7 +261,8 @@ export function legFrame(top: Vector3, bottom: Vector3, across: Vector3, out: Ma
   return out.makeBasis(lx, ly, lz).setPosition(lm.addVectors(top, bottom).multiplyScalar(0.5));
 }
 
-const SCALE = new Color("#5c5c5c"),
+const SCALE = new Color("#36363a"),
+  LEG = new Color("#36373b"),
   CLAW = new Color("#2e2b2a");
 
 /** A curved claw or spur of dark horn, paler where it is worn. */
@@ -352,29 +346,42 @@ export function thigh(rig: Rig, g: Hushbill, bone: number, side: number) {
     at(y, a, out);
     n.set(Math.sin(a), 0, Math.cos(a));
   };
-  for (let i = 0; i < 4; i++) {
-    const y = split - 6 + i * 6.5;
-    const count = 5;
+  // Long plates over the muscle, short ones where the leg bends.
+  const rows: [number, number, number, number][] = [
+    [split - 7, 9, 8, 1.3],
+    [split - 2, 12, 7, 1.6],
+    [split + 4, 17, 6, 2],
+    [split + 11, 22, 5, 2.4],
+    [split + 19, 24, 5, 2.6],
+  ];
+  rows.forEach(([y, len, count, thick], i) => {
     for (let j = 0; j < count; j++) {
       const a = ((j + (i % 2) * 0.5) / count) * tau + (rand() - 0.5) * 0.2;
       slab(
         rig,
         G,
         {
-          from: Math.min(h + 2, y + 15),
+          from: Math.min(h + 4, y + len),
           to: y - rand() * 2,
           at: a,
-          wide: 0.75,
-          thick: 1.8 + i * 0.2,
-          point: 0.5,
-          len: 15,
-          span: 11,
+          wide: (Math.PI / count) * 1.15,
+          thick,
+          point: 0.8,
+          len,
+          span: (tau / count) * 8,
           fine: true,
+          blade: true,
+          tone: LEG.clone().lerp(SLATE, i / 8),
+          salt: i * 0.06,
+          lift: i * 0.25,
+          wear: 0.5,
+          scarred: i === 3 && j === 1,
+          broken: i === 2 && j === 3,
         },
         rand,
       );
     }
-  }
+  });
   for (let i = 0; i < 4; i++) {
     const a = side * (0.6 + rand() * 1.6),
       y = split + 8 + rand() * 10,
@@ -383,8 +390,8 @@ export function thigh(rig: Rig, g: Hushbill, bone: number, side: number) {
       p1 = new Vector3(),
       p2 = new Vector3();
     at(y, a, p0, 1);
-    at(y - len * 0.5, a, p1, 3.5);
-    at(y - len, a + 0.2, p2, 4);
+    at(y - 2, a, p1, 4);
+    at(y - len, a + 0.2, p2, 5);
     kelp(
       rig,
       [p0.toArray(), p1.toArray(), p2.toArray()],
@@ -454,7 +461,8 @@ export function shin(rig: Rig, g: Hushbill, bone: number, side: number) {
         point: 0.4,
         len: 8,
         span: 10,
-        tone: SLATE.clone().lerp(SCALE, 0.5),
+        tone: LEG.clone().lerp(SCALE, 0.4),
+        wear: 0.5,
         fine: true,
       },
       rand,
@@ -473,14 +481,21 @@ export function shin(rig: Rig, g: Hushbill, bone: number, side: number) {
           reach: 1.5,
           len: 8,
           span: 5,
-          tone: SLATE_DARK.clone().lerp(SLATE, 0.6),
+          tone: SLATE_DARK.clone().lerp(LEG, 0.6),
         },
         rand,
       );
   }
 }
 
-/** Three long toes forward and one back, each ending in a hooked claw. */
+const tm = new Matrix4(),
+  tk = new Matrix4(),
+  UP = new Vector3(0, 1, 0);
+
+/**
+ * Three long toes forward and one back, each ending in a hooked claw. Returns what poses the
+ * toes: spread flat on the ground, hanging and drawn together while the foot is lifted.
+ */
 export function foot(rig: Rig, g: Hushbill, bone: number, side: number) {
   const { x: W, y: H, z: L } = g.foot[0].half;
   const heel = -5;
@@ -513,12 +528,25 @@ export function foot(rig: Rig, g: Hushbill, bone: number, side: number) {
     [-side * (W - 1.5), L - 7, 3.9, 9],
     [-side * 4, -L - 1, 3.6, 7],
   ];
-  for (const [tx, tz, r, claw] of toes) {
+  const joints: { bone: number; root: Vector3; across: Vector3; turn: number; drop: number }[] = [];
+  for (const [which, [tx, tz, r, claw]] of toes.entries()) {
     const from = new Vector3(tx * 0.2, 0, heel + (tz - heel) * 0.08),
       to = new Vector3(tx, 0, tz);
     const dir = to.clone().sub(from).normalize();
     const len = to.distanceTo(from) - claw;
     const across = new Vector3(dir.z, 0, -dir.x);
+    const own = rig.bone();
+    const root = from.clone().addScaledVector(dir, 5);
+    // The outer toes close in toward the middle one.
+    const turn = which === 1 || which === 2 ? Math.atan2(dir.x, dir.z) : 0;
+    joints.push({ bone: own, root, across, turn, drop: which === 3 ? 0.6 : 0.68 - which * 0.05 });
+    rig.bone0 = own;
+    rig.share = (o) => {
+      const d = lm.subVectors(o.p, root).dot(dir);
+      o.a = bone;
+      o.b = own;
+      o.w = ease(-4, 9, d);
+    };
     const wob = (rand() - 0.5) * 2.4;
     const line = (t: number, out: Vector3) =>
       out
@@ -613,4 +641,16 @@ export function foot(rig: Rig, g: Hushbill, bone: number, side: number) {
       d,
     );
   }
+  rig.share = null;
+  rig.bone0 = bone;
+  return (pose: Matrix4, lift: number) => {
+    for (const j of joints) {
+      tm.copy(pose)
+        .multiply(tk.makeTranslation(j.root.x, j.root.y, j.root.z))
+        .multiply(tk.makeRotationAxis(UP, -j.turn * (0.45 * lift - 0.06)))
+        .multiply(tk.makeRotationAxis(j.across, j.drop * lift))
+        .multiply(tk.makeTranslation(-j.root.x, -j.root.y, -j.root.z));
+      rig.pose(j.bone, tm);
+    }
+  };
 }
