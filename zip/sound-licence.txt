@@ -1,0 +1,6 @@
+Sounds and music
+
+Made for this game with ElevenLabs (text-to-sound v3 and Music v2.5), used under the
+ElevenLabs ElevenCreative Terms and Music Terms. They are part of this game only. They
+are not covered by the MIT licence above and may not be taken out, reused or shared
+separately.
