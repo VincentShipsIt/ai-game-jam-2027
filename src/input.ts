@@ -64,7 +64,8 @@ export class Controls {
     this.tapped.clear();
     this.touch.clear();
   }
-  private turn(x: number, y: number) {
+  /** The view turns by so much, right and down positive. */
+  turn(x: number, y: number) {
     if (x || y) this.still = 0;
     this.yaw -= x;
     this.pitch = Math.min(1.35, Math.max(-1.1, this.pitch - y));

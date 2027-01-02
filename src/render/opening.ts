@@ -4,9 +4,9 @@ import {
   Group,
   MeshBasicMaterial,
   type PerspectiveCamera,
-  Quaternion,
   type Scene,
   type ShaderMaterial,
+  Vector2,
   Vector3,
 } from "three";
 import { random } from "../sim/boxes";
@@ -32,6 +32,17 @@ const smooth = (t: number) => {
   const k = Math.min(1, Math.max(0, t));
   return k * k * (3 - 2 * k);
 };
+
+/** Whoever turned the view less than this many seconds ago has a hand on it. */
+const HAND = 0.1;
+/** Never over the top. */
+const STEEP = 1.45;
+const ahead = new Vector3();
+/** Where a lens looks: round, and up. */
+function headingOf(lens: PerspectiveCamera, out: Vector2) {
+  lens.getWorldDirection(ahead);
+  return out.set(Math.atan2(ahead.x, ahead.z), Math.asin(Math.max(-1, Math.min(1, ahead.y))));
+}
 
 function quay() {
   const s = new Sculpt();
@@ -120,7 +131,14 @@ export class OpeningLook {
   private readonly clear: number;
   private next = 0;
   private readonly at = new Vector3();
-  private readonly turn = new Quaternion();
+  /** Heading and tilt of the chase, of the look that the player began with, and from it to the quay. */
+  private readonly look = new Vector2();
+  private readonly from = new Vector2();
+  private readonly off = new Vector2();
+  private isFramed = false;
+  /** The player has turned the view since the lens left the quay, and has it for themself. */
+  private isHanded = false;
+  private given: Vector2 | null = null;
 
   constructor(
     private readonly scene: Scene,
@@ -215,24 +233,65 @@ export class OpeningLook {
     if (this.usual) lens.fov = this.usual;
     this.usual = 0;
   }
-  /** Once the lens stands behind the hunter: takes it back to the quay, by as much as is left. */
-  frame(opening: Opening, { body }: World["giant"], lens: PerspectiveCamera, dt: number) {
+  /**
+   * Once the lens stands behind the hunter: takes it back to the quay, by as much as is left.
+   * `idle` is how long ago the player turned the view, and endless for whoever only watches.
+   */
+  frame(
+    opening: Opening,
+    { body }: World["giant"],
+    lens: PerspectiveCamera,
+    dt: number,
+    idle = Number.POSITIVE_INFINITY,
+  ) {
     if (this.way >= 1) return;
+    const isFlying = this.isSkipped || opening.time > LENS.stay;
     if (this.isSkipped) this.way += dt / LENS.skip;
-    else if (opening.time > LENS.stay) this.way += dt / (LENS.home - LENS.stay);
+    else if (isFlying) this.way += dt / (LENS.home - LENS.stay);
     if (this.way >= 1) return;
     const k = smooth(this.way);
     this.usual = lens.fov;
-    const { position, quaternion } = lens;
+    const { position } = lens;
     const at = this.at.copy(position);
-    const turn = this.turn.copy(quaternion);
+    const look = headingOf(lens, this.look);
     position.set(-11, 3, QUAY.z + 25 - 3.5 * smooth(opening.time / 5));
-    lens.lookAt(body.x - 4, 37, body.z);
+    const { from, off } = this;
+    // How the quay is seen from, beside the look the player began with. What they turn since then
+    // comes on top of it in full. Whoever only watches has no hand, and sees the lens come round.
+    if (!this.isFramed || idle === Number.POSITIVE_INFINITY) from.copy(look);
+    this.isFramed = true;
+    if (!this.isHanded) {
+      lens.lookAt(body.x - 4, 37, body.z);
+      headingOf(lens, off).sub(from);
+      off.x = Math.atan2(Math.sin(off.x), Math.cos(off.x));
+      off.multiplyScalar(1 - k);
+    }
     const wide = lens.aspect < 0.8 ? 74 : 50;
     lens.fov = wide + (lens.fov - wide) * k;
     position.lerp(at, k);
-    quaternion.slerp(turn, k);
+    look.add(off);
+    const tilt = Math.max(-STEEP, Math.min(STEEP, look.y));
+    // By heading and tilt alone, so the horizon stays level.
+    lens.lookAt(
+      position.x + Math.sin(look.x) * Math.cos(tilt),
+      position.y + Math.sin(tilt),
+      position.z + Math.cos(look.x) * Math.cos(tilt),
+    );
+    if (isFlying && !this.isHanded && idle < HAND) {
+      // The hand wins. What they see now is their own look from here on, nothing turns it back,
+      // and the lens comes to the hunter at once.
+      this.isHanded = this.isSkipped = true;
+      this.given = off.clone();
+      off.set(0, 0);
+    }
     lens.updateProjectionMatrix();
     lens.updateMatrixWorld();
+  }
+
+  /** What the look of the player has to turn by, once, when they take over the view: round and up. */
+  takeTurn() {
+    const { given } = this;
+    this.given = null;
+    return given;
   }
 }
