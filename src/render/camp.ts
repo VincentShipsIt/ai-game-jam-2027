@@ -1,15 +1,13 @@
 import {
-  type BufferAttribute,
-  type BufferGeometry,
+  BufferGeometry,
   Color,
-  ConeGeometry,
   CylinderGeometry,
   DoubleSide,
   Float32BufferAttribute,
   Group,
   InstancedMesh,
   Matrix3,
-  type Matrix4,
+  Matrix4,
   Mesh,
   MeshBasicMaterial,
   Object3D,
@@ -23,7 +21,7 @@ import { random } from "../sim/boxes";
 import { BUILDINGS, type Building, CAMP, type Camp, type Log } from "../sim/camp";
 import { RUNTS } from "../sim/runts";
 import type { Hearth } from "./look/firelight";
-import { type Point, paint, Sculpt, solid } from "./look/sculpt";
+import { type Point, paint, Sculpt } from "./look/sculpt";
 
 const WOOD = "#a98258",
   CUT = "#c9a673",
@@ -57,8 +55,6 @@ function log() {
   return s.geometry();
 }
 
-const p = new Vector3();
-const turn = new Matrix3();
 /** Without the triangles that have no area, such as half of those in the tip of a loft. */
 function lean(g: BufferGeometry) {
   const at = g.getAttribute("position");
@@ -75,26 +71,34 @@ function lean(g: BufferGeometry) {
   g.setIndex(kept);
   return g;
 }
-/** Shapes that each move for themselves and are still drawn together, in one go. */
+const p = new Vector3();
+const turn = new Matrix3();
+/**
+ * A few small shapes in one mesh, each with its own place. It is worked out corner by corner, so
+ * this is for what seldom moves, and nothing is done for a shape that lies where it lay.
+ */
 class Pieces {
   readonly geometry: BufferGeometry;
   private readonly starts: number[] = [];
+  private readonly places: Matrix4[] = [];
 
   constructor(private readonly shapes: readonly BufferGeometry[]) {
     this.geometry = mergeGeometries([...shapes]);
     let n = 0;
     for (const shape of shapes) {
       this.starts.push(n);
+      this.places.push(new Matrix4());
       n += shape.getAttribute("position").count;
     }
   }
 
-  /** Puts one of them in its place. */
   lay(i: number, to: Matrix4) {
+    if (this.places[i].equals(to)) return;
+    this.places[i].copy(to);
     turn.getNormalMatrix(to);
     for (const name of ["position", "normal"]) {
       const from = this.shapes[i].getAttribute(name);
-      const into = this.geometry.getAttribute(name) as BufferAttribute;
+      const into = this.geometry.getAttribute(name);
       for (let k = 0; k < from.count; k++) {
         p.fromBufferAttribute(from, k);
         if (name === "normal") p.applyNormalMatrix(turn);
@@ -293,33 +297,42 @@ const WHITE = new Color(1, 1, 1);
 const flat = new Quaternion();
 const still = new Quaternion();
 
+/** The corners of a flame: its tip, and five round its foot. */
+const FOOT = 5;
+/** The fire as one shape. It flickers corner by corner, so it has as few of them as it can. */
 function flames() {
-  return TONGUES.map(([, , high, color]) => {
-    const g = new ConeGeometry(high * 0.2, high, 5).translate(0, high / 2, 0);
-    const { count } = g.getAttribute("position");
-    const { r, g: green, b } = new Color(color);
-    const colors = Array.from({ length: count }, () => [r, green, b]).flat();
-    g.setAttribute("color", new Float32BufferAttribute(colors, 3));
-    g.deleteAttribute("uv");
-    return g;
-  });
+  const g = new BufferGeometry();
+  const colors: number[] = [];
+  const none = new Array(TONGUES.length * (FOOT + 1) * 3).fill(0);
+  const index: number[] = [];
+  for (const [i, [, , , color]] of TONGUES.entries()) {
+    const tip = i * (FOOT + 1);
+    const { r, g, b } = new Color(color);
+    for (let k = 0; k <= FOOT; k++) colors.push(r, g, b);
+    for (let k = 0; k < FOOT; k++) index.push(tip, tip + 1 + k, tip + 1 + ((k + 1) % FOOT));
+  }
+  g.setAttribute("position", new Float32BufferAttribute(none, 3));
+  // Nothing looks at these, but without them Three.js would build a shader for this fire alone.
+  g.setAttribute("normal", new Float32BufferAttribute(none, 3));
+  g.setAttribute("color", new Float32BufferAttribute(colors, 3));
+  g.setIndex(index);
+  g.boundingSphere = ROOM;
+  return g;
 }
 
 /**
  * The camp on the shore. While it is being built every log flies to its place from the fire. It
- * stands in every hunt for Breakpalm, so all of it is one draw, and its fire another.
+ * stands in every hunt for Breakpalm, so it is few draws: the wood, the rest, and the fire.
  */
 export class CampLook {
   private readonly group = new Group();
   private readonly beams = beams();
-  // The wood comes first, because only the wood throws a shadow.
-  private readonly pieces: Pieces;
-  private readonly wood: number;
-  private readonly camp: Mesh;
-  private readonly tongues = new Pieces(flames());
+  private readonly logs = new InstancedMesh(lean(log()), paint(), this.beams.length);
+  /** The ground, the blades and the bell. */
+  private readonly rest = new Pieces([ground(), blades(), bell()].map((s) => lean(s.geometry())));
   // The same kind of paint as the embers in the armour, so no new shader has to be built.
   private readonly fire = new Mesh(
-    this.tongues.geometry,
+    flames(),
     new MeshBasicMaterial({ vertexColors: true, side: DoubleSide, fog: false }),
   );
   private shown = -1;
@@ -339,18 +352,16 @@ export class CampLook {
   hearth: Hearth | null = null;
 
   constructor(scene: Scene) {
-    const { group, fire } = this;
-    const wood = lean(log());
-    const rest = [ground(), blades(), bell()].map((s) => lean(s.geometry()));
-    this.pieces = new Pieces([...this.beams.map(() => wood), ...rest]);
-    this.wood = this.beams.length * wood.index!.count;
-    this.camp = solid(this.pieces.geometry, paint());
-    const { camp } = this;
-    camp.onBeforeShadow = () => camp.geometry.setDrawRange(0, this.wood);
-    camp.onAfterShadow = () => camp.geometry.setDrawRange(0, Number.POSITIVE_INFINITY);
-    for (const mesh of [camp, fire]) mesh.geometry.boundingSphere = ROOM;
+    const { group, fire, logs } = this;
+    const rest = this.rest.geometry;
+    // White one by one: so the shader of the small ones in the surf is the one for this wood too.
+    for (let i = 0; i < logs.count; i++) logs.setColorAt(i, WHITE);
+    logs.castShadow = logs.receiveShadow = true;
+    logs.boundingSphere = rest.boundingSphere = ROOM;
+    const ground = new Mesh(rest, paint());
+    ground.receiveShadow = true;
     group.position.copy(CAMP.at);
-    group.add(camp, fire);
+    group.add(logs, ground, fire);
     scene.add(group);
   }
 
@@ -365,8 +376,11 @@ export class CampLook {
     this.group.visible = built > 0;
     this.hearth = built > 0.2 ? this.flame : null;
     if (!built) return;
-    for (const what of camp.broken.keys()) if (!this.fell.has(what)) this.fell.set(what, time);
-    const isFalling = [...this.fell.values()].some((t) => time - t < CRASH + 0.2);
+    let isFalling = false;
+    for (const what of camp.broken.keys()) {
+      if (!this.fell.has(what)) this.fell.set(what, time);
+      isFalling ||= time - this.fell.get(what)! < CRASH + 0.2;
+    }
     let isClearing = false;
     for (const what of IN_THE_WAY) {
       const goal = !camp.broken.has(what) && hides(what, lens, me) ? 1 : 0;
@@ -378,7 +392,7 @@ export class CampLook {
     else if (time - this.rung < SWING) this.swing(built, time);
     this.shown = built;
     const far = lens.distanceTo(CAMP.at);
-    this.camp.castShadow = far < FAR.shadow;
+    this.logs.castShadow = far < FAR.shadow;
     this.fire.visible = far < FAR.fire;
     if (this.fire.visible) this.burn(smooth((built - 0.14) / 0.14), time);
     // A glow of one size would hang before the sky and the giant once the lens stands by the fire.
@@ -387,14 +401,21 @@ export class CampLook {
   }
 
   private burn(size: number, time: number) {
-    for (const [i, [x, z]] of TONGUES.entries()) {
+    const at = this.fire.geometry.getAttribute("position");
+    for (let i = 0; i < TONGUES.length; i++) {
+      const [x, z, high] = TONGUES[i];
       const k = 1 + 0.16 * Math.sin(time * (9 + i * 3.7) + i) + 0.1 * Math.sin(time * 23 + i * 2);
-      o.position.set(x * size, 0.35, z * size);
-      o.rotation.set(0, i, -x * 0.35 + 0.12 * Math.sin(time * (5 + i) + i * 2), "XYZ");
-      o.scale.set(1.1 - 0.1 * k, k, 1.1 - 0.1 * k).multiplyScalar(size);
-      o.updateMatrix();
-      this.tongues.lay(i, o.matrix);
+      const lean = -x * 0.35 + 0.12 * Math.sin(time * (5 + i) + i * 2);
+      const tip = i * (FOOT + 1);
+      const wide = high * 0.2 * (1.1 - 0.1 * k) * size;
+      const tall = high * k * size;
+      at.setXYZ(tip, x * size - Math.sin(lean) * tall, 0.35 + Math.cos(lean) * tall, z * size);
+      for (let n = 0; n < FOOT; n++) {
+        const a = i + (n / FOOT) * Math.PI * 2;
+        at.setXYZ(tip + 1 + n, x * size + Math.sin(a) * wide, 0.35, z * size + Math.cos(a) * wide);
+      }
     }
+    at.needsUpdate = true;
   }
 
   private swing(built: number, time: number) {
@@ -406,7 +427,7 @@ export class CampLook {
     o.rotation.set(Math.sin(time * 6.5) * 0.7 * rings, 0, 1.3 * down, "XYZ");
     o.scale.setScalar(smooth((built - 0.84) / 0.1));
     o.updateMatrix();
-    this.pieces.lay(this.beams.length + 2, o.matrix);
+    this.rest.lay(2, o.matrix);
   }
 
   private place(built: number, camp: Camp, time: number) {
@@ -437,20 +458,20 @@ export class CampLook {
         o.quaternion.slerp(flat, d);
       }
       o.updateMatrix();
-      this.pieces.lay(i, o.matrix);
+      this.logs.setMatrixAt(i, o.matrix);
     }
-    const first = this.beams.length;
+    this.logs.instanceMatrix.needsUpdate = true;
     o.rotation.set(0, 0, 0);
     o.scale.setScalar(1);
     o.position.set(0, -1.3 * (1 - smooth(built / 0.14)), 0);
     o.updateMatrix();
-    this.pieces.lay(first, o.matrix);
+    this.rest.lay(0, o.matrix);
     o.position.y = 0;
     o.scale.setScalar(smooth((built - 0.66) / 0.1) * (1 - this.clear.rack));
     // Pressed flat into the sand with its rack.
     o.scale.y *= 1 - 0.94 * down("rack");
     o.updateMatrix();
-    this.pieces.lay(first + 1, o.matrix);
+    this.rest.lay(1, o.matrix);
     this.swing(built, time);
   }
 }

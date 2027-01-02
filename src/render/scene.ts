@@ -439,8 +439,6 @@ export class View {
     this.friends.draw(dt, time);
     this.ground?.draw(time);
     this.town.draw(time);
-    if (world.camp)
-      this.camp?.draw(world.opening?.built ?? 1, world.camp, time, dt, lens.position, me.pos);
     this.mouth.group.visible = world.outcome === "calm";
     if (this.mouth.group.visible) {
       world.mouth(this.mouth.group.position);
@@ -503,6 +501,9 @@ export class View {
       this.opening?.draw(world, opening, this.camera, dt, time);
     }
     if (world.outcome === "won") this.watchFall(world);
+    // What of the camp is drawn depends on the lens, which has its place only now.
+    if (world.camp)
+      this.camp?.draw(world.opening?.built ?? 1, world.camp, time, dt, lens.position, me.pos);
     this.sea.uniforms.time.value = time;
     this.sea.uniforms.eyeAt.value.copy(lens.position);
     if (isTown) this.sun.target.position.copy(TownLook.centre);
