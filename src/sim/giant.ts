@@ -54,7 +54,6 @@ export type Mood =
   | "stomp"
   | "slam"
   | "sweep"
-  | "slap"
   | "bite"
   | "brace"
   | "roll"
@@ -70,11 +69,16 @@ export type Mood =
   | "dead"
   | "asleep";
 
+/** `set` is the moment the hand that followed you stops following. */
+export type Warning = "stomp" | "slam" | "sweep" | "slap" | "set" | "shudder";
+
 export type GiantEvent =
   | { type: "impact"; kind: "step" | "knuckle" | "stomp" | "slam" | "stab"; at: Vector3 }
   | { type: "roar" }
+  /** It announces a blow. `who` is the one it is meant for, when that is someone on its body. */
+  | { type: "warn"; kind: Warning; at: Vector3; who: number | null }
   /** Its hand came down on its own body. */
-  | { type: "slap"; at: Vector3 }
+  | { type: "slap"; at: Vector3; hand: Box; out: Vector3 }
   | { type: "fall" }
   /** One part of a breath begins. */
   | { type: "breath"; part: "whistle" | "gulp" | "hush" }
@@ -82,6 +86,8 @@ export type GiantEvent =
   | { type: "mend"; plate: Plate };
 
 const FRONT = new Vector3(0, 0, 1);
+/** Seconds from lifting the foot until a stomp lands. */
+const STOMP = 1.74;
 /** A hand lies flat on the water when its middle is this high. */
 const PALM = 5;
 /** The middle of the hand lies this far in front of the wrist. */
@@ -89,6 +95,7 @@ const FINGERS = 9;
 /** How far it leans onto its hands. */
 const LEAN = 0.24;
 const ELBOW_BEND = new Vector3(0, 0.2, -1).normalize();
+const bend = new Vector3();
 const v = new Vector3();
 const hip = new Vector3();
 const knee = new Vector3();
@@ -243,7 +250,7 @@ export class Giant extends Colossus {
     return this.legsBroken;
   }
   get gives() {
-    return this.low || this.mood === "shake";
+    return this.low || this.shaken !== null;
   }
   /** Once both legs are wounded it has to rest now and then, so the chest stays reachable. */
   tired(attacks: number) {
@@ -268,7 +275,15 @@ export class Giant extends Colossus {
     }
   }
   jolts(part: Box, at: Vector3) {
+    // Only the leg that comes down throws you off. The other one is a way out.
+    const leg = this.stomping;
+    if (leg !== null) return this.legOf(part) === leg;
     return /shin|foot|thigh/.test(part.name) && flat(part.pos, at) <= 20;
+  }
+  private legOf(part: Box) {
+    return ([0, 1] as const).find((i) =>
+      [this.thigh[i], this.shin[i], this.foot[i]].includes(part),
+    );
   }
   get sweeper() {
     return this.mood === "sweep" ? this.hand[this.attackSide] : null;
@@ -294,7 +309,7 @@ export class Giant extends Colossus {
     ).length;
   }
   get canAct() {
-    return this.mood === "walk" && this.stepsLeft <= 0;
+    return this.mood === "walk" && this.stepsLeft <= 0 && !this.rebuff;
   }
   override get isDirect() {
     return true;
@@ -303,50 +318,129 @@ export class Giant extends Colossus {
   isSore(side: 0 | 1) {
     return this.plates[7 + side].broken;
   }
-  /** Who it strikes at, and where that is on its body. */
-  private rider: Fighter | null = null;
+  /**
+   * What it does about whoever clings to it. It does this while it walks on: the next step of that
+   * leg comes down hard, a hand leaves the ground to strike, or it shudders in mid stride.
+   */
+  private rebuff: {
+    kind: "stomp" | "slap" | "shudder";
+    side: 0 | 1;
+    /** A stomp on the spot, out of turn, so that the legs keep their order afterwards. */
+    isAside: boolean;
+    clock: number;
+    landed: boolean;
+    rider: Fighter;
+  } | null = null;
   private readonly spot = { box: this.torso, local: new Vector3(), out: new Vector3() };
-  private slaps = 0;
+  private rebuffs = 0;
+  private bares = false;
+  /** How far each elbow is turned outward, to reach the body from the side. */
+  private readonly elbows = [0, 0];
+
+  private doing(kind: "stomp" | "slap" | "shudder") {
+    return this.rebuff?.kind === kind ? this.rebuff : null;
+  }
   /** The place the hand comes down on. */
   get slapAt() {
     return this.spot.box.toWorld(this.spot.local, new Vector3());
   }
+  /** The way out from that place. */
+  get slapOut() {
+    return this.spot.out.clone().applyQuaternion(this.spot.box.quat);
+  }
   /** Seconds until the hand comes down, or null when none is on its way. */
   get slapIn() {
-    if (this.mood !== "slap" || this.landed) return null;
-    return Math.max(0, this.slow * (T.slap.aim + T.slap.down) - this.clock);
+    const r = this.doing("slap");
+    if (!r || r.landed) return null;
+    return Math.max(0, this.slowOf(r.side) * T.slap.aim + T.slap.down - r.clock);
+  }
+  /** The hand no longer follows: leaving now makes it miss. */
+  get isSet() {
+    const r = this.doing("slap");
+    return !!r && !r.landed && r.clock >= T.slap.follow * this.slowOf(r.side);
+  }
+  /** Seconds until the raised foot comes down hard, or null. */
+  get stompIn() {
+    if (this.doing("stomp") && !this.landed) return Math.max(0, STOMP - this.clock);
+    if (this.mood !== "stomp" || this.landed) return null;
+    return Math.max(0, STOMP - this.clock);
+  }
+  /** The leg that is raised for a stomp. */
+  private get stomping() {
+    return this.doing("stomp")?.side ?? (this.mood === "stomp" ? this.attackSide : null);
+  }
+  override get shaken() {
+    return this.doing("shudder")?.clock ?? super.shaken;
+  }
+  override strikes(part: Box) {
+    const r = this.doing("slap");
+    return (
+      !!r &&
+      (part === this.hand[r.side] || part === this.fore[r.side] || part === this.upper[r.side])
+    );
+  }
+  override threatens(f: Fighter) {
+    if (this.slapIn !== null)
+      return this.rebuff?.rider === f || this.slapAt.distanceTo(f.pos) < T.hit.slap.radius;
+    if (this.stompIn === null) return false;
+    return f.on ? this.legOf(f.on.box) === this.stomping : this.doing("stomp")?.rider === f;
   }
   /** An arm without its shoulder plate moves slowly. */
-  private get slow() {
-    return this.plates[4 + this.attackSide].broken ? 1.45 : 1;
+  private slowOf(side: 0 | 1) {
+    return this.plates[4 + side].broken ? 1.45 : 1;
   }
   /** It feels you cut. The hand comes for you, or the leg you hold on to comes down hard. */
   override answerRiders(people: Fighter[], patience: number) {
-    if (patience < T.slap.patience) return false;
-    const f = people.find((p) => p.state === "climb" && p.on);
-    if (!f?.on) return false;
-    const part = f.on.box;
-    const leg = [0, 1].find((i) => [this.thigh[i], this.shin[i], this.foot[i]].includes(part)) as
-      | 0
-      | 1
-      | undefined;
-    if (leg !== undefined) {
-      this.attack("stomp", v.copy(this.feet[leg]));
-      this.attackSide = leg;
-      this.stepFrom.copy(this.feet[leg]);
+    if (patience < T.slap.patience || this.mood !== "walk" || this.rebuff) return false;
+    const rider = people.find((p) => p.state === "climb" && p.on);
+    if (!rider?.on) return false;
+    const part = rider.on.box;
+    const leg = this.legOf(part);
+    const begin = (kind: "stomp" | "slap" | "shudder", side: 0 | 1) => {
+      this.rebuffs++;
+      this.rebuff = { kind, side, clock: 0, landed: false, rider, isAside: false };
+      if (kind === "shudder") this.pending.push({ type: "roar" });
+      this.pending.push({ type: "warn", kind, at: rider.pos.clone(), who: rider.id });
+      return true;
+    };
+    // Every fourth answer it shudders, and that gets everybody off.
+    const shudders = this.rebuffs % 4 === 3;
+    if (leg !== undefined && !shudders) {
+      // As soon as both feet are down. In its turn the stomp is the next step, otherwise on the spot.
+      if (!this.landed) return false;
+      this.stepsLeft = Math.max(this.stepsLeft, 2);
+      const isAside = this.stepFoot === leg;
+      if (isAside) {
+        this.stepFrom.copy(this.feet[leg]);
+        this.stepTo.copy(this.feet[leg]);
+        this.clock = 0;
+        this.landed = false;
+        this.reachLanded = true;
+      } else this.beginStep();
+      begin("stomp", leg);
+      this.rebuff!.isAside = isAside;
       return true;
     }
+    if (shudders) return begin("shudder", 0);
     const arm = [0, 1].find((i) => [this.upper[i], this.fore[i], this.hand[i]].includes(part));
-    const near = f.pos.x > this.body.x ? 1 : 0;
+    const near = rider.pos.x > this.body.x ? 1 : 0;
     const first = (arm === undefined ? near : 1 - arm) as 0 | 1;
     const side = [first, (1 - first) as 0 | 1].find((i) => i !== arm && !this.isSore(i));
-    // Every third time it shakes itself instead, and that gets everybody off.
-    if (side === undefined || ++this.slaps % 3 === 0) return false;
-    this.rider = f;
-    this.mark(f);
-    this.attackSide = side;
-    this.setMood("slap");
-    return true;
+    if (side === undefined) return begin("shudder", 0);
+    this.mark(rider);
+    return begin("slap", side);
+  }
+  /** Events from between two steps. */
+  private pending: GiantEvent[] = [];
+  /** With someone at its chest it throws its head up, which leaves room to fight there. */
+  override feel(fighters: Fighter[]) {
+    this.bares = fighters.some(
+      (f) =>
+        f.driver === "person" &&
+        f.alive &&
+        f.pos.y > 8 &&
+        f.pos.distanceTo(this.chest.box.pos) < T.slap.bares,
+    );
   }
   private mark(f: Fighter) {
     if (!f.on) return;
@@ -359,6 +453,7 @@ export class Giant extends Colossus {
     this.mood = mood;
     this.clock = 0;
     this.landed = false;
+    this.rebuff = null;
     if (mood === "kneel" || mood === "rest" || mood === "open") this.events.push({ type: "fall" });
     if (mood === "shake") this.events.push({ type: "roar" });
     if (mood === "walk") {
@@ -372,6 +467,7 @@ export class Giant extends Colossus {
     this.aim.copy(at);
     this.stepFrom.copy(this.feet[this.attackSide]);
     this.setMood(mood);
+    this.pending.push({ type: "warn", kind: mood, at: this.aim.clone(), who: null });
   }
 
   private beginStep() {
@@ -394,7 +490,8 @@ export class Giant extends Colossus {
 
   step(dt: number) {
     this.remember();
-    this.events = [];
+    this.events = this.pending;
+    this.pending = [];
     this.clock += dt;
     const t = this.clock;
     const G = T.giant;
@@ -404,36 +501,99 @@ export class Giant extends Colossus {
     let twist = 0;
     let quick = 3.2;
     let handSpeed = 3.4;
-    const slow = this.slow;
+    const slow = this.slowOf(this.attackSide);
     const s = this.attackSide ? 1 : -1;
 
     for (const i of [0, 1] as const) this.handGoal[i].copy(this.planted[i]);
     switch (this.mood) {
       case "walk": {
-        const k = smooth(t / G.swing);
+        const isHard = !!this.doing("stomp");
+        const k = smooth(t / (isHard ? STOMP : G.swing));
         const f = this.feet[this.stepFoot];
         f.lerpVectors(this.stepFrom, this.stepTo, k);
         const hand = this.stepFoot ? 0 : 1;
-        const over = Math.min(1, t / G.handSwing);
+        const isAside = !!this.doing("stomp")?.isAside;
+        const over = isAside ? 1 : Math.min(1, t / G.handSwing);
         const g = this.handGoal[hand].lerpVectors(this.reachFrom, this.planted[hand], smooth(over));
         g.y += Math.sin(Math.PI * over) * G.handLift;
         handSpeed = 22;
         if (over >= 1 && !this.reachLanded) {
           this.reachLanded = true;
-          this.events.push({
-            type: "impact",
-            kind: "knuckle",
-            at: this.hand[hand].pos.clone().setY(0),
-          });
+          if (this.doing("slap")?.side !== hand)
+            this.events.push({
+              type: "impact",
+              kind: "knuckle",
+              at: this.hand[hand].pos.clone().setY(0),
+            });
         }
-        f.y = Math.sin(Math.PI * Math.min(1, t / G.swing)) * G.lift;
-        roll = (this.stepFoot ? 1 : -1) * 0.05 * Math.sin(Math.PI * Math.min(1, t / G.swing));
-        if (t >= G.swing && !this.landed) {
+        const lean = this.stepFoot ? 1 : -1;
+        if (isHard) {
+          const up = smooth(t / 1.25) * (1 - smooth((t - 1.5) / 0.24));
+          f.y = 25 * up;
+          roll = -lean * 0.13 * up;
+        } else {
+          f.y = Math.sin(Math.PI * Math.min(1, t / G.swing)) * G.lift;
+          roll = lean * 0.05 * Math.sin(Math.PI * Math.min(1, t / G.swing));
+        }
+        if (t >= (isHard ? STOMP : G.swing) && !this.landed) {
           f.y = 0;
-          this.impact("step", f);
-          this.stepsLeft--;
+          this.impact(isHard ? "stomp" : "step", f);
+          if (!isAside) this.stepsLeft--;
         }
-        if (t >= G.swing + G.settle && this.stepsLeft > 0) this.beginStep();
+        if (this.rebuff) {
+          const r = this.rebuff;
+          r.clock += dt;
+          const S = T.slap;
+          if (r.kind === "stomp") {
+            if (this.landed && t > STOMP + 0.3) this.rebuff = null;
+          } else if (r.kind === "shudder") {
+            const warn = r.clock < G.shakeWarn;
+            const power = warn ? 0 : Math.sin((Math.PI * (r.clock - G.shakeWarn)) / S.heave);
+            pitch = warn ? -0.12 : LEAN + Math.sin(r.clock * 5.2) * 0.16 * power;
+            roll = Math.sin(r.clock * 3.7) * 0.16 * power;
+            twist = Math.sin(r.clock * 4.3) * 0.3 * power;
+            quick = 9;
+            if (r.clock > G.shakeWarn + S.heave) this.rebuff = null;
+          } else {
+            const lag = this.slowOf(r.side);
+            // It follows you with the hand first. Then it has made up its mind.
+            if (r.clock < S.follow * lag) this.mark(r.rider);
+            else if (r.clock - dt < S.follow * lag)
+              this.events.push({ type: "warn", kind: "set", at: this.slapAt, who: r.rider.id });
+            const late = r.clock - S.aim * lag;
+            const up = smooth(r.clock / (0.8 * lag));
+            const back = smooth((late - S.down - 0.05) / S.back);
+            const at = this.slapAt;
+            const out = this.slapOut;
+            const { half } = this.hand[r.side];
+            // How far the middle of the hand is from the spot when its edge touches it.
+            const edge =
+              Math.abs(out.x) * half.x + Math.abs(out.y) * half.y + Math.abs(out.z) * half.z;
+            const aside = r.side ? 1 : -1;
+            // The middle of the hand lies in front of the wrist.
+            at.z -= FINGERS;
+            const k = up * (1 - back);
+            const goal = this.handGoal[r.side];
+            this.elbows[r.side] = k;
+            if (late < 0 || back > 0) {
+              // Raised beside the spot and clear of it, on a path that swings wide around the body.
+              at.addScaledVector(out, edge + 4);
+              at.x += aside * 20;
+              at.y += 4;
+              goal.lerp(at, k);
+              const wide = Math.sin(Math.PI * k);
+              goal.x += aside * 18 * wide;
+              goal.addScaledVector(out, 18 * wide);
+            } else goal.copy(at.addScaledVector(out, edge));
+            twist = (r.side ? -0.1 : 0.1) * up * (1 - back);
+            if (late > S.down && !r.landed) {
+              r.landed = true;
+              this.events.push({ type: "slap", at: this.slapAt, hand: this.hand[r.side], out });
+            }
+            if (back >= 1) this.rebuff = null;
+          }
+        }
+        if (t >= G.swing + G.settle && (this.stepsLeft > 0 || this.rebuff)) this.beginStep();
         // Nothing to attack: the world would normally choose here, so keep walking.
         if (t >= G.swing + G.settle + 0.6) {
           this.stepsLeft = 1;
@@ -490,30 +650,6 @@ export class Giant extends Colossus {
         if (back >= 1) this.setMood("walk");
         break;
       }
-      case "slap": {
-        const S = T.slap;
-        // It follows you with the hand first. Then it has made up its mind.
-        if (t < S.follow * slow && this.rider) this.mark(this.rider);
-        const late = t - S.aim * slow;
-        const up = smooth(t / (0.8 * slow));
-        const back = smooth((late - S.down - 0.25) / S.back);
-        const g = this.handGoal[this.attackSide];
-        const out = this.spot.out.clone().applyQuaternion(this.spot.box.quat);
-        const at = this.slapAt;
-        // The middle of the hand lies in front of the wrist.
-        at.z -= FINGERS;
-        if (late < 0) at.addScaledVector(out, 27).setY(at.y + 9);
-        else at.addScaledVector(out, 6);
-        g.lerp(at, up * (1 - back));
-        handSpeed = late > 0 && back <= 0 ? 24 : 6;
-        twist = -s * 0.1 * up * (1 - back);
-        if (late > S.down && !this.landed) {
-          this.landed = true;
-          this.events.push({ type: "slap", at: this.slapAt });
-        }
-        if (back >= 1) this.setMood("walk");
-        break;
-      }
       case "shake": {
         const warn = t < G.shakeWarn;
         const power = warn ? 0 : Math.sin((Math.PI * (t - G.shakeWarn)) / G.shake);
@@ -529,7 +665,7 @@ export class Giant extends Colossus {
       case "open": {
         const time = this.mood === "kneel" ? G.kneel : this.mood === "rest" ? G.rest : 1e9;
         const down = smooth(t / 1.1) * (1 - smooth((t - time + 1.6) / 1.6));
-        // It claws at the ground while it is down. That motion is what tears the chest plate.
+        // It claws at the ground while it is down. That motion also tears at a cable.
         const heave = this.mood === "open" ? 0 : Math.sin(t * 1.9) * down;
         drop = 2 + 30 * down + heave * 2.5;
         pitch = LEAN + (0.3 - LEAN) * down + heave * 0.09;
@@ -572,7 +708,8 @@ export class Giant extends Colossus {
     this.pitch += (pitch - this.pitch) * k;
     this.roll += (roll - this.roll) * k;
     this.twist += (twist - this.twist) * k;
-    this.lift += ((this.low || this.mood === "shake" ? 1.3 : 0.1) - this.lift) * k;
+    const lift = this.low || this.shaken !== null ? 1.3 : this.bares && !this.lying ? 1 : 0.1;
+    this.lift += (lift - this.lift) * k;
     const { at, loud } = this.heard;
     const side =
       loud > 0.02 && !this.lying ? Math.atan2(at.x - this.body.x, at.z - this.body.z) : 0;
@@ -582,6 +719,7 @@ export class Giant extends Colossus {
     this.body.z += ((this.feet[0].z + this.feet[1].z) / 2 - this.body.z) * bodyK;
     this.body.y = T.giant.hip - this.drop;
     const handK = 1 - Math.exp(-handSpeed * dt);
+    if (!this.doing("slap")) for (const i of [0, 1]) this.elbows[i] *= 1 - Math.exp(-6 * dt);
     for (const i of [0, 1] as const) this.hands[i].lerp(this.handGoal[i], handK);
     this.solve();
   }
@@ -642,7 +780,9 @@ export class Giant extends Colossus {
           .sub(shoulder)
           .multiplyScalar(83 / far)
           .add(shoulder);
-      joint(shoulder, wrist, 42, 42, ELBOW_BEND, knee);
+      bend.copy(ELBOW_BEND);
+      if (this.elbows[i] > 0) bend.lerp(v.set(sx, 0.3, 0.8), this.elbows[i]).normalize();
+      joint(shoulder, wrist, 42, 42, bend, knee);
       this.upper[i].setBone(shoulder, knee, FRONT);
       this.fore[i].setBone(knee, wrist, FRONT);
       this.hand[i].pos.copy(wrist);

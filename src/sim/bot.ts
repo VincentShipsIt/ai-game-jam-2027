@@ -1,34 +1,58 @@
 import { Vector3 } from "three";
+import { faceNormal, random } from "./boxes";
 import { type Fighter, type Input, idle } from "./fighter";
 import type { Giant, Plate } from "./giant";
+import { canWrench, stageOf, within } from "./stages";
+import { T } from "./tuning";
 import { eye, type World } from "./world";
 
 const from = new Vector3();
 const to = new Vector3();
-
-/** Hands of a person: seconds until they react, between two actions, and how far the aim is off. */
-const HANDS = { react: 0.3, pause: 0.22, off: 0.035 };
+const way = new Vector3();
 
 /**
- * Cuts Breakpalm the way a person would: hook a plate, fly in, stick and strike, and get away when
- * the hand comes. Tests use it to prove that a hunt can be won, and the game uses it to check itself on
- * other computers. It sees danger late, pauses between two actions and aims a little off.
+ * Hands of a person: seconds until they react, between two actions, how far the aim is off, and how
+ * often they stay for one blow too many.
+ */
+const HANDS = { react: 0.3, pause: 0.22, off: 0.035, greed: 0.25 };
+
+/**
+ * Cuts Breakpalm the way a person would: hook a plate, fly in, stick and strike with the move that
+ * suits the armour, and get away when a blow comes. Tests use it to prove that a hunt can be won,
+ * and the game uses it to check itself on other computers. It sees danger late, pauses between two
+ * actions and aims a little off.
  */
 export function createBot(bait = false) {
   let pause = 0;
   let danger = 0;
-  let away = 0;
   let tries = 0;
   let wobble = 0;
   let goal: Plate | null = null;
+  let shoulder: Plate | null = null;
+  let rand: (() => number) | null = null;
+  /** Seconds the strike button stays down. */
+  let hold = 0;
+  /** What it leapt for, and how long ago. */
+  let plan: "" | "rise" | "dive" | "flee" | "fly" | "go" = "";
+  let since = 9;
+  let wait = 0;
+  let turn = 0;
+  let dives = 0;
+  let wasDown = false;
+  let flights = 0;
+  let isGreedy = false;
+  let hasArrived = false;
+  let hasRisen = false;
   return (world: World, me: Fighter): Input => {
     const input = idle();
     const g = world.giant as Giant;
-    const dt = 1 / 60;
+    const dt = T.step;
+    rand ??= random(Math.floor(me.brain.nerve * 1e6) + 1);
     eye(me, from);
     pause = Math.max(0, pause - dt);
-    away = Math.max(0, away - dt);
+    hold = Math.max(0, hold - dt);
     wobble += dt;
+    since += dt;
     const face = (p: Vector3) => {
       input.look.copy(p).sub(from).normalize();
       input.look.x += Math.sin(wobble * 2.3) * HANDS.off;
@@ -36,116 +60,374 @@ export function createBot(bait = false) {
       input.look.normalize();
     };
     const hook = () => {
-      if (pause > 0 || me.held.hook) return;
+      if (pause > 0 || me.held.hook || me.hook) return;
       pause = HANDS.pause;
       input.hook = true;
     };
+    const press = (time = 0.05) => {
+      if (pause > 0 || me.held.strike || hold > 0) return;
+      hold = time;
+      pause = time + HANDS.pause * 0.4;
+      input.strike = true;
+    };
+    const leap = (why: typeof plan, seconds = 0) => {
+      input.dodge = !me.held.dodge;
+      input.strike = false;
+      plan = why;
+      since = hold = 0;
+      hasRisen = false;
+      wait = seconds;
+    };
+    input.strike = hold > 0;
+    const { moves } = me;
 
-    if (bait && baitHand(world, g, me, input)) return input;
-
-    if (g.chest.broken) {
-      to.copy(g.chest.box.pos);
-      face(to);
-      // Only the cable into the wound is worth holding.
-      if (me.hook)
-        input.hook = me.state === "swing" && world.isWound(me.hook.box.toWorld(me.hook.local, to));
-      else if (
-        me.state === "climb" &&
-        !world.isWound(world.aimAt(from, input.look)?.point ?? from)
-      ) {
-        g.chest.outward(from, input.look);
-        input.y = 1;
-        input.dodge = !me.held.dodge;
-      } else if (from.distanceTo(to) < 62) hook();
-      else input.y = 1;
+    if (bait && !shoulder && baitHand(world, g, me, input)) {
+      if (me.hook?.plate?.kind === "shoulder") shoulder = goal = me.hook.plate;
       return input;
     }
+    if (g.chest.broken) return enter(world, g, me, input, face, hook);
 
-    // What to cut: the chest when it gives, else one leg until it breaks.
-    if (!goal || goal.broken || (g.low && goal !== g.chest)) {
-      const open = g.plates.filter((p) => !p.broken && p.kind === "leg");
-      const isReady = g.low || g.legsBroken > 0;
-      const next = open.sort(
-        (p, q) => q.tear - p.tear || p.box.pos.distanceTo(from) - q.box.pos.distanceTo(from),
-      )[0];
-      goal = isReady || !next ? g.chest : next;
+    if (shoulder?.broken) shoulder = null;
+    const isDown = g.low && !wasDown;
+    wasDown = g.low;
+    if (!goal || goal.broken || (isDown && !shoulder)) {
+      goal = choose(g, me);
       tries = 0;
-    }
+    } else if (
+      goal.kind !== "leg" &&
+      goal !== g.chest &&
+      !shoulder &&
+      g.low &&
+      me.state === "air" &&
+      !me.hook &&
+      sees(world, me, g.chest)
+    )
+      goal = g.chest;
     const aim = goal.box.pos;
     face(aim);
+    /** Looks at a part of the plate that can be seen from here. */
+    const seek = () => {
+      if (world.aimAt(from, input.look)?.plate === goal) return true;
+      const { box } = goal!;
+      for (const [x, y, z] of SPOTS) {
+        box.toWorld(to.set(x * box.half.x, y * box.half.y, z * box.half.z), to);
+        way.copy(to).sub(from).normalize();
+        if (world.aimAt(from, way)?.plate !== goal) continue;
+        input.look.copy(way);
+        return true;
+      }
+      return false;
+    };
+    const stage = stageOf(goal);
+    const wrenches = canWrench(goal);
 
-    const isLeg = !!me.on && /thigh|shin|foot/.test(me.on.box.name);
-    const isMine =
-      me.state === "climb" &&
-      ((g.slapIn !== null && g.slapAt.distanceTo(me.pos) < 16) || (g.mood === "stomp" && isLeg));
-    danger = isMine ? danger + dt : 0;
-    if (danger > HANDS.react && (g.slapIn ?? 0) < 0.7) {
-      // Off it, sideways, and back on the cable.
-      input.look.copy(from).sub(g.body).setY(0).normalize();
-      input.y = 1;
-      input.dodge = !me.held.dodge;
-      away = 0.55;
+    if (moves.act?.isCarried) {
+      plan = "";
+      input.strike = false;
       return input;
     }
-    if (me.state === "climb") {
-      if (g.mood === "shake") input.brace = g.clock > HANDS.react;
-      input.strike = true;
-      if (isNear(goal, me, me.cutter.reach - 1)) {
-        tries = 0;
+    if (me.state === "air" && moves.act?.move === "rise") {
+      input.strike = plan === "dive";
+      if (plan === "rise") plan = "";
+      hasRisen = true;
+      return input;
+    }
+
+    const isThreatened = me.state === "climb" && g.threatens(me);
+    // Badly hurt, nobody stays for one more.
+    if (isThreatened && danger === 0) isGreedy = rand() < HANDS.greed && me.health > 50;
+    danger = isThreatened ? danger + dt : 0;
+    const left = g.slapIn ?? g.stompIn ?? 0;
+    if (danger > HANDS.react && left < 0.6 && !isGreedy) {
+      // Off it, and back in once the blow has missed.
+      outward(g, me, input.look);
+      input.y = 1;
+      leap("flee", left + 0.3);
+      return input;
+    }
+
+    if (me.state === "climb" || (me.state === "ground" && gap(goal, me) < me.cutter.reach - 2)) {
+      plan = "";
+      if (g.shaken !== null && me.state === "climb") input.brace = g.shaken > HANDS.react;
+      if (gap(goal, me) > me.cutter.reach - 0.5) {
+        input.strike = false;
+        hold = 0;
+        if (input.brace || pause > 0) return input;
+        // Cut what is here while the way to the other is shut.
+        const other = world.plateNear(me, input.look);
+        if (other && tries > 1 && (other.kind === "leg" || g.legsBroken > 0)) {
+          goal = other;
+          tries = 0;
+          return input;
+        }
+        if (me.hook?.isSet && me.hook.plate) {
+          goal = me.hook.plate;
+          return input;
+        }
+        if (me.hook) return input;
+        if (from.distanceTo(aim) < me.rig.range && seek()) {
+          hook();
+          return input;
+        }
+        if (tries >= 0.5 && tries < 3 && around(world, me, goal, input.look)) {
+          tries += 0.5;
+          hook();
+          return input;
+        }
+        outward(g, me, input.look);
+        input.y = 0.5;
+        tries += 0.5;
+        leap("go", Math.min(0.8, 0.2 + tries * 0.2));
         return input;
       }
-      // The next plate: jump off and hook it from the air.
-      if (input.brace || pause > 0) return input;
-      input.look.copy(from).sub(g.body).setY(0).normalize();
-      input.y = 0.5;
-      input.dodge = !me.held.dodge;
-      pause = HANDS.pause;
+      tries = 0;
+      const isCalm = !isThreatened && !input.brace && me.state === "climb";
+      if (moves.isClose) {
+        hold = 0;
+        input.strike = !me.held.strike;
+        return input;
+      }
+      if (wrenches && me.state === "climb" && (turn % 2 === 1 || !isCalm || within(goal) > 0.3)) {
+        // Cable in, then kick off.
+        input.strike = false;
+        hold = 0;
+        if (goal.kind === "hand")
+          input.look.copy(way.set(input.look.x * 0.3, -1, input.look.z * 0.3)).normalize();
+        if (me.hook?.plate === goal) {
+          input.hook = true;
+          if (pause <= 0) {
+            input.dodge = !me.held.dodge;
+            turn++;
+            pause = HANDS.pause;
+          }
+        } else hook();
+        return input;
+      }
+      if (moves.busy > 0.12 || hold > 0 || pause > 0) return input;
+      if (stage === "loose") {
+        if (isCalm) {
+          turn++;
+          leap("rise");
+        } else press();
+      } else if (stage === "cracked") {
+        // Back after a while: one quick cut to open with.
+        if (world.time - (me.cut?.time ?? 0) > 1.5) press();
+        else if (isCalm && within(goal) > 0.15 && dives % 3 === 0 && me.pos.y > 11) {
+          dives++;
+          leap("dive");
+        } else {
+          if (within(goal) > 0.15) dives++;
+          press(me.cutter.heavy.full * (0.75 + 0.3 * rand()));
+        }
+      } else press();
       return input;
     }
+
     if (me.hook) {
-      input.hook = me.hook.plate ? me.state === "tether" || me.hook.flight > 0 : false;
-      // A short press first, or the blades would only come out.
-      input.strike = me.state === "zip" || (me.state === "tether" && !me.held.strike);
+      const isLoose = !!me.hook.plate && canWrench(me.hook.plate) && wrenches;
+      if (isLoose) {
+        input.hook = true;
+        input.dodge = me.state === "tether" && pause <= 0 && !me.held.dodge;
+        return input;
+      }
+      // Now and then let go on the way in and cut in passing.
+      if (
+        me.state === "zip" &&
+        !g.low &&
+        me.hook.plate === goal &&
+        !moves.isClose &&
+        flights % 3 !== 2 &&
+        me.vel.length() > 40 &&
+        gap(goal, me) < 24 &&
+        gap(goal, me) > 12
+      ) {
+        flights++;
+        leap("fly", 0.4);
+      } else if (me.state === "zip" && gap(goal, me) < 10 && !hasArrived) {
+        flights++;
+        hasArrived = true;
+      }
       return input;
     }
+    hasArrived = false;
     if (me.state === "air") {
-      input.strike = true;
-      if (away > 0) return input;
-      if (from.distanceTo(aim) < me.rig.range - 4) hook();
+      if (plan === "fly" && since < wait && !(since > 0.15 && !moves.isOut)) {
+        input.strike = since > 0.03 && since < 0.1;
+        return input;
+      }
+      if ((plan === "rise" || (plan === "dive" && !hasRisen)) && since < 0.25) {
+        input.strike = since > 0.08;
+        return input;
+      }
+      if (plan === "dive" && since < 1.6 && gap(goal, me) < 30) {
+        input.strike = true;
+        return input;
+      }
+      if (moves.isClose && gap(goal, me) < me.cutter.counter.far - 4) {
+        input.strike = !me.held.strike;
+        return input;
+      }
+      if (
+        since < wait &&
+        (plan !== "flee" || g.slapIn !== null || g.stompIn !== null || since < 0.2)
+      )
+        return input;
+      plan = "";
+      input.strike = false;
+      if (from.distanceTo(aim) < me.rig.range - 4 && seek()) hook();
+      else if (me.airTime > 0.35) {
+        const isLost = goal !== g.chest || me.airTime > 0.9 || tries > 1;
+        const other = shoulder || !isLost ? null : visible(world, g, me, goal);
+        if (other) goal = other;
+        else if (
+          pause <= 0 &&
+          ((tries < 3 && around(world, me, goal, input.look)) || me.airTime > 0.8)
+        )
+          hook();
+      }
       return input;
     }
+    plan = "";
     // On foot.
-    const ring = world.rings.find((r) => {
-      const gap = Math.hypot(me.pos.x - r.at.x, me.pos.z - r.at.z) - r.radius;
-      return gap > 0 && gap < 4;
-    });
-    if (ring) {
+    if (ringNear(world, me)) {
       input.dodge = me.dodgeWait <= 0;
       input.y = -1;
       return input;
     }
-    const gap = from.distanceTo(aim);
-    if (gap > me.rig.range - 10) input.y = 1;
-    else if (world.aimAt(from, input.look)?.plate === goal) hook();
-    else {
-      // Something is in the way: walk around it.
+    const far = from.distanceTo(aim);
+    const across = Math.hypot(aim.x - me.pos.x, aim.z - me.pos.z);
+    if (far < me.rig.range - 6 && seek()) hook();
+    else if (goal === g.chest && me.pos.z < aim.z + 12 && across < 70) {
+      // Out to the side and around to the front, where the chest can be seen.
+      const side = me.pos.x < g.body.x ? -1 : 1;
+      to.set(g.body.x + side * (across < 30 && me.pos.z < g.body.z ? 30 : 22), 0, aim.z + 26);
+      input.look.copy(to).sub(me.pos).setY(0).normalize();
+      input.y = 1;
+      tries += dt;
+      if (tries > 1.5) {
+        const other = visible(world, g, me, goal);
+        if (other) goal = other;
+        else if (around(world, me, goal, input.look)) hook();
+        tries = 0;
+      }
+    } else if (across > 40 || (across > 18 && tries < 0.5)) {
+      input.y = 1;
+      if (across < 40) tries += dt * 0.4;
+    } else {
+      // Something is in the way: walk around it, or take another plate.
       input.x = 1;
       tries += dt;
-      if (tries > 3) goal = null;
+      if (tries > 1) {
+        goal = visible(world, g, me, goal) ?? goal;
+        tries = 0;
+      }
     }
     return input;
   };
 }
 
-function isNear(p: Plate, me: Fighter, reach: number) {
-  const at = p.box.toLocal(eye(me, to), to);
+/** The chest when it gives, else one leg until it breaks. */
+export function choose(g: Giant, me: Fighter) {
+  const open = g.plates.filter((p) => !p.broken && p.kind === "leg");
+  // Finish a leg that has lost one plate already.
+  const worth = (p: Plate) =>
+    p.tear + (g.plates.some((q) => q.kind === "leg" && q.side === p.side && q.broken) ? 1e4 : 0);
+  const next = open.sort(
+    (p, q) => worth(q) - worth(p) || p.box.pos.distanceTo(me.pos) - q.box.pos.distanceTo(me.pos),
+  )[0];
+  return g.low || g.legsBroken > 0 || !next ? g.chest : next;
+}
+
+const SPOTS = [
+  [0, -0.7, 0],
+  [0, 0.7, 0],
+  [0.8, 0, 0],
+  [-0.8, 0, 0],
+  [0, 0, 0.8],
+  [0, 0, -0.8],
+] as const;
+
+/** Looks at the place in reach that brings it closest to `goal`. */
+function around(world: World, me: Fighter, goal: Plate, look: Vector3) {
+  const aim = goal.box.pos;
+  let least = from.distanceTo(aim) - 6;
+  let found = false;
+  for (let i = 0; i < 48; i++) {
+    const turn = (i % 12) * (Math.PI / 6);
+    const lift = -0.6 + Math.floor(i / 12) * 0.4;
+    way.set(Math.sin(turn), lift, Math.cos(turn)).normalize();
+    const seen = world.aimAt(from, way, me.rig.range - 4, 0);
+    if (!seen || seen.distance < 8 || /hand|fore|upper/.test(seen.box.name)) continue;
+    const left = seen.point.distanceTo(aim);
+    if (left >= least) continue;
+    least = left;
+    look.copy(way);
+    found = true;
+  }
+  return found;
+}
+
+const sees = (world: World, me: Fighter, p: Plate) =>
+  world.aimAt(from, way.copy(p.box.pos).sub(from).normalize(), me.rig.range - 6)?.plate === p;
+
+/** Another plate that can be hooked from here, legs first. */
+function visible(world: World, g: Giant, me: Fighter, not: Plate) {
+  const open = g.plates.filter(
+    (p) => !p.broken && p !== not && !g.strikes(p.part) && sees(world, me, p),
+  );
+  const leg =
+    open.find((p) => p.kind === "leg" && p.side === not.side) ?? open.find((p) => p.kind === "leg");
+  if (g.legsBroken === 0) return leg ?? null;
+  return open.find((p) => p === g.chest) ?? leg ?? open[0] ?? null;
+}
+
+function outward(g: Giant, me: Fighter, out: Vector3) {
+  if (me.on) faceNormal(me.on.face, me.on.box, out).setY(0);
+  if (!me.on || out.lengthSq() < 0.2) out.copy(me.pos).sub(g.body).setY(0);
+  return out.normalize();
+}
+
+const ringNear = (world: World, me: Fighter) =>
+  world.rings.some((r) => {
+    const gap = Math.hypot(me.pos.x - r.at.x, me.pos.z - r.at.z) - r.radius;
+    return gap > 0 && gap < 4;
+  });
+
+/** Through the wound, once the chest plate is gone. */
+export function enter(
+  world: World,
+  g: Giant,
+  me: Fighter,
+  input: Input,
+  face: (p: Vector3) => void,
+  hook: () => void,
+) {
+  input.strike = false;
+  eye(me, from);
+  to.copy(g.chest.box.pos);
+  face(to);
+  // Only the cable into the wound is worth holding.
+  if (me.hook)
+    input.hook = me.state === "swing" && world.isWound(me.hook.box.toWorld(me.hook.local, to));
+  else if (me.state === "climb" && !world.isWound(world.aimAt(from, input.look)?.point ?? from)) {
+    g.chest.outward(from, input.look);
+    input.y = 1;
+    input.dodge = !me.held.dodge;
+  } else if (from.distanceTo(to) < 62) hook();
+  else input.y = 1;
+  return input;
+}
+
+/** How far the nearest point of a plate is. */
+export function gap(p: Plate, me: Fighter) {
+  const at = p.box.toLocal(eye(me, way), way);
   const { half } = p.box;
   at.set(
     Math.max(0, Math.abs(at.x) - half.x),
     Math.max(0, Math.abs(at.y) - half.y),
     Math.max(0, Math.abs(at.z) - half.z),
   );
-  return at.length() < reach;
+  return at.length();
 }
 
 /**
@@ -153,7 +435,7 @@ function isNear(p: Plate, me: Fighter, reach: number) {
  * comes down there and hook the shoulder. True while there is something to do for that.
  */
 function baitHand(world: World, g: Giant, me: Fighter, input: Input) {
-  if (g.plates.some((p) => p.kind === "shoulder" && p.broken) || g.mood === "shake") return false;
+  if (g.plates.some((p) => p.kind === "shoulder" && p.broken) || g.shaken !== null) return false;
   const { heard } = g;
   const turn = (p: Vector3) => input.look.copy(p).sub(from).normalize();
   const plate = g.plates[4 + g.attackSide];
@@ -192,8 +474,14 @@ function baitHand(world: World, g: Giant, me: Fighter, input: Input) {
     input.y = Math.hypot(me.pos.x - heard.at.x, me.pos.z - heard.at.z) < 25 ? 1 : 0;
     return true;
   }
-  if (world.callWait > 0 || g.mood !== "walk") return false;
+  if (world.callWait > 0) return false;
   to.set(g.body.x + (me.pos.x < g.body.x ? -30 : 30), 0, g.body.z + 54);
+  // It is busy with the company. Wait for it to walk on.
+  if (g.mood !== "walk") {
+    turn(g.body).setY(0).normalize();
+    input.y = g.mood === "sweep" ? -1 : 0;
+    return true;
+  }
   if (Math.hypot(to.x - me.pos.x, to.z - me.pos.z) < 5) input.call = true;
   else {
     turn(to).setY(0).normalize();

@@ -1,5 +1,15 @@
 import { type Camera, Vector3 } from "three";
-import { bladeGuide, breathGuide, farewell, friendGuide, hearing, keelGuide } from "./guide";
+import {
+  breathGuide,
+  farewell,
+  fightGuide,
+  friendGuide,
+  hearing,
+  keelGuide,
+  knows,
+  type Lessons,
+  STAGE_NAMES,
+} from "./guide";
 import { Controls } from "./input";
 import { Sound } from "./render/audio";
 import { bestLook, watchLook } from "./render/camera";
@@ -9,7 +19,7 @@ import { createBot } from "./sim/bot";
 import type { Colossus } from "./sim/colossus";
 import { type Fighter, type Input, idle } from "./sim/fighter";
 import { rig } from "./sim/gear";
-import { Giant } from "./sim/giant";
+import { Giant, type Plate } from "./sim/giant";
 import { type Haul, Hollow } from "./sim/hollow";
 import { createHollowBot } from "./sim/hollow-bot";
 import { Hushbill } from "./sim/hushbill";
@@ -19,6 +29,7 @@ import { createInsideBot } from "./sim/inside-bot";
 import { Keelpicker } from "./sim/keelpicker";
 import { createKeelpickerBot } from "./sim/keelpicker-bot";
 import { isDone, LANDS } from "./sim/round";
+import { stageOf, WORN, worn } from "./sim/stages";
 import { createSwingBot } from "./sim/swing-bot";
 import { DYES, type Ending, perks } from "./sim/town";
 import { T } from "./sim/tuning";
@@ -96,15 +107,21 @@ let freeze = 0;
 let flash = 0;
 /** Golden light that fills the screen when you pass through the wound. */
 let light = 0;
-let learned = 0;
 /** Frames spent walking quietly. After a second or two the hint about it goes away. */
 let crept = 0;
 /** Swings done so far. */
 let swung = 0;
 let wasSwinging = false;
-/** Blows that hit, and plates cut in flight. The hints about them go away once you know how. */
-let blows = 0;
-let passes = 0;
+/** What the player has done so far. The hint for a move goes away once it is known. */
+const lessons: Lessons = {};
+const learn = (what: keyof Lessons) => {
+  lessons[what] = (lessons[what] ?? 0) + 1;
+};
+const isCalm = matchMedia("(prefers-reduced-motion: reduce)");
+/** A short stop on impact. With reduced motion there is none in the fight with moves. */
+const stop = (seconds: number) => {
+  if (!(world.giant.isDirect && isCalm.matches)) freeze = seconds;
+};
 let ended = false;
 /** Seconds left to watch the giant go down before you are inside it. */
 let falling = 0;
@@ -145,7 +162,7 @@ function visitTown(now: number) {
   if (!watching) {
     world.supply(perks(state));
     outside.rig = me.rig = rig(state.gear);
-    outside.cutter = me.cutter = CUTTERS[state.gear.weapons[0].id];
+    outside.moves.cutter = me.moves.cutter = CUTTERS[state.gear.weapons[0].id];
     const { phase } = state.round;
     world.portalOpen = phase === "portal" && !isFilling;
     view.isWaiting = phase === "gather" || isFilling;
@@ -189,6 +206,10 @@ function tell(land: number) {
   $("line").hidden = false;
 }
 if (!watching) tell(world.map);
+for (const row of document.querySelectorAll<HTMLElement>("[data-fight]"))
+  row.hidden = (row.dataset.fight === "cut") !== world.giant.isDirect;
+$("cable").style.setProperty("--cracks", `${T.stages[0] * 100}%`);
+$("cable").style.setProperty("--span", `${(T.stages[1] - T.stages[0]) * 100}%`);
 $("intro").querySelector("strong")!.textContent = LANDS[world.map];
 $("intro").querySelector("p")!.textContent = INTROS[world.map];
 
@@ -196,13 +217,15 @@ const scale = (id: string, k: number) => {
   $(id).style.transform = `scaleX(${Math.min(1, Math.max(0, k))})`;
 };
 
+/** Where the crosshair points. */
+const sight = (out: Vector3) => (!hall && view.swung ? out.copy(view.swung) : controls.look(out));
+
 /** Point the throw at what the crosshair covers, even though the camera sits behind the player. */
 function aimed(input: Input) {
   const camera = (hallView ?? view).camera;
-  const aim = (hall ?? world).aimAt(camera.position, input.look, me.rig.range + 12);
-  const target = aim
-    ? aim.point
-    : from.copy(camera.position).addScaledVector(input.look, me.rig.range);
+  const dir = (!hall && view.swung) || input.look;
+  const aim = (hall ?? world).aimAt(camera.position, dir, me.rig.range + 12);
+  const target = aim ? aim.point : from.copy(camera.position).addScaledVector(dir, me.rig.range);
   input.look = target.clone().sub(eye(me, new Vector3())).normalize();
   return input;
 }
@@ -232,8 +255,7 @@ function react() {
       case "rip":
         view.rip(e.plate);
         sound.rip();
-        freeze = 0.09;
-        learned = Math.max(learned, 2);
+        stop(0.09);
         break;
       case "snap":
         sound.snap();
@@ -245,25 +267,49 @@ function react() {
         }
         break;
       case "strike":
+        if (e.who === me.id) view.strike(e.at, e.hit);
+        sound.strike(e.hit);
+        break;
+      case "whiff":
+        if (e.who === me.id && e.move !== "pass") sound.blow(e.move, false, 0, "fair");
+        break;
+      case "blow": {
         if (e.who !== me.id) break;
-        view.strike(e.at, e.hit, e.heavy);
-        sound.strike(e.hit, e.heavy);
-        if (e.hit) freeze = e.heavy ? 0.085 : 0.025;
-        if (e.hit) blows++;
+        const { move, weight, feel } = e;
+        sound.blow(move, true, weight, feel);
+        if (move === "pass") {
+          view.pass(e.at, e.speed, me);
+          stop(0.04);
+        } else {
+          view.blow(e.at, move, weight, feel, me);
+          // Heavy blows stop the picture longer than light ones.
+          stop(feel === "dull" ? 0.015 : 0.02 + 0.1 * weight * weight);
+        }
+        if (feel !== "dull") learn(move);
         break;
-      case "pass":
+      }
+      case "warn":
+        // A shudder has its roar.
+        if (e.who === me.id && e.kind !== "shudder") sound.warn(e.kind !== "set");
+        break;
+      case "wound":
+        if (e.who === me.id) sound.wound();
+        break;
+      case "evaded":
         if (e.who !== me.id) break;
-        view.pass(e.at, e.speed);
-        sound.strike(true, true);
-        freeze = 0.06;
-        passes++;
+        sound.evaded();
+        learn("escape");
         break;
-      case "crack":
-        view.crack(e.plate, e.stage);
-        sound.crack(e.stage);
+      case "stage": {
+        // Coming off has its own event, `rip`.
+        if (e.to !== "cracked" && e.to !== "loose") break;
+        const stage = WORN.indexOf(e.to);
+        view.crack(e.plate, stage, me);
+        sound.crack(stage);
         break;
+      }
       case "slap":
-        sound.impact(view.kick(e.at, 48));
+        sound.impact(view.slap(e.at));
         break;
       case "haul":
         if (e.who !== me.id) break;
@@ -702,14 +748,7 @@ function cable(torn: number, tearing: string, useless = "") {
   $("cable-text").textContent =
     me.strain > 0.72
       ? "Too tight: move toward it or let go"
-      : useless ||
-        (now
-          ? "Now! Left mouse"
-          : world.giant.isDirect && !hall
-            ? "Left mouse: fly in"
-            : me.taut > 0
-              ? tearing
-              : "Haul with left mouse");
+      : useless || (now ? "Now! Left mouse" : me.taut > 0 ? tearing : "Haul with left mouse");
   $("cable").className = now ? "now" : "";
   scale("tear", torn);
   scale("strain", me.strain);
@@ -765,7 +804,7 @@ function hud() {
   const plate = me.hook?.plate;
   const pulling = me.state === "tether" && plate;
   $("cable").hidden = !pulling;
-  if (pulling)
+  if (pulling && !g.isDirect)
     cable(
       plate.tear / plate.toughness,
       g instanceof Hushbill ? "Its breath is tearing it" : "Its step is tearing it",
@@ -778,9 +817,18 @@ function hud() {
         : "",
     );
   const eyes = view.camera.position;
-  const aim =
-    world.aimAt(eyes, controls.look(from), me.rig.range) ??
+  const seen =
+    world.aimAt(eyes, sight(from), me.rig.range) ??
     (me.state === "ground" ? null : world.grabAt(eyes, from, me.rig.range));
+  const aim =
+    g.isDirect && me.state === "climb" && me.on && !watching
+      ? (world.aimPast(
+          me.on.box,
+          eye(me, new Vector3()),
+          aimed({ ...idle(), look: from.clone() }).look,
+          me.rig.range,
+        ) ?? seen)
+      : seen;
   $("cross").className = aim ? (aim.plate ? "plate" : "stone") : "";
   scale("health", me.health / 100);
   const standing = world.fighters.filter((f) => f.alive).length;
@@ -809,11 +857,13 @@ function hud() {
     return;
   }
   if (!(g instanceof Giant)) return;
-  const isNear = plateBar(g);
-  const loose = g.plates.find((p) => p.kind === "leg" && !p.broken && p.tear > p.toughness * 0.67);
+  const near = world.plateNear(me, sight(from));
+  const isNear = !!near;
+  plateBar(g, near);
+  const loose = g.plates.find((p) => p.kind === "leg" && stageOf(p) === "loose");
   $("goal").textContent = g.chest.broken
     ? "The chest is open. Hook into the light"
-    : g.mood === "shake" && me.onGiant
+    : g.shaken !== null && me.onGiant
       ? "It is shaking you off!"
       : g.low
         ? "It is down! Cut the chest plate"
@@ -834,44 +884,49 @@ function hud() {
               q.tear - p.tear || p.box.pos.distanceTo(me.pos) - q.box.pos.distanceTo(me.pos),
           )[0];
   if (target && !isNear) point([{ at: target.box.pos, label: "Plate" }], view.camera);
-  let hint = bladeGuide(g, me, isNear, blows < 12 ? 0 : 3);
+  const hasArrived = isNear && me.state === "climb";
+  if (hasArrived && !wasThere) learn("arrive");
+  wasThere = hasArrived;
+  const isBraced = g.heaves && me.state === "climb";
+  if (isBraced && !wasBraced) learn("brace");
+  wasBraced = isBraced;
+  let hint = g.chest.broken ? "" : fightGuide(g, me, near, lessons);
   if (!hint && me.state === "ground") {
     if (lostSight(g)) hint = "It is behind you. Turn around";
-    else if (blows < 12)
+    else if (!knows(lessons, "arrive"))
       hint = aim?.plate
-        ? "Hold right mouse to hook the plate"
+        ? "Tap right mouse to fly to the plate"
         : me.pos.distanceTo(g.body) > 95
           ? "Run with the company. W to move"
           : "Aim at a green plate";
   }
-  if (!hint && passes < 3 && blows > 3 && !me.onGiant && me.state !== "ground")
-    hint = "Hold left mouse in flight: you cut every plate you pass";
   const pace = Math.hypot(me.vel.x, me.vel.z);
   if (me.state === "ground" && pace > 2 && pace < T.fighter.quiet + 1) crept++;
-  const words = hint || swing || (me.state === "ground" ? hearing(g, me, crept > 90) : "");
+  const words = hint || swing || hearing(g, me, crept > 90);
   $("hint").textContent = document.body.classList.contains("touched") ? forThumbs(words) : words;
 }
+let wasThere = false;
+let wasBraced = false;
 
-/** How far the plate in reach is, or the one you cut last. True when a blow would meet one. */
-function plateBar(g: Giant) {
-  const near = world.plateNear(me, controls.look(from));
+/** How far the plate in reach is, the one on the cable, or the one cut last. */
+function plateBar(g: Giant, near: Plate | null) {
   const last = me.cut && world.time - me.cut.time < 2 ? me.cut.plate : null;
-  const plate = near ?? last;
-  if (!plate || plate.broken || (me.state === "tether" && !near)) return !!near;
-  const torn = plate.tear / plate.toughness;
-  $("cable").hidden = false;
-  $("cable").className = "";
+  const held = me.state === "tether" ? me.hook?.plate : null;
+  const plate = near ?? held ?? last;
+  $("cable").hidden = !plate || plate.broken;
+  if (!plate || plate.broken) return;
+  const stage = stageOf(plate);
+  const { charge } = me.moves;
+  $("cable").className = `staged ${stage}${charge >= 1 ? " now" : ""}`;
   $("cable-text").textContent =
-    plate === g.chest && !g.gives
-      ? "It gives more when the giant is down"
-      : torn > 0.67
-        ? "Loose"
-        : torn > 0.34
-          ? "Cracked"
-          : "Armour";
-  scale("tear", torn);
-  scale("strain", me.state === "tether" ? me.strain : 0);
-  return !!near;
+    me.strain > 0.72
+      ? "Too tight: move toward it or let go"
+      : plate === g.chest && !g.gives
+        ? `${STAGE_NAMES[stage]}, hard while it stands`
+        : STAGE_NAMES[stage];
+  scale("tear", worn(plate));
+  // The thin bar fills with the wind-up of a heavy blow.
+  scale("strain", charge || (held ? me.strain : 0));
 }
 
 const isHanging = () => me.state === "swing" || (me.state === "tether" && !!me.hook?.hanging);
@@ -947,12 +1002,14 @@ function advance(computer: boolean) {
   }
   if (hall && hallView) {
     const own = () => (hall instanceof Hollow ? hollowBot(hall, me) : insideBot(hall!, me));
+    controls.keepsTaps = false;
     hall.send(me.id, computer ? own() : aimed(controls.read(T.step)));
     hall.step();
     reactInside(hall, hallView);
     return;
   }
   const own = () => (world.outcome === "calm" ? calmBot(idle()) : bot(world, me));
+  controls.keepsTaps = world.giant.isDirect;
   world.send(me.id, computer ? own() : aimed(controls.read(T.step)));
   world.step();
   react();
@@ -992,7 +1049,8 @@ function frame(now: number) {
     shown.lerp(goal.normalize(), 1 - Math.exp(-2.5 * dt)).normalize();
     look.copy(shown);
   } else {
-    const better = live && bestLook(me, from);
+    const isDirect = !hall && world.giant.isDirect && world.outcome === "fighting";
+    const better = live && bestLook(me, from, isDirect ? controls.look(look) : undefined);
     if (better) controls.guide(better, dt);
     controls.look(look);
   }

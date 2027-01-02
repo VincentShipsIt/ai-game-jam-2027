@@ -11,10 +11,12 @@ import { wrist } from "./look/limbs";
 import { quarry, railway } from "./look/quarry";
 import { paint } from "./look/sculpt";
 import { reflect } from "./look/tide";
+import { FLAT, Warning, Wear } from "./look/wear";
 import { glow } from "./shapes";
 
 const w = new Vector3();
 const X = new Vector3(1, 0, 0);
+const Y = new Vector3(0, 1, 0);
 const Z = new Vector3(0, 0, 1);
 const tilt = new Quaternion();
 
@@ -26,12 +28,16 @@ export class GiantLook {
   private readonly head: ReturnType<typeof bell>;
   private readonly wrists: (() => void)[] = [];
   private readonly town: ReturnType<typeof quarry>;
+  private readonly wear?: Wear;
+  private readonly warning?: Warning;
 
   constructor(
     scene: Scene,
     private readonly g: Giant,
     /** Called when a torn plate hits the ground. */
     onLand: (at: Vector3, size: number) => void,
+    /** False for a giant that only comes to help in another hunt. */
+    isFought = false,
   ) {
     const stone = paint();
     const hand = chalk("hand"),
@@ -40,7 +46,11 @@ export class GiantLook {
       rock = chalk("stone");
     this.town = quarry(g);
     this.head = bell(stone, glow(), g.head.half);
-    this.armour = new PlateLook(scene, onLand);
+    if (isFought) {
+      this.wear = new Wear();
+      this.warning = new Warning(scene);
+    }
+    this.armour = new PlateLook(scene, onLand, this.wear);
     const slopes = cliffs(g, stone);
     const foot = rock.clone();
     foot.flatShading = false;
@@ -77,8 +87,11 @@ export class GiantLook {
     }
   }
 
-  rip(plate: Plate) {
-    this.armour.rip(plate);
+  rip(plate: Plate, toward?: Vector3) {
+    this.armour.rip(plate, toward);
+  }
+  jolt(plate: Plate, amount: number) {
+    this.wear?.jolt(plate, amount);
   }
 
   draw(dt: number, time: number) {
@@ -98,6 +111,7 @@ export class GiantLook {
           ? 0.4
           : (g.mood === "blind" ? 0.12 : 0.78) + 0.09 * Math.sin(time * 3);
     this.armour.draw(dt, time);
+    this.warning?.draw(g, time);
   }
 }
 
@@ -108,6 +122,8 @@ function gauntlet(p: Plate, metal: ReturnType<typeof bronze>) {
   const flat = armour({ ...p, kind: "chest", box } as Plate, metal);
   const group = new Group();
   flat.group.rotation.x = flat.wound.rotation.x = -Math.PI / 2;
+  // Pressed flat, so that whoever stands on it is not sunk into its fittings.
+  group.scale.y = FLAT;
   group.add(flat.group);
   return { ...flat, group };
 }
@@ -120,6 +136,7 @@ export class PlateLook {
   constructor(
     private readonly scene: Scene,
     private readonly onLand: (at: Vector3, size: number) => void,
+    private readonly wear?: Wear,
   ) {}
   mount(body: Object3D, plates: Plate[], reflection: boolean) {
     for (const p of plates) {
@@ -130,12 +147,15 @@ export class PlateLook {
       if (reflection) reflect(piece.group);
       this.scene.add(piece.group);
       this.plates.set(p, piece);
+      this.wear?.add(p, piece.group);
     }
   }
 
-  rip(plate: Plate) {
+  /** `toward` is the way it was pulled off, when someone did. */
+  rip(plate: Plate, toward?: Vector3) {
     const piece = this.plates.get(plate);
     if (!piece) return;
+    this.wear?.drop(plate);
     const mesh = piece.group;
     mesh.position.copy(plate.box.pos);
     mesh.quaternion.copy(plate.box.quat);
@@ -145,8 +165,10 @@ export class PlateLook {
     this.plates.delete(plate);
     this.loose.push({
       mesh,
-      vel:
-        plate.kind === "coil" || plate.kind === "collar"
+      vel: toward
+        ? // Off to the side of whoever pulled it, so that it does not sweep through them.
+          toward.clone().setY(0).normalize().applyAxisAngle(Y, 1.3).multiplyScalar(20).setY(4)
+        : plate.kind === "coil" || plate.kind === "collar"
           ? new Vector3(plate.side ? -20 : 20, 12, 4)
           : new Vector3((Math.random() - 0.5) * 9, 7, 15),
       spin: new Vector3(1.1, 0.4, 0.7),
@@ -157,6 +179,11 @@ export class PlateLook {
   draw(dt: number, time: number) {
     for (const [plate, { group, cracks, wound }] of this.plates) {
       const loose = Math.min(1, plate.tear / plate.toughness);
+      if (this.wear) {
+        wound.visible = loose > 0.02;
+        this.wear.draw(plate, group, cracks, dt, time);
+        continue;
+      }
       const h = plate.box.half;
       group.position.copy(plate.box.pos);
       group.quaternion.copy(plate.box.quat);

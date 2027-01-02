@@ -87,6 +87,10 @@ export class Cable {
     scene.add(this.line, this.tip, this.wind, this.sparks, this.ribbon);
   }
 
+  /** Some of the line is out. */
+  get isOut() {
+    return this.returning;
+  }
   /** The line still comes back to the drum. */
   private get returning() {
     return !!this.caught || this.slack > 0;

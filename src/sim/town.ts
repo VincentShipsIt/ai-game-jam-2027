@@ -216,7 +216,7 @@ function missing(t: Town, cost: Goods) {
 
 /** Why a part of the hook in hand cannot be improved now, or an empty string when it can. */
 export function partRefusal(t: Town, id: PartId): string {
-  const level = t.gear.belt[id];
+  const level = t.gear.hook[id];
   if (level >= MAX_PART) return "Fully improved";
   if (!t.levels.forge) return "Needs a forge in your town";
   return missing(t, partPrice(level));
@@ -227,10 +227,10 @@ export function improve(t: Town, id: PartId, now: number): string {
   settle(t, now);
   const why = partRefusal(t, id);
   if (why) return why;
-  const { belt } = t.gear;
-  const cost = partPrice(belt[id]);
+  const { hook } = t.gear;
+  const cost = partPrice(hook[id]);
   for (const g of GOODS) t.goods[g] -= cost[g];
-  belt[id]++;
+  hook[id]++;
   return "";
 }
 

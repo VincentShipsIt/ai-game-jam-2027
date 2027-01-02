@@ -1,6 +1,7 @@
 import {
   CylinderGeometry,
   DirectionalLight,
+  DoubleSide,
   FogExp2,
   HemisphereLight,
   InstancedMesh,
@@ -21,6 +22,8 @@ import type { Fighter } from "../sim/fighter";
 import { Giant, type Plate } from "../sim/giant";
 import { Hushbill } from "../sim/hushbill";
 import { Keelpicker } from "../sim/keelpicker";
+import type { Feel } from "../sim/stages";
+import type { Move } from "../sim/weapons";
 import { eye, type Flow, type World } from "../sim/world";
 import { BreathShore } from "./breath";
 import { ChaseCamera } from "./camera";
@@ -41,6 +44,7 @@ import { Runoff } from "./look/runoff";
 import { fallingSlate } from "./look/shale";
 import { spillways } from "./look/spindrift";
 import { Squall } from "./look/squall";
+import { STROKES } from "./look/strokes";
 import { picture } from "./picture";
 import { Quality } from "./quality";
 import { SKY, STONE, UP } from "./shapes";
@@ -89,7 +93,14 @@ export class View {
   isWaiting = false;
   private readonly echoes = new Echoes(this.scene);
   private readonly sparks = clash(this.scene);
-  private readonly scraps = new Debris(120, "#d39a45", 26);
+  private readonly scraps = new Debris(160, "#d39a45", 26);
+  /** Rings of light that burst from a heavy blow. */
+  private readonly bursts: {
+    mesh: Mesh<RingGeometry, MeshBasicMaterial>;
+    age: number;
+    size: number;
+  }[] = [];
+  private pulled: Vector3 | null = null;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -141,7 +152,7 @@ export class View {
     const land = (at: Vector3, size: number) => this.kick(at, size, true);
     if (world.giant instanceof Keelpicker) this.ground = new KeelShore(s, world.giant);
     if (world.giant instanceof Hushbill) this.ground = new BreathShore(s, world.giant);
-    if (g instanceof Giant) this.giant = new GiantLook(s, g, land);
+    if (g instanceof Giant) this.giant = new GiantLook(s, g, land, true);
     else if (g instanceof Keelpicker) this.giant = new KeelpickerLook(s, g, land);
     else this.giant = new HushbillLook(s, g, land);
     this.friends = new FriendsLook(s, land);
@@ -208,8 +219,14 @@ export class View {
     if ("mend" in this.giant) this.giant.mend(plate);
     this.chase.bump(0.6);
   }
+  /** Where the lens points when it had to swing out to keep the hunter in view. */
+  get swung() {
+    return this.chase.isSwung ? this.chase.seen : null;
+  }
   rip(plate: Plate) {
-    this.giant.rip(plate);
+    if (this.giant instanceof GiantLook) this.giant.rip(plate, this.pulled ?? undefined);
+    else this.giant.rip(plate);
+    this.pulled = null;
     this.firelight.rip(plate);
     this.runoff?.rip(plate, this.stones);
     this.stones.burst(plate.box.pos, 46, 17, 1.6, 6);
@@ -220,23 +237,76 @@ export class View {
     this.stones.burst(at, caught ? 16 : 4, caught ? 13 : 7, caught ? 0.7 : 0.35, 2);
     if (caught) this.chase.bump(0.55);
   }
-  strike(at: Vector3, hit: boolean, heavy = false) {
+  strike(at: Vector3, hit: boolean) {
     this.hunters.strike();
-    if (!hit) return;
-    this.sparks.strike(at, heavy);
-    this.scraps.burst(at, heavy ? 22 : 7, heavy ? 15 : 8, heavy ? 0.2 : 0.11, 0.5);
-    this.chase.bump(heavy ? 0.55 : 0.2, 0.9);
+    if (hit) this.stones.burst(at, 21, 7, 0.13, 0.19);
+  }
+  /**
+   * A blow of one of the moves. One that bites deep throws bronze and a ring of light; one that
+   * glances off gives a few sparks and nothing breaks.
+   */
+  blow(at: Vector3, move: Move, weight: number, feel: Feel, me: Fighter) {
+    // Where the weapon meets the armour, not somewhere inside it.
+    const spot = this.hunters.tip(new Vector3()).lerp(at, 0.5);
+    if (move === "wrench") this.pulled = me.vel.clone();
+    const plate = me.cut?.plate;
+    if (feel === "dull") {
+      this.sparks.strike(spot, false);
+      this.scraps.burst(spot, 2, 5, 0.04, 0.3);
+      this.chase.bump(0.08, 0.5);
+      return;
+    }
+    const k = feel === "deep" ? 1 : 0.6;
+    this.sparks.strike(spot, weight > 0.4);
+    this.scraps.burst(
+      spot,
+      Math.round((5 + 16 * weight) * k),
+      6 + 8 * weight,
+      0.05 + 0.06 * weight,
+      0.4,
+    );
+    this.chase.bump((0.12 + 0.6 * weight) * k, 1);
+    if (plate && this.giant instanceof GiantLook) this.giant.jolt(plate, weight * k);
+    if (weight > 0.5 && move !== "quick") this.burst(spot, 1.2 + 1.8 * weight, STROKES[move].tint);
+  }
+  private burst(at: Vector3, size: number, tint: { r: number; g: number; b: number }) {
+    let b = this.bursts.find((x) => x.age >= 1);
+    if (!b) {
+      const mesh = new Mesh(
+        new RingGeometry(0.9, 1, 48),
+        new MeshBasicMaterial({
+          transparent: true,
+          depthWrite: false,
+          side: DoubleSide,
+          fog: false,
+        }),
+      );
+      this.scene.add(mesh);
+      b = { mesh, age: 1, size };
+      this.bursts.push(b);
+    }
+    b.age = 0;
+    b.size = size;
+    b.mesh.position.copy(at);
+    b.mesh.quaternion.copy(this.camera.quaternion);
+    b.mesh.material.color.setRGB(tint.r * 1.6, tint.g * 1.6, tint.b * 1.6);
   }
   /** Cut in full flight. */
-  pass(at: Vector3, speed: number) {
-    this.sparks.strike(at, true);
-    this.scraps.burst(at, 30, 10 + speed * 0.25, 0.24, 1);
-    this.chase.bump(0.5, 1);
+  pass(at: Vector3, speed: number, me: Fighter) {
+    this.blow(at, "pass", me.cutter.pass.weight, "deep", me);
+    this.scraps.burst(at, 12, 6 + speed * 0.2, 0.1, 1);
   }
   /** Pieces fly off when a plate cracks, and bigger ones when it comes loose. */
-  crack(plate: Plate, stage: number) {
-    this.scraps.burst(plate.box.pos, 24 * stage, 15, 0.35 + 0.35 * stage, 3);
+  crack(plate: Plate, stage: number, me: Fighter) {
+    const at = plate.box.pos.clone().lerp(me.pos, me.pos.distanceTo(plate.box.pos) < 25 ? 0.6 : 0);
+    this.scraps.burst(at, 18 * stage, 12, 0.12 + 0.08 * stage, 3);
     this.chase.bump(0.35 * stage, 1.2);
+  }
+  slap(at: Vector3) {
+    this.stones.burst(at, 30, 18, 0.5, 5);
+    this.scraps.burst(at, 24, 16, 0.2, 5);
+    this.burst(at, 12, { r: 1, g: 0.9, b: 0.8 });
+    return this.kick(at, 48);
   }
   flow(part: Flow, speed: number) {
     this.hunters.flow(part, speed);
@@ -333,6 +403,12 @@ export class View {
     this.stones.update(dt, this.camera.position);
     this.scraps.update(dt, this.camera.position);
     this.sparks.update(dt);
+    for (const b of this.bursts) {
+      b.age = Math.min(1, b.age + dt * 3.2);
+      b.mesh.visible = b.age < 1;
+      b.mesh.scale.setScalar(b.size * (0.2 + 0.8 * Math.sqrt(b.age)));
+      b.mesh.material.opacity = 1 - b.age;
+    }
     this.impacts.update(dt, this.camera.position);
     this.chase.follow(world, me, look, dt);
     if (world.outcome === "won") this.watchFall(world);

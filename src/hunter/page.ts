@@ -78,9 +78,9 @@ function drawGear() {
     write(about, weapon ? CUTTERS[weapon.id].about : "Room for a second weapon");
   }
   write($("purse"), `You have ${GOODS.map((g) => `${Math.floor(town.goods[g])} ${g}`).join(", ")}`);
-  const { belt } = town.gear;
+  const { hook } = town.gear;
   for (const { id, level, gives, cost, costs, button, busy } of parts) {
-    const now = belt[id];
+    const now = hook[id];
     const full = now >= MAX_PART;
     level.show(now);
     write(gives, full ? PARTS[id].gives(now) : `Level ${now + 1}: ${PARTS[id].gives(now + 1)}`);
