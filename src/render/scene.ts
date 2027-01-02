@@ -200,7 +200,7 @@ export class View {
   }
 
   private resize() {
-    this.rim.visible = this.quality.hdr;
+    this.rim.visible = this.firelight.detail = this.quality.hdr;
     this.renderer.setPixelRatio(this.quality.pixelRatio);
     this.renderer.setSize(innerWidth, innerHeight, false);
     picture(this.renderer, this.quality).resize();
@@ -438,13 +438,12 @@ export class View {
       world.mouth(this.mouth.group.position);
       this.mouth.material.uniforms.time.value = time;
     }
-    this.portal.group.visible = this.mouth.group.visible && (world.portalOpen || this.isWaiting);
+    // Its light comes on together with the one of the mouth, and is dark until there is a portal.
+    this.portal.group.visible = this.mouth.group.visible;
     if (this.portal.group.visible) {
       world.portal(this.portal.group.position);
-      this.portal.shine(
-        world.portalOpen ? 1 : world.filled < 1 ? 0.15 + 0.7 * world.filled : 0.15,
-        time,
-      );
+      const waits = this.isWaiting ? 0.15 + (world.filled < 1 ? 0.7 * world.filled : 0) : 0;
+      this.portal.shine(world.portalOpen ? 1 : waits, time);
     }
     this.hunters.draw(world, me, look, lens.position, dt, time);
     for (const f of world.fighters)

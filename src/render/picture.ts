@@ -230,7 +230,7 @@ class Picture {
     const { info } = this.renderer;
     const reset = info.autoReset;
     try {
-      drawAll(this.renderer, scene, camera, this.quality.hdr);
+      drawAll(this.renderer, scene, camera);
     } finally {
       info.autoReset = reset;
       info.reset();
@@ -241,7 +241,7 @@ class Picture {
   *ahead(scene: Scene, camera: PerspectiveCamera): Generator<"work" | "wait", void> {
     const kind = this.kind;
     const target = this.isDirect ? null : this.frame;
-    yield* drawInPieces(this.renderer, scene, camera, target, this.quality.hdr, 1);
+    yield* drawInPieces(this.renderer, scene, camera, target, 1);
     this.prepared.set(scene, kind);
   }
 
