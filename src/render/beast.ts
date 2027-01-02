@@ -83,12 +83,14 @@ export function poseOf(s: Beast, out: Pose, time: number) {
   }
   if (s.mood === "windup") {
     if (s.attack === "rush") {
-      // Low and drawn back, head down, the log level like a ram.
-      out.lift = -0.25 * k;
-      out.ahead = -1 * k + shake * 2;
-      out.pitch = 0.22 * k;
+      // Drawn back onto its haunches, pawing, the log swung to point one end ahead like a ram.
+      out.lift = 0.05 * k + Math.abs(Math.sin(time * 18)) * 0.08 * k;
+      out.ahead = -1.1 * k + shake * 2;
+      out.pitch = -0.28 * k;
       out.nod = 0.5 * k;
-      out.spread = 0.4 * k;
+      out.paws = 0.35 * k;
+      out.spread = 0.3 * k;
+      out.swing = -1.2 * k;
       out.tilt = 0.08 * (1 - k);
     } else if (s.attack === "sweep") {
       // Feet planted wide, the long left end drawn far back and low.
@@ -123,10 +125,11 @@ export function poseOf(s: Beast, out: Pose, time: number) {
     const back = s.mood === "recover" ? ease(s.clock / n.recover) : 0;
     const on = 1 - back;
     if (s.attack === "rush") {
-      out.lift = 0.15 * Math.sin(go * Math.PI) - 0.1 * on;
+      out.lift = 0.15 * Math.sin(go * Math.PI) - 0.05 * on;
       out.ahead = 0.4 * on;
-      out.pitch = 0.12 * on;
-      out.nod = 0.3 * on;
+      out.pitch = 0.08 * on;
+      out.nod = 0.2 * on;
+      out.swing = -1.2 * on;
       out.tilt = 0.08 * back;
     } else if (s.attack === "sweep") {
       const round = ease((t + 0.02) / (n.lands + 0.14));
@@ -350,7 +353,7 @@ export class BeastLook {
         x * (0.45 + p.spread * 0.6 + buckles),
       );
     }
-    const flash = s.sinceHit < 0.07 ? 0.5 : 0;
+    const flash = s.sinceHit < 0.07 ? 0.22 : 0;
     this.hide.emissive.copy(HOT).multiplyScalar(s.hitPart === "log" ? 0 : flash);
     this.wood.emissive.copy(HOT).multiplyScalar(s.hitPart === "log" ? flash : flash * 0.4);
   }

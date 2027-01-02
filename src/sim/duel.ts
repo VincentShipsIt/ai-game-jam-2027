@@ -222,6 +222,9 @@ export class Duel extends Brawl<Beast> {
   private leaptFrom = 0;
   /** A parry or dodge asked for in the last moment of a blow. */
   private kept: "" | "parry" | "dodge" = "";
+  /** A jump or a throw asked for before the present blow landed. */
+  private soon: "" | "up" | "hook" = "";
+  private soonStrike = false;
   reply: Reply = "none";
   private readonly stance: Stance = {
     footing: "firm",
@@ -275,7 +278,8 @@ export class Duel extends Brawl<Beast> {
     this.sinceRaise = this.sinceParry = this.sinceDodge = 9;
     this.isRaised = this.isGuarding = false;
     this.lock.reset();
-    this.kept = "";
+    this.kept = this.soon = "";
+    this.soonStrike = false;
     this.reply = "none";
     this.outcome = "fighting";
   }
@@ -410,11 +414,20 @@ export class Duel extends Brawl<Beast> {
     }
     if (this.aloft >= 0) wants = "";
     if (wants && this.cable) this.unhook();
+    let asks: "" | "up" | "hook" = pressHook ? "hook" : pressUp ? "up" : "";
+    if (wants || this.reels > 0) this.soon = "";
+    else if (act && !act.hasLanded) {
+      if (asks) this.soon = asks;
+      asks = "";
+    } else if (this.soon) {
+      asks ||= this.soon;
+      this.soon = "";
+    }
     if (wants === "parry") this.raise();
     if (wants === "dodge" && me.dodgeWait <= 0 && me.state === "ground") this.dodge(steer);
-    else if (pressHook && !wants && this.reels <= 0 && !this.cable) this.throwCable(input);
-    else if (pressUp && this.reels <= 0 && me.state === "ground" && me.dodge <= 0 && !this.cable) {
-      if (!act || act.hasLanded) this.jump(steer);
+    else if (asks && !wants && this.reels <= 0 && !this.cable) {
+      if (asks === "hook") this.throwCable(input);
+      else if (me.state === "ground" && me.dodge <= 0) this.jump(steer);
     }
 
     this.isGuarding =
@@ -448,7 +461,14 @@ export class Duel extends Brawl<Beast> {
       (me.state === "ground" || isDrawn || isUp || st.canRise) &&
       this.outcome === "fighting";
     const linked = moves.linked;
-    const landed = moves.step(canStrike && input.strike && !this.isRaised, false, st, dt);
+    // A strike asked for together with the jump still counts once the jump has begun.
+    if (this.soon === "up" && input.strike) this.soonStrike = true;
+    let strike = canStrike && input.strike && !this.isRaised;
+    if (this.soonStrike && this.soon !== "up") {
+      this.soonStrike = false;
+      if (st.canRise) strike = true;
+    }
+    const landed = moves.step(strike, false, st, dt);
     if (!canStrike && input.strike) moves.spend();
     let { started } = moves;
     if (started?.move === "quick" && inAir) {
@@ -565,8 +585,10 @@ export class Duel extends Brawl<Beast> {
   private jump(steer: Vector3) {
     const { me } = this;
     this.leaptFrom = me.moves.linked;
-    if (this.leaptFrom >= D.finish.after) me.moves.leapt(true);
-    else me.moves.cancel();
+    if (this.leaptFrom >= D.finish.after) {
+      me.moves.leapt(true);
+      me.moves.again();
+    } else me.moves.cancel();
     this.isRaised = false;
     me.state = "air";
     me.airTime = 0;
@@ -1136,8 +1158,11 @@ export class Duel extends Brawl<Beast> {
     this.reply = "hit";
     // A sweep comes round from its left.
     const from = s.pos.clone();
-    if (attack === "sweep")
-      from.add(a.set(Math.cos(s.heading), 0, -Math.sin(s.heading)).multiplyScalar(2));
+    if (attack === "sweep") {
+      toward(me.pos, s.pos, a);
+      // Its left lies to the hunter's right.
+      from.set(me.pos.x + a.x * 0.5 - a.z * 2, 0, me.pos.z + a.z * 0.5 + a.x * 2);
+    }
     this.events.push({ type: "hurt", attack, damage: harm, from, kind: kindOf(attack) });
     this.hurt(me, harm);
   }
@@ -1151,7 +1176,7 @@ export class Duel extends Brawl<Beast> {
     if (this.cable) this.unhook();
     me.moves.drop();
     me.dodge = 0;
-    this.kept = "";
+    this.kept = this.soon = "";
     this.isRaised = false;
     me.vel.copy(toward(beast.pos, me.pos, a)).multiplyScalar(push);
     if (me.health > 0) return;

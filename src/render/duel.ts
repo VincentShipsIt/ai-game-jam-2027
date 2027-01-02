@@ -65,7 +65,7 @@ function slate() {
   c.width = c.height = N;
   const g = c.getContext("2d")!;
   const rand = random(8);
-  g.fillStyle = "#6b6a64";
+  g.fillStyle = "#77705f";
   g.fillRect(0, 0, N, N);
   // Drawn again across each edge, so that the tile has no seam.
   const tiled = (draw: () => void) => {
@@ -77,7 +77,7 @@ function slate() {
   };
   for (let i = 0; i < 90; i++) {
     const [x, y, r] = [rand() * N, rand() * N, 40 + rand() * 110];
-    const tone = rand() < 0.5 ? "#5c5d5a" : "#7a776e";
+    const tone = rand() < 0.5 ? "#68645a" : "#857c69";
     const pts = Array.from({ length: 7 }, (_, k) => {
       const a = (k / 7) * Math.PI * 2;
       const l = r * (0.7 + rand() * 0.4);
@@ -86,7 +86,7 @@ function slate() {
     tiled(() => {
       g.globalAlpha = 0.45;
       g.fillStyle = tone;
-      g.strokeStyle = "#3f4244";
+      g.strokeStyle = "#55524b";
       g.lineWidth = 3;
       g.beginPath();
       for (const [px, py] of pts) g.lineTo(px, py);
@@ -99,7 +99,7 @@ function slate() {
     const [x, y, r] = [rand() * N, rand() * N, 1 + rand() * 5];
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.globalAlpha = 0.25;
-    g.fillStyle = rand() < 0.5 ? "#3f4244" : "#948f84";
+    g.fillStyle = rand() < 0.5 ? "#55524b" : "#948f84";
     g.fillRect(x, y, r * 1.6, r);
   }
   const t = new CanvasTexture(c);
@@ -186,6 +186,7 @@ export class DuelView {
   private readonly fill = flatMark(0, "#ffffff", 0.16);
   private readonly wave = flatMark(0.85, "#ffffff", 0);
   private readonly guard = flatMark(0.92, "#d8efff", 0);
+  private held = false;
   private waveAge = 9;
   private guardAge = 9;
   /** A small quiet mark above the held target. */
@@ -271,7 +272,7 @@ export class DuelView {
         this.hunters.hit(e.move, false);
         if (e.part === "log")
           this.chips.burst(e.at, 8 + Math.round(12 * e.weight), 6 + 4 * e.weight, 0.1, 0.2);
-        else this.sparks.strike(e.at, e.answer || e.finish, false);
+        else this.sparks.strike(e.at, e.finish, false);
         if (e.finish) this.chips.burst(e.at, 16, 9, 0.1, 0.4);
         if (e.move === "dive") {
           this.chips.burst(e.at, 30, 12, 0.14, 1.5);
@@ -315,9 +316,11 @@ export class DuelView {
           const me = this.company.fighters[0].pos;
           const x = e.from.x - me.x;
           const z = e.from.z - me.z;
-          const { look } = this;
-          // A little to the side counts for more, so that the side reads.
-          this.wounds?.hit((x * -look.z + z * look.x) * 1.6, x * look.x + z * look.z);
+          // Held on, ahead is where the target stands. Otherwise where the view goes.
+          const look = this.held
+            ? v.copy(this.beast.root.position).sub(me).setY(0).normalize()
+            : this.look;
+          this.wounds?.hit(x * -look.z + z * look.x, x * look.x + z * look.z);
         }
         break;
       case "land":
@@ -352,8 +355,9 @@ export class DuelView {
     const target = duel.lock.on;
     // It makes way for every warning.
     this.mark.visible = !!target && target.landsIn === null && target.mood !== "rise";
+    this.held = !!target;
     if (target) {
-      this.mark.position.set(target.pos.x, target.pos.y + 2.1, target.pos.z);
+      this.mark.position.set(target.pos.x, target.pos.y + 1.9, target.pos.z);
       this.mark.rotation.y = time * 1.5;
     }
     // The white ring of a slam.

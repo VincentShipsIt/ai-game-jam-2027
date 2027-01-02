@@ -145,6 +145,10 @@ export class Moves {
     if (this.act?.move === "quick") return this.next;
     return this.sinceBlow > this.cutter.window ? 0 : this.next;
   }
+  /** A button already down counts as pressed in the next step. */
+  again() {
+    this.isDown = false;
+  }
   /** Keeps a living chain alive through something else, such as a pull on the cable. */
   keep() {
     if (this.linked > 0) this.sinceBlow = 0;

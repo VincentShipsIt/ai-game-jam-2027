@@ -151,19 +151,17 @@ const scale = (id: string, k: number) => {
   $(id).style.transform = `scaleX(${Math.min(1, Math.max(0, k))})`;
 };
 const HINTS: [Action, string][] = [
-  ["attack", "tap three times, or tap, tap, hold"],
-  ["cable", "cable in, or pull it to you"],
-  ["up", "after two taps, with attack: take it up"],
+  ["attack", "attack. Tap, tap, hold to finish"],
+  ["cable", "cable"],
   ["parry", "parry just before it hits, hold to guard"],
   ["dodge", "dodge"],
-  ["up", "jump over a sweep"],
+  ["up", "jump. After two taps, attack to lift it"],
   ["target", "let go of the target"],
 ];
 const list = (by: "name" | "padName") =>
   [
     ...HINTS.map(([a, what]) => `${KEYS[a][by]}: ${what}`),
-    "Leave the white ring",
-    "Mix your blows, or it guards with the log",
+    "Leave the white ring. Mix your blows",
     `${AGAIN[by]}: start over`,
   ].join("\n");
 const BY_KEYS = list("name");

@@ -12,17 +12,17 @@
   left: auto;
   right: 20px;
   bottom: 20px;
-  max-width: 300px;
+  max-width: 340px;
   margin: 0;
   padding: 0.6em 0.9em;
   background: #0b141c80;
   text-align: left;
   white-space: pre-line;
-  font-size: 14px;
-  line-height: 1.5;
+  font-size: 13px;
+  line-height: 1.45;
 }
 .duel.touched #hint {
-  top: 82px;
+  top: 100px;
   bottom: auto;
   left: 0;
   right: 0;
@@ -35,7 +35,7 @@
 }
 .duel.touched #you {
   left: 20px;
-  top: 62px;
+  top: 76px;
   bottom: auto;
   width: 140px;
 }

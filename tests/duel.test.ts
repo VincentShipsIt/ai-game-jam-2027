@@ -618,3 +618,13 @@ test("left up in the air, both come down again", () => {
   expect(f.beast.pos.y).toBe(0);
   expect(f.beast.isLifted).toBe(false);
 });
+
+test("up and strike pressed before the second blow landed still lift it", () => {
+  const f = duel();
+  chain(f, 1);
+  f.play(0.05, { strike: true });
+  f.play(T.step);
+  f.play(T.step, { up: true, strike: true });
+  f.play(0.5);
+  expect(blows(f).map((b) => b.move)).toEqual(["quick", "quick", "rise"]);
+});
