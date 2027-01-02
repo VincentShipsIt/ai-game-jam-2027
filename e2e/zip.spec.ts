@@ -19,7 +19,16 @@ const ZIP = process.env.GAME_ZIP;
 let folder = "";
 // Each browser has its own rules for pages opened from a folder.
 if (process.env.GAME_BROWSER === "firefox")
-  test.use({ browserName: "firefox", launchOptions: { args: [] } });
+  test.use({
+    browserName: "firefox",
+    launchOptions: {
+      args: [],
+      // The check machines have no graphics card. Firefox then draws with the software of Windows.
+      firefoxUserPrefs: process.env.CI
+        ? { "webgl.force-enabled": true, "webgl.angle.force-warp": true }
+        : {},
+    },
+  });
 test.skip(!ZIP, "Needs the ZIP: bun run zip:play");
 test.beforeAll(() => {
   folder = mkdtempSync(join(tmpdir(), "goliath-falls-"));
@@ -44,6 +53,8 @@ test("the unpacked ZIP plays from the first page to the end, without internet", 
   await context.setOffline(true);
 
   await page.goto(pathToFileURL(join(folder, "index.html")).href);
+  // Without 3D the first page stays and says so. That is the computer, not the ZIP.
+  await expect(page.locator("#title"), "this browser has 3D").not.toHaveText("No 3D here");
   await expect(page).toHaveURL(/hunter\.html$/);
   await page.getByLabel("Name").fill("Ren");
   await page.getByRole("button", { name: "Join the company" }).click();
