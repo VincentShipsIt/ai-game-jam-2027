@@ -50,6 +50,37 @@ export function bend({ fingers, spread, wrist }: Pose, finger: number, out: Vect
   return out;
 }
 
+/** `bend` for all points of the sculpture, finger by finger: thousands in one picture. */
+function bendAll(pose: Pose, each: number, rest: ArrayLike<number>, to: Float32Array) {
+  const cos = Math.cos(pose.wrist),
+    sin = Math.sin(pose.wrist);
+  for (let finger = 0; finger < 3; finger++) {
+    const a = pose.fingers[finger];
+    const r = REACH / a;
+    const isBent = Math.abs(a) > 1e-3;
+    const aside = (finger - 1) * pose.spread;
+    const end = (finger + 1) * each * 3;
+    for (let i = finger * each * 3; i < end; i += 3) {
+      let x = rest[i],
+        y = rest[i + 1],
+        z = rest[i + 2];
+      const run = z - KNUCKLE;
+      if (run > 0) {
+        x += aside * run;
+        if (isBent) {
+          const t = run / r;
+          z = KNUCKLE + (r - y) * Math.sin(t);
+          y = r - (r - y) * Math.cos(t);
+        }
+      }
+      z -= WRIST;
+      to[i] = x;
+      to[i + 1] = y * cos + z * sin;
+      to[i + 2] = WRIST + z * cos - y * sin;
+    }
+  }
+}
+
 /**
  * The hand as it is announced, `k` from 0 to 1 over that time: it rears back with its fingers
  * spread wide, and slaps flat just before it wipes.
@@ -83,7 +114,8 @@ export class Grip {
   private readonly shells?: InstancedMesh;
   private readonly shellsRest: ArrayLike<number> = [];
   private readonly pose: Pose = { fingers: [0, 0, 0], spread: 0, wrist: 0 };
-  private was = "";
+  /** The pose it was last drawn in: the three fingers, and the wrist. */
+  private readonly was = [0, 0, 0, 0];
   private age = 9;
   private free = 1;
 
@@ -135,9 +167,11 @@ export class Grip {
     for (const i of [0, 1, 2]) pose.fingers[i] = to.fingers[i] * this.free;
     pose.spread = to.spread * this.free;
     pose.wrist = to.wrist * this.free;
-    const key = [...pose.fingers, pose.wrist].map((n) => n.toFixed(3)).join();
-    if (key === this.was) return;
-    this.was = key;
+    const { was } = this;
+    const now = (i: number) => (i < 3 ? pose.fingers[i] : pose.wrist);
+    // A thousandth of a radian is a centimetre at the fingertips. Flat is exactly flat.
+    if (was.every((n, i) => Math.abs(n - now(i)) < 1e-3 && (n === 0) === (now(i) === 0))) return;
+    for (let i = 0; i < 4; i++) was[i] = now(i);
     this.shape();
   }
 
@@ -146,11 +180,7 @@ export class Grip {
     const position = this.mesh.geometry.getAttribute("position");
     // The sculpture lists its three fingers one after the other, and so do the shells.
     const each = position.count / 3;
-    for (let i = 0; i < position.count; i++) {
-      p.set(rest[i * 3], rest[i * 3 + 1], rest[i * 3 + 2]);
-      bend(pose, Math.floor(i / each), p);
-      position.setXYZ(i, p.x, p.y, p.z);
-    }
+    bendAll(pose, each, rest, position.array as Float32Array);
     position.needsUpdate = true;
     const mesh = this.shells;
     if (mesh) {

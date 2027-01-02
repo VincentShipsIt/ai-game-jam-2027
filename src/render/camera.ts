@@ -169,6 +169,8 @@ function intoFace(me: Fighter, out: Vector3) {
 
 /** As steep as the camera looks up when nobody steers it. Steeper, and the hunter is lost below. */
 const STEEP = 15 * deg;
+/** How far it stands back to show both hands of the giant. Much further, and the giant's head is in the way. */
+const BACK = 14;
 
 /**
  * Where the camera looks while the computer plays: at what the hunter pulls, else at the giant.
@@ -394,16 +396,11 @@ export class ChaseCamera {
     if (over > 0 && !me.onGiant) far = Math.min(far, Math.max(3, 0.7 / Math.tan(over)));
     // The hunter takes between an eighth and a quarter of the picture's height.
     far = Math.min(far, sized(0.125));
-    // Except while the giant strikes its own hand away: then both hands are in the picture.
+    // Except while the giant strikes its own hand away: then a little further, for both hands.
     const g = world.giant;
-    const isClear = (at: Vector3) => at.y > LOW && !near(world, at, LENS);
-    const free = (from: Vector3, way: Vector3, most: number) =>
-      world.aimAt(from, way, most, 0)?.distance ?? most;
-    const shot = { me, look, tall, aspect: lens.aspect, now: lens.position, isClear, free };
-    const aside = fights && g instanceof Giant && this.beat.watch(g, shot, dt) ? this.beat : null;
-    if (aside) far = aside.far;
+    if (fights && g instanceof Giant && this.beat.isOn(g, me, dt)) far = BACK;
     const asked = look;
-    boom.follow(world, me, look, far, Math.min(far, sized(0.24)), fights, dt, aside);
+    boom.follow(world, me, look, far, Math.min(far, sized(0.24)), fights, dt);
     this.cling = boom.cling;
     chest.copy(boom.at);
     lens.position.copy(boom.lens);
