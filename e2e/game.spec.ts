@@ -9,8 +9,8 @@ interface Hunt {
       plates: { broken: boolean; box: { pos: { x: number; y: number; z: number } } }[];
     };
   };
-  hall: { outcome: string; carried?: { timber: number; stone: number; bronze: number } } | null;
-  spoils: { timber: number; stone: number; bronze: number };
+  hall: { outcome: string; carried?: { stone: number } } | null;
+  spoils: { stone: number; oil: number };
   me: { pos: { x: number; z: number }; state: string; reel: number };
   controls: { yaw: number; pitch: number; active: boolean };
   view: {
@@ -83,6 +83,8 @@ test("the inside can be played to the end, and the heart can be spared", async (
     await page.waitForTimeout(400);
     await picture(page, info, shot);
   }
+  // Two actions and their keys. What each one brings is only told afterwards.
+  expect(await page.locator("#mercy span").allTextContents()).toEqual(["Take it", "Spare it"]);
   await page.evaluate(() => (window as unknown as { hunt: Hunt }).hunt.skip(900));
   await expect(page.locator("#title")).toHaveText("You let it live", { timeout: 40_000 });
   await page.getByRole("button", { name: "Walk out to the giant" }).click();
@@ -118,11 +120,13 @@ test("the dead body can be climbed, emptied and left with its goods", async ({ p
   await picture(page, info, "dungeon");
   await skip(300);
   await expect(page.locator("#title")).toHaveText("Back in the daylight", { timeout: 40_000 });
-  const { timber, stone, bronze } = await page.evaluate(
+  const { stone, oil } = await page.evaluate(
     () => (window as unknown as { hunt: Hunt }).hunt.spoils,
   );
-  expect(Math.min(timber, stone, bronze)).toBeGreaterThan(0);
-  await expect(page.locator("#lead")).toContainText(`${timber} timber`);
+  // Breakpalm is full of stone, with a little lamp oil.
+  expect(oil).toBeGreaterThan(0);
+  expect(stone).toBeGreaterThan(oil);
+  await expect(page.locator("#lead")).toContainText(`${stone} stone`);
 });
 
 for (const [map, name, goal] of [

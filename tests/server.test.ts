@@ -80,7 +80,7 @@ test("goods come out of a fallen giant only, and not faster than people can carr
   clock += 110_000;
   for (const bad of [{ ...goods, bronze: -5 }, { ...goods, bronze: 0.5 }, { timber: 5 }, null])
     expect((await post("haul", key, { goods: bad })).status).toBe(400);
-  expect((await post("haul", key, { goods })).won).toEqual(goods);
+  expect((await post("haul", key, { goods })).won).toEqual({ ...goods, hide: 0, oil: 0 });
   // The same goods cannot be sent twice.
   expect((await post("haul", key, { goods })).status).toBe(409);
   expect((await post("town", key)).town.goods.bronze).toBe(60 + 150 + 40);
@@ -170,7 +170,7 @@ test("towns on the same map share one portal, and anyone's trip opens it for all
   expect((await see(ash)).given).toEqual(won!);
   expect((await see(ash)).phase).toBe("gather");
   const back = await trip(ren);
-  expect(back.won).toEqual({ timber: 3, stone: 0, bronze: 2 });
+  expect(back.won).toEqual({ timber: 3, stone: 0, bronze: 2, hide: 0, oil: 0 });
   expect(back.town.round.phase).toBe("portal");
   expect((await see(ash)).phase).toBe("portal");
   expect((await post("onward", ren)).town.round).toMatchObject({ map: 1, phase: "hunt" });

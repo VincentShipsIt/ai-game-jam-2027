@@ -1,9 +1,9 @@
 import { Vector3 } from "three";
 import type { Fighter } from "./sim/fighter";
+import { GOOD_NAMES } from "./sim/goods";
 import type { Hollow } from "./sim/hollow";
 import { HEART, type Inside } from "./sim/inside";
 import { LANDS, type Phase } from "./sim/round";
-import { HEART_PAYS } from "./sim/town";
 import { T } from "./sim/tuning";
 import type { World } from "./sim/world";
 
@@ -153,7 +153,7 @@ export function hollowStep(hall: Hollow, me: Fighter, land: number): Step {
       hint: d.high
         ? "This one is high up. Look at it and press right mouse"
         : "Left mouse to strike",
-      marks: [{ at: d.box.pos.clone(), label: d.good }],
+      marks: [{ at: d.box.pos.clone(), label: GOOD_NAMES[d.good] }],
     };
   }
   if (!bud)
@@ -206,11 +206,3 @@ export function shoreStep(world: World, me: Fighter, spared: boolean, phase: Pha
     marks: [way],
   };
 }
-
-/** What both choices at the heart mean, before you make one. */
-export const choices = (land: number) => ({
-  take: `Take it: the giant dies. You get ${HEART_PAYS.take} bronze`,
-  spare: `Spare it: the giant lives. You get ${HEART_PAYS.spare} timber and ${HEART_PAYS.spare} stone${
-    land < LANDS.length - 1 ? ", and it helps you in the last hunt" : ""
-  }`,
-});

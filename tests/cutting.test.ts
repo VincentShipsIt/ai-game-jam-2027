@@ -630,18 +630,6 @@ test("it stomps with the leg you cling to and throws you off, unless you hold on
   }
 });
 
-test("with both hands bare it shudders you off, after a warning", () => {
-  const f = fight();
-  f.g.plates[7].broken = f.g.plates[8].broken = true;
-  f.on(6);
-  expect(f.provoke()).toBe(true);
-  f.play(T.giant.shakeWarn - 0.1);
-  expect(f.count("roar")).toBe(1);
-  expect(f.me.state).toBe("climb");
-  f.play(0.3);
-  expect(f.count("thrown")).toBe(1);
-});
-
 test("one bare leg brings it to its knees, and a bare hand neither sweeps nor slaps", () => {
   const f = fight(false);
   f.on(0);
