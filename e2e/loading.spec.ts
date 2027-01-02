@@ -489,6 +489,13 @@ function watch(drawsPixels: boolean) {
       }
       send(id, own);
     };
+    // Drawing moves the hunt on as well, and each step of the rules forgets the events before it.
+    const told: typeof world.events = [];
+    const go = world.step.bind(world);
+    world.step = () => {
+      go();
+      told.push(...world.events);
+    };
     for (let step = 1; step < 60 * 240 && after < 60 * 20; step++) {
       hunt.skip(1 / 60);
       const phase = world.opening?.phase ?? "none";
@@ -499,7 +506,7 @@ function watch(drawsPixels: boolean) {
       }
       if (phase === "over") after++;
       let last = "";
-      for (const e of world.events) {
+      for (const e of told.splice(0)) {
         if ("who" in e && e.who !== hunt.me.id) continue;
         const what = e.type === "swat" ? `swat ${e.move} ${e.fell}` : e.type;
         if (seen.has(what)) continue;
