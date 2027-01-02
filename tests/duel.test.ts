@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { Vector3 } from "three";
 import { DuelTape, replayDuel } from "../src/duel-tape";
 import { ACTIONS, actionOfKey, actionOfMouse, KEYS } from "../src/keys";
+import { edgeOf, Lag } from "../src/render/wounds";
 import { readReplay } from "../src/replay";
 import { ATTACKS, type Attack, Duel, type DuelEvent } from "../src/sim/duel";
 import { createDuelBot } from "../src/sim/duel-bot";
@@ -114,11 +115,11 @@ test("a slam cannot be parried or guarded, only left", () => {
   const f = duel();
   f.meet("slam", 0.1, { brace: true });
   expect(f.count("parry")).toBe(0);
-  expect(f.me.health).toBe(100 - D.attacks.slam.damage);
+  expect(f.me.health).toBe(100 - T.hurt.blows.slam.damage);
   const g = duel();
   g.meet("slam", 0.5, { brace: true }, true);
   expect(g.count("guard")).toBe(0);
-  expect(g.me.health).toBe(100 - D.attacks.slam.damage);
+  expect(g.me.health).toBe(100 - T.hurt.blows.slam.damage);
   const h = duel();
   h.meet("slam", 0.4, { dodge: true, x: 1 });
   expect(h.me.health).toBe(100);
@@ -130,7 +131,7 @@ test("a held guard takes most of the harm, pushes back and opens nothing", () =>
   expect(f.count("guard")).toBe(1);
   const lost = 100 - f.me.health;
   expect(lost).toBeGreaterThan(0);
-  expect(lost).toBeLessThan(D.attacks.sweep.damage / 2);
+  expect(lost).toBeLessThan(T.hurt.blows.sweep.damage / 2);
   f.play(0.3, { brace: true });
   expect(f.me.pos.z).toBeGreaterThan(1);
   expect(f.beast.isOpen).toBe(false);
@@ -325,4 +326,88 @@ test("holding on is no autopilot: a blow out of reach misses", () => {
   expect(f.d.lock.on).toBe(f.beast);
   expect(f.count("whiff")).toBe(1);
   expect(f.count("blow")).toBe(0);
+});
+
+test("four to six hits that are not guarded fell the hunter", () => {
+  for (const attack of ATTACKS) {
+    const f = duel();
+    let hits = 0;
+    while (f.d.outcome === "fighting" && hits < 10) {
+      f.me.pos.set(0, 0, 0);
+      f.beast.pos.set(0, 0, -3);
+      f.d.provoke(attack);
+      while (f.beast.landsIn !== null) f.play(T.step);
+      hits++;
+      f.play(1.2);
+    }
+    expect(f.d.outcome).toBe("lost");
+    expect(hits).toBeGreaterThanOrEqual(4);
+    expect(hits).toBeLessThanOrEqual(6);
+    f.play(3);
+    expect(f.d.outcome).toBe("lost");
+  }
+});
+
+test("a hit throws or staggers, control is back within half a second, and no second hit lands", () => {
+  for (const attack of ATTACKS) {
+    const f = duel();
+    f.meet(attack, 0, {});
+    const hurt = f.events.flatMap((e) => (e.type === "hurt" ? [e] : []))[0];
+    expect(hurt.kind).toBe(attack === "sweep" ? "stagger" : "thrown");
+    expect(hurt.from.z).toBeLessThan(f.me.pos.z);
+    expect(f.d.reels).toBeGreaterThan(0.2);
+    expect(f.d.reels).toBeLessThanOrEqual(0.5);
+    const health = f.me.health;
+    expect(f.d.wounds.isSpared).toBe(true);
+    f.play(0.5);
+    expect(f.d.reels).toBe(0);
+    f.play(T.step, { dodge: true });
+    expect(f.count("dodge")).toBe(1);
+    expect(f.me.health).toBe(health);
+  }
+  // A blow that lands while the hunter still lies there does nothing.
+  const g = duel();
+  g.meet("rush", 0, {});
+  const health = g.me.health;
+  g.d.provoke("sweep");
+  g.beast.set("attack");
+  g.beast.clock = D.attacks.sweep.lands;
+  g.beast.pos.set(g.me.pos.x, 0, g.me.pos.z - 2);
+  g.play(T.step);
+  expect(g.me.health).toBe(health);
+});
+
+test("health does not come back by itself, only with the answer to a parry", () => {
+  const f = duel();
+  f.me.health = 30;
+  f.play(8);
+  expect(f.me.health).toBe(30);
+  expect(f.d.wounds.isLow).toBe(true);
+  f.me.pos.set(0, 0, 0);
+  f.beast.pos.set(0, 0, -3);
+  f.meet("sweep", 0.1, { brace: true });
+  expect(f.me.health).toBe(30);
+  f.tap();
+  expect(f.me.health).toBe(30 + T.hurt.heal.answer);
+  expect(f.d.wounds.isLow).toBe(false);
+  expect(T.hurt.heal.finish).toBeGreaterThan(T.hurt.heal.answer);
+
+  const g = duel(6);
+  g.me.health = 50;
+  g.meet("rush", 0.1, { dodge: true, x: 1 });
+  g.tap();
+  expect(g.count("blow")).toBe(1);
+  expect(g.me.health).toBe(50);
+});
+
+test("lost health waits on the bar, and the mark sits on the side of the blow", () => {
+  const lag = new Lag();
+  expect(lag.step(0.6, T.step)).toBe(1);
+  for (let i = 0; i < steps(T.hurt.wait * 0.8); i++) lag.step(0.6, T.step);
+  expect(lag.shown).toBe(1);
+  for (let i = 0; i < steps(2); i++) lag.step(0.6, T.step);
+  expect(lag.shown).toBe(0.6);
+  const at = { x: 0, y: 0 };
+  expect(edgeOf(2, 0.5, at)).toEqual({ x: 1, y: 0.25 });
+  expect(edgeOf(0, -3, at).y).toBe(-1);
 });

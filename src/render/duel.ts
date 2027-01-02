@@ -36,6 +36,7 @@ import { picture } from "./picture";
 import { Quality } from "./quality";
 import { SKY } from "./shapes";
 import { shore, sky, water } from "./shore";
+import { WoundMarks } from "./wounds";
 
 const D = T.duel;
 const v = new Vector3();
@@ -192,10 +193,12 @@ export class DuelView {
     new OctahedronGeometry(0.13).scale(1, 1.4, 1),
     new MeshBasicMaterial({ color: "#dfe9ee", transparent: true, opacity: 0.6, depthWrite: false }),
   );
+  readonly wounds: WoundMarks | null = null;
   private readonly reduced =
     globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 
-  constructor(canvas: HTMLCanvasElement, duel: Duel) {
+  constructor(canvas: HTMLCanvasElement, duel: Duel, hud?: HTMLElement, bar?: HTMLElement) {
+    if (hud && bar) this.wounds = new WoundMarks(hud, bar);
     this.renderer = new WebGLRenderer({
       canvas,
       antialias: this.quality.smooth,
@@ -253,6 +256,7 @@ export class DuelView {
   reset(duel: Duel) {
     this.company.fighters = duel.fighters;
     this.chase.reset();
+    this.wounds?.reset();
   }
   private bump(k: number) {
     if (!this.reduced) this.chase.shake = Math.max(this.chase.shake, k);
@@ -281,7 +285,15 @@ export class DuelView {
         break;
       case "hurt":
         this.hunters.leave();
-        this.bump(0.25);
+        this.bump(e.kind === "thrown" ? 0.35 : 0.2);
+        {
+          const me = this.company.fighters[0].pos;
+          const x = e.from.x - me.x;
+          const z = e.from.z - me.z;
+          const { look } = this;
+          // A little to the side counts for more, so that the side reads.
+          this.wounds?.hit((x * -look.z + z * look.x) * 1.6, x * look.x + z * look.z);
+        }
         break;
       case "land":
         if (e.attack === "slam") {
@@ -293,6 +305,7 @@ export class DuelView {
         break;
       case "next":
         this.chase.reset();
+        this.wounds?.reset();
         break;
     }
   }
@@ -303,6 +316,11 @@ export class DuelView {
     v.set(Math.sin(me.facing), 0, Math.cos(me.facing));
     this.hunters.guard = me.alive && (duel.isGuarding || duel.isParrying || duel.sinceParry < 0.3);
     this.hunters.flick = Math.max(0, 1 - Math.min(duel.sinceRaise, duel.sinceParry) / 0.25);
+    const { wounds } = duel;
+    this.hunters.reeling = duel.reply === "hit" ? wounds.strength : 0;
+    this.hunters.isThrown = wounds.kind === "thrown";
+    this.hunters.isAiling = wounds.isLow;
+    this.wounds?.draw(me.health, wounds.isLow || !me.alive, dt, time, this.reduced);
     this.hunters.draw(this.company, me, v, this.camera.position, dt, time);
     this.beast.draw(beast, dt, time);
 

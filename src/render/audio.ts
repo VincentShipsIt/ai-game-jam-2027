@@ -254,6 +254,17 @@ export class Sound {
     this.tone(2637, 2600, 0.35, 0.08, "sine");
     this.burst(5000, 0.12, 0.4, "highpass");
   }
+  /** A hit in a duel: a dull blow on the body, heavier when it throws. */
+  wounded(thrown: boolean) {
+    this.tone(thrown ? 120 : 170, 38, thrown ? 0.5 : 0.3, 0.8, "sine");
+    this.tone(thrown ? 210 : 260, 70, 0.18, 0.3, "sawtooth");
+    this.burst(thrown ? 700 : 1100, thrown ? 0.4 : 0.22, 0.7, "lowpass");
+  }
+  /** Some health comes back. */
+  mend() {
+    this.tone(392, 587, 0.3, 0.1, "sine");
+    this.tone(587, 784, 0.4, 0.07, "sine");
+  }
   /** A blow taken on guard, or wood struck. */
   knock(hard: number) {
     this.tone(240, 120, 0.14, 0.3 * hard, "triangle");

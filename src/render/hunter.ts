@@ -365,6 +365,11 @@ export class HunterLook {
   guard = false;
   flick = 0;
   private guarding = 0;
+  /** In a duel: how hard the body still reels from a hit, whether it was thrown, and badly hurt. */
+  reeling = 0;
+  isThrown = false;
+  isAiling = false;
+  private ailing = 0;
   /** A blow that was left before it landed. */
   leave() {
     this.blow.age = Math.max(this.blow.age, this.blow.time);
@@ -969,6 +974,28 @@ export class HunterLook {
     if (this.guarding > 0.02 && !down) {
       height -= 0.14 * this.guarding;
       lean += (0.12 - 0.3 * this.flick) * this.guarding;
+    }
+    if (this.isCalm && !down) {
+      this.ailing += ((this.isAiling ? 1 : 0) - this.ailing) * (1 - Math.exp(-4 * dt));
+      if (this.ailing > 0.02 && owned < 0.5) {
+        // Bent over, with slow heavy breaths.
+        const breath = reduced ? 0 : Math.sin(time * 2.2);
+        height -= (0.1 + 0.03 * breath) * this.ailing;
+        lean += (0.3 + 0.07 * breath) * this.ailing;
+        twist += 0.25 * this.ailing;
+      }
+      if (this.reeling > 0) {
+        const r = Math.min(1, this.reeling * 1.6);
+        if (this.isThrown) {
+          lean = -0.9 * r;
+          height += 0.35 * Math.sin(Math.PI * this.reeling) - 0.2 * r;
+        } else {
+          lean = -0.35 * r;
+          twist = 0.8 * r;
+          height -= 0.12 * r;
+        }
+        turnK = 1 - Math.exp(-40 * dt);
+      }
     }
     if (reduced || onBell) hips = 0;
     this.hips += (hips - this.hips) * turnK;

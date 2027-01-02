@@ -30,11 +30,14 @@
   margin: 0 auto;
   text-align: center;
 }
+.duel #you {
+  width: min(320px, 40vw);
+}
 .duel.touched #you {
   left: 20px;
   top: 62px;
   bottom: auto;
-  width: 120px;
+  width: 140px;
 }
 .duel #touch button {
   width: 66px;
@@ -64,4 +67,34 @@
   bottom: 70px;
   width: 60px;
   height: 60px;
+}
+.duel #you .bar {
+  position: relative;
+  height: 11px;
+}
+.duel #you .bar i {
+  position: absolute;
+  inset: 0;
+}
+#lost {
+  background: #f2d9a0;
+}
+#wound {
+  position: absolute;
+  width: 46vmin;
+  height: 46vmin;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(closest-side, #e0301f 0%, #d0261acc 35%, #b3261e00 100%);
+  opacity: 0;
+}
+#gloom {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at center, #0000 62%, #1a0504b3 100%);
+  opacity: 0;
+}
+.duel #goal.fell {
+  top: 30%;
+  font-size: 26px;
+  opacity: 1;
 }

@@ -7,6 +7,7 @@ import { Vector3 } from "three";
 import { random } from "./boxes";
 import { Brawl, Brawler, type Move as BrawlMove, taken } from "./brawl";
 import { Fighter, type Input, idle } from "./fighter";
+import { type Hurt, kindOf, Wounds } from "./hurt";
 import { Lock } from "./lock";
 import type { Act, Stance } from "./moves";
 import { T } from "./tuning";
@@ -53,7 +54,9 @@ export type DuelEvent =
   | { type: "lock"; on: boolean }
   /** Dodged at the last moment: the strike back is ready. */
   | { type: "evaded"; attack: Attack }
-  | { type: "hurt"; attack: Attack; damage: number; from: Vector3 }
+  /** A hit. `from` is where it came from, `kind` how the body takes it. */
+  | { type: "hurt"; attack: Attack; damage: number; from: Vector3; kind: Hurt }
+  | { type: "heal"; amount: number }
   | { type: "begin"; move: Move; index: number }
   | { type: "left"; move: Move }
   | {
@@ -160,8 +163,9 @@ export class Duel extends Brawl<Beast> {
   private readonly way = new Vector3();
   /** The way the present blow goes. */
   private readonly aimWay = new Vector3(0, 0, -1);
-  /** Seconds without control. */
-  reels = 0;
+  readonly wounds = new Wounds(this.me);
+  /** The strike back that is ready follows a parry. */
+  private owes = false;
   /** A parry or dodge asked for in the last moment of a blow. */
   private kept: "" | "parry" | "dodge" = "";
   reply: Reply = "none";
@@ -190,7 +194,8 @@ export class Duel extends Brawl<Beast> {
     me.pos.set(0, 0, D.apart / 2);
     me.vel.set(0, 0, 0);
     me.state = "ground";
-    me.health = 100;
+    this.wounds.reset();
+    this.owes = false;
     me.facing = Math.PI;
     me.dodge = me.dodgeWait = me.strike = me.downFor = 0;
     me.sinceHurt = 99;
@@ -205,7 +210,7 @@ export class Duel extends Brawl<Beast> {
     this.beast.set("rise");
     this.beast.patience = 0.6 + this.dice() * 0.6;
     this.one[0] = this.beast;
-    this.clock = this.over = this.barred = this.reels = 0;
+    this.clock = this.over = this.barred = 0;
     this.sinceRaise = this.sinceParry = this.sinceDodge = 9;
     this.isRaised = this.isGuarding = false;
     this.lock.reset();
@@ -216,6 +221,10 @@ export class Duel extends Brawl<Beast> {
 
   send(_id: number, input: Input) {
     this.input = input;
+  }
+  /** Seconds without control. */
+  get reels() {
+    return this.wounds.reels;
   }
   get gap() {
     return flat(this.me.pos, this.beast.pos);
@@ -276,6 +285,8 @@ export class Duel extends Brawl<Beast> {
     this.wasBraced = input.brace;
     if (me.state === "down") {
       me.downFor += dt;
+      me.vel.multiplyScalar(Math.exp(-5 * dt));
+      me.pos.addScaledVector(me.vel, dt);
       return;
     }
     me.dodge = Math.max(0, me.dodge - dt);
@@ -284,7 +295,7 @@ export class Duel extends Brawl<Beast> {
     this.sinceRaise += dt;
     this.sinceParry += dt;
     this.sinceDodge += dt;
-    this.reels = Math.max(0, this.reels - dt);
+    this.wounds.step(dt);
     if (this.isRaised && this.sinceRaise > D.parry.window + EPS) {
       // It met nothing. The next one has to wait.
       this.isRaised = false;
@@ -321,7 +332,11 @@ export class Duel extends Brawl<Beast> {
       wants = this.kept;
       this.kept = "";
     }
-    if (this.reels > 0) wants = "";
+    if (this.reels > 0) {
+      // Asked for just before control is back, it follows then.
+      if (wants && this.reels < 0.2) this.kept = wants;
+      wants = "";
+    }
     if (wants === "parry") this.raise();
     if (wants === "dodge" && me.dodgeWait <= 0 && me.state === "ground") this.dodge(steer);
     else if (pressUp && this.reels <= 0 && me.state === "ground" && me.dodge <= 0) {
@@ -367,7 +382,7 @@ export class Duel extends Brawl<Beast> {
       else me.vel.copy(this.way).multiplyScalar(speed);
       me.pos.addScaledVector(me.vel, dt);
     } else if (this.reels > 0) {
-      me.vel.multiplyScalar(Math.exp(-6 * dt));
+      me.vel.multiplyScalar(Math.exp(-(this.wounds.kind === "thrown" ? 5 : 7) * dt));
       me.pos.addScaledVector(me.vel, dt);
     } else if (now) {
       // Each blow carries the hunter on, each in its own way.
@@ -491,6 +506,8 @@ export class Duel extends Brawl<Beast> {
       weight: act.weight,
       answer,
     });
+    if (answer && this.owes) this.heal(T.hurt.heal.answer);
+    if (answer) this.owes = false;
     if (beast.health <= 0) {
       beast.health = 0;
       beast.set("fall");
@@ -514,6 +531,11 @@ export class Duel extends Brawl<Beast> {
       // Struck again and again, it answers sooner.
       beast.patience -= D.provoked;
     }
+  }
+
+  private heal(amount: number) {
+    const got = this.wounds.heal(amount);
+    if (got > 0) this.events.push({ type: "heal", amount: got });
   }
 
   private end(outcome: "won" | "lost") {
@@ -545,7 +567,7 @@ export class Duel extends Brawl<Beast> {
   }
   protected override mayAttack() {
     // Never while the hunter is still thrown.
-    return this.outcome === "fighting" && this.reels <= 0;
+    return this.outcome === "fighting" && this.reels <= 0 && !this.wounds.isSpared;
   }
 
   /** By distance, and by what the hunter did about the last one. */
@@ -664,7 +686,8 @@ export class Duel extends Brawl<Beast> {
     const land = (met: Extract<DuelEvent, { type: "land" }>["met"]) =>
       this.events.push({ type: "land", attack, at, met });
     if (!me.alive || this.outcome !== "fighting") return;
-    const hit = this.reaches(s);
+    const hit = this.reaches(s) && !this.wounds.isSpared;
+    const { damage: harm } = T.hurt.blows[attack];
     const dodging = this.sinceDodge < T.fighter.dodgeTime + 0.2;
     const between = me.pos.clone().lerp(s.pos, 0.35).setY(1.1);
 
@@ -677,6 +700,7 @@ export class Duel extends Brawl<Beast> {
       s.reel(D.parry.open, true);
       s.vel.copy(toward(me.pos, s.pos, a)).multiplyScalar(7);
       me.moves.missed();
+      this.owes = true;
       this.events.push({ type: "parry", attack, at: between });
       return;
     }
@@ -688,6 +712,7 @@ export class Duel extends Brawl<Beast> {
         this.reply = "dodge";
         if (this.sinceDodge <= D.dodge.late + EPS) {
           me.moves.missed();
+          this.owes = false;
           this.events.push({ type: "evaded", attack });
         }
       } else land("miss");
@@ -696,32 +721,35 @@ export class Duel extends Brawl<Beast> {
     if (attack !== "slam" && this.isGuarding) {
       land("guard");
       this.reply = "guard";
-      const damage = s.numbers.damage * D.guard.share;
+      const damage = harm * D.guard.share;
       this.events.push({ type: "guard", attack, at: between, damage });
-      this.take(damage, D.guard.push, D.braced);
+      this.wounds.lose(damage, "stagger", D.braced);
+      this.take(D.guard.push);
       return;
     }
     land("hit");
     this.reply = "hit";
-    this.events.push({ type: "hurt", attack, damage: s.numbers.damage, from: s.pos.clone() });
-    this.hurt(me, s.numbers.damage);
+    // A sweep comes round from its left.
+    const from = s.pos.clone();
+    if (attack === "sweep")
+      from.add(a.set(Math.cos(s.heading), 0, -Math.sin(s.heading)).multiplyScalar(2));
+    this.events.push({ type: "hurt", attack, damage: harm, from, kind: kindOf(attack) });
+    this.hurt(me, harm);
   }
 
   protected hurt(_f: Fighter, damage: number) {
-    this.take(damage, 12, D.reels);
+    this.take(this.wounds.take(damage, kindOf(this.beast.attack)));
   }
-  private take(damage: number, push: number, reels: number) {
+  private take(push: number) {
     const { me, beast } = this;
-    me.health = Math.max(0, me.health - damage);
-    me.sinceHurt = 0;
+    this.owes = false;
     me.moves.drop();
     me.dodge = 0;
     this.kept = "";
     this.isRaised = false;
-    this.reels = reels;
     me.vel.copy(toward(beast.pos, me.pos, a)).multiplyScalar(push);
-    if (me.state === "air") me.vel.y = Math.min(me.vel.y, 0);
     if (me.health > 0) return;
+    me.pos.y = 0;
     me.state = "down";
     me.downFor = 0;
     this.isGuarding = false;

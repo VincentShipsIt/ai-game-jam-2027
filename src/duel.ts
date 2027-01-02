@@ -19,7 +19,12 @@ const style: Style = asked === "taps" || asked === "dodges" ? asked : "parries";
 
 let tape = new DuelTape(seed);
 let bot = createDuelBot(style, seed);
-const view = new DuelView($<HTMLCanvasElement>("view"), tape.duel);
+const view = new DuelView(
+  $<HTMLCanvasElement>("view"),
+  tape.duel,
+  $("hud"),
+  $("health").parentElement!,
+);
 const controls = new TableControls($("view"));
 const sound = new Sound();
 
@@ -31,7 +36,6 @@ $("foe").hidden = false;
 $("foe").querySelector("small")!.textContent = "";
 
 const isTouch = () => document.body.classList.contains("touched");
-let flash = 0;
 let said = "";
 let wasStruck = false;
 
@@ -80,8 +84,10 @@ function hear(e: DuelEvent) {
       sound.evaded();
       break;
     case "hurt":
-      sound.hurt();
-      flash = 0.5;
+      sound.wounded(e.kind === "thrown");
+      break;
+    case "heal":
+      sound.mend();
       break;
     case "land":
       if (e.attack === "slam") sound.impact(0.7);
@@ -155,12 +161,11 @@ function frame(dt: number) {
   controls.turned(turn);
   if (!isBot) view.chase.turn(turn.x, turn.y, !!duel.lock.on);
   view.draw(duel, dt, time);
-  scale("health", duel.me.health / 100);
+  scale("health", duel.me.health / T.hurt.full);
   scale("foe-health", duel.beast.health / duel.beast.full);
   say("goal", said);
   say("hint", !isBot && duel.wins === 0 && duel.outcome === "fighting" ? keys() : "");
-  flash = Math.max(0, flash - dt * 1.6);
-  $("flash").style.opacity = String(flash);
+  $("goal").classList.toggle("fell", duel.outcome === "lost");
 }
 
 let last = performance.now();

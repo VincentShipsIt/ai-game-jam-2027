@@ -492,6 +492,32 @@ export const T = {
       },
     },
   },
+  /**
+   * What a hit does to the hunter. Only the duel uses these so far. Health never comes back by
+   * itself in a fight.
+   */
+  hurt: {
+    full: 100,
+    /** Below this share the hunter is badly hurt. */
+    low: 1 / 3,
+    /** Health that comes back for the answer after a parry, and for a finisher. */
+    heal: { answer: 10, finish: 16 },
+    /** Seconds after control came back in which nothing hits again. */
+    spared: 0.5,
+    /** How the body takes a hit: seconds without control, and how fast it is driven back. */
+    stagger: { reels: 0.35, push: 9 },
+    thrown: { reels: 0.48, push: 20 },
+    /** What each attack takes, and how it is taken. Four to six hits fell a hunter. */
+    blows: {
+      rush: { damage: 20, kind: "thrown" },
+      sweep: { damage: 18, kind: "stagger" },
+      slam: { damage: 25, kind: "thrown" },
+    },
+    /** The picture: seconds the mark at the edge stays, lost health waits, and runs off a second. */
+    mark: 0.7,
+    wait: 0.6,
+    drain: 0.6,
+  },
   /** One hunter against one small monster, in `?duel`. */
   duel: {
     /** How far apart they begin, how wide the ground is, and seconds until the next one comes. */
@@ -514,8 +540,7 @@ export const T = {
     lunge: 6,
     /** Seconds before a blow of your own lands in which it can no longer be left. */
     commit: 0.04,
-    /** Seconds without control after being hit, and after a blow taken on guard. */
-    reels: 0.45,
+    /** Seconds without control after a blow taken on guard. */
     braced: 0.3,
     parry: {
       /** Pressed at most this long before the blow lands. */
@@ -563,9 +588,9 @@ export const T = {
      * in metres from its middle, or for the slam from the middle of the ring.
      */
     attacks: {
-      rush: { warn: 0.5, lands: 0.25, reach: 2.3, damage: 14, recover: 0.9, far: 14 },
-      sweep: { warn: 0.65, lands: 0.1, reach: 3.9, damage: 16, recover: 0.8, far: 4.6 },
-      slam: { warn: 0.85, lands: 0.15, reach: 3.4, damage: 24, recover: 1.3, far: 7 },
+      rush: { warn: 0.5, lands: 0.25, reach: 2.3, recover: 0.9, far: 14 },
+      sweep: { warn: 0.65, lands: 0.1, reach: 3.9, recover: 0.8, far: 4.6 },
+      slam: { warn: 0.85, lands: 0.15, reach: 3.4, recover: 1.3, far: 7 },
     },
   },
   /**
