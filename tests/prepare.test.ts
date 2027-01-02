@@ -8,6 +8,7 @@ import {
   PerspectiveCamera,
   PointLight,
   Scene,
+  Vector4,
   type WebGLRenderer,
 } from "three";
 import { comesOn, drawAll, goesOut } from "../src/render/prepare";
@@ -28,11 +29,17 @@ function stage() {
   return { scene, many, part, holder, lamp };
 }
 
+const viewport = new Vector4(0, 0, 800, 600);
 function fake(render: (scene: Scene) => void) {
   return {
     shadowMap: { autoUpdate: true },
     getRenderTarget: () => null,
     setRenderTarget() {},
+    getViewport: (v: Vector4) => v.copy(viewport),
+    setViewport(x: number | Vector4, y = 0, w = 0, h = 0) {
+      if (x instanceof Vector4) viewport.copy(x);
+      else viewport.set(x, y, w, h);
+    },
     compile: () => new Set(),
     render,
   } as unknown as WebGLRenderer;
@@ -51,6 +58,7 @@ test("everything is drawn once for each set of lights, the present one last", ()
   const seen: number[] = [];
   const renderer = fake((s) => {
     seen.push(lit(s));
+    expect(viewport.toArray()).toEqual([0, 0, 1, 1]);
     expect(holder.visible).toBe(true);
     expect(part.frustumCulled).toBe(false);
     expect(many.count).toBe(1);
@@ -58,6 +66,7 @@ test("everything is drawn once for each set of lights, the present one last", ()
   });
   drawAll(renderer, scene, new PerspectiveCamera(), true);
   expect(seen).toEqual([2, 1]);
+  expect(viewport.toArray()).toEqual([0, 0, 800, 600]);
 });
 
 test("of lights that go out briefly, only one is out at a time", () => {

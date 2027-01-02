@@ -10,6 +10,7 @@ import {
   Object3D,
   type Scene,
   type Sphere,
+  Vector4,
   type WebGLRenderer,
   type WebGLRenderTarget,
 } from "three";
@@ -104,8 +105,8 @@ function lightSets(scene: Scene, full: boolean) {
 }
 
 /**
- * Builds every shader a scene can need and draws each thing in it once, hidden or not, into the
- * current target. Shadows and reflections come along. Afterwards the scene is as it was.
+ * Builds every shader a scene can need and draws each thing in it once, hidden or not, into one
+ * pixel of the current target. Shadows and reflections come along. Afterwards the scene is as it was.
  */
 export function drawAll(renderer: WebGLRenderer, scene: Scene, camera: Camera, full: boolean) {
   const { lights, sets } = lightSets(scene, full);
@@ -129,6 +130,14 @@ export function drawAll(renderer: WebGLRenderer, scene: Scene, camera: Camera, f
       if (many.count === 0 && many.instanceMatrix.count > 0) many.count = 1;
     }
     if (g.isInstancedBufferGeometry && g.instanceCount === 0) g.instanceCount = 1;
+  };
+  const shrink = (into: WebGLRenderTarget | null) => {
+    if (into) keep(into, "viewport", new Vector4(0, 0, 1, 1));
+    else {
+      const was = renderer.getViewport(new Vector4());
+      undo.push(() => renderer.setViewport(was));
+      renderer.setViewport(0, 0, 1, 1);
+    }
   };
   const target = renderer.getRenderTarget();
   const views: View[] = [{ camera, target }];
@@ -191,6 +200,9 @@ export function drawAll(renderer: WebGLRenderer, scene: Scene, camera: Camera, f
         for (const m of renderer.compile(only, view.camera, scene)) built.add(m);
       }
     }
+    // A draw builds what it needs however small it is. Without a graphics card, whole pictures
+    // would take seconds here.
+    for (const view of views) shrink(view.target);
     renderer.setRenderTarget(target);
     for (const set of sets) {
       shine(set);
@@ -199,7 +211,7 @@ export function drawAll(renderer: WebGLRenderer, scene: Scene, camera: Camera, f
       renderer.shadowMap.autoUpdate = false;
     }
   } finally {
-    renderer.setRenderTarget(target);
     for (let i = undo.length - 1; i >= 0; i--) undo[i]();
+    renderer.setRenderTarget(target);
   }
 }
