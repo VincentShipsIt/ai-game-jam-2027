@@ -1,4 +1,4 @@
-import { type BufferGeometry, Group, type Material, Mesh, Object3D } from "three";
+import { type BufferGeometry, Group, type Material, Mesh, Object3D, Vector3 } from "three";
 import { paint, Sculpt, tau } from "../sculpt";
 
 export const brass = "#dfac5e",
@@ -12,6 +12,28 @@ export const brass = "#dfac5e",
   silver = "#f4f8ff",
   bevel = "#798ba4";
 
+// Closed rings meet at a point and colour seams repeat a row. Drop the collapsed
+// triangles once, keeping the separate vertices for the colours and normals.
+function trimSeams(shape: BufferGeometry) {
+  const index = shape.getIndex();
+  if (!index) return;
+  const position = shape.getAttribute("position");
+  const a = new Vector3(),
+    b = new Vector3(),
+    c = new Vector3();
+  const faces: number[] = [];
+  for (let i = 0; i < index.count; i += 3) {
+    const x = index.getX(i),
+      y = index.getX(i + 1),
+      z = index.getX(i + 2);
+    a.fromBufferAttribute(position, x);
+    b.fromBufferAttribute(position, y);
+    c.fromBufferAttribute(position, z);
+    if (!a.equals(b) && !b.equals(c) && !c.equals(a)) faces.push(x, y, z);
+  }
+  shape.setIndex(faces);
+}
+
 /** A shape belongs to the workshop. Its transform and sockets belong to each wielder. */
 export function part(sculpt: (s: Sculpt, level: number) => void) {
   const shapes = new Map<number, BufferGeometry>();
@@ -21,6 +43,7 @@ export function part(sculpt: (s: Sculpt, level: number) => void) {
       const s = new Sculpt();
       sculpt(s, level);
       shape = s.geometry();
+      trimSeams(shape);
       shapes.set(level, shape);
     }
     const mesh = new Mesh(shape, material);
@@ -96,7 +119,7 @@ export function binding(
   bend: (y: number) => number = () => 0,
 ) {
   const pitch = (to - from) / turns;
-  s.grid(9, turns * 3, (u, _v, _i, j) => {
+  s.grid(6, turns * 3, (u, _v, _i, j) => {
     const y = from + pitch * (Math.floor(j / 3) + [0, 0.13, 0.86][j % 3] + u - 0.5);
     const radius = r * [0.9, 1, 1.025][j % 3];
     return [
