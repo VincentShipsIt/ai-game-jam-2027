@@ -13,13 +13,13 @@ import {
 import type { Box } from "../../sim/boxes";
 import type { Giant, Plate } from "../../sim/giant";
 import { Form } from "./breakpalm-form";
+import { grip, wrist } from "./breakpalm-grip";
 import { head } from "./breakpalm-head";
 import { layDepth, skin } from "./breakpalm-hide";
 import { foot, foreArm, hand, leg, upperArm } from "./breakpalm-limbs";
 import { rills } from "./breakpalm-rills";
 import { trunk } from "./breakpalm-trunk";
 import { falls } from "./falls";
-import { wrist } from "./limbs";
 import { reflect } from "./tide";
 
 /** Whatever moves the plates. */
@@ -88,6 +88,7 @@ export class Breakpalm {
   private readonly wrists: (() => void)[] = [];
   private readonly rills = rills();
   readonly head: ReturnType<typeof head>;
+  readonly setHandCurl: ReturnType<typeof grip>;
 
   constructor(
     scene: Scene,
@@ -127,7 +128,9 @@ export class Breakpalm {
     soft.frustumCulled = false;
     soft.castShadow = soft.receiveShadow = true;
     whole.add(soft);
-    reflect(rig(grown.low, grown.lowOrder, "feet and hands"));
+    const low = rig(grown.low, grown.lowOrder, "feet and hands");
+    reflect(low);
+    this.setHandCurl = grip(low, grown.low, g.hand);
     this.head = head(g.head.half);
 
     for (const part of g.parts) {
