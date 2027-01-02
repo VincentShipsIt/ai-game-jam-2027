@@ -1,0 +1,37 @@
+# Tries a change of the server's setup on a throwaway machine.
+name: Rehearse
+on:
+  pull_request:
+    paths: [deploy/**, cdn/**, .github/workflows/rehearse.yml]
+permissions:
+  contents: read
+concurrency:
+  group: rehearse-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  rehearse:
+    name: Rehearse on a spare server
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write # the short-lived login that reads the sounds
+    env:
+      # GitHub gives a fork no login. Its rehearsal runs with the sounds made by code.
+      IS_OURS: ${{ github.event.pull_request.head.repo.fork != true }}
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: oven-sh/setup-bun@v2
+        with: { bun-version: 1.4.5 }
+      - run: bun install --frozen-lockfile
+      - uses: aws-actions/configure-aws-credentials@v6
+        if: env.IS_OURS == 'true'
+        with:
+          role-to-assume: ${{ secrets.SOUNDS_ROLE }}
+          aws-region: us-east-1
+          mask-aws-account-id: true
+      - run: bun run assets --release
+        if: env.IS_OURS == 'true'
+      - run: bash deploy/pack.sh rehearsal "$GITHUB_SHA"
+      - run: sudo bash deploy/rehearse.sh town.tar.gz
