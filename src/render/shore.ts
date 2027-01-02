@@ -87,6 +87,18 @@ export function shelter(sea: ShaderMaterial, world: World, dt: number) {
       }
     }
   }
+  // The swell must not hide the small monsters either.
+  for (const m of world.pack.members) {
+    if (m.mood === "gone") continue;
+    const x = Math.round(m.pos.x * 0.5 + 127.5),
+      y = Math.round(m.pos.z * 0.5 + 399.5);
+    for (let j = Math.max(0, y - 9); j <= Math.min(511, y + 9); j++)
+      for (let i = Math.max(0, x - 9); i <= Math.min(255, x + 9); i++) {
+        const mask = 255 * Math.min(1, (81 - (i - x) ** 2 - (j - y) ** 2) / 60);
+        const k = j * 256 + i;
+        if (mask > pixels[k]) pixels[k] = mask;
+      }
+  }
   company.needsUpdate = true;
   const warnings: Vector4[] = sea.uniforms.warnings.value;
   // Keep the entire warning clear, then ease the swell back after it

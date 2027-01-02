@@ -33,6 +33,7 @@ import { HEART, Inside, WAYS } from "./sim/inside";
 import { createInsideBot } from "./sim/inside-bot";
 import { Keelpicker } from "./sim/keelpicker";
 import { createKeelpickerBot } from "./sim/keelpicker-bot";
+import { createPackBot } from "./sim/pack-bot";
 import { bodyGood, isDone, LANDS } from "./sim/round";
 import { stageOf, WORN, worn } from "./sim/stages";
 import { createSwingBot } from "./sim/swing-bot";
@@ -40,6 +41,7 @@ import { DYES, type Ending, perks } from "./sim/town";
 import { T } from "./sim/tuning";
 import { CUTTERS } from "./sim/weapons";
 import { eye, World } from "./sim/world";
+import { Skirmish } from "./skirmish";
 import { bulkText, canGive, DONE, goodsText, needText, WAY } from "./town/goods";
 import { openTown } from "./town/store";
 import { choices, hollowStep, insideStep, type Mark, type Step, shoreStep } from "./way";
@@ -99,7 +101,10 @@ const view = openView();
 const controls = new Controls($("view"));
 numbers.watch(world, view, controls, () => hall);
 const sound = new Sound();
-const bot =
+const skirmish = new Skirmish(world, view, sound);
+/** `?bot=wood` fights the small monsters first. */
+const gathers = query.get("bot") === "wood";
+const hunter =
   query.get("bot") === "swing"
     ? createSwingBot()
     : world.map === 2
@@ -107,6 +112,7 @@ const bot =
       : world.map === 1
         ? createKeelpickerBot(query.get("bot") === "jam")
         : createBot(query.get("bot") === "bait");
+const bot = gathers ? createPackBot(hunter) : hunter;
 const insideBot = createInsideBot(query.get("bot") === "spare" ? "spare" : "take");
 const hollowBot = createHollowBot();
 
@@ -260,6 +266,7 @@ function aimed(input: Input) {
 }
 
 function react() {
+  skirmish.hear(me);
   for (const e of world.events) {
     switch (e.type) {
       case "impact":
@@ -822,7 +829,7 @@ function pay(ending: Ending) {
   const { map } = town.read().round;
   const torn = world.giant.plates.filter((p) => p.broken).length;
   const bulk = ending === "lost" ? "" : ` ${LANDS[map]} itself gave ${bulkText(map)}.`;
-  void bringHome(town.finish(torn, ending), bulk);
+  void bringHome(town.finish(torn, ending, world.pack.felled), bulk);
 }
 async function bringHome(sent: ReturnType<typeof town.finish>, bulk = "") {
   const { won, error } = await sent;
@@ -894,7 +901,7 @@ function hud() {
         ? keelGuide(g, me)
         : (friendGuide(world.friends, g, me) ?? breathGuide(g, me));
     $("goal").textContent = words.goal;
-    $("hint").textContent = swing || words.hint;
+    $("hint").textContent = skirmish.hint(me, swing || words.hint);
     return;
   }
   if (!(g instanceof Giant)) return;
@@ -944,7 +951,11 @@ function hud() {
   const pace = Math.hypot(me.vel.x, me.vel.z);
   if (me.state === "ground" && pace > 2 && pace < T.fighter.quiet + 1) crept++;
   const words = hint || swing || hearing(g, me, crept > 90);
-  $("hint").textContent = document.body.classList.contains("touched") ? forThumbs(words) : words;
+  $("hint").textContent = skirmish.hint(
+    me,
+    document.body.classList.contains("touched") ? forThumbs(words) : words,
+    !g.chest.broken && me.moves.charge < 1,
+  );
 }
 let wasThere = false;
 let wasBraced = false;
@@ -1039,7 +1050,7 @@ function advance(computer: boolean) {
     return;
   }
   const own = () => (world.outcome === "calm" ? calmBot(world, me) : bot(world, me));
-  controls.keepsTaps = world.giant.isDirect;
+  controls.keepsTaps = world.giant.isDirect || world.pack.owns(me);
   world.send(me.id, numbers.hold(computer ? own() : aimed(controls.read(T.step))));
   world.step();
   numbers.step(world, me);
@@ -1077,6 +1088,7 @@ function frame(now: number) {
     else if (world.outcome === "calm")
       goal.copy(world.mouth(new Vector3())).sub(me.pos).normalize();
     else watchLook(world, me, goal.copy(shown));
+    if (gathers && !hall) skirmish.watch(me, goal);
     goal.y = Math.min(goal.y, 0.35);
     shown.lerp(goal.normalize(), 1 - Math.exp(-2.5 * dt)).normalize();
     look.copy(shown);

@@ -43,6 +43,7 @@ import { spillways } from "./look/spindrift";
 import { Squall } from "./look/squall";
 import { STROKES } from "./look/strokes";
 import { weightOf } from "./look/weight";
+import { Crowd } from "./pack";
 import { picture } from "./picture";
 import { Quality } from "./quality";
 import { SKY, STONE } from "./shapes";
@@ -91,6 +92,8 @@ export class View {
   private readonly echoes = new Echoes(this.scene);
   private readonly sparks = clash(this.scene);
   private readonly scraps = new Debris(160, "#d39a45", 26);
+  private readonly crowd = new Crowd(this.scene);
+  private readonly wood = new Debris(120, "#8a5a32", 22, 1, true);
   /** Rings of light that burst from a heavy blow. */
   private readonly bursts: {
     mesh: Mesh<RingGeometry, MeshBasicMaterial>;
@@ -163,6 +166,7 @@ export class View {
     s.add(this.mouth.group, this.portal.group);
     this.cables = new Cords(s, world.fighters.length + 1);
     s.add(this.spray.mesh, this.stones.mesh, this.scraps.mesh, this.impacts.mesh);
+    s.add(this.wood.mesh);
     for (let i = 0; i < 8; i++) {
       const ring = new Mesh(
         new RingGeometry(0.93, 1, 72).rotateX(-Math.PI / 2),
@@ -276,6 +280,18 @@ export class View {
     // The counter gets more, because its ring is the sign that it worked.
     const ring = move === "counter" ? 0.9 + 1.25 * weight : 0.6 + 0.7 * weight;
     if (hasRing) this.burst(spot, ring, STROKES[move].tint);
+  }
+  /** A blow met small monsters of wood. */
+  splinter(at: Vector3, move: Move, weight: number, deep: boolean, felled: number) {
+    // Lighter than a blow on armour, so that the small ones stay in sight.
+    if (this.world.giant.isDirect) this.hunters.hit(move, false);
+    else this.hunters.strike();
+    this.chase.bump(0.08 + 0.3 * weight, 0.8);
+    if (weight > 0.5 && move !== "quick") this.burst(at, 0.5 + 0.5 * weight, STROKES[move].tint);
+    this.chips(at, (deep ? 8 : 5) + Math.round(6 * weight) + 10 * felled);
+  }
+  chips(at: Vector3, count: number) {
+    this.wood.burst(at, count, 6, 0.16, 0.4);
   }
   private burst(at: Vector3, size: number, tint: { r: number; g: number; b: number }) {
     let b = this.bursts.find((x) => x.age >= 1);
@@ -392,6 +408,7 @@ export class View {
       );
     }
     this.hunters.draw(world, me, look, this.camera.position, dt, time);
+    this.crowd.draw(world.outcome === "calm" ? [] : world.pack.members);
     for (const f of world.fighters)
       if (
         f !== me &&
@@ -417,6 +434,7 @@ export class View {
     this.runoff?.draw(dt, world.time, this.quality.bloom);
     this.stones.update(dt, this.camera.position);
     this.scraps.update(dt, this.camera.position);
+    this.wood.update(dt, this.camera.position);
     this.sparks.update(dt);
     for (const b of this.bursts) {
       b.age = Math.min(1, b.age + dt * 3.2);
