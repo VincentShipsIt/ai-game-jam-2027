@@ -12,6 +12,8 @@ const MUSIC = 0.55;
 /** As far as a step is heard, in metres, and how fast its sound travels. */
 const FAR = 230;
 const SPEED = 343;
+/** The game tells all the time that a giant hears you. The bell rings when it begins to, after this. */
+const QUIET = 6;
 /** One step of a walking hunter, in metres. */
 const STRIDE = 2.1;
 
@@ -59,6 +61,7 @@ export class Recorded implements Voices {
   private isIndoors = false;
   private isAlive = false;
   private way = 0;
+  private lastHeard = -QUIET - 1;
 
   constructor(
     private map: number,
@@ -143,7 +146,10 @@ export class Recorded implements Voices {
     else s.warn("hushbill-hush", hush, 0.06);
   }
   heard() {
-    this.samples?.warn("bell-heard", 0.8, 0.7);
+    const now = this.ctx?.currentTime ?? 0;
+    const isNews = now - this.lastHeard > QUIET;
+    this.lastHeard = now;
+    if (isNews) this.samples?.warn("bell-heard", 0.8, 0.7);
   }
   foretell(kind: Warning, near: number, isMine: boolean) {
     const warning = WARNINGS[kind];
