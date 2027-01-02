@@ -39,3 +39,18 @@ jobs:
         with:
           name: windows-build
           path: dist
+  zip:
+    name: The ZIP plays on Windows in ${{ matrix.browser }}
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix: { browser: [chromium, firefox] }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with: { bun-version: 1.4.5 }
+      - run: bun install --frozen-lockfile
+      - run: bunx playwright install ${{ matrix.browser }}
+      - run: bun run zip:play
+        env: { GAME_BROWSER: "${{ matrix.browser }}" }
