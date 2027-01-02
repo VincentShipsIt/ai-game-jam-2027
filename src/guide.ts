@@ -48,7 +48,7 @@ export function openingGuide(
   aimed: Plate | null | undefined,
   lessons: Lessons,
 ) {
-  const { runts, done, phase } = opening;
+  const { done, phase } = opening;
   if (phase === "plate") {
     if (me.state === "climb") {
       if (done.cuts >= OPENING.blows || opening.clung > OPENING.stays) return "Space to get off";
@@ -56,15 +56,16 @@ export function openingGuide(
     }
     if (me.hook || me.state !== "ground") return me.hook ? "Left mouse to cut" : "";
     const { plate } = opening;
+    if (opening.isAttacked) return "";
     if (aimed) return "Right mouse to fly in";
     return plate && plate.box.pos.distanceTo(me.pos) > me.rig.range
       ? "Run to the light"
       : "Aim at the light";
   }
-  if (phase !== "run") return "";
-  if (opening.hasWood) return "Run to the light";
-  const isNear = runts.standing.some((r) => r.pos.distanceTo(me.pos) < 18);
-  if (!isNear) return done.ran ? "" : "W to move";
+  if (!opening.isAttacked) {
+    if (phase !== "run") return "";
+    return opening.hasWood ? "Run to the light" : done.ran ? "" : "W to move";
+  }
   if (done.struck < 3) return "Left mouse to hit";
   if (done.heavy) return "";
   return me.moves.charge >= 1 ? "Let go!" : "Hold left mouse";

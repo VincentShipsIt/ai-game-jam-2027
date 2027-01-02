@@ -22,14 +22,14 @@ export function createOpeningBot(bait = false) {
     rest = Math.max(0, rest - 1 / 60);
     input.strike = hold > 0;
     const far = near ? near.far : Infinity;
-    if (opening.phase !== "run" && far > 9) return hunt(world, me);
-    if (!near || opening.hasWood) {
+    if (opening.phase === "plate" && far > 9) return hunt(world, me);
+    if (!near || (opening.phase === "run" && opening.hasWood)) {
       // To the nearest log while there is not enough wood, and then to the camp.
       const log = opening.logs.all
         .filter((l) => l.mood === "float" || l.mood === "toss")
         .sort((p, q) => p.pos.distanceTo(me.pos) - q.pos.distanceTo(me.pos))[0];
       const to = opening.phase === "run" && !opening.hasWood && log ? log.pos : CAMP.at;
-      if (opening.phase === "run" && far > 4) {
+      if (far > 4 && to.distanceTo(me.pos) > 3) {
         input.look.copy(to).sub(me.pos).setY(0).normalize().setY(-0.05).normalize();
         input.y = 1;
         return input;

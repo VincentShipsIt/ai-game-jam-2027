@@ -402,12 +402,25 @@ export class View {
     picture(this.renderer, this.quality).render(this.scene, lens, "outside");
   }
 
+  /** The bell of the camp swings. */
+  ringBell() {
+    this.camp?.ring();
+  }
+
   draw(world: World, me: Fighter, look: Vector3, dt: number, time: number) {
     this.giant.draw(dt, time);
     this.friends.draw(dt, time);
     this.ground?.draw(time);
     this.town.draw(time);
-    this.camp?.draw(world.opening?.built ?? 1, time, this.camera.position);
+    if (world.camp)
+      this.camp?.draw(
+        world.opening?.built ?? 1,
+        world.camp,
+        time,
+        dt,
+        this.camera.position,
+        me.pos,
+      );
     this.mouth.group.visible = world.outcome === "calm";
     if (this.mouth.group.visible) {
       world.mouth(this.mouth.group.position);

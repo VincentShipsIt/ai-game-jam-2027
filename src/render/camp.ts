@@ -11,7 +11,7 @@ import {
   Vector3,
 } from "three";
 import { random } from "../sim/boxes";
-import { CAMP, type Log } from "../sim/camp";
+import { BUILDINGS, type Building, CAMP, type Camp, type Log } from "../sim/camp";
 import { RUNTS } from "../sim/runts";
 import { halo } from "./look/coast";
 import { type Point, paint, Sculpt } from "./look/sculpt";
@@ -55,9 +55,12 @@ interface Beam {
   readonly size: Vector3;
   /** When it flies in, as a share of the building time. */
   readonly when: number;
+  /** What breaks when this log does. The logs of the fire never do. */
+  readonly of?: Building;
 }
 const UP = new Vector3(0, 1, 0);
-function beam(from: Point, to: Point, thick: number, when: number): Beam {
+const LYING = new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), Math.PI / 2 - 0.06);
+function beam(from: Point, to: Point, thick: number, when: number, of?: Building): Beam {
   const a = new Vector3(...from);
   const way = new Vector3(...to).sub(a);
   const long = way.length();
@@ -66,12 +69,14 @@ function beam(from: Point, to: Point, thick: number, when: number): Beam {
     turn: new Quaternion().setFromUnitVectors(UP, way.divideScalar(long)),
     size: new Vector3(thick, long, thick),
     when,
+    of,
   };
 }
 
 /** Beside the way through the camp, so that nobody runs into it. */
 const RACK = { x: 4.6, z: -5.2 };
-const MAST = { x: 5.2, z: 5.6, high: 8.6 };
+/** On the side of the giant, so that whoever defends the camp sees its bell ring. */
+const MAST = { x: -6, z: -11.5, high: 8.6 };
 function beams() {
   const rand = random(83);
   const all: Beam[] = [];
@@ -87,9 +92,10 @@ function beams() {
     const x = side * 7;
     const z = side < 0 ? 1.2 : -0.6;
     const start = side < 0 ? 0.14 : 0.34;
+    const of = side < 0 ? "left" : "right";
     for (const end of [-2.3, 2.3])
-      all.push(beam([x, 0, z + end], [x, 2.75 + rand() * 0.2, z + end], 0.15, start));
-    all.push(beam([x, 2.65, z - 2.9], [x, 2.7, z + 2.9], 0.15, start + 0.05));
+      all.push(beam([x, 0, z + end], [x, 2.75 + rand() * 0.2, z + end], 0.15, start, of));
+    all.push(beam([x, 2.65, z - 2.9], [x, 2.7, z + 2.9], 0.15, start + 0.05, of));
     for (let i = 0; i < 11; i++) {
       const at = z - 2.5 + i * 0.5;
       const out = rand() * 0.3;
@@ -99,6 +105,7 @@ function beams() {
           [x - side * (0.15 + rand() * 0.35), 2.95 + rand() * 0.25, at],
           0.22 + rand() * 0.06,
           start + 0.08 + i * 0.012,
+          of,
         ),
       );
     }
@@ -106,15 +113,15 @@ function beams() {
   // The rack.
   const { x: r, z: back } = RACK;
   for (const end of [-1.2, 1.2])
-    all.push(beam([r + end, 0, back], [r + end, 1.7, back], 0.11, 0.56));
-  all.push(beam([r - 1.5, 1.45, back], [r + 1.5, 1.45, back], 0.09, 0.6));
+    all.push(beam([r + end, 0, back], [r + end, 1.7, back], 0.11, 0.56, "rack"));
+  all.push(beam([r - 1.5, 1.45, back], [r + 1.5, 1.45, back], 0.09, 0.6, "rack"));
   // The mast, with its arm and two struts.
   const { x, z, high } = MAST;
   all.push(
-    beam([x, 0, z], [x + 0.15, high, z], 0.2, 0.66),
-    beam([x - 0.3, high - 0.5, z], [x + 1.9, high - 0.35, z], 0.11, 0.74),
-    beam([x - 1.4, 0, z + 0.5], [x, 2.6, z], 0.12, 0.7),
-    beam([x + 1.3, 0, z + 0.8], [x, 2.6, z], 0.12, 0.72),
+    beam([x, 0, z], [x + 0.15, high, z], 0.2, 0.66, "mast"),
+    beam([x - 0.3, high - 0.5, z], [x + 1.9, high - 0.35, z], 0.11, 0.74, "mast"),
+    beam([x - 1.4, 0, z + 0.5], [x, 2.6, z], 0.12, 0.7, "mast"),
+    beam([x + 1.3, 0, z + 0.8], [x, 2.6, z], 0.12, 0.72, "mast"),
   );
   return all;
 }
@@ -126,9 +133,9 @@ function ground() {
   s.loft(
     GRAVEL,
     [
-      [-1.2, 14, 11],
-      [0.05, 12, 9.4],
-      [0.2, 9.6, 7.4],
+      [-1.2, 14, 15],
+      [0.05, 12, 13],
+      [0.2, 9.6, 10.4],
       [0.22, 0, 0],
     ],
     18,
@@ -194,7 +201,31 @@ const smooth = (t: number) => {
   const k = Math.min(1, Math.max(0, t));
   return k * k * (3 - 2 * k);
 };
+/** Seconds in which a lean-to makes way for the lens. */
+const FADE = 0.15;
+/** Whether a lean-to stands between the lens and the hunter, looked at in 8 places between them. */
+function hides(side: "left" | "right", lens: Vector3, me: Vector3) {
+  const [low, high] = BUILDINGS[side];
+  for (let i = 0; i < 8; i++) {
+    const p = between
+      .copy(me)
+      .setY(me.y + 1.2)
+      .lerp(lens, (i + 1) / 8)
+      .sub(CAMP.at);
+    const isIn = (["x", "y", "z"] as const).every(
+      (k) => p[k] > low[k] - 1.2 && p[k] < high[k] + 1.2,
+    );
+    if (isIn) return true;
+  }
+  return false;
+}
+const between = new Vector3();
+/** Seconds until what was trodden on lies still. */
+const CRASH = 0.9;
+/** The widest the glow of the fire may be for each metre between it and the lens. */
+const GLOW = 0.3;
 const o = new Object3D();
+const flat = new Quaternion();
 const still = new Quaternion();
 
 /** The camp on the shore. While it is being built every log flies to its place from the fire. */
@@ -210,7 +241,12 @@ export class CampLook {
   private readonly shine = halo(glow(), 9, "#ff8a2e");
   private shown = -1;
   private rung = -99;
+  private now = 0;
   private readonly flame = CAMP.at.clone().add(new Vector3(0, 4.2, 0));
+  /** How far each lean-to is gone, 0 to 1, because it stands before the lens. */
+  private readonly clear = { left: 0, right: 0 };
+  /** When each thing broke. */
+  private readonly fell = new Map<Building, number>();
   /** Where its fire burns, once it does. */
   hearth: Vector3 | null = null;
 
@@ -237,28 +273,47 @@ export class CampLook {
     scene.add(group);
   }
 
+  /** It swings from now on. */
+  ring() {
+    this.rung = this.now;
+  }
+
   /** `built`: how much of it stands, 0 to 1. */
-  draw(built: number, time: number, lens: Vector3) {
+  draw(built: number, camp: Camp, time: number, dt: number, lens: Vector3, me: Vector3) {
+    this.now = time;
     this.group.visible = built > 0;
     this.hearth = built > 0.2 ? this.flame : null;
     if (!built) return;
-    if (built !== this.shown) this.place(built);
-    if (this.shown >= 0 && this.shown < 1 && built >= 1) this.rung = time;
+    for (const what of camp.broken.keys()) if (!this.fell.has(what)) this.fell.set(what, time);
+    const isFalling = [...this.fell.values()].some((t) => time - t < CRASH + 0.2);
+    let isClearing = false;
+    for (const side of ["left", "right"] as const) {
+      const goal = !camp.broken.has(side) && hides(side, lens, me) ? 1 : 0;
+      const was = this.clear[side];
+      this.clear[side] += Math.max(-dt / FADE, Math.min(dt / FADE, goal - was));
+      isClearing ||= this.clear[side] !== was;
+    }
+    if (built !== this.shown || isFalling || isClearing) this.place(built, camp, time);
     this.shown = built;
     for (const [i, flame] of this.flames.entries()) {
       const k = 1 + 0.16 * Math.sin(time * (9 + i * 3.7) + i) + 0.1 * Math.sin(time * 23 + i * 2);
       flame.scale.set(1.1 - 0.1 * k, k, 1.1 - 0.1 * k);
       flame.rotation.z = -flame.position.x * 0.35 + 0.12 * Math.sin(time * (5 + i) + i * 2);
     }
-    // Close to the lens it would cover the whole picture.
-    const near = smooth((lens.distanceTo(this.flame) - 5) / 22);
+    // A card of one size would hang before the sky and the giant once the lens stands by the fire.
+    this.shine.scale.setScalar(Math.min(9, GLOW * lens.distanceTo(this.flame)));
     this.shine.material.opacity =
-      (0.3 + 0.35 * near) * (0.9 + 0.08 * Math.sin(time * 11) + 0.05 * Math.sin(time * 27));
+      0.6 * (0.9 + 0.08 * Math.sin(time * 11) + 0.05 * Math.sin(time * 27));
     const rings = Math.exp(-Math.max(0, time - this.rung) * 0.7);
     this.bell.rotation.x = Math.sin(time * 1.3) * 0.04 + Math.sin(time * 6.5) * 0.7 * rings;
   }
 
-  private place(built: number) {
+  private place(built: number, camp: Camp, time: number) {
+    /** How far something has fallen, 0 to 1. */
+    const down = (what?: Building) => {
+      const at = what && this.fell.get(what);
+      return at === undefined ? 0 : Math.min(1, (time - at) / CRASH);
+    };
     for (const [i, b] of this.beams.entries()) {
       const k = smooth((built - b.when) / 0.16);
       o.position.copy(b.at).multiplyScalar(k);
@@ -266,14 +321,34 @@ export class CampLook {
       o.quaternion.copy(still).slerp(b.turn, k);
       if (k < 1) o.rotateX((1 - k) * 7);
       o.scale.copy(b.size).multiplyScalar(k ? 0.35 + 0.65 * k : 0);
+      if (b.of === "left" || b.of === "right") o.scale.multiplyScalar(1 - this.clear[b.of]);
+      const d = down(b.of);
+      if (d) {
+        // Thrown away from what struck it, and then it lies flat in the mud.
+        const from = camp.broken.get(b.of!)!;
+        const turn =
+          Math.atan2(b.at.x + CAMP.at.x - from.x, b.at.z + CAMP.at.z - from.z) + (i % 5) * 0.5 - 1;
+        const far = (1.5 + (i % 7) * 0.8) * (1 - (1 - d) ** 2);
+        o.position.x += Math.sin(turn) * far;
+        o.position.z += Math.cos(turn) * far;
+        o.position.y = b.at.y * (1 - d) ** 2 + Math.sin(Math.PI * d) * (1 + (i % 3)) + 0.22 * d;
+        flat.setFromAxisAngle(UP, i * 2.4).multiply(LYING);
+        o.quaternion.slerp(flat, d);
+      }
       o.updateMatrix();
       this.logs.setMatrixAt(i, o.matrix);
     }
     this.logs.instanceMatrix.needsUpdate = true;
     this.bank.position.y = -1.3 * (1 - smooth(built / 0.14));
     this.fire.scale.setScalar(smooth((built - 0.14) / 0.14) || 1e-4);
+    const rack = down("rack");
     this.blades.scale.setScalar(smooth((built - 0.66) / 0.1) || 1e-4);
+    // Pressed flat into the sand with its rack.
+    this.blades.scale.y *= 1 - 0.94 * rack;
     this.bell.scale.setScalar(smooth((built - 0.84) / 0.1) || 1e-4);
+    const mast = down("mast");
+    this.bell.position.y = (MAST.high - 0.5) * (1 - mast ** 2) + 0.55 * mast;
+    this.bell.rotation.z = 1.3 * mast;
   }
 }
 

@@ -1,10 +1,12 @@
 import { expect, test } from "bun:test";
 import "../e2e/faults/canvas";
-import { FogExp2, PerspectiveCamera, Scene, ShaderMaterial, Vector3, Vector4 } from "three";
+import { FogExp2, PerspectiveCamera, Scene, ShaderMaterial, Sprite, Vector3, Vector4 } from "three";
+import { type Lessons, openingGuide } from "../src/guide";
+import { CampLook } from "../src/render/camp";
 import { Spray } from "../src/render/effects";
 import { OpeningLook } from "../src/render/opening";
 import { Bare, Recorder, readReplay, replayBare } from "../src/replay";
-import { CAMP, woodFor } from "../src/sim/camp";
+import { BUILDINGS, type Building, CAMP, woodFor } from "../src/sim/camp";
 import { idle } from "../src/sim/fighter";
 import { fellSeconds, isFelled } from "../src/sim/monsters";
 import { OPENING } from "../src/sim/opening";
@@ -300,54 +302,217 @@ test("each small one that falls leaves a log, and running past it picks it up", 
   expect(count("wood")).toBe(heardSoFar + 1);
 });
 
-test("five logs brought to the place build the camp in three seconds, and four do not", () => {
+test("five logs build the camp at once, and with fewer the company brings the rest a little later", () => {
   for (const held of [4, 5]) {
     const { world, me, until, first } = visit();
     until(7);
-    world.opening!.logs.held = held;
-    world.opening!.logs.all.length = 0;
+    const { opening } = world;
+    opening!.logs.held = held;
+    opening!.logs.all.length = 0;
+    opening!.runts.leave(0);
     me.pos.set(0, 0, CAMP.at.z + CAMP.near + 6);
-    until(8);
+    until(7.5);
     expect(first("camp")).toBeUndefined();
     me.pos.z = CAMP.at.z + CAMP.near - 1;
+    until(8);
+    expect(!!first("camp")).toBe(held === 5);
+    me.pos.z = CAMP.at.z + CAMP.short - 1;
     until(8.5);
-    if (held < 5) {
-      expect(first("camp")).toBeUndefined();
-      continue;
-    }
-    // The player runs on while it goes up.
-    const { z } = me.pos;
-    until(13, (i) => (i.y = 1));
-    expect(me.pos.z).toBeLessThan(z - 20);
-    expect(first("bell")!.time - first("camp")!.time).toBeCloseTo(CAMP.time, 1);
-    expect(world.opening!.built).toBe(1);
+    const at = first("camp")!.time;
+    until(at + CAMP.time - 0.1);
+    expect(opening!.built).toBeLessThan(1);
+    until(at + CAMP.time + 0.1);
+    expect(opening!.built).toBe(1);
   }
 });
 
-test("the giant and the company stay away from the camp until the bell rings", () => {
-  const plays: ((i: ReturnType<typeof idle>) => void)[] = [() => {}, (i) => (i.y = 1)];
-  for (const play of plays) {
+test("who only runs is caught up by the attackers and passes the company at its posts", () => {
+  for (const x of [-60, -3.5, 90]) {
     const { world, me, until, first } = visit();
-    const { z } = world.giant.body;
-    while (!first("bell")) {
-      expect(world.opening!.isPrelude).toBe(true);
-      // It sets its feet and then stays there.
-      expect(Math.abs(world.giant.body.z - z)).toBeLessThan(15);
-      for (const p of world.giant.plates) expect(p.box.pos.z).toBeLessThan(CAMP.at.z - 40);
-      for (const f of world.fighters)
-        if (f !== me) expect(f.pos.z).toBeGreaterThan(CAMP.at.z + OPENING.hold - 2);
-      until(world.time + T.step, play);
-      if (world.time > 40) break;
-    }
-    expect(world.opening!.isPrelude).toBe(false);
-    expect(first("bell")!.time).toBeLessThan(OPENING.past + CAMP.time + 0.1);
-    until(world.time + 10, play);
-    expect(world.giant.body.z).toBeGreaterThan(z + 15);
+    until(4);
+    me.pos.x = x;
+    let [last, most] = [world.time, 0];
+    let isThere = false;
+    until(24, (i) => {
+      i.y = 1;
+      const { runts } = world.opening!;
+      if (world.time < 6 || runts.standing.some((r) => r.pos.distanceTo(me.pos) < 18))
+        last = world.time;
+      most = Math.max(most, world.time - last);
+      if (me.pos.z > CAMP.at.z)
+        isThere = world.fighters.every((f) => f === me || Math.abs(f.pos.x) < 50);
+    });
+    expect(most).toBeLessThan(3);
+    expect(isThere).toBe(true);
+    expect(first("bell")).toBeDefined();
   }
+});
+
+test("the bell hangs still until it rings", () => {
+  const scene = new Scene();
+  const look = new CampLook(scene);
+  const { camp } = visit().world;
+  const lens = CAMP.at.clone().add(new Vector3(0, 3, 20));
+  const swing = (from: number) => {
+    let most = 0;
+    for (let t = from; t < from + 2; t += T.step) {
+      look.draw(Math.min(1, t), camp!, t, T.step, lens, CAMP.at);
+      scene.traverse((o) => {
+        if (o.position.y > 7) most = Math.max(most, Math.abs(o.rotation.x));
+      });
+    }
+    return most;
+  };
+  expect(swing(0.1)).toBeLessThan(0.05);
+  look.ring();
+  expect(swing(3)).toBeGreaterThan(0.3);
+});
+
+test("who only runs sees the camp go up ahead, wherever on the shore they pass it", () => {
+  for (const x of [-60, -3.5, 90]) {
+    const { world, me, until, first } = visit();
+    until(4);
+    me.pos.x = x;
+    let half = 0;
+    until(15, (i) => {
+      i.y = 1;
+      if (!half && world.opening!.built >= 0.5) half = me.pos.z - CAMP.at.z;
+    });
+    expect(first("wood")).toBeUndefined();
+    expect(half).toBeGreaterThan(8);
+  }
+});
+
+test("three small ones attack the camp while it goes up, and the bell waits until they have fallen", () => {
+  const { world, me, until, first } = visit();
+  const bot = createOpeningBot();
+  const { opening, camp, giant } = world;
+  const raid = opening!.runts.all.filter((r) => r.wave === 1);
+  expect(raid).toHaveLength(3);
+  const play = (i: ReturnType<typeof idle>) => {
+    if (world.time > 4) Object.assign(i, bot(world, me));
+  };
+  while (raid[0].mood === "under" && world.time < 30) until(world.time + T.step, play);
+  expect(opening!.built).toBeLessThan(1);
+  const before = CAMP.at.z - raid[0].pos.z;
+  expect(before).toBeGreaterThan(12);
+  expect(before).toBeLessThan(15);
+  const { z } = giant.body;
+  while (!first("bell") && world.time < 40) {
+    expect(opening!.isPrelude).toBe(true);
+    expect(giant.body.z).toBeCloseTo(z, 1);
+    expect(camp!.broken.size).toBe(0);
+    until(world.time + T.step, play);
+  }
+  expect(raid.every((r) => r.health <= 0)).toBe(true);
+  expect(opening!.built).toBe(1);
+  // Long enough to have been there.
+  expect(first("bell")!.time - first("camp")!.time).toBeGreaterThan(4);
+  // The company stands on both sides by now, between the camp and the giant.
+  for (const f of world.fighters) {
+    if (f === me) continue;
+    expect(Math.abs(f.pos.x)).toBeGreaterThan(12);
+    expect(Math.abs(f.pos.x)).toBeLessThan(50);
+    expect(f.pos.z).toBeLessThan(CAMP.at.z);
+  }
+  until(world.time + 10, play);
+  expect(giant.body.z).toBeGreaterThan(z + 5);
+});
+
+test("the small ones go for the fire when nobody is there, and the bell rings after nine seconds", () => {
+  const { world, me, until, first } = visit();
+  const raid = world.opening!.runts.all.filter((r) => r.wave === 1);
+  until(OPENING.past + 6);
+  expect(me.pos.distanceTo(CAMP.at)).toBeGreaterThan(20);
+  for (const r of raid) expect(r.pos.distanceTo(CAMP.at)).toBeLessThan(8);
+  expect(first("bell")).toBeUndefined();
+  until(OPENING.past + 12);
+  const since = first("bell")!.time - first("camp")!.time;
+  expect(since).toBeGreaterThan(9);
+  expect(since).toBeLessThan(11);
+});
+
+test("there is always something to strike within three seconds, and the first hook comes by second 25", () => {
+  for (const seed of [1, 2, 3]) {
+    const { world, me, until, first } = visit(seed);
+    const bot = createOpeningBot();
+    let last = 0;
+    let most = 0;
+    while (!first("hook") && world.time < 40) {
+      until(world.time + T.step, (i) => world.time > 4 && Object.assign(i, bot(world, me)));
+      const { standing } = world.opening!.runts;
+      if (standing.some((r) => r.pos.distanceTo(me.pos) < 18)) last = world.time;
+      if (last) most = Math.max(most, world.time - last);
+    }
+    expect(most).toBeLessThan(3);
+    expect(first("hook")!.time).toBeLessThan(25);
+  }
+});
+
+test("nobody is sent to the light while small ones attack", () => {
+  const { world, me, until } = visit();
+  const bot = createOpeningBot();
+  const sent = { attacked: 0, free: 0 };
+  let times = 0;
+  let was = "";
+  until(22, (i) => {
+    if (world.time > 4) Object.assign(i, bot(world, me));
+    const opening = world.opening!;
+    const line = opening.isOver ? "" : openingGuide(opening, me, null, null, {} as Lessons);
+    if (line !== was && line === "Run to the light" && opening.phase === "plate") times++;
+    was = line;
+    if (line !== "Run to the light") return;
+    const isNear = opening.runts.standing.some((r) => r.pos.distanceTo(me.pos) < 15);
+    sent[isNear ? "attacked" : "free"]++;
+  });
+  expect(sent.attacked).toBe(0);
+  // With the bell, and not again between one of the last small ones and the next.
+  expect(times).toBe(1);
+  expect(sent.free).toBeGreaterThan(30);
+});
+
+test("what the giant steps on breaks, and the fire between its feet does not", () => {
+  const { world, until, heard } = visit(2, false);
+  const { giant, camp } = world;
+  const p = new Vector3();
+  const isIn = (part: (typeof giant.parts)[number], at: Vector3) => {
+    part.toLocal(at, p);
+    return (["x", "y", "z"] as const).every((k) => Math.abs(p[k]) < part.half[k]);
+  };
+  const middle = new Vector3();
+  const fire = CAMP.at.clone().setY(1);
+  while (camp!.broken.size < 4 && world.time < 200 && world.outcome === "fighting") {
+    until(world.time + T.step);
+    for (const part of giant.parts) expect(isIn(part, fire)).toBe(false);
+    for (const [name, [low, high]] of Object.entries(BUILDINGS)) {
+      middle.copy(low).add(high).multiplyScalar(0.5).add(CAMP.at);
+      // Nothing stands whole inside a foot or a hand.
+      if (giant.parts.some((part) => isIn(part, middle)))
+        expect(camp!.broken.has(name as Building)).toBe(true);
+    }
+  }
+  expect([...camp!.broken.keys()].sort()).toEqual(["left", "mast", "rack", "right"]);
+  // Each of them once.
+  expect(heard.filter((h) => h.event.type === "crush")).toHaveLength(4);
+});
+
+test("the glow of the fire never spreads over the picture, however near the lens is", () => {
+  const scene = new Scene();
+  const look = new CampLook(scene);
+  const { camp } = visit().world;
+  const cards: Sprite[] = [];
+  scene.traverse((o) => void (o instanceof Sprite && cards.push(o)));
+  expect(cards).toHaveLength(1);
+  for (const far of [2, 5, 10, 20, 60]) {
+    const lens = CAMP.at.clone().add(new Vector3(0, 3, far));
+    look.draw(1, camp!, 1, T.step, lens, CAMP.at);
+    expect(cards[0].scale.x / far).toBeLessThan(0.36);
+  }
+  expect(cards[0].scale.x).toBe(9);
 });
 
 test("skipping gives the finished camp and the wood at any moment", () => {
-  for (const at of [0, 0.5, 2, 8, 11, 12]) {
+  for (const at of [0, 0.5, 2, 8, 11, 14]) {
     const { world, me, until, first } = visit();
     const bot = createOpeningBot();
     until(at, (i) => world.time > 4 && Object.assign(i, bot(world, me)));
@@ -357,7 +522,7 @@ test("skipping gives the finished camp and the wood at any moment", () => {
     expect(first("bell")).toBeDefined();
     expect(opening!.isPrelude).toBe(false);
     expect(opening!.built).toBe(1);
-    expect(opening!.logs.held).toBeGreaterThanOrEqual(CAMP.needs);
+    expect(opening!.logs.held).toBeGreaterThanOrEqual(RUNTS.waves[0]);
     expect(me.pos.distanceTo(CAMP.at)).toBeLessThan(15);
     expect(world.giant.body.y).toBeGreaterThan(50);
   }
@@ -376,6 +541,7 @@ test("a saved hunt plays the camp, the skip and the start at the camp again", ()
       w.opening?.built,
       w.opening?.logs.held,
       w.fighters.map((f) => f.pos.z),
+      [...(w.camp?.broken.keys() ?? [])],
     ];
     const play = (i: ReturnType<typeof idle>) => {
       was.push(state(world, me));

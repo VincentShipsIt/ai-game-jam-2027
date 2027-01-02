@@ -415,9 +415,11 @@ function react() {
         sound.wood();
         break;
       case "camp":
+      case "crush":
         sound.haul(true);
         break;
       case "bell":
+        view.ringBell();
         sound.heard(4);
         break;
       case "won":
