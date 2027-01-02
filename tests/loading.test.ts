@@ -1,8 +1,10 @@
 import { expect, test } from "bun:test";
 import "../e2e/faults/canvas";
-import type { WebGLRenderer } from "three";
+import { FogExp2, Scene, ShaderMaterial, Vector4, type WebGLRenderer } from "three";
 import { Downloads } from "../src/downloads";
 import { type Clock, COST, Progress, run, Shaders, type Turn } from "../src/loading";
+import { Spray } from "../src/render/effects";
+import { OpeningLook } from "../src/render/opening";
 import { Queue } from "../src/render/send";
 
 function fakeClock() {
@@ -192,4 +194,27 @@ test("four draws may be under way, and then the oldest is waited for", () => {
   for (const fence of fences) fence.isDone = true;
   expect([...queue.drain()]).toEqual([]);
   expect(done).toBe(4);
+});
+
+test("the opening built in steps is the same as the one built at once", () => {
+  const shore = () => {
+    const scene = new Scene();
+    scene.fog = new FogExp2("#607a96", 0.00135);
+    const sea = new ShaderMaterial({ uniforms: { ebb: { value: new Vector4(0, 0, 1, 0) } } });
+    const count = () => {
+      let n = 0;
+      scene.traverse(() => n++);
+      return n;
+    };
+    return { scene, sea, count, spray: new Spray(64) };
+  };
+  const whole = shore();
+  new OpeningLook(whole.scene, whole.sea, whole.spray);
+  const parts = shore();
+  const steps = OpeningLook.build(parts.scene, parts.sea, parts.spray);
+  let n = 0;
+  while (!steps.next().done) n++;
+  expect(n).toBeGreaterThan(5);
+  expect(parts.count()).toBe(whole.count());
+  expect(parts.scene.children[0].visible).toBe(false);
 });

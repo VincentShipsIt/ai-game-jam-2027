@@ -322,7 +322,7 @@ export interface Game {
   ahead: Ahead;
   world: World;
   me: Fighter;
-  controls: { look(out: Vector3): Vector3; readonly idle: number; active: boolean };
+  controls: { look(out: Vector3): Vector3; readonly idle: number; isLoading: boolean };
   /** The hall and its view, when a tool opened the game inside one. */
   hall: Inside | null;
   hallView: InsideView | null;
@@ -376,6 +376,14 @@ function* prepare(game: Game, progress: Progress, isWatched: boolean): Work {
       progress,
       "town",
       once(() => game.visit(performance.now())),
+      false,
+    );
+    yield* guarded(
+      progress,
+      "town",
+      (function* (): Work {
+        for (const _ of view.raiseOpening()) yield "work";
+      })(),
     );
     yield* guarded(progress, "town", settled(gl), false);
     // First the shaders are asked for, in the order in which they are needed: the opening and the
@@ -577,27 +585,6 @@ function hold(el: HTMLElement, isHidden: boolean) {
   };
 }
 
-/** The same for the controls: a click while loading must not capture the mouse or turn the view. */
-function holdStill(controls: { active: boolean }) {
-  let wanted = controls.active;
-  Object.defineProperty(controls, "active", {
-    configurable: true,
-    enumerable: true,
-    get: () => false,
-    set: (value: boolean) => {
-      wanted = value;
-    },
-  });
-  return () => {
-    Object.defineProperty(controls, "active", {
-      value: wanted,
-      writable: true,
-      configurable: true,
-      enumerable: true,
-    });
-  };
-}
-
 function browserClock() {
   // A message comes back at once, also in a hidden tab, and without the 4 ms of a timer.
   const { port1, port2 } = new MessageChannel();
@@ -655,8 +642,9 @@ export function load(game: Game, begin: () => void) {
   const free = [
     hold(document.getElementById("menu")!, false),
     hold(document.getElementById("hud")!, true),
-    holdStill(game.controls),
   ];
+  // A click while loading must not capture the mouse or turn the view.
+  game.controls.isLoading = true;
   // Half-made pictures stay out of sight.
   canvas.style.visibility = "hidden";
   // A click beside the words, or on "Play the opening", would start the hunt too early.
@@ -691,6 +679,7 @@ export function load(game: Game, begin: () => void) {
     }
     canvas.style.visibility = "";
     for (const f of free) f();
+    game.controls.isLoading = false;
     reveal();
     // For the speed report: from here on the game can be played.
     performance.mark("playable");

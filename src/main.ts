@@ -197,7 +197,7 @@ const shown = new Vector3(0, 0, -1);
 /** Some computers have 3D switched off. Say so instead of showing a dead page. */
 function openView() {
   try {
-    return new View($<HTMLCanvasElement>("view"), world);
+    return new View($<HTMLCanvasElement>("view"), world, !query.has("manual"));
   } catch (error) {
     $("menu").hidden = false;
     $("title").textContent = "No 3D here";
@@ -1363,6 +1363,8 @@ function start() {
   whenLoaded(() => {
     if (navigator.userActivation?.hasBeenActive) sound.start();
     for (const type of HANDS) window.addEventListener(type, wake, true);
+    // Ready while nobody looks: the hunt waits for them.
+    if (!manual && document.hidden) pause();
   });
 }
 const drawMusic = () => {
@@ -1462,7 +1464,5 @@ tape.start(controls, look, advance, enter, descend, goOut, (s, fill) => {
 const game = { query, view, ahead, world, me, controls, hall, hallView, visit: visitTown };
 load({ ...game, hasBegun: () => begun, isDown: mapIsDown }, () => {
   if (!manual) last = performance.now();
-  // Ready while nobody looks: the hunt waits for them.
-  if (!manual && document.hidden) pause();
   next = requestAnimationFrame(frame);
 });

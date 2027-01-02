@@ -35,8 +35,12 @@ interface Box {
 interface Loaded {
   /** Every number that was shown, in order. */
   numbers: number[];
-  /** The button could be seen while the number was. */
-  wasEarly: boolean;
+  /** When the button could be seen beside the number, or nothing. */
+  early: string;
+  /** How often that was looked at. */
+  looks: number;
+  /** What a look before the style sheet was here would have said of the button. */
+  unstyled: string;
   before: Box | null;
   made: { shaders: number; textures: number; buffers: number };
   /** Shaders that were used before the driver had built them. */
@@ -72,7 +76,9 @@ type Watched = typeof globalThis & {
 function watch(drawsPixels: boolean) {
   const page = globalThis as Watched;
   const numbers: number[] = [];
-  let wasEarly = false;
+  let early = "";
+  let looks = 0;
+  let unstyled = "";
   let before: Box | null = null;
   let isLoaded = false;
   let ms = 0;
@@ -89,18 +95,35 @@ function watch(drawsPixels: boolean) {
   let fresh: { what: string; data?: unknown; texture?: unknown; at?: string }[] = [];
 
   // The number, and the moment the button takes its place.
-  const observer = new MutationObserver(() => {
+  const glance = () => {
     const gauge = document.getElementById("loading");
     const play = document.getElementById("play");
-    if (gauge) {
-      const n = Number(gauge.getAttribute("aria-valuenow"));
-      if (numbers.at(-1) === n) return;
-      numbers.push(n);
-      if (play && getComputedStyle(play).visibility !== "hidden") wasEarly = true;
-      const { x, y, width, height } = gauge.getBoundingClientRect();
-      before = { x, y, width, height };
-    } else if (numbers.length) observer.disconnect();
-  });
+    if (!gauge) {
+      if (numbers.length) observer.disconnect();
+      return;
+    }
+    const n = Number(gauge.getAttribute("aria-valuenow"));
+    const isNew = numbers.at(-1) !== n;
+    if (isNew) numbers.push(n);
+    else if (looks) return;
+    // The browser reads on while the style sheet is on its way, and shows nothing before it is here.
+    const sheets = document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]');
+    if ([...sheets].some((sheet) => !sheet.sheet)) {
+      if (play && !unstyled) {
+        unstyled = getComputedStyle(play).visibility;
+        (window as unknown as { sawUnstyled?: () => void }).sawUnstyled?.();
+      }
+      return;
+    }
+    looks++;
+    const seen = play ? getComputedStyle(play).visibility : "gone";
+    if (seen !== "hidden" && !early) early = `at ${n}% the button is "${seen}"`;
+    const { x, y, width, height } = gauge.getBoundingClientRect();
+    before = { x, y, width, height };
+  };
+  const observer = new MutationObserver(glance);
+  // The `load` of a style sheet does not bubble.
+  document.addEventListener("load", glance, true);
   // From this moment on everything counts, also in the first picture of each place.
   const mark = performance.mark.bind(performance);
   performance.mark = (name: string, options?: PerformanceMarkOptions) => {
@@ -499,7 +522,9 @@ function watch(drawsPixels: boolean) {
     const playable = performance.getEntriesByName("playable", "mark").length;
     return {
       numbers,
-      wasEarly,
+      early,
+      looks,
+      unstyled,
       before,
       made,
       hasty,
@@ -530,38 +555,56 @@ const button = (page: Page) => page.getByRole("button", { name: "Click to hunt" 
 test("after 100% nothing is built, compiled or uploaded for the first time", {
   tag: "@quick",
 }, async ({ page }) => {
+  // The style sheet comes late, when the browser has read the button already.
+  let go = () => {};
+  const read = new Promise<void>((done) => {
+    go = done;
+  });
+  await page.exposeFunction("sawUnstyled", () => go());
+  setTimeout(go, 10_000);
+  await page.route("**/*.css", async (route) => {
+    await read;
+    await route.continue();
+  });
   const errors = await open(page, "seed=1&map=0&picture=full");
   await expect(button(page)).toBeVisible(slow);
   const l = await loaded(page);
+  console.log(
+    `button before the style sheet: "${l.unstyled}"; after it, in ${l.looks} looks: "${l.early || "hidden"}"`,
+  );
   console.log(`loading without pixels: ${Math.round(l.ms)} ms (${l.times.join(", ")})`);
   expect(errors).toEqual([]);
-  expect(l.numbers.length).toBeGreaterThan(5);
-  expect(l.numbers).toEqual([...l.numbers].sort((a, b) => a - b));
+  // Each of these is told in the same run, so that one fault does not hide the next.
+  expect.soft(l.numbers.length).toBeGreaterThan(5);
+  expect.soft(l.numbers).toEqual([...l.numbers].sort((a, b) => a - b));
   // 100 is set in the same moment in which the button takes over.
-  expect(l.numbers.at(-1)).toBe(100);
-  expect(l.playable).toBe(1);
-  expect(l.wasEarly).toBe(false);
-  expect(l.wasAsked).toBe(true);
-  expect(l.unasked, `shaders made after all were asked for:\n${l.unasked.join("\n")}`).toEqual([]);
-  expect(l.hasty).toBe(0);
-  expect(l.made.shaders).toBeGreaterThan(20);
-  expect(l.made.buffers).toBeGreaterThan(100);
-  expect(l.made.textures).toBeGreaterThan(5);
+  expect.soft(l.numbers.at(-1)).toBe(100);
+  expect.soft(l.playable).toBe(1);
+  expect.soft(l.looks).toBeGreaterThan(5);
+  expect.soft(l.early).toBe("");
+  expect.soft(l.wasAsked).toBe(true);
+  expect
+    .soft(l.unasked, `shaders made after all were asked for:\n${l.unasked.join("\n")}`)
+    .toEqual([]);
+  expect.soft(l.hasty).toBe(0);
+  expect.soft(l.made.shaders).toBeGreaterThan(20);
+  expect.soft(l.made.buffers).toBeGreaterThan(100);
+  expect.soft(l.made.textures).toBeGreaterThan(5);
   // The button stands exactly where the number stood.
   const after = (await button(page).boundingBox())!;
   for (const k of ["x", "y", "width", "height"] as const)
-    expect(after[k]).toBeCloseTo(l.before![k], 0);
+    expect.soft(after[k], `${k} of the button`).toBeCloseTo(l.before?.[k] ?? -1, 0);
   await expect(page.getByRole("progressbar")).toHaveCount(0);
-  expect(await page.evaluate(() => (globalThis as Watched).hunt.ahead.isReady)).toBe(true);
+  expect.soft(await page.evaluate(() => (globalThis as Watched).hunt.ahead.isReady)).toBe(true);
 
   await button(page).click();
   const played = await page.evaluate(() => (globalThis as Watched).loading.play());
-  expect(errors).toEqual([]);
-  expect(played.seconds).toBeGreaterThan(60);
-  expect(played.heavy).toBe(true);
-  expect(played.inside).toBe(true);
-  expect(played.places).toBe(2);
-  expect(played.updates).toBeGreaterThan(0);
+  expect.soft(errors).toEqual([]);
+  expect.soft(played.seconds).toBeGreaterThan(60);
+  expect.soft(played.heavy).toBe(true);
+  expect.soft(played.inside).toBe(true);
+  expect.soft(played.places).toBe(2);
+  expect.soft(played.updates).toBeGreaterThan(0);
   expect(played.late, `made while playing:\n${played.late.join("\n")}`).toEqual([]);
 });
 
@@ -579,22 +622,26 @@ test("a newcomer sees the title while loading, and then nothing is made in the o
   await expect(page.locator("#hud")).toBeVisible(slow);
   const fetched: string[] = [];
   page.on("request", (r) => {
-    if (!/^(data|blob):/.test(r.url())) fetched.push(r.url());
+    // Recorded sounds come after the title on purpose.
+    if (!/^(data|blob):|\.pack$/.test(r.url())) fetched.push(r.url());
   });
   await expect(page.locator("#menu")).toBeHidden();
   const l = await loaded(page);
-  expect(l.numbers.length).toBeGreaterThan(5);
-  expect(l.wasEarly).toBe(false);
-  expect(l.unasked, `shaders made after all were asked for:\n${l.unasked.join("\n")}`).toEqual([]);
-  expect(await page.evaluate(() => (globalThis as Watched).hunt.ahead.isReady)).toBe(true);
+  expect.soft(l.numbers.length).toBeGreaterThan(5);
+  expect.soft(l.looks).toBeGreaterThan(5);
+  expect.soft(l.early).toBe("");
+  expect
+    .soft(l.unasked, `shaders made after all were asked for:\n${l.unasked.join("\n")}`)
+    .toEqual([]);
+  expect.soft(await page.evaluate(() => (globalThis as Watched).hunt.ahead.isReady)).toBe(true);
   const way = await page.evaluate(() => (globalThis as Watched).loading.open());
-  expect(errors).toEqual([]);
-  expect(way.phases).toEqual(["run", "camp", "plate", "over"]);
-  expect(way.seen).toContain("bell");
-  expect(way.places).toBe(1);
-  expect(way.seen.some((what) => what.startsWith("swat"))).toBe(true);
-  expect(await page.evaluate(() => (globalThis as Watched).hunt.view.quality.hdr)).toBe(true);
-  expect(fetched).toEqual([]);
+  expect.soft(errors).toEqual([]);
+  expect.soft(way.phases).toEqual(["run", "camp", "plate", "over"]);
+  expect.soft(way.seen).toContain("bell");
+  expect.soft(way.places).toBe(1);
+  expect.soft(way.seen.some((what) => what.startsWith("swat"))).toBe(true);
+  expect.soft(await page.evaluate(() => (globalThis as Watched).hunt.view.quality.hdr)).toBe(true);
+  expect.soft(fetched).toEqual([]);
   expect(way.late, `made in the opening:\n${way.late.join("\n")}`).toEqual([]);
 });
 

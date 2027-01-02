@@ -49,6 +49,7 @@ import { picture } from "./picture";
 import { Quality } from "./quality";
 import { SKY, STONE } from "./shapes";
 import { shelter, shore, sky, water } from "./shore";
+import { finish, type Steps } from "./steps";
 import { breakLight } from "./storm";
 import { TownLook } from "./town";
 
@@ -97,6 +98,8 @@ export class View {
   private readonly contacts: Box[];
   readonly town: TownLook;
   private opening?: OpeningLook;
+  /** The opening while it is being built. */
+  private unbuilt: Steps<OpeningLook> | null = null;
   /** Where every hunt for Breakpalm begins. */
   private readonly camp?: CampLook;
   private readonly menuCamera = new PerspectiveCamera(46, 1, 0.5, 2600);
@@ -120,6 +123,8 @@ export class View {
   constructor(
     canvas: HTMLCanvasElement,
     private readonly world: World,
+    /** Leave the opening to `raiseOpening`. */
+    raisesLater = false,
   ) {
     this.renderer = new WebGLRenderer({
       canvas,
@@ -168,7 +173,10 @@ export class View {
     if (g instanceof Giant) {
       this.camp = new CampLook(s);
       // Made before the first picture, whenever it is going to begin, so that it is made ready too.
-      this.opening = new OpeningLook(s, this.sea, this.spray);
+      this.unbuilt = OpeningLook.build(s, this.sea, this.spray);
+      // Its place in the scene is taken now.
+      this.unbuilt.next();
+      if (!raisesLater) finish(this.raiseOpening());
     }
     if (world.giant instanceof Keelpicker) this.ground = new KeelShore(s, world.giant);
     if (world.giant instanceof Hushbill) this.ground = new BreathShore(s, world.giant);
@@ -385,6 +393,19 @@ export class View {
     this.hunters.dye(color);
   }
 
+  /** Builds what is left of the opening, in steps. */
+  *raiseOpening(): Steps<void> {
+    while (this.unbuilt) {
+      const { done, value } = this.unbuilt.next();
+      if (!done) {
+        yield;
+        continue;
+      }
+      this.opening = value;
+      this.unbuilt = null;
+    }
+  }
+
   heard(at: Vector3, loud: number) {
     this.echoes.add(at, loud);
   }
@@ -493,6 +514,7 @@ export class View {
     this.impacts.update(dt, lens.position);
     const { line } = this.hunters;
     this.chase.tether = line.isOut && line.state !== "back" ? line.anchor : null;
+    if (this.unbuilt) finish(this.raiseOpening());
     const { opening } = world;
     // Without an opening it goes with the first step, and else once nothing of it is seen any more.
     if (opening ? this.opening?.isDone(opening) : world.time > 0) {
