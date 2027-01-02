@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { PARTS, type PartId } from "../src/sim/gear";
 import { GOODS, type Goods } from "../src/sim/goods";
+import { fellSeconds, isFelled } from "../src/sim/monsters";
 import { openIfFull } from "../src/sim/round";
 import {
   BUILDINGS,
@@ -26,6 +27,7 @@ import {
   walkOn,
 } from "../src/sim/town";
 import { type NumbersOptions, numbersBeside, openNumbers, writeTotals } from "./numbers";
+import { countRefusals, type Reason } from "./refusals";
 
 interface Options {
   /** A file path, or ":memory:" in tests. */
@@ -37,6 +39,8 @@ interface Options {
   proxy?: boolean;
   now?: () => number;
   numbers?: Partial<NumbersOptions>;
+  /** Where refused results are written. */
+  log?: (line: string) => void;
 }
 interface Row {
   id: number;
@@ -57,6 +61,8 @@ interface Body {
   dye?: unknown;
   plates?: unknown;
   ending?: unknown;
+  /** How many small monsters of each kind fell, by id. */
+  felled?: unknown;
   goods?: unknown;
 }
 
@@ -96,7 +102,9 @@ export function serveTowns({
   proxy = false,
   now = Date.now,
   numbers: extra,
+  log = console.log,
 }: Options) {
+  const refusals = countRefusals(log);
   const db = new Database(data, { create: true, strict: true });
   db.run("PRAGMA journal_mode = WAL");
   db.run(`CREATE TABLE IF NOT EXISTS towns (
@@ -180,7 +188,14 @@ export function serveTowns({
     let { hunt, body: fallen } = row;
     let mates = gather(town, row.id, t);
     let error = "";
-    let won: Town["goods"] | undefined;
+    let won: Partial<Goods> | undefined;
+    /** Says no to a result, and counts it for the log. */
+    const refuse = (reason: Reason, status?: number) => {
+      const { map } = town.round;
+      const { plates } = body;
+      refusals.note({ action: action === "finish" ? "finish" : "haul", reason, map, plates });
+      return no(reason, status);
+    };
     if (action === "build") {
       if (typeof body.id !== "string" || !Object.hasOwn(BUILDINGS, body.id))
         return no("Unknown building");
@@ -194,29 +209,32 @@ export function serveTowns({
       hunt = t;
       fallen = null;
     } else if (action === "finish") {
-      const { plates, ending } = body;
-      if (!["take", "spare", "lost"].includes(ending as string)) return no("Unknown ending");
+      // A page from before there were small monsters says nothing about them.
+      const { plates, ending, felled = {} } = body;
+      if (!["take", "spare", "lost"].includes(ending as string)) return refuse("Unknown ending");
       if (!Number.isInteger(plates) || (plates as number) < 0 || (plates as number) > MOST_PLATES)
-        return no("Unknown plates");
-      if (hunt === null) return no("No hunt is under way", 409);
+        return refuse("Unknown plates");
+      if (!isFelled(felled)) return refuse("Unknown monsters");
+      if (hunt === null) return refuse("No hunt is under way", 409);
       const took = t - hunt;
-      if (took < (plates as number) * PER_PLATE || (ending !== "lost" && took < SHORTEST_WIN))
-        return no("That hunt was too short", 409);
-      won = finishHunt(town, plates as number, ending as Ending, t);
+      const least = (plates as number) * PER_PLATE + fellSeconds(felled) * 1000;
+      if (took < least || (ending !== "lost" && took < SHORTEST_WIN))
+        return refuse("That hunt was too short", 409);
+      won = finishHunt(town, plates as number, ending as Ending, t, felled);
       hunt = null;
       if (ending !== "lost") {
         fallen = t;
         mates = gather(town, row.id, t);
       }
     } else if (action === "haul") {
-      const goods = body.goods as Goods | undefined;
-      if (!goods || !GOODS.every((g) => Number.isInteger(goods[g]) && goods[g] >= 0))
-        return no("Unknown goods");
-      if (fallen === null) return no("No giant lies on your shore", 409);
+      // A page from before there were five goods only knows the first three.
+      const goods = Object.assign({ hide: 0, oil: 0 }, body.goods as Goods | null);
+      if (!GOODS.every((g) => Number.isInteger(goods[g]) && goods[g] >= 0))
+        return refuse("Unknown goods");
+      if (fallen === null) return refuse("No giant lies on your shore", 409);
       const total = GOODS.reduce((sum, g) => sum + goods[g], 0);
-      if (total > ((t - fallen) / 1000) * HAUL_SPEED) return no("That was too quick", 409);
-      const { timber, stone, bronze } = goods;
-      won = bringHaul(town, { timber, stone, bronze }, t);
+      if (total > ((t - fallen) / 1000) * HAUL_SPEED) return refuse("That was too quick", 409);
+      won = bringHaul(town, goods, t);
       fallen = t;
       const camp = campOf.get(row.id);
       if (camp) keep(town, camp.id);
@@ -324,6 +342,7 @@ export function serveTowns({
     url: server.url.href.replace(/\/$/, ""),
     stop() {
       server.stop(true);
+      refusals.stop();
       numbers.stop();
       db.close();
     },
@@ -365,6 +384,12 @@ if (import.meta.main && process.argv[2] === "check") {
   await writeTotals(numbersBeside(data), (line) => Bun.write(Bun.stdout, line));
 } else if (import.meta.main) {
   const port = Number(process.env.PORT ?? 4180);
-  const { url } = serveTowns({ data, dist: "dist", port, proxy: process.env.TOWN_PROXY === "1" });
-  console.log(`Towns are kept at ${url}`);
+  const towns = serveTowns({ data, dist: "dist", port, proxy: process.env.TOWN_PROXY === "1" });
+  console.log(`Towns are kept at ${towns.url}`);
+  // An update stops the server like this. Without it, refusals still counted would be lost.
+  for (const signal of ["SIGTERM", "SIGINT"] as const)
+    process.once(signal, () => {
+      towns.stop();
+      process.exit(0);
+    });
 }
