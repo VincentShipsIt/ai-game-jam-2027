@@ -45,7 +45,7 @@ export const FLY = "Tap right mouse to fly in";
 
 /**
  * The one thing to learn now, in the first minute of a first visit. Empty once it is done.
- * `isLost`: the light is out of the picture.
+ * `isLost`: the place to go is out of the picture.
  */
 export function openingGuide(
   opening: Opening,
@@ -58,7 +58,9 @@ export function openingGuide(
   if (phase !== "plate") {
     // Before anything else, also while the first small ones come. The hunter soon stops by itself.
     if (!done.ran) return "W to move";
-    return opening.isAttacked ? strikeGuide(opening, me) : "";
+    const strike = opening.isAttacked ? strikeGuide(opening, me) : "";
+    // Who ran off the other way would strike small ones there until the time is up.
+    return strike || (isLost ? "Move the mouse to look around" : "");
   }
   if (me.state === "climb") {
     if (done.cuts >= OPENING.blows || (done.cuts && opening.clung > OPENING.stays))
@@ -86,6 +88,29 @@ function strikeGuide({ done }: Opening, me: Fighter) {
   if (done.struck < 3) return "Left mouse to hit";
   if (done.heavy) return "";
   return me.moves.charge >= 1 ? "Let go!" : "Hold left mouse";
+}
+
+/**
+ * On the way to a plate, until somebody has clung to one a few times. For a hunt without the opening
+ * these are the first words. `isBehind`: the giant is out of sight.
+ */
+export function wayGuide(
+  g: Giant,
+  me: Fighter,
+  aimed: Plate | null | undefined,
+  done: Lessons,
+  isBehind: boolean,
+) {
+  const isNew = !knows(done, "stick");
+  if (isNew && me.state === "tether" && me.hook?.plate && me.hook.flight <= 0)
+    return "Left mouse to fly in";
+  if (me.state !== "ground") return "";
+  if (isBehind) return "It is behind you. Turn around";
+  if (!isNew) return "";
+  if (aimed) return FLY;
+  return me.pos.distanceTo(g.body) > 95
+    ? "Run with the company. W to move"
+    : "Aim at a green plate";
 }
 
 /** What to do against Breakpalm right now: the move that fits this moment, until it is known. */
