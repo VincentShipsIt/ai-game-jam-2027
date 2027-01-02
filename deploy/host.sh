@@ -28,6 +28,14 @@ healthy() {
 if docker inspect "$name" >/dev/null 2>&1; then
   docker run --rm --network none --volume "$name:/data" "$name:$sha" bun town.js check
 fi
+# A copy of every town from right before the change. It holds hunter names, so only root reads it.
+if [[ "$(docker inspect -f '{{.State.Running}}' "$name" 2>/dev/null)" == true ]]; then
+  copies=/var/backups/goliath-falls-town
+  (umask 077 && mkdir -p "$copies" && docker exec "$name" bun town.js copy >"$work/towns.gz")
+  gunzip -t "$work/towns.gz"
+  mv "$work/towns.gz" "$copies/before-release-$(date +%Y%m%d-%H%M%S).sqlite.gz"
+  find "$copies" -name 'before-release-*' | sort -r | tail -n +11 | xargs -r rm
+fi
 # The old and the new server must never write the same file, so the old one stops first. The pages
 # keep asking, so nobody loses a reward in these seconds.
 if docker inspect "$name" >/dev/null 2>&1; then

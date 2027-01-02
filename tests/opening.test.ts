@@ -11,7 +11,7 @@ import {
   Vector3,
   Vector4,
 } from "three";
-import { type Lessons, openingGuide } from "../src/guide";
+import { openingGuide } from "../src/guide";
 import { CampLook } from "../src/render/camp";
 import { Spray } from "../src/render/effects";
 import { OpeningLook } from "../src/render/opening";
@@ -522,13 +522,13 @@ test("there is always something to strike within three seconds, and the first ho
 test("nobody is sent to the light while small ones attack", () => {
   const { world, me, until, first } = visit();
   until(1);
-  expect(openingGuide(world.opening!, me, null, null, {} as Lessons)).toBe("W to move");
+  expect(openingGuide(world.opening!, me, null, null)).toBe("W to move");
   const bot = createOpeningBot();
   const sent = { attacked: 0, free: 0 };
   until(24, (i) => {
     if (world.time > 4) Object.assign(i, bot(world, me));
     const opening = world.opening!;
-    const line = opening.isOver ? "" : openingGuide(opening, me, null, null, {} as Lessons);
+    const line = opening.isOver ? "" : openingGuide(opening, me, null, null);
     if (line !== "Run to the light") return;
     const isNear = opening.runts.standing.some((r) => r.pos.distanceTo(me.pos) < 15);
     sent[isNear ? "attacked" : "free"]++;

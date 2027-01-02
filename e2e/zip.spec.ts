@@ -95,13 +95,9 @@ test("the unpacked ZIP plays from the first page to the end, without internet", 
     if (part) await page.locator("#play").click();
     else await expect(page.locator("#menu")).toBeHidden({ timeout: 60_000 });
     if (next.endsWith(" to meet the village")) {
-      await expect(page).toHaveURL(/hunter\.html$/);
-      await page.getByLabel("Name").fill("Ren");
-      await page.getByRole("button", { name: "Join the company" }).click();
-      await expect(page).toHaveURL(/index\.html$/);
-      await page.getByRole("link", { name: "Town", exact: true }).click();
-      await expect(page.locator("#title")).toHaveText("Ren's town");
-      await page.getByRole("link", { name: "Go to the hunt" }).click();
+      await expect(page).toHaveURL(/town\.html$/);
+      await expect(page.locator("#title")).toHaveText("Your town");
+      await page.locator("#bar .button").click();
       continue;
     }
     if (isNewPage) {

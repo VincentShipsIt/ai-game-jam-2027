@@ -65,6 +65,13 @@ CREATE TABLE totals (
 const STARTS = `CREATE TABLE IF NOT EXISTS starts (
   seq INTEGER PRIMARY KEY, ready INTEGER NOT NULL, entering INTEGER NOT NULL)`;
 
+/** Links with these tags are for our own hunts by hand, such as `?from=test`. */
+const OWN_TAGS = ["test", "check"];
+const OURS = `('${OWN_TAGS.join("', '")}')`;
+/** Visits on days that are still open from before the server told our own hunts apart. */
+const SORT = `UPDATE visits SET kind = 1 WHERE day > ? AND kind = 0 AND (tag IN ${OURS} OR
+  known = 1 AND player IN (SELECT player FROM visits WHERE known = 1 AND tag IN ${OURS}))`;
+
 export interface StartRow {
   seq: number;
   ready: number;
@@ -266,6 +273,7 @@ export class Store {
       this.secret = Buffer.from(this.meta("secret"), "hex");
       this.before = Number(this.meta("before"));
       this.closed = Number(this.meta("closed"));
+      db.query(SORT).run(this.closed);
       if (this.secret.length !== 32 || !Number.isInteger(this.before))
         throw new Error("The settings of the numbers are damaged");
       for (const { id, name } of db
@@ -311,6 +319,9 @@ export class Store {
       dropError: db.query("DELETE FROM errors WHERE seq = ? AND what = ?"),
       player: db.query<{ first: number; seen: number }, [number]>(
         "SELECT first, seen FROM players WHERE player = ?",
+      ),
+      ours: db.query<{ seq: number }, [number]>(
+        `SELECT seq FROM visits WHERE player = ? AND known = 1 AND tag IN ${OURS} LIMIT 1`,
       ),
       putPlayer: db.query("INSERT OR REPLACE INTO players VALUES (?, ?, ?)"),
       dropPlayer: db.query("DELETE FROM players WHERE player = ?"),
@@ -442,8 +453,11 @@ export class Store {
     );
   }
 
-  private kind({ report, machine }: Arrival) {
-    return machine ? 1 : PLAYERS.indexOf(report.player);
+  /** Whoever came by one of our own links once is one of us, also when they come back without it. */
+  private kind({ report, machine }: Arrival, player: number | undefined) {
+    const isOurs =
+      OWN_TAGS.includes(report.tag) || (player !== undefined && !!this.q.ours.get(player));
+    return machine || isOurs ? 1 : PLAYERS.indexOf(report.player);
   }
 
   private first(
@@ -464,7 +478,7 @@ export class Store {
       known: player === undefined ? 0 : 1,
       fresh: this.meet(player ?? r.visit, a.town, day),
       version,
-      kind: this.kind(a),
+      kind: this.kind(a, player),
       device: DEVICES.indexOf(r.device),
       browser: BROWSERS.indexOf(a.browser),
       card: CARDS.indexOf(r.card),
@@ -484,7 +498,7 @@ export class Store {
       seen: Math.max(old.seen, t),
       version:
         later(this.versionName(old.version), r.version) === r.version ? version : old.version,
-      kind: Math.max(old.kind, this.kind(a)),
+      kind: Math.max(old.kind, this.kind(a, player)),
       device: Math.max(old.device, DEVICES.indexOf(r.device)),
       browser: Math.max(old.browser, BROWSERS.indexOf(a.browser)),
       card: Math.max(old.card, CARDS.indexOf(r.card)),
