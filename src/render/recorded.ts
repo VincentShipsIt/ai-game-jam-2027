@@ -45,6 +45,8 @@ const WARNINGS: Record<Warning, [sound: string, seconds: number, depth: number] 
   sweep: ["hand-warn", 1.4, 0.6],
   slap: ["hand-warn", 1.4, 0.6],
   shudder: ["shudder", 1.2, 0.65],
+  roll: ["roll-warn", 2.2, 0.5],
+  dig: ["dig-warn", 1.2, 0.6],
   set: null,
 };
 const NAMES = ["breakpalm", "keelpicker", "hushbill"];
@@ -134,7 +136,9 @@ export class Recorded implements Voices {
     // Each pack has the blows of one giant.
     if (!s.has(kind) || !s.play(kind, { gain: loud })) s.play("step-near", { gain: 1.15 * loud });
   }
-  roar() {
+  roar(isWarning = false) {
+    // Together they would blur, and the warning matters more.
+    if (isWarning) return;
     this.samples?.play(`roar-${NAMES[this.map]}`, { bend: 0.03 });
   }
   rolls(near: number) {

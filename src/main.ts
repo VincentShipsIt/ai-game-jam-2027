@@ -366,7 +366,9 @@ function react() {
         if (e.caught) freeze = 0.05;
         break;
       case "roar":
-        sound.roar();
+        sound.roar(
+          world.events.some((w) => w.type === "warn" && (w.kind === "roll" || w.kind === "dig")),
+        );
         break;
       case "knees":
         sound.knees();

@@ -34,7 +34,7 @@ const BARS: Record<Mood, Bars> = {
   lost: "calm",
 };
 
-/** How each announced blow is told. A shudder has its roar. */
+/** How each announced blow is told. A shudder, a roll and digging in have their roar. */
 const ALARMS: Record<Warning, "big" | "small" | null> = {
   stomp: "big",
   slam: "big",
@@ -42,6 +42,8 @@ const ALARMS: Record<Warning, "big" | "small" | null> = {
   slap: "big",
   set: "small",
   shudder: null,
+  roll: null,
+  dig: null,
 };
 
 /** Every sound made in code, for a build without the recordings. */

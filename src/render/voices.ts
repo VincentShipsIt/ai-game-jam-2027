@@ -25,7 +25,8 @@ export interface Voices {
 
   // The giant. `near` is 1 at the ear and 0 where nothing is heard.
   impact(near: number, what: Landing): void;
-  roar(): void;
+  /** `isWarning`: it roars because it is about to roll or dig in, which `foretell` tells too. */
+  roar(isWarning?: boolean): void;
   /** Call it with every picture: how near a rolling wheel is, 0 when none rolls. */
   rolls(near: number): void;
   knees(): void;
