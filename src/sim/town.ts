@@ -68,8 +68,6 @@ const RULES = {
   spare: 250,
 };
 export const MAX_LEVEL = RULES.maxLevel;
-/** What each choice at the heart brings home, besides the bronze of the plates. */
-export const HEART_PAYS = { take: RULES.take, spare: RULES.spare };
 export const QUEUE = RULES.queue;
 /** Every plate that the giant with the most of them wears. tests/limits.test.ts compares it with the giants. */
 export const MOST_PLATES = 9;
