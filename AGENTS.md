@@ -35,6 +35,7 @@ No game design document, prompts, art, music, story, levels, code or prototype f
 ## Status
 
 - January 1, 2027: the game and Direction B (The Drowned Shore) are approved. Design in `docs/design.md`, art in `concept/`. The name is Goliath Falls. The story and the three giants (Breakpalm, Keelpicker, Hushbill) are chosen too, with pictures in `concept/beasts/`.
+- January 2, 2027: the story changed. Living giants are wild and carry no cities, and the town grows on the body after the fall. The pictures in `concept/beasts/` are out of date. Read "The story" in `docs/design.md`.
 - Git history started on January 1, 2027. Never import or backdate.
 - This folder becomes a public repository: no secrets, private project names, machine names or home paths in any file.
 
@@ -43,6 +44,7 @@ No game design document, prompts, art, music, story, levels, code or prototype f
 - Bun, Vite, TypeScript and Three.js. `bun run dev`, `bun run test`, `bun run e2e`, `bun run build`, `bun run format`.
 - `src/sim` holds all rules, runs at a fixed 60 steps a second and never touches the page, so tests and a future server can run it. `src/render` only draws what the sim says.
 - `src/sim/town.ts` holds the town's rules, shared by the pages (`town.html`, `hunter.html`), the hunt and the optional server (`server/town.ts`). Pages change the town only through `src/town/store.ts`.
+- `giants.html` shows each giant in the real game: `bun run dev`, then open `/giants.html`. Drag to turn, scroll to come closer. It is a tool for us and is not part of the build. `bun e2e/giants.ts <folder>` takes pictures of it.
 - To check two copies at once on one computer, set `GAME_PORT` and `TOWN_PORT` for `bun run e2e`.
 - `src/sim/tuning.ts` holds the numbers that decide how the fight feels.
 - `site/` is the website, goliathfalls.com. `site/public/` is served as it is, without a build step, and Vercel publishes it from `main`. When `share.jpg` changes, give it a new name, because X keeps the old one for days.
