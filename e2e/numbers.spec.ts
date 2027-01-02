@@ -144,9 +144,15 @@ test("a hunt played by the computer is reported, and the visit goes on over page
   await page.getByRole("button", { name: "Walk out to the body" }).click(slow);
   await skip(page, 1);
   await draw(page, 5, 16);
-  const out = await reportWith(page, got, "out");
-  expect(out.hunts).toHaveLength(0);
-  expect(out.places.map((p) => p.place)).toEqual(["calm"]);
+  // What has arrived is not sent again, so a later report with this step may hold no places.
+  const outside = () => got.map((g) => g.report).filter((r) => stepsOf(r).includes("out"));
+  await expect
+    .poll(async () => {
+      await leave(page);
+      return [...new Set(outside().flatMap((r) => r.places.map((p) => p.place)))];
+    }, slow)
+    .toEqual(["calm"]);
+  expect(outside().flatMap((r) => r.hunts)).toHaveLength(0);
 
   await page.goto(`${online}/?bot&manual&inside&seed=2&picture=light`);
   await skip(page, 2);
