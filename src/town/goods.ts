@@ -13,12 +13,6 @@ export const WAY: Record<Phase, string> = {
 export const DONE =
   "You have been through every land. Begin again at the first one, with the town you built.";
 
-/** What the portal has and needs, in one sentence. */
-export const needText = (round: Round) => {
-  const whole = goal(round);
-  const parts = COST_GOODS.map((g) => `${Math.min(round.given[g], whole[g])} of ${whole[g]} ${g}`);
-  return `The portal to the next map has ${parts.join(", ")}.`;
-};
 /** True when something in stock is still needed. */
 export const canGive = ({ phase, ...round }: Round, stock: Cost) =>
   phase === "gather" &&
@@ -32,6 +26,11 @@ export function goodsText(goods: Partial<Goods>) {
   const last = parts.pop() ?? "";
   return parts.length ? `${parts.join(", ")} and ${last}` : last;
 }
+/** "+400 stone" and "+30 bronze", without what is zero. */
+export const gainText = (goods: Partial<Goods>) =>
+  GOODS.filter((g) => (goods[g] ?? 0) >= 1).map(
+    (g) => `+${Math.floor(goods[g] ?? 0)} ${GOOD_NAMES[g]}`,
+  );
 /** What the giant of this map gives in bulk. */
 export const bulkText = (map: number) => goodsText(bulkOf(map));
 

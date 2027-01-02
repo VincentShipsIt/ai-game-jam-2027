@@ -13,7 +13,7 @@ import { World, type WorldEvent } from "../src/sim/world";
 
 /** The recordings of Breakpalm's hunt by name. The files themselves are not needed to test this. */
 const KINDS =
-  `arrive bell-heard bite-bronze bite-stone bloom collapse counter dive-land dull-clink evaded
+  `arrive bell-heard bite-bronze bite-stone bloom build collapse counter dive-land dull-clink evaded
   fall-water falls-loop flight-wind-loop flood foot-salt foot-stone foot-water gone give guard-warn guardian-warn hand-land
   hand-warn heart-loop heavy-bronze heavy-hide heavy-shell hook-throw horn hurt inside-giant-loop
   knees-breakpalm leap mend music-approach music-fall music-fight music-heart music-inside
@@ -129,6 +129,26 @@ const blow = (over: object = {}): WorldEvent => ({
   speed: 0,
   seam: false,
   ...over,
+});
+
+test("the opening has its recordings", () => {
+  const at = here();
+  const swat = { type: "swat", who: me.id, move: "quick", at, weight: 0.3, fell: false } as const;
+  expect(hear({ type: "surf", at })).toEqual(["fall-water"]);
+  expect(hear(swat)).toEqual(["quick-shell"]);
+  expect(hear({ ...swat, move: "heavy", fell: true })).toEqual(["heavy-shell", "gone"]);
+  expect(hear({ type: "wood", at })).toEqual(["build"]);
+  expect(hear({ type: "camp" })).toEqual(["build", "build", "build"]);
+  expect(started.map((s) => s.late > 2)).toEqual([false, false, false]);
+  expect(hear({ type: "crush", what: "mast" })).toEqual(["gone"]);
+  expect(hear({ type: "bell" })).toEqual(["bell-heard"]);
+});
+
+test("nothing else rings before the bell of the camp", () => {
+  const heard = { type: "heard", at: here(), loud: 1, fresh: true } as const;
+  expect(hear(heard)).toEqual(["bell-heard"]);
+  world.playOpening();
+  expect(hear(heard)).toEqual([]);
 });
 
 test("the new moves of Breakpalm have their recordings", () => {

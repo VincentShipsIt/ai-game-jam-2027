@@ -4,6 +4,7 @@ import type { Friend } from "./sim/friend";
 import type { Giant, Plate } from "./sim/giant";
 import type { Hushbill } from "./sim/hushbill";
 import type { Keelpicker } from "./sim/keelpicker";
+import { OPENING, type Opening } from "./sim/opening";
 import { LANDS } from "./sim/round";
 import { bite, canWrench, feelOf, type Stage, stageOf } from "./sim/stages";
 import { T } from "./sim/tuning";
@@ -38,6 +39,37 @@ export const STAGE_NAMES: Record<Stage, string> = {
   loose: "Loose",
   gone: "",
 };
+
+/** The one thing to learn now, in the first minute of a first visit. Empty once it is done. */
+export function openingGuide(
+  opening: Opening,
+  me: Fighter,
+  near: Plate | null,
+  aimed: Plate | null | undefined,
+  lessons: Lessons,
+) {
+  const { done, phase } = opening;
+  if (phase === "plate") {
+    if (me.state === "climb") {
+      if (done.cuts >= OPENING.blows || opening.clung > OPENING.stays) return "Space to get off";
+      return near ? "Left mouse to cut" : fightGuide(opening.giant, me, near, lessons);
+    }
+    if (me.hook || me.state !== "ground") return me.hook ? "Left mouse to cut" : "";
+    const { plate } = opening;
+    if (opening.isAttacked) return "";
+    if (aimed) return "Right mouse to fly in";
+    return plate && plate.box.pos.distanceTo(me.pos) > me.rig.range
+      ? "Run to the light"
+      : "Aim at the light";
+  }
+  if (!opening.isAttacked) {
+    if (phase !== "run") return "";
+    return done.ran ? "" : "W to move";
+  }
+  if (done.struck < 3) return "Left mouse to hit";
+  if (done.heavy) return "";
+  return me.moves.charge >= 1 ? "Let go!" : "Hold left mouse";
+}
 
 /** What to do against Breakpalm right now: the move that fits this moment, until it is known. */
 export function fightGuide(g: Giant, me: Fighter, near: Plate | null, done: Lessons) {

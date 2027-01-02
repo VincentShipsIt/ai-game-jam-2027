@@ -54,8 +54,9 @@ const OUTSIDE: Tell<WorldEvent, Place> = {
   },
   knees: (play) => play.knees(),
   breath: (play, e) => play.breath(e.part),
-  heard: (play, e) => {
-    if (e.fresh && e.loud >= 1) play.heard();
+  heard: (play, e, { world }) => {
+    // The bell of the camp is the first one that rings.
+    if (!world.opening?.isPrelude && e.fresh && e.loud >= 1) play.heard();
   },
   mend: (play) => play.mend(),
   stage: (play, e, p) => {
@@ -124,6 +125,15 @@ const OUTSIDE: Tell<WorldEvent, Place> = {
     play.roar();
     if (e.part === "helps") play.impact(p.near(e.at), "stomp");
   },
+
+  // The opening, and the camp that it leaves behind.
+  surf: (play, e, p) => play.surf(p.near(e.at)),
+  swat: (play, e, p) =>
+    play.swat(e.move !== "quick", e.fell, e.who === p.me.id ? 1 : p.near(e.at) ** 2 / 2),
+  wood: (play) => play.wood(),
+  camp: (play) => play.camp(),
+  bell: (play) => play.ring(),
+  crush: (play) => play.crush(),
 
   // Going in is told by `inside`.
   enter: null,

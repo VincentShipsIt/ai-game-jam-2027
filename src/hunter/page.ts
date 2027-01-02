@@ -108,8 +108,12 @@ $("menu").addEventListener("input", () => {
   touched = true;
 });
 void store.ready.then(() => {
-  const { hunter } = store.read();
+  const { hunter, hunts } = store.read();
   drawGear();
+  if (!hunter && hunts > 0) {
+    write($("title"), "The village greets you");
+    write($("lead"), "You came back from the shore. Tell them who you are, and choose a coat.");
+  }
   if (!hunter) return;
   document.body.className = "known";
   write($("title"), hunter.name);

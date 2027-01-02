@@ -1,3 +1,4 @@
+import { CAMP } from "../sim/camp";
 import type { GiantEvent, Warning } from "../sim/giant";
 import type { Kind } from "../sim/inside";
 import type { Feel } from "../sim/stages";
@@ -217,6 +218,33 @@ export class Recorded {
   falls() {
     this.samples?.play("tear-off");
     this.samples?.play("collapse", { late: 0.5 });
+  }
+
+  /** The sea that its first hand throws up. The hand itself is heard with its impact. */
+  surf(near: number) {
+    this.samples?.play("fall-water", { gain: 1.2 * near, pitch: 0.8 });
+  }
+  /** One of the small ones is hit. Their shells are those of the guards inside. */
+  swat(heavy: boolean, fell: boolean, gain: number) {
+    this.strike(true, heavy, "shell", gain);
+    if (fell) this.samples?.play("gone", { gain });
+  }
+  /** A log comes along. */
+  wood() {
+    this.samples?.play("build", { gain: 0.6, pitch: 1.4, bend: CUT });
+  }
+  /** The camp puts itself together, log by log. */
+  camp() {
+    for (const [n, pitch] of [1, 0.9, 1.1].entries())
+      this.samples?.play("build", { late: n * CAMP.time * 0.32, pitch });
+  }
+  /** A foot or a hand comes down on a part of it. */
+  crush() {
+    this.samples?.play("gone", { gain: 1.2, pitch: 0.65 });
+  }
+  /** The small bell of the camp, higher than the one that a giant has for a head. */
+  ring() {
+    this.samples?.warn("bell-heard", 1.5, 0.7, 1.2, 1.4);
   }
 
   throwing() {

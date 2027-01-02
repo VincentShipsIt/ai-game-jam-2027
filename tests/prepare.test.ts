@@ -11,7 +11,7 @@ import {
   Vector4,
   type WebGLRenderer,
 } from "three";
-import { comesOn, drawAll, goesOut } from "../src/render/prepare";
+import { comesOn, drawAll, drawInPieces, goesOut } from "../src/render/prepare";
 
 function stage() {
   const scene = new Scene();
@@ -30,9 +30,14 @@ function stage() {
 }
 
 const viewport = new Vector4(0, 0, 800, 600);
-function fake(render: (scene: Scene) => void) {
+interface Program {
+  isReady(): boolean;
+}
+function fake(render: (scene: Scene) => void, programs: Program[] = []) {
   return {
     shadowMap: { autoUpdate: true },
+    debug: { checkShaderErrors: true },
+    info: { programs },
     getRenderTarget: () => null,
     setRenderTarget() {},
     getViewport: (v: Vector4) => v.copy(viewport),
@@ -106,5 +111,69 @@ for (const fails of [false, true])
     expect(many.boundingSphere).toBeNull();
     expect(part.geometry.boundingSphere).toBeNull();
     expect(part.geometry.drawRange).toEqual({ start: 3, count: 0 });
-    expect(renderer.shadowMap.autoUpdate).toBe(true);
   });
+
+test("in pieces each thing is drawn alone, and between two pieces the renderer is as it was", () => {
+  const { scene, many, part } = stage();
+  const seen: string[] = [];
+  const renderer = fake((s) => {
+    const now: string[] = [];
+    s.traverse((o) => {
+      if (o instanceof Mesh && o.layers.mask) now.push(o === many ? "many" : "part");
+    });
+    seen.push(`${now} ${lit(s)}`);
+    expect(renderer.debug.checkShaderErrors).toBe(false);
+  });
+  for (const _ of drawInPieces(renderer, scene, new PerspectiveCamera(), null, true, 1)) {
+    expect(viewport.toArray()).toEqual([0, 0, 800, 600]);
+    expect(renderer.shadowMap.autoUpdate).toBe(true);
+    expect(renderer.debug.checkShaderErrors).toBe(true);
+  }
+  expect(seen).toEqual(["many 2", "part 2", "many 1", "part 1"]);
+  expect([many.layers.mask, part.layers.mask]).toEqual([1, 1]);
+});
+
+test("nothing is drawn before the driver has built its shaders, and a lost shader holds up nothing", () => {
+  const { scene } = stage();
+  let drawn = 0;
+  let isReady = false;
+  const slow = { isReady: () => isReady };
+  const lost = { isReady: () => false };
+  const programs = [slow, lost];
+  const work = drawInPieces(
+    fake(() => drawn++, programs),
+    scene,
+    new PerspectiveCamera(),
+    null,
+    true,
+    1,
+  );
+  let waits = 0;
+  for (const what of work) {
+    if (what !== "wait") continue;
+    expect(drawn).toBe(0);
+    if (++waits === 5) isReady = true;
+    if (waits === 9) programs.pop();
+    expect(waits).toBeLessThan(20);
+  }
+  expect(waits).toBe(9);
+  expect(drawn).toBe(4);
+});
+
+test("stopped halfway, the scene is put back as it was", () => {
+  const { scene, many, part, holder } = stage();
+  const work = drawInPieces(
+    fake(() => {}),
+    scene,
+    new PerspectiveCamera(),
+    null,
+    true,
+    1,
+  );
+  for (let i = 0; i < 6; i++) work.next();
+  expect(holder.visible).toBe(true);
+  work.return();
+  expect(holder.visible).toBe(false);
+  expect(many.count).toBe(0);
+  expect(part.layers.mask).toBe(1);
+});

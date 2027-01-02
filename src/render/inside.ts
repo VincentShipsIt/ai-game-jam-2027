@@ -30,57 +30,77 @@ import { Hollow } from "../sim/hollow";
 import { HEART, type Inside } from "../sim/inside";
 import { ChaseCamera } from "./camera";
 import { Debris } from "./effects";
+import { placeOf, Shapes } from "./forge";
 import { HunterLook } from "./hunter";
 import { clash } from "./look/clash";
 import { country, drowned, dusk } from "./look/country";
-import { flower, heart } from "./look/heart";
+import { flowers, heart } from "./look/heart";
 import { deposit, shaft } from "./look/hollow";
 import { paint } from "./look/sculpt";
-import { SpiritLook } from "./look/spirits";
+import { SpiritLook, spiritPieces } from "./look/spirits";
 import { LungLook } from "./lung";
 import { picture } from "./picture";
 import type { Quality } from "./quality";
 import { SaltFloor } from "./salt";
 import { GOLD, glow } from "./shapes";
+import type { Made, Steps } from "./steps";
 import { StreetLook } from "./street";
 
 const v = new Vector3();
 const w = new Vector3();
 const o = new Object3D();
 
+type Land = Made<typeof country>;
+
 export class InsideView {
   readonly scene = new Scene();
   private readonly chase = new ChaseCamera();
   readonly camera = this.chase.lens;
-  private readonly hunters: HunterLook;
-  private readonly spirits: SpiritLook[];
-  private readonly buds: ReturnType<typeof flower>[];
-  private readonly pulse: ReturnType<typeof heart> | null;
+  private hunters!: HunterLook;
+  private spirits!: SpiritLook[];
+  private buds!: ReturnType<typeof flowers>;
+  private pulse!: ReturnType<typeof heart> | null;
   private readonly deposits: ReturnType<typeof deposit>[] = [];
   private readonly shafts: ReturnType<typeof shaft>[] = [];
   private readonly heartLight = new PointLight("#ffab5a", 900, 90, 1.7);
 
-  private readonly water: ShaderMaterial;
-  private readonly deep: Mesh;
-  private readonly breathe: ReturnType<typeof country>["breathe"];
+  private water!: ShaderMaterial;
+  private deep!: Mesh;
+  private breathe!: Land["breathe"];
 
-  private readonly pollen: Points;
-  private readonly shots: InstancedMesh;
+  private pollen!: Points;
+  private shots!: InstancedMesh;
   private readonly rings: Mesh[] = [];
   private readonly sparks = clash(this.scene);
-  private readonly ripple: ReturnType<typeof country>["ripple"];
+  private ripple!: Land["ripple"];
   private readonly wood = new Debris(140, "#8c6453", 15, 1, true);
   private readonly splash = new Debris(160, "#c9c3c9", 22, 0.6);
-  private readonly salt: SaltFloor | null;
-  private readonly street: StreetLook | null;
-  private readonly lung: LungLook | null;
+  private salt!: SaltFloor | null;
+  private street!: StreetLook | null;
+  private lung!: LungLook | null;
   private readonly sun = new DirectionalLight("#ffdbb0", 3.65);
 
-  constructor(
+  private constructor(
     private readonly renderer: WebGLRenderer,
     private readonly quality: Quality,
+  ) {}
+
+  /** Puts a hall together. Shapes that no worker has made are made here, by the same recipe. */
+  static *build(
+    renderer: WebGLRenderer,
+    quality: Quality,
     hall: Inside,
-  ) {
+    shapes = new Shapes(placeOf(hall)),
+  ): Steps<InsideView> {
+    const view = new InsideView(renderer, quality);
+    yield* view.furnish(hall, shapes);
+    view.resize();
+    window.addEventListener("resize", view.resize);
+    return view;
+  }
+
+  private *furnish(hall: Inside, shapes: Shapes): Steps<void> {
+    const { quality } = this;
     const s = this.scene;
     const rand = random(5);
     const hollow = hall instanceof Hollow ? hall : null;
@@ -105,19 +125,29 @@ export class InsideView {
     this.sun.shadow.bias = -0.0008;
     this.sun.shadow.normalBias = 0.15;
 
-    const land = country(s, hall, !dead, hollow ? () => hollow.tide : undefined);
+    const ground = yield* shapes.of("country");
+    const land = yield* country(s, hall, !dead, ground, hollow ? () => hollow.tide : undefined);
     this.water = land.water;
     this.ripple = land.ripple;
     this.deep = land.deep;
     this.breathe = land.breathe;
-    this.salt =
-      hall.salt &&
-      new SaltFloor(s, hall.salt, quality.shadows, this.deep.position.y, hall.floors, this.water);
-    this.street = hall.street && new StreetLook(s, hall.street);
-    this.lung = hall.lung && new LungLook(s, hall.lung);
-    this.buds = hall.buds.map((b) => flower(s, b));
-    this.pulse = hollow ? null : heart(s);
-    for (const d of hollow?.deposits ?? []) this.deposits.push(deposit(s, d));
+    yield;
+    this.salt = null;
+    if (hall.salt) {
+      const detail = quality.shadows;
+      const crust = yield* shapes.of(detail ? "salt" : "saltLight");
+      this.salt = new SaltFloor(s, hall.salt, detail, this.deep.position.y, crust, this.water);
+    }
+    this.street =
+      hall.street && (yield* StreetLook.build(s, hall.street, yield* shapes.of("street")));
+    this.lung = hall.lung && new LungLook(s, hall.lung, yield* shapes.of("lung"));
+    yield;
+    this.buds = flowers(s, hall.buds, yield* shapes.of("flower"));
+    this.pulse = hollow ? null : heart(s, yield* shapes.of("heart"));
+    for (const d of hollow?.deposits ?? []) {
+      yield;
+      this.deposits.push(deposit(s, d));
+    }
     for (const way of hollow?.shafts ?? []) {
       const light = shaft(4, 46);
       light.group.position.copy(way.at);
@@ -141,12 +171,20 @@ export class InsideView {
     );
     s.add(this.pollen);
 
-    this.spirits = hall.spirits.map((x) => new SpiritLook(x));
-    for (const x of this.spirits) {
+    yield;
+    const pieces = spiritPieces(yield* shapes.of("spirits"));
+    this.spirits = [];
+    for (const spirit of hall.spirits) {
+      yield;
+      const x = new SpiritLook(spirit, pieces);
+      this.spirits.push(x);
       s.add(x.root);
       if (x.warning) s.add(x.warning);
     }
-    this.hunters = new HunterLook(s, hall);
+    const body = yield* shapes.of("hunter");
+    yield;
+    this.hunters = new HunterLook(s, hall, undefined, body);
+    yield;
     this.shots = new InstancedMesh(
       new SphereGeometry(0.42, 8, 6),
       new MeshBasicMaterial({ color: "#ffd9a0", fog: false }),
@@ -168,8 +206,6 @@ export class InsideView {
       this.rings.push(ring);
       s.add(ring);
     }
-    this.resize();
-    window.addEventListener("resize", this.resize);
   }
 
   /** The paint and its brush tile are also used on shore. Everything else belongs to this visit. */

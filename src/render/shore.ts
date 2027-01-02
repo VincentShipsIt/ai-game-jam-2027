@@ -19,7 +19,7 @@ import {
 import { random } from "../sim/boxes";
 import { T } from "../sim/tuning";
 import type { World } from "../sim/world";
-import { mist } from "./look/banks";
+import { mist, mistShape } from "./look/banks";
 import { headlands } from "./look/headlands";
 import { quay } from "./look/quay";
 import { shelf, wetSlate } from "./look/reef";
@@ -59,7 +59,7 @@ export function water(scene: Scene, detail = true, hunt = false) {
   scene.add(mesh);
   if (!hunt) {
     // The town and wardrobe show the shore without a battle or spillways.
-    const haze = mist(random(11), false, material.uniforms.time);
+    const haze = mist(mistShape(random(11), false), false, material.uniforms.time);
     haze.scale.y = 0.59;
     scene.add(haze);
   }
