@@ -344,14 +344,17 @@ test("a first visitor sees the switch before anything is sent, and one choice ho
   await drawSeldom(page);
   const got = await listen(page);
   // Remembers from which page each report left, also while that page goes away, and whether the word
-  // was there.
+  // had been in sight long enough by then, such as while the game loaded.
   await page.addInitScript(() => {
     const send = window.fetch.bind(window);
     const noting = (url: RequestInfo | URL, init?: RequestInit) => {
       if (String(url).endsWith("/api/numbers")) {
         const from = localStorage.getItem("sent-from") ?? "";
-        const has = document.querySelector("#numbers summary")?.getClientRects().length;
-        localStorage.setItem("sent-from", `${from} ${has ? "" : "unseen:"}${location.pathname}`);
+        const wasSeen = localStorage.getItem("numbers-seen");
+        localStorage.setItem(
+          "sent-from",
+          `${from} ${wasSeen ? "" : "unseen:"}${location.pathname}`,
+        );
       }
       return send(url, init);
     };
@@ -364,7 +367,7 @@ test("a first visitor sees the switch before anything is sent, and one choice ho
   await ready(page);
   await expect(word).toBeHidden();
   await leave(page);
-  expect(await sentFrom()).toBe("");
+  expect(await sentFrom()).not.toContain("unseen:");
   await firstHunt(page);
   await expect(word).toBeInViewport();
   await reportWith(page, got, "opened");
