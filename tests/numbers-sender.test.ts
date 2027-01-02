@@ -1013,9 +1013,6 @@ class Fake {
     this.children.push(...more);
   }
   after() {}
-  getClientRects() {
-    return [{}];
-  }
   setAttribute() {}
   /** Empty while the menu around it is hidden. */
   rects: unknown[] = [{}];
