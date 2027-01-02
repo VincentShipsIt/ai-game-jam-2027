@@ -93,8 +93,12 @@ export function oilskin() {
   // At speed the edge of the figure lights up, so it stands out from dark stone.
   const rush = { value: 0 };
   m.userData.rush = rush;
+  // So does whoever holds on to the giant, however still, in the shade of its armour.
+  const held = { value: 0 };
+  m.userData.held = held;
   m.onBeforeCompile = (shader) => {
     shader.uniforms.rush = rush;
+    shader.uniforms.held = held;
     const varying = "varying vec3 clothNormal;\n";
     shader.vertexShader =
       varying +
@@ -103,7 +107,7 @@ export function oilskin() {
         "#include <normal_vertex>\nclothNormal=normalize(transformedNormal);",
       );
     shader.fragmentShader =
-      `uniform float rush;\n${varying}` +
+      `uniform float rush,held;\n${varying}` +
       shader.fragmentShader.replace(
         "#include <opaque_fragment>",
         `vec3 fold=normalize(clothNormal);
@@ -113,8 +117,8 @@ export function oilskin() {
       // the broad tails would otherwise turn the fabric silver.
       outgoingLight-=.91*reflectedLight.directSpecular;
       outgoingLight+=vec3(.38,.47,.59)*pow(rim,10.)*(.12+.54*sky);
-      outgoingLight+=vec3(.72,.88,1.)*pow(rim,2.2)*rush*.95;
-      outgoingLight+=diffuseColor.rgb*(.14+.3*rush);
+      outgoingLight+=vec3(.72,.88,1.)*pow(rim,2.2)*max(rush*.95,held*.8);
+      outgoingLight+=diffuseColor.rgb*(.14+max(.3*rush,.9*held));
       #include <opaque_fragment>`,
       );
   };
