@@ -34,6 +34,15 @@ const MOVES: Record<Exclude<Move, "quick" | "heavy">, string> = {
   counter: "counter",
   wrench: "wrench",
 };
+/** The sound of each announced blow, and how long and how far the rest steps back for it. */
+const WARNINGS: Record<Warning, [sound: string, seconds: number, depth: number] | null> = {
+  stomp: ["stomp-warn", 1, 0.65],
+  slam: ["hand-warn", 1.4, 0.6],
+  sweep: ["hand-warn", 1.4, 0.6],
+  slap: ["hand-warn", 1.4, 0.6],
+  shudder: ["shudder", 1.2, 0.65],
+  set: null,
+};
 const NAMES = ["breakpalm", "keelpicker", "hushbill"];
 
 export interface Pack {
@@ -137,13 +146,10 @@ export class Recorded implements Voices {
     this.samples?.warn("bell-heard", 0.8, 0.7);
   }
   foretell(kind: Warning, near: number, isMine: boolean) {
-    const s = this.samples;
+    const warning = WARNINGS[kind];
     // What is meant for you is always heard in full.
     const gain = isMine ? 1 : near ** 1.3;
-    if (!s || gain < 0.05) return;
-    if (kind === "stomp") s.warn("stomp-warn", 1, 0.65, gain);
-    else if (kind === "shudder") s.warn("shudder", 1.2, 0.65, gain);
-    else if (kind !== "set") s.warn("hand-warn", 1.4, 0.6, gain);
+    if (warning && gain >= 0.05) this.samples?.warn(...warning, gain);
   }
   mend() {
     this.samples?.play("mend");

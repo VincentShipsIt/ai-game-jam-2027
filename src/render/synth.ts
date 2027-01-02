@@ -34,6 +34,16 @@ const BARS: Record<Mood, Bars> = {
   lost: "calm",
 };
 
+/** How each announced blow is told. A shudder has its roar. */
+const ALARMS: Record<Warning, "big" | "small" | null> = {
+  stomp: "big",
+  slam: "big",
+  sweep: "big",
+  slap: "big",
+  set: "small",
+  shudder: null,
+};
+
 /** Every sound made in code, for a build without the recordings. */
 export class Synth implements Voices {
   private ctx: AudioContext | null = null;
@@ -249,8 +259,8 @@ export class Synth implements Voices {
     this.tone(523, 494, 0.7, 0.035, "triangle");
   }
   foretell(kind: Warning, _near: number, isMine: boolean) {
-    // A shudder has its roar.
-    if (isMine && kind !== "shudder") this.alarm(kind !== "set");
+    const alarm = ALARMS[kind];
+    if (isMine && alarm) this.alarm(alarm === "big");
   }
   warn(kind: Kind) {
     this.alarm(kind === "guardian");
