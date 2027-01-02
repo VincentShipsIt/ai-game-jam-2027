@@ -141,6 +141,10 @@ test("the opening has its recordings", () => {
   const at = here();
   const swat = { type: "swat", who: me.id, move: "quick", at, weight: 0.3, fell: false } as const;
   expect(hear({ type: "surf", at })).toEqual(["fall-water"]);
+  // It comes down far out at sea, and opens the hunt all the same.
+  const far = at.clone().setZ(at.z - 400);
+  const knuckle = { type: "impact", kind: "knuckle", at: far, size: 1 } as const;
+  expect(hear(knuckle, { type: "surf", at: far })).toEqual(["hand-land", "fall-water"]);
   expect(hear(swat)).toEqual(["quick-shell"]);
   expect(hear({ ...swat, move: "heavy", fell: true })).toEqual(["heavy-shell", "gone"]);
   expect(hear({ type: "wood", at })).toEqual(["build"]);

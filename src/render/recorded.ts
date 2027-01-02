@@ -227,9 +227,13 @@ export class Recorded {
     this.samples?.play("collapse", { late: 0.5 });
   }
 
-  /** The sea that its first hand throws up. The hand itself is heard with its impact. */
+  /**
+   * Its first hand comes down in the sea, which opens the hunt. It is heard however far off the lens
+   * is, and the hand only as much as its own impact does not say it already.
+   */
   surf(near: number) {
-    this.samples?.play("fall-water", { gain: 1.2 * near, pitch: 0.8 });
+    this.samples?.play("hand-land", { gain: Math.max(0, 0.8 - near ** 1.3) });
+    this.samples?.play("fall-water", { gain: 0.8, pitch: 0.8 });
   }
   /** One of the small ones is hit. Their shells are those of the guards inside. */
   swat(heavy: boolean, fell: boolean, gain: number) {
