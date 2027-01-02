@@ -14,6 +14,7 @@ import { Controls } from "./input";
 import { openNumbers } from "./numbers/open";
 import { hasTools } from "./numbers/origin";
 import { Sound } from "./render/audio";
+import { Between } from "./render/between";
 import { bestLook, watchLook } from "./render/camera";
 import { InsideView } from "./render/inside";
 import { View } from "./render/scene";
@@ -116,6 +117,9 @@ let begun = watching;
 let time = 0;
 let last = performance.now();
 let behind = 0;
+/** Shows movement between two rule steps. Pictures made by hand, and calm ones, show the steps. */
+const between = new Between();
+const isCalm = matchMedia("(prefers-reduced-motion: reduce)");
 let freeze = 0;
 let flash = 0;
 /** Golden light that fills the screen when you pass through the wound. */
@@ -484,6 +488,7 @@ function goOut() {
   hallView?.leave();
   hall = hallView = null;
   me = outside;
+  between.forget();
   if (world.outcome === "calm") world.stepOut(outside);
   else world.rest(spared);
   face(0.16);
@@ -1024,6 +1029,7 @@ function watchInside(hall: Inside, out: Vector3) {
 function advance(computer: boolean) {
   if (falling > 0) {
     falling -= T.step;
+    between.before(world);
     world.step();
     $("banner").hidden = falling > T.fall.time - T.fall.name;
     if (falling <= 0) enter();
@@ -1041,6 +1047,7 @@ function advance(computer: boolean) {
   const own = () => (world.outcome === "calm" ? calmBot(world, me) : bot(world, me));
   controls.keepsTaps = world.giant.isDirect;
   world.send(me.id, numbers.hold(computer ? own() : aimed(controls.read(T.step))));
+  between.before(world);
   world.step();
   numbers.step(world, me);
   react();
@@ -1097,12 +1104,15 @@ function frame(now: number) {
   } else if (!begun && world.outcome === "fighting") view.overview(time);
   else {
     view.idle = watching ? Number.POSITIVE_INFINITY : controls.idle;
-    view.draw(world, me, look, dt, time);
-    placeCross();
-    if (!$("hud").hidden && falling <= 0) {
-      if (world.outcome === "calm") hudCalm();
-      else hud();
-    }
+    const isExact = (manual && !query.has("between")) || isCalm.matches;
+    between.show(world, isExact ? 1 : behind / T.step, () => {
+      view.draw(world, me, look, dt, time);
+      placeCross();
+      if (!$("hud").hidden && falling <= 0) {
+        if (world.outcome === "calm") hudCalm();
+        else hud();
+      }
+    });
   }
   $("intro").hidden = !!hall || world.outcome !== "fighting" || world.time > INTRO_TIME;
   light = Math.max(0, light - dt * 0.55);

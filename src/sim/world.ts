@@ -198,6 +198,10 @@ export class World {
     if (this.isStale) this.refresh();
     return this.solids;
   }
+  /** Finds the solids now, before the drawing moves anything for a moment. */
+  settle() {
+    if (this.isStale) this.refresh();
+  }
   private refresh() {
     this.isStale = false;
     const g = this.giant;
