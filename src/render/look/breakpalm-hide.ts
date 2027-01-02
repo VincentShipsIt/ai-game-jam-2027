@@ -1,9 +1,15 @@
 import {
+  type BufferGeometry,
   DataTexture,
   DoubleSide,
+  Frustum,
   LinearFilter,
   LinearMipmapLinearFilter,
+  Matrix4,
+  type Mesh,
+  MeshBasicMaterial,
   MeshStandardMaterial,
+  type Object3D,
   RepeatWrapping,
   ShaderChunk,
   Vector4,
@@ -263,12 +269,12 @@ export interface Skin {
 
 const VERT_HEAD = `
 attribute vec4 stuff; attribute vec4 flesh;
-varying vec4 vStuff; varying vec4 vFlesh; varying vec2 vSkin; varying vec3 vWorld;
+varying vec4 vStuff; varying vec4 vFlesh; varying vec2 vSkin;
 `;
 
 const FRAG_HEAD = `
 uniform sampler2D hideTex, shellTex; uniform vec4 glowU, stateU; uniform vec3 sunDir;
-varying vec4 vStuff; varying vec4 vFlesh; varying vec2 vSkin; varying vec3 vWorld;
+varying vec4 vStuff; varying vec4 vFlesh; varying vec2 vSkin;
 mat3 frameOf(vec3 p, vec3 n, vec2 uv){
   vec3 dp1=dFdx(p), dp2=dFdy(p); vec2 d1=dFdx(uv), d2=dFdy(uv);
   vec3 a=cross(dp2,n), b=cross(n,dp1);
@@ -314,14 +320,14 @@ float metal=0.;
 float salt=smoothstep(.5,.8,wear+(mott-.45)*1.1+(hC.z-.55)*.6+(hA.w-.45)*.4);
 col=mix(col,vec3(.56,.53,.46)*(.65+.6*cav),salt*.8);
 rough=mix(rough,.9,salt);
-if(taut>.01){
+if(HAS_taut&&taut>.01){
   vec3 tc=base*(.85+.3*hB.w)*(.92+.16*hA.z);
   col=mix(col,tc,taut);
   bump*=1.-.85*taut;
   rough=mix(rough,.48,taut);
   cav=mix(cav,.55,taut);
 }
-if(slate>.01){
+if(HAS_slate&&slate>.01){
   // Hard hide split in thin leaves, like slate.
   vec4 q1=texture2D(shellTex,suv*vec2(.05,.16));
   vec4 q2=texture2D(shellTex,suv/9.);
@@ -337,14 +343,14 @@ if(slate>.01){
   rough=mix(rough,.42+(q1.z-.5)*.25-wet*.2,slate);
   cav=mix(cav,.4+q1.z*.3,slate);
 }
-if(kelp>.01){
+if(HAS_kelp&&kelp>.01){
   vec3 kc=base*(.75+.5*hA.w)*(.85+.3*hC.z);
   col=mix(col,kc,kelp);
   bump=mix(bump,(hA.xy-.5)*.5,kelp);
   rough=mix(rough,.32,kelp);
   cav=mix(cav,.55,kelp);
 }
-if(bone>.01){
+if(HAS_bone&&bone>.01){
   vec4 g1=texture2D(shellTex,suv*vec2(.11,.03));
   vec4 g2=texture2D(shellTex,suv/13.);
   vec3 bc=base*(.75+.5*g1.z)*(.85+.3*hB.w);
@@ -355,14 +361,14 @@ if(bone>.01){
   bump=mix(bump,(g1.xy-.5)*.8+(g2.xy-.5)*.4,bone);
   rough=mix(rough,.55+(g1.z-.5)*.3-wet*.15,bone);
 }
-if(raw>.01){
+if(HAS_raw&&raw>.01){
   vec4 r1=texture2D(hideTex,suv*vec2(.25,.06));
   vec3 rc=base*(.5+1.*r1.z)*(.75+.5*r1.w);
   col=mix(col,rc,raw);
   bump=mix(bump,(r1.xy-.5)*1.6,raw);
   rough=mix(rough,.28,raw);
 }
-if(shellK>.01){
+if(HAS_shellK&&shellK>.01){
   vec4 s1=texture2D(shellTex,suv/6.);
   vec4 s2=texture2D(shellTex,suv/17.+.5);
   // Growth rings: fine steps around the oldest point of each scute.
@@ -396,7 +402,7 @@ if(shellK>.01){
   cav=mix(cav,.55,shellK);
 }
 // The metal the shell grows from shows here and there on the worn edges of the hard hide.
-if(gilt>.01){
+if(HAS_gilt&&gilt>.01){
   float gk=smoothstep(.5,.75,gilt+(hA.w-.5)*.9+(hB.z-.55)*.6)*slate;
   col=mix(col,vec3(.55,.35,.13)*(.75+.5*hA.z),gk*.7);
   rough=mix(rough,.3,gk); metal=max(metal,gk*.35);
@@ -454,9 +460,44 @@ const FRAG_GLOW = `
 }
 `;
 
-/** The one material of the whole animal: hide, bone, horn, raw flesh and bronze shell. */
-export function skin(head = "", move = "", extra: Record<string, { value: unknown }> = {}): Skin {
+const KINDS = ["taut", "slate", "kelp", "bone", "raw", "shellK", "gilt"] as const;
+
+/** Which kinds of surface these shapes are made of, so that the rest costs nothing to draw. */
+function kindsOf(shapes: BufferGeometry[]) {
+  const has = new Set<string>();
+  for (const g of shapes) {
+    const a = g.attributes.stuff.array,
+      b = g.attributes.flesh.array;
+    for (let i = 0; i < a.length; i += 4) {
+      if (b[i] < -0.01) has.add("taut");
+      if (a[i + 1] < -0.01) has.add("slate");
+      if (a[i] < -0.01) has.add("kelp");
+      if (a[i] > 0.01) has.add("bone");
+      if (b[i] > 0.01) has.add("raw");
+      if (a[i + 1] > 0.01) has.add("shellK");
+      if (a[i + 3] < -0.01) has.add("gilt");
+    }
+  }
+  return KINDS.filter((k) => has.has(k));
+}
+const known = new WeakMap<BufferGeometry, string[]>();
+
+/**
+ * The one material of the whole animal: hide, bone, horn, raw flesh and bronze shell. Given the
+ * shapes it will cover, it leaves out every kind of surface they do not have.
+ */
+export function skin(head = "", move = "", shapes: BufferGeometry[] = []): Skin {
   tiles ??= grow();
+  const kinds = new Set<string>(shapes.length ? [] : KINDS);
+  for (const g of shapes) {
+    let k = known.get(g);
+    if (!k) {
+      k = kindsOf([g]);
+      known.set(g, k);
+    }
+    for (const one of k) kinds.add(one);
+  }
+  const has = KINDS.map((k) => `const bool HAS_${k}=${kinds.has(k)};`).join("");
   const light = { value: new Vector4(1, 0, 0, 0) };
   const state = { value: new Vector4() };
   const material = new MeshStandardMaterial({
@@ -470,7 +511,6 @@ export function skin(head = "", move = "", extra: Record<string, { value: unknow
   material.onBeforeCompile = (shader) => {
     shader.uniforms.hideTex = { value: tiles!.hide };
     shader.uniforms.shellTex = { value: tiles!.shell };
-    Object.assign(shader.uniforms, extra);
     shader.uniforms.glowU = light;
     shader.uniforms.stateU = state;
     shader.uniforms.sunDir = { value: breakLight };
@@ -482,10 +522,6 @@ export function skin(head = "", move = "", extra: Record<string, { value: unknow
       .replace(
         "#include <begin_vertex>",
         `vec3 transformed=moved; vStuff=stuff; vFlesh=flesh; vSkin=uv;`,
-      )
-      .replace(
-        "#include <project_vertex>",
-        `#include <project_vertex>\nvWorld=(modelMatrix*vec4(transformed,1.)).xyz;`,
       );
     const body = clay
       ? shader.fragmentShader.replace(
@@ -497,7 +533,7 @@ export function skin(head = "", move = "", extra: Record<string, { value: unknow
           "#include <color_fragment>",
           `#include <color_fragment>\n${FRAG_COLOR}`,
         );
-    shader.fragmentShader = (FRAG_HEAD + body)
+    shader.fragmentShader = (has + FRAG_HEAD + body)
       .replace("#include <roughnessmap_fragment>", "float roughnessFactor=clamp(rough,.08,1.);")
       .replace("#include <metalnessmap_fragment>", "float metalnessFactor=metal;")
       .replace(
@@ -515,8 +551,74 @@ export function skin(head = "", move = "", extra: Record<string, { value: unknow
       )
       .replace("#include <aomap_fragment>", FRAG_LIGHT);
   };
-  material.customProgramCacheKey = () => `breakpalm${move.length}${head.length}`;
+  material.customProgramCacheKey = () => `breakpalm${move.length}${head.length}${has}`;
   return { material, light, state };
+}
+
+/** Writes depth alone, a hair behind the surface so that the surface itself always passes. */
+function depthOnly(head: string, move: string, state?: { value: Vector4 }) {
+  const m = new MeshBasicMaterial({
+    colorWrite: false,
+    side: DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: 1,
+    polygonOffsetUnits: 2,
+  });
+  if (move && state) {
+    m.onBeforeCompile = (shader) => {
+      shader.uniforms.stateU = state;
+      shader.vertexShader = `${head}\n${shader.vertexShader}`.replace(
+        "#include <begin_vertex>",
+        `vec3 moved=position;\n${move}\nvec3 transformed=moved;`,
+      );
+    };
+    m.customProgramCacheKey = () => `breakpalm-depth${move.length}`;
+  }
+  return m;
+}
+const plainDepth = depthOnly("", "");
+/** The meshes of each scene whose depth is laid ahead, and the picture it was last laid for. */
+const layered = new WeakMap<object, { frame: number; all: Map<Mesh, MeshBasicMaterial> }>();
+const frustum = new Frustum();
+const seen = new Matrix4();
+
+/** Whether a mesh still hangs in that scene and shows. */
+function shows(o: Object3D | null, scene: Object3D) {
+  for (; o; o = o.parent) {
+    if (!o.visible) return false;
+    if (o === scene) return true;
+  }
+  return false;
+}
+
+/**
+ * Slabs and scutes lie many deep. The first of these meshes drawn in a picture lays the depth of
+ * them all, so that the costly surface is worked out once for each pixel. The lightest picture,
+ * drawn straight to the screen, goes without.
+ */
+export function layDepth(mesh: Mesh, head = "", move = "", state?: { value: Vector4 }) {
+  const depth = move ? depthOnly(head, move, state) : plainDepth;
+  mesh.renderOrder = -1;
+  mesh.onBeforeRender = (renderer, scene, camera) => {
+    if (camera.layers.mask !== 1 || !renderer.getRenderTarget() || scene.overrideMaterial) return;
+    let here = layered.get(scene);
+    if (!here) {
+      here = { frame: -1, all: new Map() };
+      layered.set(scene, here);
+    }
+    here.all.set(mesh, depth);
+    const frame = renderer.info.render.frame;
+    if (frame === here.frame) return;
+    here.frame = frame;
+    frustum.setFromProjectionMatrix(
+      seen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
+    );
+    for (const [m, d] of here.all) {
+      if (!shows(m, scene) || (m.frustumCulled && !frustum.intersectsObject(m))) continue;
+      m.modelViewMatrix.multiplyMatrices(camera.matrixWorldInverse, m.matrixWorld);
+      renderer.renderBufferDirect(camera, scene, m.geometry, d, m, null as never);
+    }
+  };
 }
 
 /** Colours of the animal. */

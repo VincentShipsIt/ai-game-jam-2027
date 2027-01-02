@@ -206,7 +206,9 @@ export function trunk(g: Giant) {
     const f = new Form();
     build(f, part.half, random(31 + g.parts.indexOf(part) * 7));
     f.cavity(0.6);
+    const from = all.count;
     all.add(f, relative(g, part));
+    all.own(part.name, from);
   };
 
   const along: Slope["at"] = (s, y, c) => [c, y, s];
@@ -241,7 +243,7 @@ export function trunk(g: Giant) {
       L: h.z,
       W: h.x,
       H: h.y,
-      rows: 48,
+      rows: 40,
       lane: 5,
       seed: 1,
       rib: 6.5,
@@ -276,7 +278,7 @@ export function trunk(g: Giant) {
         L: h.z,
         W: h.x,
         H: h.y,
-        rows: 32,
+        rows: 26,
         lane: 3.5,
         seed: 9 + i,
         rib: 7,
@@ -301,7 +303,7 @@ export function trunk(g: Giant) {
         L: h.x,
         W: h.z,
         H: h.y,
-        rows: 90,
+        rows: 72,
         lane: 4.5,
         seed: 13 + i,
         rib: 9,
@@ -322,7 +324,7 @@ export function trunk(g: Giant) {
             const s = x - (1 - v) * 8 + (u - 0.5) * w * mix(0.35, 0.95, v);
             return [
               [side * s, h.y + 0.12 - 0.5 * v * v - 0.5 * e ** 4 - 0.4 * (1 - v) ** 6, c],
-              { c: "#1d2c33", wet: 1, ao: 0.8 },
+              { c: "#1d2c33", wet: 1, ao: 0.8, soft: true },
             ];
           },
           { inside: [side * x, 0, 0] },
@@ -494,8 +496,8 @@ function chest(f: Form, rand: () => number) {
   ]);
   const row: number[] = [];
   f.grid(
-    56,
     44,
+    36,
     (u, v) => {
       const y = mix(-19.5, 19, v);
       const [, w, fr, bk] = y < -19 ? [0, 0, -1, -1] : sec(y, row);

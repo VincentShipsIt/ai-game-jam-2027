@@ -10,7 +10,7 @@ import {
 } from "three";
 import type { Mood } from "../../sim/giant";
 import { dish } from "./breakpalm-dish";
-import { skin } from "./breakpalm-hide";
+import { layDepth, skin } from "./breakpalm-hide";
 import type { Built, Hold } from "./breakpalm-maw";
 import { skull } from "./breakpalm-skull";
 import { split } from "./breakpalm-split";
@@ -31,6 +31,7 @@ export function chosenHead(): HeadKind {
 
 interface Shape {
   geo: BufferGeometry;
+  kelp: BufferGeometry;
   pivot: Vector3;
   axis: Vector3;
   gape: Built["gape"];
@@ -41,14 +42,20 @@ function shape(kind: HeadKind): Shape {
   if (had) return had;
   const build = HEADS[kind];
   const open = build({ shut: 0, slack: 0 });
-  const geo = open.form.geometry(true);
+  const rest = open.form.sift();
   const others = [build({ shut: 1, slack: 0 }), build({ shut: 0, slack: 1 })].map((b) =>
-    b.form.geometry(),
+    b.form.sift(),
   );
-  geo.morphAttributes.position = others.map((o) => o.attributes.position);
-  geo.morphAttributes.normal = others.map((o) => o.attributes.normal);
+  const morphing = (k: "hard" | "soft") => {
+    const geo = rest[k].geometry(true);
+    const to = others.map((o) => o[k].geometry());
+    geo.morphAttributes.position = to.map((o) => o.attributes.position);
+    geo.morphAttributes.normal = to.map((o) => o.attributes.normal);
+    return geo;
+  };
   const s = {
-    geo,
+    geo: morphing("hard"),
+    kelp: morphing("soft"),
     pivot: new Vector3(...open.pivot),
     axis: new Vector3(1, 0, 0).transformDirection(open.frame),
     gape: open.gape,
@@ -88,10 +95,10 @@ const Z = new Vector3(0, 0, 1);
 /** Breakpalm has no eyes. Its head is built around the ear it hunts with and the jaws it kills with. */
 export function head(half: Vector3, kind: HeadKind = chosenHead()) {
   const group = new Group();
-  const { material, light } = skin();
+  const s = shape(kind);
+  const { material, light } = skin("", "", [s.geo, s.kelp]);
   light.value.z = 0.25;
   light.value.w = 1;
-  const s = shape(kind);
   const mesh = new SkinnedMesh(s.geo, material);
   mesh.castShadow = mesh.receiveShadow = true;
   mesh.frustumCulled = false;
@@ -108,7 +115,16 @@ export function head(half: Vector3, kind: HeadKind = chosenHead()) {
     ),
     new Matrix4(),
   );
+  mesh.name = "head";
+  layDepth(mesh);
   group.add(mesh);
+  const kelp = new SkinnedMesh(s.kelp, material);
+  kelp.name = "kelp";
+  kelp.userData.soft = true;
+  kelp.castShadow = kelp.receiveShadow = true;
+  kelp.frustumCulled = false;
+  kelp.bind(mesh.skeleton, new Matrix4());
+  group.add(kelp);
   group.scale.set(half.x / 10, half.y / 14, half.z / 10);
   const now = [0, 0, 1, 1];
   let fresh = true;
@@ -135,9 +151,11 @@ export function head(half: Vector3, kind: HeadKind = chosenHead()) {
         ? 0.06 * (0.5 + 0.5 * Math.sin(time * 1.7)) + 0.03 * Math.sin(time * 5.3)
         : 0;
     const doze = mood === "asleep" ? 0.05 * Math.sin(time * 0.8) : 0;
-    const inf = mesh.morphTargetInfluences!;
-    inf[0] = Math.max(0, now[0] + breath + doze);
-    inf[1] = now[1];
+    for (const m of [mesh, kelp]) {
+      const inf = m.morphTargetInfluences!;
+      inf[0] = Math.max(0, now[0] + breath + doze);
+      inf[1] = now[1];
+    }
     light.value.x = now[2] * (awake ? 0.92 + 0.08 * Math.sin(time * 3) : 1 + doze * 3);
 
     const g = now[3];

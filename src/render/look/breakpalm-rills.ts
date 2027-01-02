@@ -71,5 +71,7 @@ export function rills() {
   });
   const mesh = new Mesh(geo, material);
   mesh.frustumCulled = false;
+  mesh.name = "rills";
+  mesh.userData.soft = true;
   return { mesh, material };
 }

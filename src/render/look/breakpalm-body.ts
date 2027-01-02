@@ -14,10 +14,9 @@ import type { Box } from "../../sim/boxes";
 import type { Giant, Plate } from "../../sim/giant";
 import { Form } from "./breakpalm-form";
 import { type HeadKind, head } from "./breakpalm-head";
-import { skin } from "./breakpalm-hide";
+import { layDepth, skin } from "./breakpalm-hide";
 import { foot, foreArm, hand, leg, upperArm } from "./breakpalm-limbs";
 import { rills } from "./breakpalm-rills";
-import { Shells } from "./breakpalm-shell";
 import { trunk } from "./breakpalm-trunk";
 import { falls } from "./falls";
 import { wrist } from "./limbs";
@@ -27,7 +26,6 @@ import { reflect } from "./tide";
 export interface Plates {
   mount(body: Object3D, plates: Plate[], reflection: boolean): void;
   rip(plate: Plate, toward?: Vector3): void;
-  jolt?(plate: Plate, amount: number): void;
   draw(dt: number, time: number): void;
 }
 
@@ -35,19 +33,25 @@ let grown: ReturnType<typeof grow> | undefined;
 
 /** Shapes are grown once and shared by every Breakpalm on screen. */
 function grow(g: Giant) {
-  const body = new Form();
-  const order: string[] = [];
-  const add = (box: Box, f: Form) => {
-    const b = order.length;
-    order.push(box.name);
-    for (let i = 0; i < f.bones.length; i += 3) {
-      f.bones[i] = b;
-      f.bones[i + 1] = b;
-    }
-    body.add(f);
+  const gather = () => {
+    const all = new Form();
+    const order: string[] = [];
+    const add = (box: Box, f: Form) => {
+      const b = order.length;
+      order.push(box.name);
+      for (let i = 0; i < f.bones.length; i += 3) {
+        f.bones[i] = b;
+        f.bones[i + 1] = b;
+      }
+      const from = all.count;
+      all.add(f);
+      if (!f.parts.length) all.own(box.name, from);
+    };
+    return { all, order, add };
   };
-  add(g.torso, trunk(g));
-  const low = new Form();
+  const body = gather(),
+    low = gather();
+  body.add(g.torso, trunk(g));
   for (const i of [0, 1]) {
     const side = i ? 1 : -1;
     for (const [box, thigh] of [
@@ -55,31 +59,28 @@ function grow(g: Giant) {
       [g.shin[i], false],
     ] as const) {
       const p = g.plates.find((q) => q.part === box)!;
-      add(box, leg(box.half, side, thigh, { y: p.local.y, r: p.box.half.x, h: p.box.half.y }));
+      body.add(box, leg(box.half, side, thigh, { y: p.local.y, r: p.box.half.x, h: p.box.half.y }));
     }
-    add(g.upper[i], upperArm(g.upper[i].half, side));
+    body.add(g.upper[i], upperArm(g.upper[i].half, side));
+    low.add(g.foot[i], foot(g.foot[i].half, side));
+    low.add(g.hand[i], hand(g.hand[i].half, side));
   }
-  const lowOrder: string[] = [];
-  const addLow = (box: Box, f: Form) => {
-    const b = lowOrder.length;
-    lowOrder.push(box.name);
-    for (let i = 0; i < f.bones.length; i += 3) f.bones[i] = f.bones[i + 1] = b;
-    low.add(f);
-  };
-  for (const i of [0, 1]) {
-    addLow(g.foot[i], foot(g.foot[i].half, i ? 1 : -1));
-    addLow(g.hand[i], hand(g.hand[i].half, i ? 1 : -1));
-  }
+  const { hard, soft } = body.all.sift();
   return {
-    body: body.geometry(true),
-    order,
-    low: low.geometry(true),
-    lowOrder,
+    body: hard.geometry(true),
+    soft: soft.geometry(true),
+    order: body.order,
+    low: low.all.geometry(true),
+    lowOrder: low.order,
     fore: [0, 1].map((i) => foreArm(g.fore[i].half, i ? 1 : -1).geometry()),
   };
 }
 
-/** How Breakpalm looks. The rules own its shape and movement: every part follows a box. */
+/**
+ * How Breakpalm looks. The rules own its shape and movement: every part follows a box. Kelp and
+ * water are meshes of their own, marked `userData.soft`. Where one mesh holds several parts,
+ * `geometry.userData.parts` says which corners belong to which box.
+ */
 export class Breakpalm {
   private readonly parts: [Box, Object3D][] = [];
   private readonly bones: [Box, Bone][] = [];
@@ -87,23 +88,23 @@ export class Breakpalm {
   private readonly wrists: (() => void)[] = [];
   private readonly rills = rills();
   readonly head: ReturnType<typeof head>;
-  readonly armour: Plates;
 
   constructor(
     scene: Scene,
     private readonly g: Giant,
-    onLand: ((at: Vector3, size: number) => void) | Plates,
+    private readonly armour: Plates,
     kind?: HeadKind,
   ) {
-    this.armour = typeof onLand === "function" ? new Shells(scene, onLand) : onLand;
     grown ??= grow(g);
-    const { material } = skin();
-    const rig = (geo: BufferGeometry, order: string[]) => {
+    const { material } = skin("", "", [grown.body, grown.soft, grown.low, ...grown.fore]);
+    const rig = (geo: BufferGeometry, order: string[], name: string) => {
       const mesh = new SkinnedMesh(geo, material);
-      const bones = order.map((name) => {
+      mesh.name = name;
+      const bones = order.map((part) => {
         const b = new Bone();
+        b.name = part;
         mesh.add(b);
-        this.bones.push([g.parts.find((p) => p.name === name)!, b]);
+        this.bones.push([g.parts.find((p) => p.name === part)!, b]);
         return b;
       });
       mesh.bind(
@@ -115,31 +116,44 @@ export class Breakpalm {
       );
       mesh.frustumCulled = false;
       mesh.castShadow = mesh.receiveShadow = true;
+      layDepth(mesh);
       scene.add(mesh);
       return mesh;
     };
-    rig(grown.body, grown.order);
-    reflect(rig(grown.low, grown.lowOrder));
+    const whole = rig(grown.body, grown.order, "body");
+    const soft = new SkinnedMesh(grown.soft, material);
+    soft.name = "kelp";
+    soft.userData.soft = true;
+    soft.bind(whole.skeleton, new Matrix4());
+    soft.frustumCulled = false;
+    soft.castShadow = soft.receiveShadow = true;
+    whole.add(soft);
+    reflect(rig(grown.low, grown.lowOrder, "feet and hands"));
     this.head = head(g.head.half, kind);
 
     for (const part of g.parts) {
       const body = new Group();
+      body.name = part.name;
       if (part === g.head) {
         body.add(this.head.group);
-        reflect(body);
+        reflect(this.head.mesh);
       }
       if (part === g.torso) body.add(this.rills.mesh);
       const fore = g.fore.indexOf(part);
       if (fore >= 0) {
         const mesh = new Mesh(grown.fore[fore].clone(), material);
+        mesh.name = part.name;
         mesh.castShadow = mesh.receiveShadow = true;
         mesh.frustumCulled = false;
+        layDepth(mesh);
         this.wrists.push(wrist(mesh, part, g.hand[fore]));
         body.add(mesh);
       }
       const flank = g.flanks.indexOf(part);
       if (flank >= 0) {
         const stream = falls(flank ? 1 : -1, part.half);
+        stream.mesh.name = "falls";
+        stream.mesh.userData.soft = true;
         this.streams.push(stream);
         body.add(stream.mesh);
       }
@@ -159,10 +173,6 @@ export class Breakpalm {
     this.head.roar();
   }
 
-  jolt(plate: Plate, amount: number) {
-    this.armour.jolt?.(plate, amount);
-  }
-
   draw(dt: number, time: number) {
     for (const [part, o] of this.parts) {
       o.position.copy(part.pos);
@@ -177,17 +187,9 @@ export class Breakpalm {
     const g = this.g;
     this.rills.material.uniforms.time.value = time;
     this.rills.mesh.visible = !g.lying;
-    this.head.draw(g.mood, dt, time, angry(g));
+    // It roars through the blows it deals while walking on.
+    const angry = g.shaken !== null || g.slapIn !== null || g.stompIn !== null;
+    this.head.draw(g.mood, dt, time, angry);
     this.armour.draw(dt, time);
   }
-}
-
-/** Blows and shudders that a later fight deals while the giant walks on. */
-function angry(g: Giant) {
-  const later = g as Giant & {
-    shaken?: number | null;
-    slapIn?: number | null;
-    stompIn?: number | null;
-  };
-  return later.shaken != null || later.slapIn != null || later.stompIn != null;
 }

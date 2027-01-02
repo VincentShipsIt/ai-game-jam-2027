@@ -258,6 +258,7 @@ export function kelp(f: Form, pts: P[], width: number, face: P, rand: () => numb
         {
           c: blend(tone, "#2a3018", (1 - t) * 0.5),
           bone: -1,
+          soft: true,
           l: 0.8 + t * 0.5 + (e ? 0.1 : -0.1),
           ao: mix(0.4, 1.05, ss(0, 0.5, t)),
           wet: 1,

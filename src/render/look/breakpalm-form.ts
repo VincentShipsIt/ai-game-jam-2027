@@ -119,6 +119,8 @@ export interface Stuff {
   uv?: [number, number];
   /** Growth rings on shell, or any fourth value. */
   ring?: number;
+  /** Hangs loose and gives way, like kelp, weed and water. */
+  soft?: boolean;
   /** Second bone and its share. */
   bind?: [number, number];
 }
@@ -145,6 +147,10 @@ export class Form {
   b: number[] = [];
   idx: number[] = [];
   bones: number[] = [];
+  /** 1 for every corner that belongs to something soft. */
+  soft: number[] = [];
+  /** Which box each stretch of corners was grown for. */
+  parts: { name: string; from: number; to: number }[] = [];
   bone = 0;
 
   get count() {
@@ -160,6 +166,7 @@ export class Form {
     this.a.push(s.bone ?? 0, s.shell ?? 0, s.glow ?? 0, s.wear ?? 0);
     this.b.push(s.raw ?? 0, s.wet ?? 0, s.ao ?? 1, s.ring ?? 0);
     this.bones.push(this.bone, s.bind ? s.bind[0] : this.bone, s.bind ? s.bind[1] : 0);
+    this.soft.push(s.soft ? 1 : 0);
     this.nor.push(0, 0, 0);
   }
 
@@ -263,6 +270,7 @@ export class Form {
     take(this.a, 4);
     take(this.b, 4);
     take(this.bones, 3);
+    take(this.soft, 1);
     this.nor.push(0, 0, 0);
   }
 
@@ -436,9 +444,53 @@ export class Form {
       for (const x of f.pos) this.pos.push(x);
       for (const x of f.nor) this.nor.push(x);
     }
-    for (const key of ["col", "uv", "a", "b", "bones"] as const)
+    for (const key of ["col", "uv", "a", "b", "bones", "soft"] as const)
       for (const x of f[key]) this[key].push(x);
+    for (const p of f.parts)
+      this.parts.push({ name: p.name, from: p.from + base, to: p.to + base });
     for (const i of f.idx) this.idx.push(i + base);
+  }
+
+  /** Says that every corner since `from` was grown for the box of that name. */
+  own(name: string, from: number) {
+    if (this.count > from) this.parts.push({ name, from, to: this.count });
+  }
+
+  /** Takes everything soft out into a form of its own. */
+  sift() {
+    const out = [new Form(), new Form()];
+    const to = new Int32Array(this.count);
+    const keys = [
+      ["pos", 3],
+      ["nor", 3],
+      ["col", 3],
+      ["uv", 2],
+      ["a", 4],
+      ["b", 4],
+      ["bones", 3],
+      ["soft", 1],
+    ] as const;
+    const owner = new Int32Array(this.count).fill(-1);
+    for (const [k, p] of this.parts.entries()) owner.fill(k, p.from, p.to);
+    const start = [0, 0];
+    const close = (k: number) => {
+      if (k < 0) return;
+      for (const s of [0, 1]) {
+        out[s].own(this.parts[k].name, start[s]);
+        start[s] = out[s].count;
+      }
+    };
+    for (let i = 0; i < this.count; i++) {
+      if (i > 0 && owner[i] !== owner[i - 1]) close(owner[i - 1]);
+      if (owner[i] >= 0 && (i === 0 || owner[i] !== owner[i - 1]))
+        for (const s of [0, 1]) start[s] = out[s].count;
+      const f = out[this.soft[i]];
+      to[i] = f.count;
+      for (const [key, n] of keys) for (let c = 0; c < n; c++) f[key].push(this[key][i * n + c]);
+    }
+    if (this.count) close(owner[this.count - 1]);
+    for (const i of this.idx) out[this.soft[i]].idx.push(to[i]);
+    return { hard: out[0], soft: out[1] };
   }
 
   /** Darkens hollows and lifts ridges, read from how the surface bends around each corner. */
@@ -528,6 +580,7 @@ export class Form {
         1,
       ),
     );
+    if (this.parts.length) g.userData.parts = this.parts;
     return g;
   }
 }

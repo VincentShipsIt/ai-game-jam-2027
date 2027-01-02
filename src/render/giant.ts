@@ -1,18 +1,10 @@
-import { Group, type Object3D, Quaternion, type Scene, Vector3 } from "three";
-import type { Box } from "../sim/boxes";
+import { type Object3D, Quaternion, type Scene, Vector3 } from "three";
 import type { Giant, Plate } from "../sim/giant";
-import { armour } from "./look/armour";
-import { bell } from "./look/bell";
-import { chalk } from "./look/chalk";
-import { cliffs, coastline } from "./look/coast";
-import { falls } from "./look/falls";
-import { bronze } from "./look/foundry";
-import { wrist } from "./look/limbs";
-import { quarry, railway } from "./look/quarry";
-import { paint } from "./look/sculpt";
+import { stageOf, within } from "../sim/stages";
+import { Breakpalm } from "./look/breakpalm-body";
+import { type Shell, shell } from "./look/breakpalm-shell";
 import { reflect } from "./look/tide";
 import { FLAT, Warning, Wear } from "./look/wear";
-import { glow } from "./shapes";
 
 const w = new Vector3();
 const X = new Vector3(1, 0, 0);
@@ -22,12 +14,8 @@ const tilt = new Quaternion();
 
 /** How the giant looks. The rules own its shape and movement: every mesh follows a box. */
 export class GiantLook {
-  private readonly parts: [Box, Object3D][] = [];
+  private readonly body: Breakpalm;
   private readonly armour: PlateLook;
-  private readonly streams: ReturnType<typeof falls>[] = [];
-  private readonly head: ReturnType<typeof bell>;
-  private readonly wrists: (() => void)[] = [];
-  private readonly town: ReturnType<typeof quarry>;
   private readonly wear?: Wear;
   private readonly warning?: Warning;
 
@@ -39,100 +27,32 @@ export class GiantLook {
     /** False for a giant that only comes to help in another hunt. */
     isFought = false,
   ) {
-    const stone = paint();
-    const hand = chalk("hand"),
-      arm = chalk("arm"),
-      track = chalk("track"),
-      rock = chalk("stone");
-    this.town = quarry(g);
-    this.head = bell(stone, glow(), g.head.half);
     if (isFought) {
       this.wear = new Wear();
       this.warning = new Warning(scene);
     }
     this.armour = new PlateLook(scene, onLand, this.wear);
-    const slopes = cliffs(g, stone);
-    const foot = rock.clone();
-    foot.flatShading = false;
-    for (const part of g.parts) {
-      const body = new Group();
-      if (part === g.head) body.add(this.head.group);
-      else if (!slopes.parts.has(part)) {
-        const mesh = coastline(part, g, stone);
-        if (g.hand.includes(part)) {
-          mesh.material = hand;
-          mesh.layers.enable(1);
-        } else if (g.fore.includes(part) || g.upper.includes(part)) mesh.material = arm;
-        else mesh.material = g.foot.includes(part) ? foot : rock;
-        body.add(mesh);
-        const fore = g.fore.indexOf(part);
-        if (fore >= 0) this.wrists.push(wrist(mesh, part, g.hand[fore]));
-      }
-      if (part === g.torso) body.add(this.town.group, slopes.group);
-      if (part === g.ridge || part === g.back) body.add(railway(part, track));
-      const flank = g.flanks.indexOf(part);
-      if (flank >= 0) {
-        const stream = falls(flank ? 1 : -1, part.half);
-        this.streams.push(stream);
-        body.add(stream.mesh);
-      }
-      this.armour.mount(
-        body,
-        g.plates.filter((p) => p.part === part),
-        g.shin.includes(part),
-      );
-      if (g.foot.includes(part) || part === g.head) reflect(body);
-      scene.add(body);
-      this.parts.push([part, body]);
-    }
+    this.body = new Breakpalm(scene, g, this.armour);
   }
 
   rip(plate: Plate, toward?: Vector3) {
-    this.armour.rip(plate, toward);
+    this.body.rip(plate, toward);
   }
   jolt(plate: Plate, amount: number) {
     this.wear?.jolt(plate, amount);
   }
 
   draw(dt: number, time: number) {
-    const g = this.g;
-    for (const [part, mesh] of this.parts) {
-      mesh.position.copy(part.pos);
-      mesh.quaternion.copy(part.quat);
-    }
-    for (const flex of this.wrists) flex();
-    this.town.draw(time);
-    for (const stream of this.streams) stream.material.uniforms.time.value = time;
-    this.head.flame.visible = g.mood !== "dead";
-    this.head.lamp.material.opacity =
-      g.mood === "dead"
-        ? 0
-        : g.mood === "asleep"
-          ? 0.4
-          : (g.mood === "blind" ? 0.12 : 0.78) + 0.09 * Math.sin(time * 3);
-    this.armour.draw(dt, time);
-    this.warning?.draw(g, time);
+    this.body.draw(dt, time);
+    this.warning?.draw(this.g, time);
   }
-}
-
-/** The plate on the back of a hand: a breastplate that lies flat. */
-function gauntlet(p: Plate, metal: ReturnType<typeof bronze>) {
-  const { x, y, z } = p.box.half;
-  const box = { half: new Vector3(x, z, y) };
-  const flat = armour({ ...p, kind: "chest", box } as Plate, metal);
-  const group = new Group();
-  flat.group.rotation.x = flat.wound.rotation.x = -Math.PI / 2;
-  // Pressed flat, so that whoever stands on it is not sunk into its fittings.
-  group.scale.y = FLAT;
-  group.add(flat.group);
-  return { ...flat, group };
 }
 
 /** Shared tearing, wound and falling motion for armour mounted on moving stone. */
 export class PlateLook {
-  private readonly plates = new Map<Plate, ReturnType<typeof armour>>();
+  private readonly plates = new Map<Plate, Shell>();
   private readonly loose: { mesh: Object3D; vel: Vector3; spin: Vector3; life: number }[] = [];
-  private readonly metal = bronze();
+  private readonly wounds: { piece: Shell; age: number }[] = [];
   constructor(
     private readonly scene: Scene,
     private readonly onLand: (at: Vector3, size: number) => void,
@@ -140,14 +60,17 @@ export class PlateLook {
   ) {}
   mount(body: Object3D, plates: Plate[], reflection: boolean) {
     for (const p of plates) {
-      const piece = p.kind === "hand" ? gauntlet(p, this.metal) : armour(p, this.metal);
+      const piece = shell(p);
       piece.wound.position.copy(p.local);
       piece.wound.visible = false;
       body.add(piece.wound);
       if (reflection) reflect(piece.group);
       this.scene.add(piece.group);
       this.plates.set(p, piece);
-      this.wear?.add(p, piece.group, body);
+      if (this.wear) {
+        this.wear.add(p, piece.group, body);
+        piece.fit(body, p.kind === "hand" ? FLAT : 1);
+      }
     }
   }
 
@@ -159,9 +82,9 @@ export class PlateLook {
     const mesh = piece.group;
     mesh.position.copy(plate.box.pos);
     mesh.quaternion.copy(plate.box.quat);
-    piece.cracks.visible = true;
-    piece.cracks.geometry.setDrawRange(0, Infinity);
-    piece.wound.visible = true;
+    piece.show(stageOf(plate), within(plate));
+    piece.tear();
+    this.wounds.push({ piece, age: 0 });
     this.plates.delete(plate);
     this.loose.push({
       mesh,
@@ -177,20 +100,18 @@ export class PlateLook {
   }
 
   draw(dt: number, time: number) {
-    for (const [plate, { group, cracks, wound }] of this.plates) {
+    for (const [plate, piece] of this.plates) {
+      const { group, cracks } = piece;
       const loose = Math.min(1, plate.tear / plate.toughness);
+      piece.show(stageOf(plate), within(plate));
+      piece.pulse(time);
       if (this.wear) {
-        wound.visible = loose > 0.02;
         this.wear.draw(plate, group, cracks, dt, time);
         continue;
       }
       const h = plate.box.half;
       group.position.copy(plate.box.pos);
       group.quaternion.copy(plate.box.quat);
-      wound.visible = loose > 0.02;
-      cracks.visible = loose > 0.04;
-      const indices = cracks.geometry.index!.count;
-      cracks.geometry.setDrawRange(0, 6 * Math.floor((indices * loose) / 6));
       const peel = loose * loose * (1 + 0.09 * Math.sin(time * 10));
       if (plate.kind === "leg" || plate.kind === "coil" || plate.kind === "collar") {
         group.scale.set(1 + 0.094 * peel, 1, 1 + 0.094 * peel);
@@ -202,6 +123,10 @@ export class PlateLook {
         group.quaternion.multiply(tilt.setFromAxisAngle(axis, side * peel * 0.074));
         group.position.add(w.set(0, h.y, 0).applyQuaternion(group.quaternion));
       }
+    }
+    for (const left of this.wounds) {
+      left.age += dt;
+      left.piece.cool(left.age);
     }
     for (let i = this.loose.length - 1; i >= 0; i--) {
       const l = this.loose[i];

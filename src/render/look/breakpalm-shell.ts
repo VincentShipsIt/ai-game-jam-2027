@@ -1,16 +1,13 @@
 import {
   BufferAttribute,
-  type BufferGeometry,
+  BufferGeometry,
   Group,
   Mesh,
   MeshBasicMaterial,
   type Object3D,
-  Quaternion,
-  type Scene,
   Vector3,
 } from "three";
 import { random } from "../../sim/boxes";
-import type { Plate } from "../../sim/giant";
 import {
   bell,
   blend,
@@ -25,9 +22,8 @@ import {
   ss,
   tau,
 } from "./breakpalm-form";
-import { DEEP, HIDE, RAW, skin } from "./breakpalm-hide";
+import { DEEP, HIDE, layDepth, RAW, skin } from "./breakpalm-hide";
 import { barnacles, folds } from "./breakpalm-limbs";
-import { reflect } from "./tide";
 
 /** The four states of the fight, then the two of growing back. */
 export type ShellState = "whole" | "cracked" | "loose" | "gone" | "soft" | "hard";
@@ -345,8 +341,8 @@ function hold(
     };
   };
   tmp.grid(
-    12,
-    48,
+    10,
+    36,
     (u, t) => {
       const c = spine(t);
       const a1 = spine(Math.min(1, t + 0.01)),
@@ -383,8 +379,8 @@ function hold(
   );
   // The eye inside the curl.
   tmp.grid(
-    20,
-    4,
+    14,
+    3,
     (u, v) => {
       const a = u * tau;
       const r = v * size * 1.15;
@@ -632,7 +628,7 @@ function buildPanel(fr: Frame, pn: Panel, seed: number) {
       const um = ((a ? a(0.45) : -1) + (b ? b(0.45) : 1)) / 2;
       const xm = s.x + um * halfW(0.45);
       moves.push(pick(xm, midY));
-      scute(out, fr, s, a, b, moves[i], fr.wrap ? 0.85 : 1);
+      scute(out, fr, s, a, b, moves[i], fr.wrap ? 0.7 : 0.85);
     }
     // Fire fills each split just under the surface, so that it reads from afar.
     for (const [i, cut] of cuts.entries()) {
@@ -809,8 +805,8 @@ function woundOf(fr: Frame, seed: number) {
 
   const R = fr.kind === "hand" ? 0.4 : 1;
   const span = fr.W;
-  const cols = fr.wrap ? 96 : 36;
-  const rows = 44;
+  const cols = fr.wrap ? 72 : 30;
+  const rows = 34;
   // Rows of attachment ridges where each tier of scutes was anchored.
   const anchors = [0.6, 0.08, -0.45].map((k) => k * fr.H + (r() - 0.5));
   const surf = (u: number, v: number) => {
@@ -920,9 +916,258 @@ function woundOf(fr: Frame, seed: number) {
 const MOVE_HEAD = "uniform vec4 stateU; attribute vec3 shiftA; attribute vec3 softA;";
 const MOVE = "moved=mix(position,softA,stateU.x)+shiftA*stateU.w;";
 
+/** The outside of a whole plate, read off its scutes, for laying marks of light on it. */
+function outsideOf(fr: Frame, panels: Panel[]) {
+  const nx = fr.wrap ? 96 : 48,
+    ny = 48;
+  const X0 = -fr.W * (fr.wrap ? 1 : 1.3),
+    XS = -2 * X0;
+  const Y0 = -fr.H * 1.3,
+    YS = -2 * Y0;
+  const top = new Float32Array(nx * ny).fill(-99);
+  const cellX = (x: number) => {
+    const i = Math.floor(((x - X0) / XS) * nx);
+    return fr.wrap ? ((i % nx) + nx) % nx : clamp(i, 0, nx - 1);
+  };
+  const cellY = (y: number) => clamp(Math.floor(((y - Y0) / YS) * ny), 0, ny - 1);
+  for (const pn of panels)
+    for (const s of pn.scutes) {
+      const { place, height } = scuteShape(s, fr);
+      const n = 40;
+      for (let j = 0; j <= n; j++)
+        for (let i = 0; i <= n; i++) {
+          const u = (i / n) * 2 - 1,
+            v = j / n;
+          const [x, y] = place(u, v);
+          const k = cellY(y) * nx + cellX(x);
+          top[k] = Math.max(top[k], height(u, v));
+        }
+    }
+  for (const pn of panels)
+    for (const [hx, hy, hs] of pn.holds) {
+      const base = top[cellY(hy) * nx + cellX(hx)];
+      const up = hs * (fr.kind === "hand" ? 0.7 : 1.5);
+      for (let j = -12; j <= 12; j++)
+        for (let i = -12; i <= 12; i++) {
+          const r = Math.hypot(i, j) / 12;
+          if (r > 1) continue;
+          const k = cellY(hy + (j / 12) * hs * 1.8) * nx + cellX(hx + (i / 12) * hs * 1.8);
+          top[k] = Math.max(top[k], base + up * (1 - r * r * 0.7));
+        }
+    }
+  const has = (x: number, y: number) => top[cellY(y) * nx + cellX(x)] > -50;
+  const depth = (x: number, y: number) => {
+    let d = -99;
+    for (let b = -1; b <= 1; b++)
+      for (let a = -1; a <= 1; a++)
+        d = Math.max(d, top[clamp(cellY(y) + b, 0, ny - 1) * nx + cellX(x + (a * XS) / nx)]);
+    return d > -50 ? d : fr.bed + 0.5;
+  };
+  /** How far the shell reaches from its middle in direction `a`. */
+  const reach = (a: number) => {
+    let r = 0;
+    for (let t = 0.2; t < 1.3; t += 0.02)
+      if (has(Math.sin(a) * t * fr.W, Math.cos(a) * t * fr.H)) r = t;
+    return r;
+  };
+  return { has, depth, reach };
+}
+
+/** Ribbons of light, each a strip of quads. */
+function ribbons() {
+  const pos: number[] = [],
+    col: number[] = [],
+    idx: number[] = [];
+  return {
+    strip(cols: number, rows: number, at: (u: number, v: number) => [P, number]) {
+      const first = pos.length / 3;
+      for (let j = 0; j <= rows; j++)
+        for (let i = 0; i <= cols; i++) {
+          const [p, k] = at(i / cols, j / rows);
+          pos.push(...p);
+          col.push(k, k, k);
+        }
+      for (let j = 0; j < rows; j++)
+        for (let i = 0; i < cols; i++) {
+          const a = first + j * (cols + 1) + i,
+            c = a + cols + 1;
+          idx.push(a, a + 1, c, a + 1, c + 1, c);
+        }
+    },
+    geometry() {
+      const g = new BufferGeometry();
+      g.setAttribute("position", new BufferAttribute(new Float32Array(pos), 3));
+      g.setAttribute("color", new BufferAttribute(new Float32Array(col), 3));
+      g.setIndex(idx);
+      return g;
+    },
+  };
+}
+
+/**
+ * The marks the fight lays on a plate, shaped to this shell: hairline splits, a bright rim and a
+ * bed of light for when it hangs loose, and the gash of an open seam.
+ */
+function marksOf(fr: Frame, panels: Panel[], seed: number) {
+  const o = outsideOf(fr, panels);
+  const lift = 0.35 * Math.max(0.6, fr.relief);
+  const on = (x: number, y: number, up = lift) => fr.at(x, y, o.depth(x, y) + up);
+  const r = random(seed + 7);
+
+  const splits = ribbons();
+  for (const pn of panels)
+    for (const [n, f] of pn.faults.entries()) {
+      // Short branches off the real faults.
+      for (const [k, dir] of [
+        [0.45, 1],
+        [-0.1, -1],
+        [-0.45, 1],
+      ]) {
+        const y0 = (k + (r() - 0.5) * 0.2) * fr.H;
+        const x0 = f(y0);
+        const s = (n ? -dir : dir) * (1.5 + r() * 1.5);
+        const pts = Array.from({ length: 7 }, (_, i) => {
+          const t = i / 6;
+          return [x0 + s * t, y0 - t * 2.2 + (i % 2 ? 0.25 : -0.1) * t];
+        });
+        if (!pts.every(([x, y]) => o.has(x, y))) continue;
+        splits.strip(1, 6, (u, v) => {
+          const [x, y] = pts[Math.round(v * 6)];
+          return [on(x, y + (u - 0.5) * 0.3 * (1 - v)), 1];
+        });
+      }
+    }
+
+  // A fine core of light down each real fault, pale once the plate hangs loose.
+  for (const pn of panels)
+    for (const f of pn.faults) {
+      const ys: number[] = [];
+      for (let y = fr.H * 0.85; y > -fr.H * 0.85; y -= 0.6) if (o.has(f(y), y)) ys.push(y);
+      if (ys.length < 4) continue;
+      splits.strip(1, ys.length - 1, (u, v) => {
+        const y = ys[Math.round(v * (ys.length - 1))];
+        const w = (u - 0.5) * 0.4 * Math.sin(Math.PI * v) ** 0.5;
+        return [on(f(y) + w, y, lift * 0.6), 1];
+      });
+    }
+
+  // The rim runs along those free edges of scutes that form the outline of the whole.
+  const rim = ribbons();
+  const band = 0.12;
+  for (const pn of panels)
+    for (const s of pn.scutes) {
+      const { place, height } = scuteShape(s, fr);
+      const edge: [number, number][] = [];
+      for (let i = 0; i <= 16; i++) edge.push([-1 + (i / 16) * 2, 0.97]);
+      const out = edge.map(([u, v]) => {
+        const [bx, by] = place(u * 1.05, v + 1.2 / s.len);
+        return !o.has(bx + u * 0.6, by - 0.6);
+      });
+      let run: [number, number][] = [];
+      const flush = () => {
+        if (run.length > 3) {
+          const pts = run;
+          rim.strip(1, pts.length - 1, (a, b) => {
+            const [u, v] = pts[Math.round(b * (pts.length - 1))];
+            const vv = v - a * band * Math.sin(Math.PI * b) ** 0.5;
+            const [x, y] = place(u * 0.97, vv);
+            return [fr.at(x, y, height(u * 0.97, vv) + lift), 1];
+          });
+        }
+        run = [];
+      };
+      for (const [i, e] of edge.entries()) {
+        if (out[i]) run.push(e);
+        else flush();
+      }
+      flush();
+    }
+  // And along the upper edge, where the gap opens.
+  const upper = (x: number) => {
+    let y = fr.H * 1.25;
+    while (y > 0 && !o.has(x, y)) y -= 0.2;
+    return y;
+  };
+  const span = fr.wrap ? fr.W : fr.W * 0.8;
+  rim.strip(64, 1, (u, v) => {
+    const x = (u * 2 - 1) * span;
+    const y = Math.min(upper(x - 0.8), upper(x), upper(x + 0.8)) - 0.6 - v * 0.8;
+    return [on(x, y), 1];
+  });
+
+  const seam = ribbons();
+  for (const pn of panels) {
+    const w = fr.wrap ? pn.w * 0.8 : fr.W * 0.7;
+    seam.strip(1, 32, (u, v) => {
+      const taper = Math.sin(Math.PI * v);
+      const zig = (Math.round(v * 8) % 2 ? 0.4 : -0.4) * taper;
+      const half = (u * 2 - 1) * 0.6 * taper;
+      return [
+        on(pn.x + (v * 2 - 1) * w + zig + half * 0.6, (0.6 - 1.2 * v) * fr.H + half, lift * 2),
+        1,
+      ];
+    });
+  }
+
+  // Light behind a loose plate. It spills out past the upper edge, where the gap is.
+  const bed = ribbons();
+  const back = fr.bed + (fr.kind === "hand" ? 0.9 : 1.9);
+  if (fr.wrap)
+    bed.strip(48, 12, (u, v) => {
+      const up = 0.3 + 0.7 * v;
+      return [
+        fr.at((u * 2 - 1) * fr.W, (v * 2 - 1) * fr.H * 1.1, back),
+        up * Math.min(1, (1 - v) * 5),
+      ];
+    });
+  else {
+    const d = fr.kind === "chest" ? 0.2 : back;
+    bed.strip(48, 10, (u, v) => {
+      const a = u * tau;
+      const t = v * 1.3;
+      const x = Math.sin(a) * t * fr.W,
+        y = Math.cos(a) * t * fr.H + 0.12 * fr.H;
+      const up = 0.3 + 0.7 * clamp(y / fr.H / 2 + 0.5);
+      return [fr.at(x, y, d), up * ss(1, 0.72, v)];
+    });
+    // It pours out around the outline, strongest over the top, and lies over the hide there.
+    const N = 64;
+    const edge = Array.from({ length: N }, (_, i) => o.reach((i / N) * tau));
+    const even = edge.map((_, i) => {
+      let s = 0;
+      for (let k = -3; k <= 3; k++) s += edge[(i + k + N) % N];
+      return s / 7;
+    });
+    const front = fr.kind === "hand" ? 0.1 : fr.kind === "chest" ? 1.6 : 0.6;
+    bed.strip(N, 6, (u, v) => {
+      const i = Math.round(u * N) % N;
+      const a = (i / N) * tau;
+      const up = clamp(Math.cos(a) * 0.6 + 0.5);
+      const t = even[i] * mix(0.85, 1.15 + up * 0.2, v);
+      const k = ss(0, 0.3, v) * (1 - ss(0.35, 1, v));
+      return [
+        fr.at(
+          Math.sin(a) * t * fr.W,
+          Math.cos(a) * t * fr.H,
+          mix(front - 1.2, front, ss(0, 0.4, v)),
+        ),
+        k * (0.15 + 0.6 * up),
+      ];
+    });
+  }
+
+  return {
+    splits: splits.geometry(),
+    rim: rim.geometry(),
+    seam: seam.geometry(),
+    bed: bed.geometry(),
+  };
+}
+
 interface Built {
   geo: BufferGeometry;
   wound: BufferGeometry;
+  marks: () => ReturnType<typeof marksOf>;
   /** Point on the lower edge, the axis to turn about, and the way out from the body. */
   at: Vector3;
   axis: Vector3;
@@ -960,7 +1205,8 @@ function build(kind: Kind, h: Vector3, side: number, variant: number): Built {
   const all = new Form();
   const shift: number[] = [],
     soft: number[] = [];
-  for (const [i, pn] of layout(fr, side, seed).entries()) {
+  const panels = layout(fr, side, seed);
+  for (const [i, pn] of panels.entries()) {
     const b = buildPanel(fr, pn, seed + i);
     all.add(b.f);
     for (let k = 0; k < b.shift.length; k++) {
@@ -973,7 +1219,16 @@ function build(kind: Kind, h: Vector3, side: number, variant: number): Built {
   geo.setAttribute("softA", new BufferAttribute(new Float32Array(soft), 3));
   geo.computeBoundingSphere();
   geo.boundingSphere!.radius += 2;
-  const built = { geo, wound: woundOf(fr, seed).geometry(), ...hingeOf(kind, h, side) };
+  let marks: ReturnType<typeof marksOf> | undefined;
+  const built = {
+    geo,
+    wound: woundOf(fr, seed).geometry(),
+    marks: () => {
+      marks ??= marksOf(fr, panels, seed);
+      return marks;
+    },
+    ...hingeOf(kind, h, side),
+  };
   cache.set(key, built);
   return built;
 }
@@ -990,28 +1245,29 @@ const KINDS: Kind[] = ["leg", "shoulder", "chest", "hand"];
 export function shell(p: { box: { half: Vector3 }; side: number; kind: string; name?: string }) {
   const kind = (KINDS as string[]).includes(p.kind) ? (p.kind as Kind) : "chest";
   const variant = p.name?.startsWith("thigh") ? 1 : 0;
-  const { geo, wound: wgeo, at, axis, out } = build(kind, p.box.half, p.side, variant);
+  const { geo, wound: wgeo, at, axis, out, marks } = build(kind, p.box.half, p.side, variant);
 
-  const mat = skin(MOVE_HEAD, MOVE);
+  const mat = skin(MOVE_HEAD, MOVE, [geo]);
   const group = new Group();
   const hinge = new Group();
   const mesh = new Mesh(geo, mat.material);
   mesh.receiveShadow = true;
   mesh.castShadow = false;
   mesh.name = "shell";
+  layDepth(mesh, MOVE_HEAD, MOVE, mat.state);
   hinge.name = "hinge";
   hinge.position.copy(at);
   mesh.position.copy(at).negate();
   hinge.add(mesh);
   group.add(hinge);
 
-  const wmat = skin();
+  const wmat = skin("", "", [wgeo]);
   const wound = new Mesh(wgeo, wmat.material);
   wound.receiveShadow = true;
   wound.name = "wound";
   wound.visible = false;
 
-  // Kept for callers written for the old armour, which reveal cracks by draw range.
+  // The fight's wear reveals scratches by draw range. Here `show` scratches the shell itself.
   const cracks = new Mesh(crackStub(), stubMat);
   cracks.visible = false;
 
@@ -1043,8 +1299,8 @@ export function shell(p: { box: { half: Vector3 }; side: number; kind: string; n
       heat = 0.8 + 0.3 * t;
     } else if (next === "loose") {
       st.z = 1;
-      st.w = 0.45;
-      heat = 0.3;
+      st.w = 0.6;
+      heat = 0.45;
       behind = 1.0 + 0.25 * t;
       if (chest) wmat.state.value.y = 1.4;
     } else if (next === "gone") {
@@ -1077,8 +1333,45 @@ export function shell(p: { box: { half: Vector3 }; side: number; kind: string; n
     }
   }
 
+  /**
+   * Lays the marks that the fight's wear has just hung on this plate over the grown shell. They
+   * keep their own light and timing; only their shape follows the scutes. `pressed` is how flat
+   * that wear squeezes the group.
+   */
+  function fit(body: Object3D, pressed = 1) {
+    const [splits, rim, seam] = group.children.filter((c) => c !== hinge);
+    const bed = body.children[body.children.length - 1];
+    const light = bed?.children[0];
+    const m = marks();
+    const lay = (o: Object3D | undefined, g: BufferGeometry) => {
+      if (!(o instanceof Mesh)) return;
+      o.geometry.dispose();
+      o.geometry = g;
+    };
+    lay(splits, m.splits);
+    lay(rim, m.rim);
+    lay(seam, m.seam);
+    lay(light, m.bed);
+    if (pressed !== 1) {
+      // This shell is grown flat already.
+      for (const c of group.children) {
+        c.scale.y = 1 / pressed;
+        c.position.y /= pressed;
+      }
+      if (light) light.scale.y = 1 / pressed;
+    }
+  }
+
+  /** Torn off: the piece falls away still glowing, and the wound stays open behind it. */
+  function tear() {
+    show("loose", 1);
+    wound.visible = true;
+  }
+
   show("whole", 0);
   return {
+    fit,
+    tear,
     group,
     hinge,
     axis: axis.clone(),
@@ -1105,180 +1398,4 @@ function crackStub() {
     stub = f.geometry();
   }
   return stub;
-}
-
-/** Where each state begins, as a share of the plate's toughness, when the fight gives no state. */
-const STAGES = [0.3, 0.75];
-function guess(p: { tear: number; toughness: number; broken: boolean }): [ShellState, number] {
-  if (p.broken) return ["gone", 1];
-  const k = clamp(p.tear / p.toughness);
-  if (k < STAGES[0]) return ["whole", k / STAGES[0]];
-  if (k < STAGES[1]) return ["cracked", (k - STAGES[0]) / (STAGES[1] - STAGES[0])];
-  return ["loose", (k - STAGES[1]) / (1 - STAGES[1])];
-}
-
-const qa = new Quaternion();
-const tmpV = new Vector3();
-const LEAN: Record<Kind, number> = { leg: 0.16, shoulder: 0.32, chest: 0.34, hand: 0.24 };
-
-/** Swings one loose plate heavily on its hinge. Stands in until the fight moves the plates. */
-export class Swing {
-  private off = 0;
-  private angle = 0;
-  private rate = 0;
-  private flare = 0;
-  private was: ShellState = "whole";
-  private readonly seat: Vector3;
-  private readonly last = new Vector3();
-  private readonly speed = new Vector3();
-  private seen = false;
-  constructor(
-    private readonly s: Shell,
-    private readonly phase = 0,
-  ) {
-    this.seat = s.hinge.position.clone();
-  }
-
-  jolt(k: number) {
-    this.flare = Math.min(1.5, this.flare + k);
-    this.rate += k * 0.6;
-  }
-
-  /** Puts it straight where its state wants it. */
-  settle() {
-    this.was = this.s.state;
-    this.off = this.was === "loose" ? 1 : 0;
-    this.angle = this.rate = 0;
-    this.place(0);
-  }
-
-  draw(dt: number, time: number, at?: Vector3) {
-    const now = this.s.state;
-    if (now !== this.was) {
-      this.flare = 1.2;
-      if (now === "loose") this.rate = 1.4;
-      this.was = now;
-    }
-    const h = Math.min(dt, 0.05);
-    this.flare = Math.max(0, this.flare - h * 4);
-    this.off += ((now === "loose" ? 1 : 0) - this.off) * (1 - Math.exp(-8 * h));
-    if (at && h > 0) {
-      if (this.seen) {
-        tmpV.subVectors(at, this.last).divideScalar(h);
-        // Every jolt of a step throws the plate on its hinge.
-        if (tmpV.length() < 80) {
-          const push = tmpV.distanceTo(this.speed);
-          this.rate += Math.min(0.8, push * 0.03) * (this.rate < 0 ? -1 : 1);
-          this.speed.lerp(tmpV, 1 - Math.exp(-10 * h));
-        }
-      }
-      this.last.copy(at);
-      this.seen = true;
-    }
-    this.rate += (-this.angle * 30 - this.rate * 2.2) * h;
-    this.angle = clamp(this.angle + this.rate * h, -0.09, 0.09);
-    this.place(this.angle + 0.025 * Math.sin(time * 2.3 + this.phase));
-    this.s.pulse(time, this.flare);
-  }
-
-  private place(sway: number) {
-    const { hinge, axis, out, kind } = this.s;
-    const o = this.off;
-    hinge.position.copy(this.seat);
-    hinge.scale.set(1, 1, 1);
-    hinge.quaternion.setFromAxisAngle(axis, o * (LEAN[kind] + sway));
-    if (kind === "leg") {
-      // A shell around a limb springs open, slips down and hangs crooked.
-      const k = 1 + 0.12 * o;
-      hinge.scale.set(k, 1, k);
-      hinge.position.y -= o * (3.6 + sway * 8);
-    } else {
-      hinge.position.addScaledVector(out, o * 0.6);
-      if (kind !== "hand") hinge.position.y -= o * (kind === "chest" ? 3.2 : 2.2);
-      hinge.quaternion.multiply(
-        qa.setFromAxisAngle(out, o * (0.1 + sway * 0.6) * (this.phase % 2 ? 1 : -1)),
-      );
-    }
-  }
-}
-
-/** Holds the plates of one Breakpalm and lets torn ones fall. */
-export class Shells {
-  readonly plates = new Map<Plate, Shell & { swing: Swing }>();
-  private readonly falling: { mesh: Object3D; vel: Vector3; spin: Vector3; life: number }[] = [];
-  private readonly left: { s: Shell; age: number }[] = [];
-  constructor(
-    private readonly scene: Scene,
-    private readonly onLand: (at: Vector3, size: number) => void,
-  ) {}
-
-  mount(body: Object3D, plates: Plate[], reflection: boolean) {
-    for (const p of plates) {
-      const s = shell(p);
-      s.wound.position.copy(p.local);
-      body.add(s.wound);
-      if (reflection) reflect(s.group);
-      this.scene.add(s.group);
-      this.plates.set(p, Object.assign(s, { swing: new Swing(s, this.plates.size) }));
-      if (p.broken) s.show("gone", 1);
-    }
-  }
-
-  rip(plate: Plate, toward?: Vector3) {
-    const s = this.plates.get(plate);
-    if (!s) return;
-    this.plates.delete(plate);
-    s.show("loose", 1);
-    // The falling piece is the shell alone; the wound stays open behind it.
-    const mesh = s.group;
-    mesh.position.copy(plate.box.pos);
-    mesh.quaternion.copy(plate.box.quat);
-    const vel = toward
-      ? toward
-          .clone()
-          .setY(0)
-          .normalize()
-          .applyAxisAngle(new Vector3(0, 1, 0), 1.3)
-          .multiplyScalar(20)
-          .setY(4)
-      : new Vector3((Math.random() - 0.5) * 9, 7, 15);
-    this.falling.push({ mesh, vel, spin: new Vector3(1.1, 0.4, 0.7), life: 9 });
-    this.left.push({ s, age: 0 });
-  }
-
-  jolt(plate: Plate, k: number) {
-    this.plates.get(plate)?.swing.jolt(k);
-  }
-
-  draw(dt: number, time: number) {
-    for (const [p, s] of this.plates) {
-      s.group.position.copy(p.box.pos);
-      s.group.quaternion.copy(p.box.quat);
-      const [st, k] = guess(p);
-      s.show(st, k);
-      s.swing.draw(dt, time, p.box.pos);
-    }
-    for (const l of this.left) {
-      l.age += dt;
-      l.s.cool(l.age);
-    }
-    for (let i = this.falling.length - 1; i >= 0; i--) {
-      const l = this.falling[i];
-      l.life -= dt;
-      l.vel.y -= 26 * dt;
-      l.mesh.position.addScaledVector(l.vel, dt);
-      if (l.mesh.position.y < 1.5 && l.vel.y < 0) {
-        if (l.vel.y < -12) this.onLand(l.mesh.position.clone().setY(0), 18);
-        l.mesh.position.y = 1.5;
-        l.vel.set(0, 0, 0);
-        l.spin.set(0, 0, 0);
-      }
-      l.mesh.rotation.x += l.spin.x * dt;
-      l.mesh.rotation.z += l.spin.z * dt;
-      if (l.life <= 0) {
-        this.scene.remove(l.mesh);
-        this.falling.splice(i, 1);
-      }
-    }
-  }
 }

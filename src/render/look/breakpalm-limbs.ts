@@ -86,14 +86,13 @@ export function barnacles(f: Form, c: P, n: P, size: number, count: number, rand
     const tone = 0.7 + rand() * 0.4;
     const ring = [
       [1.15, -0.5],
-      [0.85, 0.35],
-      [0.5, 0.85],
-      [0.32, 0.8],
+      [0.8, 0.45],
+      [0.42, 0.85],
       [0, 0.35],
     ];
     f.grid(
       6,
-      4,
+      3,
       (u, _v, k, j) => {
         const a = u * tau;
         const rr = ring[j][0] * r * (k % 2 ? 0.86 : 1.05),
@@ -216,8 +215,8 @@ export function upperArm(h: Vector3, side: number) {
   const surf = limb(f, h, {
     side,
     seed: 3 + side,
-    cols: 28,
-    rows: 40,
+    cols: 24,
+    rows: 32,
     from: -h.y - 4.5,
     to: h.y + 5,
     profile: [
@@ -277,8 +276,8 @@ export function foreArm(h: Vector3, side: number) {
   const surf = limb(f, h, {
     side,
     seed: 11 + side,
-    cols: 32,
-    rows: 52,
+    cols: 28,
+    rows: 42,
     from: -h.y - 3,
     to: h.y + 5.5,
     profile: [
@@ -363,8 +362,8 @@ export function leg(
   const surf = limb(f, h, {
     side,
     seed: (thigh ? 21 : 31) + side,
-    cols: 36,
-    rows: 60,
+    cols: 28,
+    rows: 48,
     from: -h.y - 5.5,
     to: h.y + 6,
     profile: [
@@ -453,8 +452,8 @@ export function foot(h: Vector3, side: number) {
   ]);
   const row: number[] = [];
   f.grid(
-    32,
-    26,
+    24,
+    20,
     (u, v) => {
       const t = mix(-1.04, 0.62, v);
       const [, w, hh, cy] = t < -1 ? [0, 0, 0, -0.4] : sec(t, row);
@@ -494,8 +493,8 @@ export function foot(h: Vector3, side: number) {
         [x1 * 1.02, -1.5, len, r * 0.8, 2.1],
         [x1 * 1.02, -1.6, len + 0.8, r * 0.5, 1.4],
       ],
-      12,
-      14,
+      10,
+      10,
       (t, a) => ({
         c: HIDE,
         ao: clamp(
@@ -554,7 +553,7 @@ export function hand(h: Vector3, side: number) {
     const lead = k === 0 ? 0.5 : outer > 0 ? -0.2 : 0;
     const end = h.z - 2.2 + lead; // where the flesh ends
     const cols = 36,
-      rows = 44;
+      rows = 30;
     const section = (z: number, i: number): [P, number, number] => {
       const s = i / cols;
       const split = ss(-5, 7, z);
@@ -611,7 +610,7 @@ export function hand(h: Vector3, side: number) {
       cols,
       rows,
       (_u, v, i) => {
-        const z = v <= 0.5 ? mix(-h.z, 9.2, v / 0.5) : mix(9.2, end, ((v - 0.5) / 0.5) ** 0.8);
+        const z = v <= 0.6 ? mix(-h.z, 9.2, v / 0.6) : mix(9.2, end, ((v - 0.6) / 0.4) ** 0.8);
         const [p, a, gap] = section(z, i);
         const onTop = Math.cos(a) > 0.5 && z < 10;
         const q = painted(p[0], p[2]);

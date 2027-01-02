@@ -49,7 +49,7 @@ export function skull({ shut, slack }: Hold): Built {
     ],
     box: 0.75,
     wedge: 0.35,
-    detail: 1.5,
+    detail: 1.25,
     from: 0.5,
     teeth: 10,
     size: (t, up) => (up ? 2.8 : 2.4) * (0.6 + t * 0.6),
