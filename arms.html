@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Goliath Falls · Armoury studies</title>
+  <style>
+    * { box-sizing: border-box }
+    body { margin: 0; background: #142433; color: #ffe3a2; font: 600 clamp(11px,1vw,16px)/1.2 system-ui }
+    nav { height: 7vh; display: flex; align-items: center; justify-content: center; gap: 2vw }
+    a { color: #bfced5; text-decoration: none }
+    a:hover, a[aria-current] { color: #ffe3a2; text-decoration: underline; text-underline-offset: .3em }
+    main { position: relative; height: 93vh }
+    canvas { display: block; width: 100%; height: 100% }
+    span { position: absolute; transform: translateX(-50%); letter-spacing: .12em; text-transform: uppercase; pointer-events: none }
+  </style>
+</head>
+<body>
+  <nav>
+    <a href="#side">Side · 0 / 3 / 5</a>
+    <a href="#steps">Side · 1 / 2 / 4</a>
+    <a href="#sky">8 m · Sky</a>
+    <a href="#rock">8 m · Rock</a>
+    <a href="#ring">Guide ring</a>
+    <a href="#fit">Belt fit</a>
+    <a href="#upgrades">Upgrades</a>
+  </nav>
+  <main><canvas></canvas></main>
+  <script type="module" src="/src/render/look/arms/study.ts"></script>
+</body>
+</html>
