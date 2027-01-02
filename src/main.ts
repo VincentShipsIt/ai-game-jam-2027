@@ -111,6 +111,8 @@ let spared = query.get("bot") === "spare" || query.has("spared");
 /** What you carried out of the body so far. The shared goal of a map takes it from here. */
 const spoils = noGoods();
 let visits = 0;
+const sound = new PageSound(world.map);
+if (!watching && !query.has("manual")) sound.wake();
 const view = openView();
 mark("view");
 /** Makes the next hall ready while you are still outside. */
@@ -120,7 +122,6 @@ const country = new Inside(seed, 1, 1, WAYS[world.map]);
 let den: Hollow | null = null;
 const controls = new Controls($("view"));
 numbers.watch(world, view, controls, () => hall);
-const sound = new PageSound(world.map);
 const bot =
   query.get("bot") === "swing"
     ? createSwingBot()

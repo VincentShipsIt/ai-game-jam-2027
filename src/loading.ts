@@ -34,7 +34,6 @@ export const COST = {
   downloads: 600,
   town: 30,
   askShore: 300,
-  sound: 250,
   forge: 100,
   build: 150,
   askHall: 100,
@@ -331,8 +330,8 @@ export interface Game {
   visit(now: number): void;
   /** Whether the game has begun without a click, as on a first visit. */
   hasBegun(): boolean;
-  /** Opened ahead, because that stops the page for a moment. */
-  sound: { prepare(): unknown };
+  /** Opened ahead once the browser's sound service runs, so that the click is quick. */
+  sound: { readonly isAwake: boolean; prepare(): unknown };
   /** The giant of this map is down already. */
   isDown(): boolean;
 }
@@ -394,13 +393,6 @@ function* prepare(game: Game, progress: Progress, isWatched: boolean): Work {
     yield* guarded(progress, "askShore", frame.passes(), false);
     yield* shore.ask(view, prepares, false);
     count();
-    // The driver builds them meanwhile. Nobody clicks in a hunt that the computer plays.
-    if (!isWatched)
-      yield* guarded(
-        progress,
-        "sound",
-        once(() => game.sound.prepare()),
-      );
 
     const sending = shore.isOpen ? shore.send(follow) : null;
     let isSent = !sending;
@@ -546,9 +538,8 @@ function* prepare(game: Game, progress: Progress, isWatched: boolean): Work {
 }
 
 /** Which kinds of work this start has. */
-function kindsOf({ ahead, hallView }: Game, isWatched: boolean): Kind[] {
+function kindsOf({ ahead, hallView }: Game): Kind[] {
   const kinds: Kind[] = ["town", "askShore", "sendShore", "shaders", "drawShore", "pictures"];
-  if (!isWatched) kinds.push("sound");
   if (downloads.count) kinds.push("downloads");
   if (ahead.isComing) kinds.push("forge", "build");
   if (ahead.isComing || hallView) kinds.push("askHall", "sendHall", "drawHall");
@@ -710,19 +701,36 @@ export function load(game: Game, begin: () => void) {
     };
   }
 
+  // The sound opens as soon as it can, between two other steps. Nobody waits for it: if it is not
+  // ready at the end, the click opens it. Nobody clicks in a hunt that the computer plays.
+  let isSoundDue = !isWatched;
+  const openSound = () => {
+    if (!isSoundDue || !game.sound.isAwake) return;
+    isSoundDue = false;
+    const start = performance.now();
+    try {
+      game.sound.prepare();
+    } catch (error) {
+      report(error);
+    }
+    performance.measure("loading: sound", { start });
+  };
+
   const all = async () => {
     // The page shows its title before the work begins.
     await clock.pause();
     for (;;) {
       if (isOver || gl.isContextLost()) return;
       const kind = frame.kind;
-      const progress = new Progress(kindsOf(game, isWatched), before);
+      const progress = new Progress(kindsOf(game), before);
       work = prepare(game, progress, isWatched);
       await run(work, clock, () => {
         if (isOver || gl.isContextLost()) throw new Stop();
+        openSound();
         number.show(progress.percent);
       });
       work = null;
+      openSound();
       // Only pictures make the quality drop, and none ran. Should it drop all the same, what was
       // made does not fit any more.
       if (frame.kind === kind) break;

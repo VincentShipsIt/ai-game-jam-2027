@@ -608,9 +608,9 @@ test("after 100% nothing is built, compiled or uploaded for the first time", {
   expect(played.late, `made while playing:\n${played.late.join("\n")}`).toEqual([]);
 });
 
-test("a newcomer sees the title while loading, and then nothing is made in the opening", async ({
-  page,
-}) => {
+test("a newcomer sees the title while loading, and then nothing is made in the opening", {
+  tag: "@quick",
+}, async ({ page }) => {
   // A newcomer has no `?picture=full` in the address, so the software pretends to be a card.
   await page.addInitScript(() => {
     const ask = WebGL2RenderingContext.prototype.getParameter;
@@ -765,15 +765,65 @@ test("nothing pauses while loading, and a hunt that got ready unseen waits", asy
   await expect.poll(time, slow).toBeGreaterThan(0);
 });
 
+interface Heard {
+  made: AudioContext[];
+  late: number;
+  /** Made before the browser's sound service had answered. */
+  early: number;
+  asked: number;
+  sources: number;
+}
+type Service = "answers" | "missing" | "silent";
 /** Notes every sound that the page opens, and every source started in one. */
-async function listen(page: Page) {
-  await page.addInitScript(() => {
-    const heard = { made: [] as AudioContext[], late: 0, sources: 0 };
+async function listen(page: Page, service: Service = "answers") {
+  await page.addInitScript(watch, false);
+  await page.addInitScript((service: Service) => {
+    const heard: Heard = { made: [], late: 0, early: 0, asked: 0, sources: 0 };
     Object.assign(window, { heard });
+    let hasAnswered = false;
+    let answer = () => {};
+    const enumerateDevices = () => {
+      heard.asked++;
+      return new Promise<MediaDeviceInfo[]>((done) => {
+        if (service === "silent") return;
+        answer = () => {
+          hasAnswered = true;
+          done([]);
+        };
+      });
+    };
+    // The answer comes while the loading waits for its shaders.
+    if (service === "answers")
+      (
+        window as unknown as { __THREE_DEVTOOLS__: EventTarget }
+      ).__THREE_DEVTOOLS__.addEventListener("observe", (e) => {
+        const r = (e as CustomEvent<WebGLRenderer>).detail;
+        if (!("compile" in r)) return;
+        const compile = r.compile.bind(r);
+        const wrapped = new WeakSet<object>();
+        r.compile = (...args) => {
+          const result = compile(...args);
+          for (const p of (r.info.programs ?? []) as unknown as { isReady(): boolean }[]) {
+            if (wrapped.has(p)) continue;
+            wrapped.add(p);
+            const isReady = p.isReady.bind(p);
+            p.isReady = () => {
+              if (hasAnswered) return isReady();
+              answer();
+              return false;
+            };
+          }
+          return result;
+        };
+      });
+    Object.defineProperty(navigator, "mediaDevices", {
+      value: service === "missing" ? undefined : { enumerateDevices },
+    });
     window.AudioContext = class extends AudioContext {
       constructor(options?: AudioContextOptions) {
         super(options);
         heard.made.push(this);
+        if (!hasAnswered) heard.early++;
         if (performance.getEntriesByName("playable", "mark").length) heard.late++;
       }
     };
@@ -787,15 +837,13 @@ async function listen(page: Page) {
     count(AudioScheduledSourceNode.prototype);
     if (Object.hasOwn(AudioBufferSourceNode.prototype, "start"))
       count(AudioBufferSourceNode.prototype);
-  });
-  await open(page, "seed=1&picture=light");
+  }, service);
+  await page.goto("/?seed=1&picture=light");
   await expect(button(page)).toBeVisible(slow);
   return () =>
     page.evaluate(() => {
-      const { made, late, sources } = (
-        window as unknown as { heard: { made: AudioContext[]; late: number; sources: number } }
-      ).heard;
-      return { made: made.length, late, sources, state: made[0]?.state ?? "none" };
+      const { made, ...rest } = (window as unknown as { heard: Heard }).heard;
+      return { ...rest, made: made.length, state: made[0]?.state ?? "none" };
     });
 }
 
@@ -805,9 +853,21 @@ test("the sound is opened while loading, and no other one after 100%", {
   const heard = await listen(page);
   await button(page).click();
   await expect(page.locator("#hud")).toBeVisible();
-  const { made, late } = await heard();
-  expect({ made, late }).toEqual({ made: 1, late: 0 });
+  const { asked, made, early, late } = await heard();
+  expect({ asked, made, early, late }).toEqual({ asked: 1, made: 1, early: 0, late: 0 });
 });
+
+for (const service of ["missing", "silent"] as const)
+  test(`with the sound service ${service}, loading ends and the click opens the sound`, {
+    tag: "@quick",
+  }, async ({ page }) => {
+    const heard = await listen(page, service);
+    expect((await heard()).made).toBe(0);
+    await button(page).click();
+    await expect(page.locator("#hud")).toBeVisible();
+    const { made, late } = await heard();
+    expect({ made, late }).toEqual({ made: 1, late: 1 });
+  });
 
 test("the sound is silent before the click and runs after it", { tag: "@quick" }, async ({
   page,

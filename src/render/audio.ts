@@ -18,6 +18,23 @@ const VOICES: Record<Move, [number, number, number]> = {
   wrench: [200, 60, 0.7],
 };
 
+/**
+ * Lets the browser start its sound service in the background, and calls `done` once it runs. The
+ * first `AudioContext` would otherwise stop the page for up to 1.4 s while it waits for that.
+ * Asking which devices there are is only the way to start it: nobody is asked for permission, no
+ * microphone is opened, and the list is neither read nor kept. Without an answer `done` never comes.
+ */
+function wakeSound(done: () => void) {
+  try {
+    navigator.mediaDevices?.enumerateDevices().then(
+      () => done(),
+      () => {},
+    );
+  } catch {
+    // Then the sound opens at the click.
+  }
+}
+
 /** All sound is made in code for now, so nothing has to be downloaded or licensed. */
 export class Sound {
   private ctx: AudioContext | null = null;
@@ -39,6 +56,15 @@ export class Sound {
   /** The one context of the page, when others play through it too. `stop` leaves it open. */
   private shared: AudioContext | null = null;
   protected isShared = false;
+  /** The browser's sound service runs, so `prepare` is quick. */
+  isAwake = false;
+
+  /** Call it as early as the page can. */
+  wake() {
+    wakeSound(() => {
+      this.isAwake = true;
+    });
+  }
 
   /** The context to play through. Throws where the browser gives none. */
   protected context() {

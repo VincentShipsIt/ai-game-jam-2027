@@ -209,3 +209,40 @@ test("on a shared context each player ends only its own sounds", () => {
   expect(ctx.state).toBe("running");
   expect(Fake.all).toHaveLength(1);
 });
+
+test("the sound service is asked once, and only an answer counts", async () => {
+  const before = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  const woken = async (mediaDevices: unknown) => {
+    Object.defineProperty(globalThis, "navigator", {
+      value: { mediaDevices },
+      configurable: true,
+    });
+    const sound = new Sound();
+    sound.wake();
+    await Bun.sleep(1);
+    return sound.isAwake;
+  };
+  try {
+    let asked = 0;
+    const enumerateDevices = async () => {
+      asked++;
+      return [];
+    };
+    expect(await woken({ enumerateDevices })).toBe(true);
+    expect(asked).toBe(1);
+    expect(await woken(undefined)).toBe(false);
+    expect(await woken({ enumerateDevices: () => Promise.reject(new Error("no")) })).toBe(false);
+    expect(
+      await woken({
+        enumerateDevices: () => {
+          throw new Error("no");
+        },
+      }),
+    ).toBe(false);
+    expect(await woken({ enumerateDevices: () => new Promise(() => {}) })).toBe(false);
+    expect(Fake.all).toHaveLength(0);
+  } finally {
+    if (before) Object.defineProperty(globalThis, "navigator", before);
+    else Reflect.deleteProperty(globalThis, "navigator");
+  }
+});
