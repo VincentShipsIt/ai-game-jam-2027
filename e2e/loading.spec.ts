@@ -765,6 +765,62 @@ test("nothing pauses while loading, and a hunt that got ready unseen waits", asy
   await expect.poll(time, slow).toBeGreaterThan(0);
 });
 
+/** Notes every sound that the page opens, and every source started in one. */
+async function listen(page: Page) {
+  await page.addInitScript(() => {
+    const heard = { made: [] as AudioContext[], late: 0, sources: 0 };
+    Object.assign(window, { heard });
+    window.AudioContext = class extends AudioContext {
+      constructor(options?: AudioContextOptions) {
+        super(options);
+        heard.made.push(this);
+        if (performance.getEntriesByName("playable", "mark").length) heard.late++;
+      }
+    };
+    const count = <S extends { start(...args: never[]): void }>(kind: S) => {
+      const start = kind.start;
+      kind.start = function (this: S, ...args: never[]) {
+        heard.sources++;
+        start.apply(this, args);
+      };
+    };
+    count(AudioScheduledSourceNode.prototype);
+    if (Object.hasOwn(AudioBufferSourceNode.prototype, "start"))
+      count(AudioBufferSourceNode.prototype);
+  });
+  await open(page, "seed=1&picture=light");
+  await expect(button(page)).toBeVisible(slow);
+  return () =>
+    page.evaluate(() => {
+      const { made, late, sources } = (
+        window as unknown as { heard: { made: AudioContext[]; late: number; sources: number } }
+      ).heard;
+      return { made: made.length, late, sources, state: made[0]?.state ?? "none" };
+    });
+}
+
+test("the sound is opened while loading, and no other one after 100%", {
+  tag: "@quick",
+}, async ({ page }) => {
+  const heard = await listen(page);
+  await button(page).click();
+  await expect(page.locator("#hud")).toBeVisible();
+  const { made, late } = await heard();
+  expect({ made, late }).toEqual({ made: 1, late: 0 });
+});
+
+test("the sound is silent before the click and runs after it", { tag: "@quick" }, async ({
+  page,
+}) => {
+  const heard = await listen(page);
+  // What the computer plays before anybody clicked must not pile up.
+  await page.evaluate(() => (globalThis as Watched).hunt.skip(20));
+  expect((await heard()).sources).toBe(0);
+  await button(page).click();
+  await expect.poll(async () => (await heard()).state, slow).toBe("running");
+  await expect.poll(async () => (await heard()).sources, slow).toBeGreaterThan(0);
+});
+
 test("the number is there before the scripts, and the links work meanwhile", async ({ page }) => {
   // The scripts never arrive.
   await page.route("**/*.js", () => {});

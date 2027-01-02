@@ -1461,7 +1461,7 @@ Object.assign(window, {
 tape.start(controls, look, advance, enter, descend, goOut, (s, fill) => {
   [spared, isFirstTrip, ended] = [s, fill, false];
 });
-const game = { query, view, ahead, world, me, controls, hall, hallView, visit: visitTown };
+const game = { query, view, ahead, world, me, controls, sound, hall, hallView, visit: visitTown };
 load({ ...game, hasBegun: () => begun, isDown: mapIsDown }, () => {
   if (!manual) last = performance.now();
   next = requestAnimationFrame(frame);

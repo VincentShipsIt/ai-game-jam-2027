@@ -286,19 +286,26 @@ export class PageSound extends Sound {
   constructor(private map: number) {
     super();
     if (!hasRecordings(map)) return;
-    this.play = new Recorded(map, shelf);
+    this.isShared = true;
+    this.play = new Recorded(map, shelf, () => this.context());
     this.ears = new Ears(this.play);
     // Recorded music is on or off.
     this.style = load("music") === "off" ? "off" : "voices";
     this.play.music(this.style !== "off");
   }
 
+  override prepare() {
+    if (this.isReady) return true;
+    const isOpen = super.prepare();
+    if (isOpen) this.play?.prepare();
+    return isOpen;
+  }
   override start() {
     this.isStarted = true;
     this.play?.start();
     if (!this.isReady) super.start();
   }
-  private async prepare() {
+  private async fetch() {
     this.isAsked = true;
     if (await loadSounds(this.map)) {
       this.isReady = true;
@@ -350,7 +357,7 @@ export class PageSound extends Sound {
     foot: number,
     time: number,
   ) {
-    if (this.ears && !this.isAsked) void this.prepare();
+    if (this.ears && !this.isAsked) void this.fetch();
     this.ears?.picture(world, hall, me, eye, foot, time);
   }
   override swap() {
