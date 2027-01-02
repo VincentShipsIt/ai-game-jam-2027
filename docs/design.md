@@ -72,7 +72,8 @@ Armour goes whole, cracked, loose, gone. Whole armour takes scratches and cracke
 - Leap and Hook end any blow at once. A hook thrown while clinging flies past the edge under you to the plate further up, and the reel gets going sooner than elsewhere.
 - Holding Strike no longer repeats blows, and tapping alone is slow once armour is cracked. Mixing moves is the way to win.
 - A short hint names the move that fits the moment and goes away once you have done it a few times.
-- With reduced motion switched on, blows neither stop the picture nor shake the camera.
+- A blow never stops the picture. Only the striking arm and the struck plate stand still, 0.05 seconds in a light blow and 0.08 in a heavy one, and then spring back. An open seam dims and closes to a thin line within 0.2 seconds, and lies behind the hunter. A dive takes 0.15 seconds to turn head first.
+- With reduced motion switched on, no arm or plate stands still or springs back, and blows do not shake the camera.
 
 Breakpalm answers whoever clings to it, without stopping its walk. Each answer is announced and can be avoided by leaving in time.
 

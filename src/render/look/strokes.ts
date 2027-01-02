@@ -95,7 +95,7 @@ export const STROKES: Record<Exclude<Move, "quick">, Stroke> = {
     via: [0.95, 0.3, 0.15],
     end: key([0.45, -0.05, 0.5], [0.45, -0.85, 0.25]),
     lean: [-0.35, 0.7],
-    twist: [0, 0],
+    twist: [0.42, -0.35],
     sink: 0.25,
     wide: 1.8,
     tint: new Color(1, 0.72, 0.45),
