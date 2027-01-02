@@ -116,6 +116,15 @@ export abstract class Colossus {
     return false;
   }
 
+  /** Where the answer to a missed blow goes, for somebody who was cutting this plate. */
+  answerAt(plate: Plate) {
+    return plate;
+  }
+  /** Its own blow came down on this part of it, and hit nobody. True when that lays its wound bare. */
+  missed(_part: Box) {
+    return false;
+  }
+
   get low() {
     return this.mood === "kneel" || this.mood === "rest" || this.mood === "open";
   }

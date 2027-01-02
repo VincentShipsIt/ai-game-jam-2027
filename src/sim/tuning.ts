@@ -151,6 +151,24 @@ export const T = {
     /** With someone this close to its chest it lifts its head. */
     bares: 40,
   },
+  /** Breakpalm keeps a hand on its cracked chest plate. Seconds. */
+  guard: {
+    /** Up from the ground to the side of the chest, for all to see, and then in over its half. */
+    raise: 1.3,
+    slide: 0.9,
+    /** Off the chest and back to the ground. */
+    leave: 0.9,
+    /** How fast it walks on the other hand, as a share of its usual pace. */
+    pace: 0.75,
+    /** Struck by its own hand it reels this long, and the chest gives fully. */
+    reel: 7,
+    /** The same after the plate of the guarding hand is cut off. */
+    sore: 7,
+    /** It puts up with somebody at the open half this long. Then the hands change over. */
+    patience: 5,
+    /** The chest gives while they change, and this much longer. */
+    over: 0.5,
+  },
   giant: {
     hip: 58,
     stance: 14,

@@ -57,7 +57,8 @@ export function wrist(mesh: Mesh, fore: Box, hand: Box) {
   const p = new Vector3();
   let bent = false;
   return () => {
-    const up = p.set(0, 1, 0).applyQuaternion(fore.quat).y;
+    // Seen from the hand, which lies flat on the ground or on the chest.
+    const up = hand.toLocal(p.set(0, 1, 0).applyQuaternion(fore.quat).add(hand.pos), p).y;
     const weight = 1 - smooth((Math.abs(up) - 0.48) / 0.34);
     if (!weight && !bent) return;
     bent = weight > 0;
@@ -65,13 +66,13 @@ export function wrist(mesh: Mesh, fore: Box, hand: Box) {
       if (rest.getY(i) > -5) continue;
       p.fromBufferAttribute(rest, i);
       if (weight) {
-        fore.toWorld(p, p);
-        const dz = Math.abs(p.z - hand.pos.z) - hand.half.z;
-        const dx = Math.abs(p.x - hand.pos.x) - hand.half.x;
+        hand.toLocal(fore.toWorld(p, p), p);
+        const dz = Math.abs(p.z) - hand.half.z;
+        const dx = Math.abs(p.x) - hand.half.x;
         const blend = 1 - smooth((Math.max(dx, dz) - 1.8) / 4);
-        const excess = Math.max(0, p.y - hand.pos.y - hand.half.y + 0.08);
+        const excess = Math.max(0, p.y - hand.half.y + 0.08);
         p.y -= weight * blend * excess;
-        fore.toLocal(p, p);
+        fore.toLocal(hand.toWorld(p, p), p);
       }
       pos.setXYZ(i, p.x, p.y, p.z);
     }

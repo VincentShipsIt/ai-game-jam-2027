@@ -369,7 +369,10 @@ function hinge(group: Object3D, about: Vector3, axis: Vector3, angle: number) {
   group.position.sub(pivot.applyQuaternion(group.quaternion));
 }
 
-/** Where the hand will come down: a ring that closes in, red while it follows and white once set. */
+/**
+ * Where the hand will come down: a ring that closes in, red while it follows and white once set.
+ * A wide golden one shows the half of the chest that a hand is about to cover.
+ */
 export class Warning {
   private readonly group = new Group();
   private readonly edge: Mesh<RingGeometry, MeshBasicMaterial>;
@@ -396,8 +399,12 @@ export class Warning {
 
   draw(g: Giant, time: number) {
     const left = g.slapIn;
-    this.group.visible = left !== null;
-    if (left === null) return;
+    const covers = g.guardsIn;
+    this.group.visible = left !== null || covers !== null;
+    if (left === null) {
+      if (covers !== null) this.cover(g, covers);
+      return;
+    }
     const out = g.slapOut;
     // Drawn around the spot itself. A ring as wide as the hand would fill the whole view.
     const r = 2.2;
@@ -410,5 +417,13 @@ export class Warning {
     for (const m of [this.edge, this.closing])
       if (g.isSet) m.material.color.setScalar(1.2 + 0.3 * Math.sin(time * 40));
       else m.material.color.setRGB(1.5, 0.1, 0.05);
+  }
+
+  private cover(g: Giant, left: number) {
+    this.group.quaternion.copy(g.chest.box.quat);
+    g.guardAt(g.guarding!, this.group.position);
+    this.edge.scale.setScalar(5.5);
+    this.closing.scale.setScalar(5.5 + 4 * (left / (T.guard.raise + T.guard.slide)));
+    for (const m of [this.edge, this.closing]) m.material.color.setRGB(1.5, 0.85, 0.2);
   }
 }

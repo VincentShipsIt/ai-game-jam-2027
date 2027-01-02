@@ -66,6 +66,7 @@ export type WorldEvent =
   /** A plate changes its state. */
   | { type: "stage"; plate: Plate; from: Stage; to: Stage }
   | Extract<GiantEvent, { type: "warn" }>
+  | Extract<GiantEvent, { type: "bared" }>
   /** Its hand came down on its own body. */
   | { type: "slap"; at: Vector3 }
   | { type: "thrown"; who: number }
@@ -289,7 +290,7 @@ export class World {
       if (dist > range) continue;
       const along = a.dot(dir);
       b.copy(from).addScaledVector(dir, along);
-      p.box.toLocal(b, c);
+      p.open(p.box.toLocal(b, c));
       c.clamp(n.copy(p.box.half).negate(), p.box.half);
       p.box.toWorld(c, b);
       a.copy(b).sub(from);
@@ -510,8 +511,9 @@ export class World {
     for (const e of this.giant.events.splice(0)) {
       if (e.type === "roar") this.events.push({ type: "roar" });
       else if (e.type === "fall") this.events.push({ type: "knees" });
-      else if (e.type === "mend" || e.type === "breath" || e.type === "warn") this.events.push(e);
-      else if (e.type === "slap") this.slapped(e.at, e.hand, e.out);
+      else if (e.type === "mend" || e.type === "breath" || e.type === "warn" || e.type === "bared")
+        this.events.push(e);
+      else if (e.type === "slap") this.slapped(e.at, e.hand, e.out, e.on);
       else {
         const h = T.hit[e.kind];
         this.events.push({ type: "impact", at: e.at, size: h.ring });
@@ -536,7 +538,7 @@ export class World {
   }
 
   /** Its own hand. Whoever is gone in time lets it break its own armour. */
-  private slapped(at: Vector3, hand: Box, out: Vector3) {
+  private slapped(at: Vector3, hand: Box, out: Vector3, on: Box) {
     const S = T.hit.slap;
     this.events.push({ type: "slap", at });
     let isCaught = false;
@@ -554,6 +556,8 @@ export class World {
     for (const p of this.giant.plates)
       if (!p.broken && p.part !== hand && this.edge(p, at, b).distanceTo(at) < S.radius * 0.8)
         this.tear(p, S.tear);
+    // Through its own hand the blow goes on into the armour that hand was guarding.
+    if (this.giant.missed(on)) this.tear(this.giant.chest, S.tear, 1);
   }
 
   private evade(f: Fighter, at: Vector3) {
@@ -1167,7 +1171,8 @@ export class World {
       keys.lengthSq() > 0.1 ? keys.dot(across) : f.vel.dot(across) + input.look.dot(across) * 5;
     if (lean < 0) across.negate();
     const wide = face ? Math.max(box.half.x, box.half.y, box.half.z) * 0.8 : box.half.x;
-    const at = box.pos.clone();
+    // Over the middle of what is open.
+    const at = box.toWorld(new Vector3(-plate.covered * box.half.x * 0.5, 0, 0), new Vector3());
     at.y += Math.max(-box.half.y * 0.5, Math.min(box.half.y * 0.5, f.pos.y - at.y));
     at.addScaledVector(out, (face ? 0 : box.half.x) + 5);
     // Sloping down a little on the way out.
@@ -1230,7 +1235,7 @@ export class World {
   /** Where an answer to a missed blow goes: back to the plate you were cutting, if it is near. */
   private back(f: Fighter, look: Vector3) {
     const { far } = f.cutter.counter;
-    const last = f.cut?.plate;
+    const last = f.cut && this.giant.answerAt(f.cut.plate);
     // Back the way you came. Stone in between ends the flight there.
     if (last && !last.broken && this.seat(last, f.pos, a).distanceTo(f.pos) < far) return last;
     return this.ahead(f, look, far);
@@ -1282,7 +1287,7 @@ export class World {
           : Math.max(-h * 0.7, Math.min(h * 0.7, out.getComponent(ax))),
       );
     }
-    return box.toWorld(out, out);
+    return box.toWorld(plate.open(out), out);
   }
 
   /** No other part stands between `from` and the point `at` of a plate. */
@@ -1510,10 +1515,11 @@ export class World {
 
   /** The point of a plate that is nearest to `p`, where loose armour hangs out from its seat. */
   private edge(plate: Plate, p: Vector3, out: Vector3) {
-    if (!this.giant.isDirect || stageOf(plate) !== "loose") return this.edgeOf(plate.box, p, out);
     const { box } = plate;
     const { half } = box;
-    box.toLocal(p, out);
+    plate.open(box.toLocal(p, out));
+    if (!this.giant.isDirect || stageOf(plate) !== "loose")
+      return box.toWorld(out.clamp(n.copy(half).negate(), half), out);
     const more = hangs(plate, out);
     const face = faceOf(plate);
     for (const ax of [0, 1, 2] as const) {

@@ -332,6 +332,9 @@ function react() {
         // A shudder has its roar.
         if (e.who === me.id && e.kind !== "shudder") sound.warn(e.kind !== "set");
         break;
+      case "bared":
+        learn("hand");
+        break;
       case "seam":
         if (e.who === me.id) {
           view.seam(e.at);
@@ -916,8 +919,12 @@ function hud() {
       ? "It is shaking you off!"
       : g.low
         ? "It is down! Cut the chest plate"
-        : g.crippled > 0
-          ? "Cut off the chest plate, or break the other leg"
+        : g.bareFor > 0
+          ? "Its chest is bare. Cut the plate now!"
+          : g.guarding !== null
+            ? "It guards its wound. Get that hand off, or cut the open half"
+            : g.crippled > 0
+              ? "Cut off the chest plate, or break the other leg"
           : loose
             ? "That plate is loose. Cut it off!"
             : "Cut both plates off one leg";
@@ -932,7 +939,9 @@ function hud() {
             (p, q) =>
               q.tear - p.tear || p.box.pos.distanceTo(me.pos) - q.box.pos.distanceTo(me.pos),
           )[0];
-  if (target && !isNear) point([{ at: target.box.pos, label: "Plate" }], view.camera);
+  if (g.bareFor > 0 && near === g.chest && !wasBare) learn("bare");
+  wasBare = g.bareFor > 0 && (wasBare || near === g.chest);
+  if (target && !isNear) point([{ at: target.middle(new Vector3()), label: "Plate" }], view.camera);
   const hasArrived = isNear && me.state === "climb";
   if (hasArrived && !wasThere) learn("stick");
   wasThere = hasArrived;
@@ -956,6 +965,7 @@ function hud() {
 }
 let wasThere = false;
 let wasBraced = false;
+let wasBare = false;
 
 /** How far the plate in reach is, the one on the cable, or the one cut last. */
 function plateBar(g: Giant, near: Plate | null) {

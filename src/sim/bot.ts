@@ -48,6 +48,9 @@ export function createBot(bait = false) {
   let flights = 0;
   let isGreedy = false;
   let hasRisen = false;
+  /** The hand on the wound it has made up its mind about, and whether it goes for that hand. */
+  let guard: number | null = null;
+  let isForHand = false;
   return (world: World, me: Fighter): Input => {
     const input = idle();
     const g = world.giant as Giant;
@@ -109,6 +112,19 @@ export function createBot(bait = false) {
       sees(world, me, g.chest)
     )
       goal = g.chest;
+    if (g.guarding !== guard) {
+      guard = g.guarding;
+      // A hand that is cut already is worth finishing. Otherwise now this, now that.
+      if (guard !== null) isForHand = stageOf(g.plates[7 + guard]) !== "whole" || rand() < 0.6;
+    }
+    if (goal === g.chest || goal.kind === "hand") {
+      const next =
+        guard !== null && isForHand && g.laid[guard] >= 1 && !g.low && g.bareFor <= 0
+          ? g.plates[7 + guard]
+          : g.chest;
+      if (next !== goal) tries = 0;
+      goal = next;
+    }
     const aim = goal.box.pos;
     face(aim);
     /** Looks at a part of the plate that can be seen from here. */
@@ -199,7 +215,8 @@ export function createBot(bait = false) {
       // Judge by the plate the blows really meet.
       const here = world.plateNear(me, input.look) ?? goal;
       const now = stageOf(here);
-      const isCalm = !isThreatened && !input.brace && me.state === "climb";
+      // On the hand that guards it stays, so that the other one comes.
+      const isCalm = !isThreatened && !input.brace && me.state === "climb" && here.kind !== "hand";
       if (moves.isClose) {
         hold = 0;
         input.strike = !me.held.strike;
@@ -329,7 +346,10 @@ export function createBot(bait = false) {
       plan = "";
       input.strike = false;
       if (from.distanceTo(aim) < me.rig.range - 4 && seek()) hook();
-      else if (me.airTime > 0.35) {
+      else if (goal.kind === "hand" && sees(world, me, g.chest)) {
+        // Beside the hand only its edge can be seen. The open half of the chest is right there.
+        isForHand = false;
+      } else if (me.airTime > 0.35) {
         const isLost = goal !== g.chest || me.airTime > 0.9 || tries > 1;
         const other = shoulder || !isLost ? null : visible(world, g, me, goal);
         if (other) goal = other;
@@ -411,7 +431,10 @@ function around(world: World, me: Fighter, goal: Plate, look: Vector3) {
     const lift = -0.6 + Math.floor(i / 12) * 0.4;
     way.set(Math.sin(turn), lift, Math.cos(turn)).normalize();
     const seen = world.aimAt(from, way, me.rig.range - 4, 0);
-    if (!seen || seen.distance < 8 || /hand|fore|upper/.test(seen.box.name)) continue;
+    if (!seen || seen.distance < 8) continue;
+    // An arm swings away, except for the hand that lies on the wound.
+    const isStill = seen.box === (world.giant as Giant).resting;
+    if (!isStill && /hand|fore|upper/.test(seen.box.name)) continue;
     const left = seen.point.distanceTo(aim);
     if (left >= least) continue;
     least = left;
