@@ -108,7 +108,11 @@ test("every listed file is complete, and every link to the CDN is in the list", 
   }
   const open = Object.entries(known).filter(([name]) => !isPrivate(name));
   const files = new Set(open.map(([name, { sha256: hash }]) => CDN + keyOf(name, hash)));
-  const pages = ["README.md", "site/public/index.html", "site/public/journey.js"];
+  const shared = ["site/public/index.html", "index.html", "town.html", "hunter.html"];
+  const card = `content="${CDN}${keyOf("site/share.jpg", known["site/share.jpg"].sha256)}"`;
+  for (const path of shared)
+    expect([path, readFileSync(path, "utf8").includes(card)]).toEqual([path, true]);
+  const pages = ["README.md", "site/public/journey.js", ...shared];
   const links = pages
     .map((path) => readFileSync(path, "utf8"))
     .flatMap((text) => text.match(/https:\/\/cdn\.goliathfalls\.com[^\s"')]*/g) ?? []);

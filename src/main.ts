@@ -15,6 +15,7 @@ import { bestLook, watchLook } from "./render/camera";
 import { InsideView } from "./render/inside";
 import { View } from "./render/scene";
 import { type Ground, type Mood, openVoices } from "./render/voices";
+import { openTape } from "./replay";
 import { createBot } from "./sim/bot";
 import { calmBot } from "./sim/calm-bot";
 import type { Colossus } from "./sim/colossus";
@@ -56,8 +57,9 @@ if (website) {
 }
 const query = new URLSearchParams(location.search);
 /** `?bot` lets the computer play. Used for checks on other machines and for recordings. */
-const watching = query.has("bot");
-const seed = Number(query.get("seed")) || (Math.random() * 1e9) | 0;
+const tape = openTape(query);
+const watching = query.has("bot") || tape.isReplay;
+const seed = tape.replay?.seed ?? (Number(query.get("seed")) || (Math.random() * 1e9) | 0);
 
 const town = openTown();
 /** Every map has its own giant. `?map=1` opens the second hunt. */
@@ -65,7 +67,11 @@ const mapOf = () => {
   const { round } = town.read();
   return isDone(round) ? 0 : round.map;
 };
-const world = new World(seed, query.has("map") ? Number(query.get("map")) || 0 : mapOf());
+const world = new World(
+  seed,
+  tape.replay?.map ?? (query.has("map") ? Number(query.get("map")) || 0 : mapOf()),
+  tape.replay?.size,
+);
 /** The giants you spared come to help in the last hunt. `?friends=0,1` brings them for a look. */
 world.invite(
   query.has("friends")
@@ -75,6 +81,7 @@ world.invite(
       : town.read().round.friends,
 );
 const outside = world.join()!;
+tape.begin(world, seed);
 /** The hunter you control now. Going inside gives you a fresh one. */
 let me: Fighter = outside;
 let hall: Inside | null = null;
@@ -167,6 +174,7 @@ function visitTown(now: number) {
     const { phase } = state.round;
     world.portalOpen = phase === "portal" && !isFilling;
     view.isWaiting = phase === "gather" || isFilling;
+    tape.equip(state.gear);
     if (!begun && state.round.phase !== "hunt") {
       $("lead").textContent = WAY[state.round.phase];
       $("play").textContent = "Go to the shore";
@@ -417,6 +425,7 @@ function goInto(place: Inside) {
   hallView = new InsideView(view.renderer, view.quality, place);
   me = place.fighters[0];
   me.rig = outside.rig;
+  tape.into(place);
   face(-0.1);
   $("call").hidden = true;
 }
@@ -458,6 +467,7 @@ async function walkOn() {
 }
 /** Back on the shore, where the giant now lies. */
 function goOut() {
+  tape.out(spared, isFirstTrip);
   hallView?.leave();
   hall = hallView = null;
   me = outside;
@@ -782,6 +792,7 @@ function end(
   onward = next;
   $("line").hidden = true;
   setTimeout(() => {
+    if (tape.isReplay) return;
     started = false;
     document.exitPointerLock?.();
     $("title").textContent = title;
@@ -1032,6 +1043,7 @@ let isClose = false;
 function moodNow(): Mood {
   if (hall) {
     if (hall.outcome === "lost") return "lost";
+    if (hall.outcome !== "fighting") return "calm";
     return hall instanceof Hollow ? "body" : hall.area === 2 ? "heart" : "inside";
   }
   if (falling > 0) return "fall";
@@ -1055,12 +1067,12 @@ function frame(now: number) {
     else behind += dt;
     while (behind >= T.step) {
       behind -= T.step;
-      advance(watching);
+      tape.advance(advance, watching);
     }
     time += dt;
   } else time += dt * 0.25;
   controls.cable(!hall && isHanging());
-  if (watching) {
+  if (watching && !tape.isReplay) {
     // The camera eases toward what the bot looks at.
     const goal = from;
     if (hall) watchInside(hall, goal);
@@ -1076,6 +1088,7 @@ function frame(now: number) {
     if (better) controls.guide(better, dt);
     controls.look(look);
   }
+  tape.frame(behind / T.step);
   if (hall && hallView) {
     hallView.draw(hall, me, look, dt, time);
     if (!$("hud").hidden) {
@@ -1160,7 +1173,7 @@ const hold = (still: boolean) => {
 };
 // Lets the automatic check read the state of the fight.
 const skip = (seconds: number) => {
-  for (let i = 0; i < seconds * 60 && !ended; i++) advance(true);
+  for (let i = 0; i < seconds * 60 && (!ended || tape.isReplay); i++) tape.advance(advance, true);
 };
 if (query.has("inside")) enter();
 // Straight to the shore after the hunt, or into the dead body.
@@ -1184,5 +1197,8 @@ Object.assign(window, {
       return hall;
     },
   },
+});
+tape.start(controls, look, advance, enter, descend, goOut, (s, fill) => {
+  [spared, isFirstTrip, ended] = [s, fill, false];
 });
 next = requestAnimationFrame(frame);
