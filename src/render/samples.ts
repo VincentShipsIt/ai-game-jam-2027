@@ -1,3 +1,5 @@
+import type { SoundName } from "./names";
+
 /**
  * Plays the recorded sounds and the music. The recordings come in packs: plain scripts that hold
  * the sounds as text, because a page opened from a folder may not fetch files.
@@ -159,7 +161,7 @@ export class Samples {
     this.hall.gain.setTargetAtTime(wet, this.ctx.currentTime, 0.3);
   }
 
-  has(kind: string) {
+  has(kind: SoundName) {
     return this.shelf.kinds.has(kind);
   }
 
@@ -168,7 +170,7 @@ export class Samples {
     return !(this.ctx instanceof AudioContext) || this.ctx.state === "running";
   }
   /** Plays one of the recordings of a sound, never the same one twice in a row. */
-  play(kind: string, how: How = {}) {
+  play(kind: SoundName, how: How = {}) {
     const { gain = 1, late = 0, pan = 0, dull = 0, bend = 0.05, pitch = 1, isDry, isSoft } = how;
     const all = this.shelf.kinds.get(kind);
     if (!all || gain < 0.01 || !this.isHeard) return false;
@@ -198,7 +200,7 @@ export class Samples {
     return true;
   }
   /** A warning comes first: music and sea step back while it lasts. */
-  warn(kind: string, seconds: number, depth = 0.45, gain = 1, pitch = 1) {
+  warn(kind: SoundName, seconds: number, depth = 0.45, gain = 1, pitch = 1) {
     if (!this.play(kind, { gain, bend: 0, pitch })) return false;
     this.hold(depth, seconds);
     return true;
@@ -210,7 +212,7 @@ export class Samples {
     this.under.gain.setTargetAtTime(1, now + seconds, 0.25);
   }
   /** Sets how loud a sound that runs all the time is. */
-  loop(name: string, gain: number, soft = 0.15) {
+  loop(name: SoundName, gain: number, soft = 0.15) {
     let l = this.loops.get(name);
     if (!l) {
       const buffer = this.shelf.sounds.get(name);
@@ -236,7 +238,7 @@ export class Samples {
   }
   /** Changes the music at the next bar. The old piece rings out under the new one. */
   music(piece: Piece) {
-    const buffer = this.shelf.sounds.get(`music-${piece}`);
+    const buffer = this.shelf.sounds.get(`music-${piece}` satisfies SoundName);
     if (piece === this.piece || !buffer) return;
     const now = this.ctx.currentTime;
     const at = Math.max(now + 0.05, nextBar(this.piece, this.began, now + 0.05));
@@ -267,7 +269,7 @@ export class Samples {
   }
   /** A short figure. Over the music it waits for the next beat, and the music steps back. */
   accent(name: Accent) {
-    const buffer = this.shelf.sounds.get(`music-${name}`);
+    const buffer = this.shelf.sounds.get(`music-${name}` satisfies SoundName);
     if (!buffer) return;
     const now = this.ctx.currentTime;
     const at = Math.max(now, nextBar(this.piece, this.began, now, BAR / 3));

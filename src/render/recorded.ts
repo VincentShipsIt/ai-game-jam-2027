@@ -4,6 +4,7 @@ import type { Kind } from "../sim/inside";
 import type { Feel } from "../sim/stages";
 import { T } from "../sim/tuning";
 import type { Move } from "../sim/weapons";
+import type { SoundName } from "./names";
 import { type Piece, Samples, type Shelf } from "./samples";
 
 /** What the music follows. */
@@ -57,7 +58,7 @@ const PIECES: Record<Mood, Piece | null> = {
   portal: "town",
   lost: null,
 };
-const MOVES: Record<Exclude<Move, "quick" | "heavy">, string> = {
+const MOVES: Record<Exclude<Move, "quick" | "heavy">, SoundName> = {
   arrive: "arrive",
   pass: "pass-cut",
   dive: "dive-land",
@@ -68,7 +69,7 @@ const MOVES: Record<Exclude<Move, "quick" | "heavy">, string> = {
 /** So far do music and surf step back while a warning sounds. It has to be heard with closed eyes. */
 const DUCK = 0.4;
 /** The sound of each announced blow, and how long the rest steps back for it. */
-const WARNINGS: Record<Warning, [sound: string, seconds: number] | null> = {
+const WARNINGS: Record<Warning, [sound: SoundName, seconds: number] | null> = {
   stomp: ["stomp-warn", 1.5],
   slam: ["hand-warn", 1.4],
   sweep: ["hand-warn", 1.4],
@@ -81,7 +82,7 @@ const WARNINGS: Record<Warning, [sound: string, seconds: number] | null> = {
 };
 /** Guards often raise their arms together. Within this many seconds one of them speaks for all. */
 const GUARDS = 1.2;
-const NAMES = ["breakpalm", "keelpicker", "hushbill"];
+const NAMES = ["breakpalm", "keelpicker", "hushbill"] as const;
 
 /** The recorded sounds. The levels between them are in the recordings; here is only distance. */
 export class Recorded {
@@ -166,9 +167,10 @@ export class Recorded {
       s.play("plate-loose", { gain: 0.5 * loud });
       return;
     }
-    const kind = what === "stab" ? "hushbill-stab" : what === "stomp" ? "" : "hand-land";
+    const kind = what === "stab" ? "hushbill-stab" : what === "stomp" ? null : "hand-land";
     // Each pack has the blows of one giant.
-    if (!s.has(kind) || !s.play(kind, { gain: loud })) s.play("step-near", { gain: 1.15 * loud });
+    if (!kind || !s.has(kind) || !s.play(kind, { gain: loud }))
+      s.play("step-near", { gain: 1.15 * loud });
     if (what === "bell") s.play("bell-heard", { gain: loud, bend: 0 });
   }
   roar(isWarning = false) {
@@ -179,9 +181,9 @@ export class Recorded {
   rolls(near: number) {
     this.samples?.loop("roll-loop", near ** 1.3, 0.12);
   }
-  /** It shakes itself, and all its armour with it. */
+  /** It shakes itself, and all its armour with it. Whoever clings to it has this long to let go. */
   shakes() {
-    this.samples?.play("shudder");
+    this.samples?.warn("shudder", 1.2, DUCK);
   }
   /** Its hand closes a plate that hung loose. */
   press(near: number) {
@@ -225,9 +227,13 @@ export class Recorded {
     this.samples?.play("collapse", { late: 0.5 });
   }
 
-  /** The sea that its first hand throws up. The hand itself is heard with its impact. */
+  /**
+   * Its first hand comes down in the sea, which opens the hunt. It is heard however far off the lens
+   * is, and the hand only as much as its own impact does not say it already.
+   */
   surf(near: number) {
-    this.samples?.play("fall-water", { gain: 1.2 * near, pitch: 0.8 });
+    this.samples?.play("hand-land", { gain: Math.max(0, 0.8 - near ** 1.3) });
+    this.samples?.play("fall-water", { gain: 0.8, pitch: 0.8 });
   }
   /** One of the small ones is hit. Their shells are those of the guards inside. */
   swat(heavy: boolean, fell: boolean, gain: number) {
@@ -270,7 +276,7 @@ export class Recorded {
 
   /** `on`: the guards inside are shell and coral, everything else that is no armour is hide. */
   strike(hit: boolean, heavy: boolean, on: "shell" | "hide", gain = 1) {
-    const kind = hit ? `${heavy ? "heavy" : "quick"}-${on}` : "whiff";
+    const kind = hit ? (`${heavy ? "heavy" : "quick"}-${on}` as const) : "whiff";
     this.samples?.play(kind, { gain, bend: CUT });
   }
   windup() {

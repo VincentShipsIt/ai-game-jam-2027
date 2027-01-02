@@ -1,9 +1,10 @@
 import { beforeEach, expect, test } from "bun:test";
 import { Vector3 } from "three";
 import { Ears } from "../src/render/ears";
+import { SOUNDS } from "../src/render/names";
 import { Recorded } from "../src/render/recorded";
 import { hasRecordings, loadSounds } from "../src/render/recordings";
-import { Shelf } from "../src/render/samples";
+import { type Samples, Shelf } from "../src/render/samples";
 import { createBot } from "../src/sim/bot";
 import type { Fighter } from "../src/sim/fighter";
 import type { Plate } from "../src/sim/giant";
@@ -12,14 +13,7 @@ import { Inside, type InsideEvent } from "../src/sim/inside";
 import { World, type WorldEvent } from "../src/sim/world";
 
 /** The recordings of Breakpalm's hunt by name. The files themselves are not needed to test this. */
-const KINDS =
-  `arrive bell-heard bite-bronze bite-stone bloom build collapse counter dive-land dull-clink evaded
-  fall-water falls-loop flight-wind-loop flood foot-salt foot-stone foot-water gone give guard-warn guardian-warn hand-land
-  hand-warn heart-loop heavy-bronze heavy-hide heavy-shell hook-throw horn hurt inside-giant-loop
-  knees-breakpalm leap mend music-approach music-fall music-fight music-heart music-inside
-  music-lost music-torn music-town pass-cut plate-crack plate-loose quick-bronze quick-hide quick-shell
-  rise-cut roar-breakpalm rope-load-loop rope-snap salt-hall-loop sea-storm-loop seam shudder
-  step-far step-near stomp-warn tear-off tile-give whiff winch-haul windup wrench`.split(/\s+/);
+const KINDS = [...SOUNDS.core, ...SOUNDS.breakpalm, ...SOUNDS.town, ...SOUNDS.music];
 
 const NOW = 100;
 /** What was started in this test: the recording, and how long after it was asked for. */
@@ -131,10 +125,26 @@ const blow = (over: object = {}): WorldEvent => ({
   ...over,
 });
 
+test("music and sea step back when it shakes itself", () => {
+  const ears = listen();
+  const held: number[][] = [];
+  const { samples } = playOf(ears) as unknown as { samples: Samples };
+  samples.hold = (...how) => void held.push(how);
+  world.giant.mood = "shake";
+  world.events = [{ type: "roar" }];
+  ears.outside(world, me, here());
+  expect(names()).toEqual(["roar-breakpalm", "shudder"]);
+  expect(held).toEqual([[0.4, 1.2]]);
+});
+
 test("the opening has its recordings", () => {
   const at = here();
   const swat = { type: "swat", who: me.id, move: "quick", at, weight: 0.3, fell: false } as const;
   expect(hear({ type: "surf", at })).toEqual(["fall-water"]);
+  // It comes down far out at sea, and opens the hunt all the same.
+  const far = at.clone().setZ(at.z - 400);
+  const knuckle = { type: "impact", kind: "knuckle", at: far, size: 1 } as const;
+  expect(hear(knuckle, { type: "surf", at: far })).toEqual(["hand-land", "fall-water"]);
   expect(hear(swat)).toEqual(["quick-shell"]);
   expect(hear({ ...swat, move: "heavy", fell: true })).toEqual(["heavy-shell", "gone"]);
   expect(hear({ type: "wood", at })).toEqual(["build"]);
