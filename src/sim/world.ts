@@ -560,8 +560,7 @@ export class World {
     for (const p of this.giant.plates)
       if (!p.broken && p.part !== hand && this.edge(p, at, b).distanceTo(at) < S.radius * 0.8)
         this.tear(p, S.tear);
-    // Through its own hand the blow goes on into the armour that hand was guarding.
-    if (this.giant.missed(on)) this.tear(this.giant.chest, S.tear, 1);
+    this.giant.missed(on);
   }
 
   private evade(f: Fighter, at: Vector3) {
@@ -2646,6 +2645,8 @@ export class World {
       // Away from a blow you take the open way, and fast.
       if (isFleeing) {
         const speed = Math.max(T.slap.flee, f.vel.length());
+        this.giant.aside(f.pos, b);
+        f.vel.addScaledVector(b, speed);
         this.escape(f, f.vel).multiplyScalar(Math.min(speed, T.swing.fast));
         f.vel.y += 6;
       }
@@ -2695,7 +2696,10 @@ export class World {
       if (box === hand && this.along(input, n, a).dot(way) < -0.3 && this.mount(f, hand))
         return true;
       const out = n.clone();
-      this.throwOff(f, T.hit.thrown);
+      // One wipe hurts once, also when you caught hold again right in front of it.
+      this.throwOff(f, f.sinceHurt < T.wipe.slide ? 0 : T.hit.wiped);
+      // Thrown by the hand, you do not land on it again at once.
+      f.left = hand;
       f.vel.copy(way).multiplyScalar(T.wipe.throws).addScaledVector(out, 12);
       f.vel.y += 4;
       return true;

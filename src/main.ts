@@ -322,12 +322,16 @@ function react() {
       }
       case "warn":
         if (e.who === me.id) sound.warn(e.kind !== "set");
+        if (e.kind === "wipe") isWipedAt = e.who === me.id;
         break;
       case "bared":
         learn("hand");
         break;
       case "wiped":
         sound.impact(view.wipe(e.at));
+        // It came for you, and you got over it or round it.
+        if (isWipedAt && me.sinceHurt > T.wipe.slide) learn("over");
+        isWipedAt = false;
         break;
       case "seam":
         if (e.who === me.id) {
@@ -956,6 +960,8 @@ function hud() {
 }
 let wasThere = false;
 let wasBare = false;
+/** The wipe that is coming was meant for you. */
+let isWipedAt = false;
 
 /** How far the plate in reach is, the one on the cable, or the one cut last. */
 function plateBar(g: Giant, near: Plate | null) {

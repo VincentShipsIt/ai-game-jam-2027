@@ -1,6 +1,6 @@
 /** A hand that lies flat on the giant's own body and wipes along it. */
 import { Matrix4, Quaternion, Vector3 } from "three";
-import { type Box, type Face, faceNormal } from "./boxes";
+import type { Box, Face } from "./boxes";
 import { T } from "./tuning";
 
 export const smooth = (t: number) => {
@@ -89,14 +89,22 @@ export class Arm {
     if (!stroke) return;
     const W = T.wipe;
     if (this.isLeaving) {
+      // First off the stone and back out the way it came, then home. Never through the body.
       this.off = Math.min(1, this.off + dt / (W.leave / 2));
-      this.up = Math.max(0, this.up - dt / W.leave);
+      if (this.off > 0.5) this.up = Math.max(0, this.up - dt / W.leave);
       if (this.up <= 0) this.stroke = null;
       return;
     }
     this.clock += dt;
     this.up = Math.min(1, this.up + dt / (this.raise * 0.7));
     if (this.isDone && !stroke.stays) this.drop();
+  }
+
+  /** How far the wipe has come, from 0 before it to 1 at its end. Back to 0 as the hand leaves. */
+  get share() {
+    if (!this.stroke) return 0;
+    const slid = Math.max(0, Math.min(1, (this.clock - this.raise) / T.wipe.slide));
+    return Math.min(slid, this.up);
   }
 
   /** How far its middle is past the end of the way. Negative before it. */
@@ -120,8 +128,11 @@ export class Arm {
   place(at: Vector3, turn: Quaternion) {
     const s = this.stroke!;
     const drawn = this.isAgain && this.clock < this.raise ? this.clock / this.raise : 0;
+    const back = smooth(this.off) * (s.from + this.along);
     const lift = 12 * smooth(this.off) + 4 * Math.sin(Math.PI * drawn);
-    at.copy(s.end).addScaledVector(s.way, this.along).addScaledVector(s.out, lift);
+    at.copy(s.end)
+      .addScaledVector(s.way, this.along - back)
+      .addScaledVector(s.out, lift);
     s.box.toWorld(at, at);
     turn.copy(s.box.quat).multiply(s.turn);
   }
@@ -130,9 +141,5 @@ export class Arm {
   meets(box: Box, face: Face) {
     const s = this.stroke;
     return !!s && s.box === box && s.face.axis === face.axis && s.face.sign === face.sign;
-  }
-  /** The way out from the stone it wipes, in the world. */
-  outward(out: Vector3) {
-    return faceNormal(this.stroke!.face, this.stroke!.box, out);
   }
 }

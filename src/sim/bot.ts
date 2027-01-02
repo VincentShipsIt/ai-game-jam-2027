@@ -113,8 +113,9 @@ export function createBot(bait = false) {
       sees(world, me, g.chest)
     )
       goal = g.chest;
-    if (g.guarding !== guard) {
-      guard = g.guarding;
+    const guarding = g.guarding ?? null;
+    if (guarding !== guard) {
+      guard = guarding;
       // A hand that is cut already is worth finishing. Otherwise now this, now that.
       if (guard !== null) isForHand = stageOf(g.plates[7 + guard]) !== "whole" || rand() < 0.6;
     }
@@ -167,7 +168,7 @@ export function createBot(bait = false) {
     danger = isThreatened ? danger + dt : 0;
     const left = g.slapIn ?? g.wipeIn ?? g.stompIn ?? 0;
     // On the guarding hand there is the other hand to be seen coming, and more at stake.
-    const early = me.on?.box === g.resting ? 0.8 : 0.6;
+    const early = g.resting && me.on?.box === g.resting ? 0.8 : 0.6;
     if (danger > HANDS.react && left < early && !isGreedy) {
       // Off it, and back in once the blow has missed.
       outward(g, me, input.look);
@@ -181,6 +182,7 @@ export function createBot(bait = false) {
       (me.state === "ground" && world.gap(goal, me) < me.cutter.reach - 2)
     ) {
       plan = "";
+      if (g.shaken !== null && me.state === "climb") input.brace = g.shaken > HANDS.react;
       if (world.gap(goal, me) > me.cutter.reach - 0.5) {
         input.strike = false;
         hold = 0;

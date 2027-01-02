@@ -116,6 +116,11 @@ export abstract class Colossus {
     return false;
   }
 
+  /** The way to the side that leads clear of its head when that comes at you, or nothing. */
+  aside(_from: Vector3, out: Vector3) {
+    return out.set(0, 0, 0);
+  }
+
   /** The hand and arm that wipe along its own body right now. */
   get wipers(): readonly Box[] {
     return [];
@@ -124,10 +129,8 @@ export abstract class Colossus {
   answerAt(plate: Plate) {
     return plate;
   }
-  /** Its own blow came down on this part of it, and hit nobody. True when that lays its wound bare. */
-  missed(_part: Box) {
-    return false;
-  }
+  /** Its own blow came down on this part of it, and hit nobody. */
+  missed(_part: Box) {}
 
   get low() {
     return this.mood === "kneel" || this.mood === "rest" || this.mood === "open";

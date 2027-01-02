@@ -70,6 +70,17 @@ function fight(cracked = true, answers = false) {
     play(0.05, { strike: true });
     play(0.4);
   };
+  /** It answers at the moment in the step when it decides. */
+  const provoke = () => {
+    let did = false;
+    const own = world as unknown as { decide(dt: number): void };
+    const was = own.decide;
+    own.decide = () => {
+      did ||= g.answerRiders([me], T.slap.patience);
+    };
+    until(() => did, { brace: true });
+    own.decide = was;
+  };
   const ways = () => events.flatMap((e) => (e.type === "bared" ? [e.way] : []));
   const count = (type: WorldEvent["type"]) => events.filter((e) => e.type === type).length;
   const wear = (p: Plate, share: number) => {
@@ -88,6 +99,7 @@ function fight(cracked = true, answers = false) {
     seen,
     play,
     until,
+    provoke,
     cling,
     fly,
     face,
@@ -115,7 +127,12 @@ test("when its chest plate cracks it roars and lays one hand on it, announced", 
   // Nothing is covered before the announcement is over.
   f.play(T.wipe.raise - 0.2);
   expect(f.g.isGuarded).toBe(false);
-  f.play(T.wipe.slide + 0.2);
+  expect(f.g.arms[f.g.guarding!].share).toBe(0);
+  f.play(0.2 + T.wipe.slide / 2);
+  expect(f.g.arms[f.g.guarding!].share).toBeGreaterThan(0.3);
+  expect(f.g.arms[f.g.guarding!].share).toBeLessThan(0.8);
+  f.play(T.wipe.slide / 2);
+  expect(f.g.arms[f.g.guarding!].share).toBe(1);
   expect(f.g.isGuarded).toBe(true);
   expect(f.g.mood).toBe("walk");
 });
@@ -162,7 +179,8 @@ test("its plate cut off, the hand drops for good and the chest gives fully for a
   const plate = f.g.plates[7 + side];
   f.onHand();
   f.wear(plate, 0.999);
-  f.until(() => plate.broken, { strike: f.world.time % 0.5 < 0.1 }, 0.1 + 2);
+  for (let i = 0; i < 5 && !plate.broken; i++) f.tap();
+  expect(plate.broken).toBe(true);
   f.play(0.1);
   expect(f.ways()).toEqual(["cut"]);
   expect(f.g.gives).toBe(true);
@@ -186,16 +204,15 @@ test("its plate cut off, the hand drops for good and the chest gives fully for a
 test("gone in time from the hand that guards, the other hand strikes it and the chest lies bare", () => {
   const f = fight();
   f.onHand();
+  f.tap();
   expect(f.g.answerRiders([f.me], T.slap.patience)).toBe(true);
   expect(f.g.slapIn!).toBeGreaterThan(1.2);
   f.until(() => f.g.isSet);
   f.play(0.3);
-  const was = f.g.chest.tear;
   f.play(T.step, { dodge: true });
   f.until(() => f.count("slap") > 0);
   expect(f.me.health).toBe(100);
   expect(f.ways()).toEqual(["trick"]);
-  expect(f.g.chest.tear).toBeGreaterThan(was);
   expect(f.g.gives).toBe(true);
   f.play(T.wipe.leave);
   expect(f.g.isGuarded).toBe(false);
@@ -227,7 +244,6 @@ test("working at the open half draws the other hand over, and the first half com
   const warned = f.events.findLast((e) => e.type === "warn" && e.kind === "wipe");
   expect(warned).toMatchObject({ who: f.me.id });
   expect(f.ways()).toEqual(["over"]);
-  expect(f.g.gives).toBe(true);
   // There is time to go round before it lands.
   f.play(T.wipe.raise - 0.1);
   expect(f.g.chest.covered).not.toBe(open);
@@ -254,7 +270,7 @@ function beforeWipe(where: "chest" | "front" | "back" | "outside") {
   // Three stomps come before each wipe.
   for (let i = 0; i < 400 && f.g.wipeIn === null; i++) {
     Object.assign(f.me, { health: 100 });
-    f.until(() => f.g.answerRiders([f.me], T.slap.patience), { brace: true });
+    f.provoke();
     f.play(T.step, { brace: true });
     if (f.g.wipeIn === null) f.until(() => f.g.stompIn === null, { brace: true });
   }
@@ -282,9 +298,11 @@ test("whoever stays is thrown off ahead of the hand, and is never inside it or t
   for (const where of PLACES) {
     const f = beforeWipe(where);
     f.seen.deepest = 0;
-    f.play(T.wipe.raise + T.wipe.slide + 0.2);
+    f.until(() => f.count("thrown") > 0, {}, T.wipe.raise + T.wipe.slide + 0.2);
+    expect(f.me.health).toBe(100 - T.hit.wiped);
+    // Also while the hand goes home again.
+    f.play(2.5);
     expect(f.count("thrown")).toBe(1);
-    expect(f.me.health).toBe(100 - T.hit.thrown);
     expect(f.seen.deepest).toBeLessThan(0.1);
   }
 });
@@ -292,6 +310,7 @@ test("whoever stays is thrown off ahead of the hand, and is never inside it or t
 test("over it: climbing at the hand takes you over its fingertips and onto its back", () => {
   const f = beforeWipe("chest");
   const open = f.g.guarding ? 1 : -1;
+  expect(f.g.arms[f.g.guarding!].share).toBe(0);
   f.play(T.wipe.raise);
   f.seen.deepest = 0;
   // Facing the chest, its x runs to the right of the hunter.
@@ -355,17 +374,23 @@ test("a bare hand never wipes: the last good one wipes across the whole chest an
   expect(f.g.guarding).toBe(side);
   f.play(T.wipe.raise - 0.1);
   expect(f.g.isGuarded).toBe(false);
-  expect(f.g.gives).toBe(true);
   f.until(() => f.count("thrown") > 0, {}, 1.2);
   f.until(() => !!f.g.resting);
   expect(f.g.isGuarded).toBe(true);
 });
 
 test("with both hands bare it beats its chest with its head, and breaks its own armour if you are gone", () => {
-  for (const leaves of [false, true]) {
+  // Its chest rises and sinks as it walks, so the leap is tried at different moments of a step.
+  for (const [leaves, wait] of [
+    [false, 1.5],
+    [true, 1.5],
+    [true, 3],
+    [true, 3.5],
+    [true, 4],
+  ] as const) {
     const f = fight();
     f.g.plates[7].broken = f.g.plates[8].broken = true;
-    f.play(1.5);
+    f.play(wait);
     f.onChest(3);
     expect(f.g.answerRiders([f.me], T.slap.patience)).toBe(true);
     expect(f.g.slapIn!).toBeGreaterThan(1.2);

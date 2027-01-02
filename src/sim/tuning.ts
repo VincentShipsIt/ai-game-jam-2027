@@ -169,13 +169,11 @@ export const T = {
     /** How fast it walks on the other hand, as a share of its usual pace. */
     pace: 0.75,
     /** Struck by its own hand it reels this long, and the chest gives fully. */
-    reel: 7,
+    reel: 5,
     /** The same after the plate of the guarding hand is cut off. */
-    sore: 7,
+    sore: 6,
     /** It puts up with somebody at the open half this long. Then the hands change over. */
     patience: 5,
-    /** The chest gives while they change, and this much longer. */
-    over: 0.5,
   },
   giant: {
     hip: 58,
@@ -354,6 +352,8 @@ export const T = {
     slap: { radius: 11, damage: 40, tear: 70 },
     /** Thrown off by a stomp or a shake in a fight where you cling to cut. */
     thrown: 22,
+    /** Wiped off by its hand. */
+    wiped: 22,
     ringSpeed: 30,
   },
   call: { time: 8, cooldown: 24 },

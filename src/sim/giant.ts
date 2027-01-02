@@ -111,13 +111,16 @@ export type GiantEvent =
   | { type: "slap"; at: Vector3; hand: Box; out: Vector3; on: Box }
   /** Its hand has wiped over this place. */
   | { type: "wiped"; at: Vector3 }
-  /** The hand on its wound came off, and the chest gives fully for a while. */
+  /** The hand on its wound comes off. Cut or tricked, the chest gives fully for a while too. */
   | { type: "bared"; way: Way }
   | { type: "fall" }
   /** One part of a breath begins. */
   | { type: "breath"; part: "whistle" | "gulp" | "hush" }
   /** It put on new armour. */
   | { type: "mend"; plate: Plate };
+
+/** How the hand came off its wound: cut off, struck by the other hand, or drawn over. */
+export type Way = "cut" | "trick" | "over";
 
 /** What it does about somebody who clings to it. */
 type Rebuff = "stomp" | "slap" | "wipe" | "bell";
@@ -437,7 +440,7 @@ export class Giant extends Colossus {
     this.guardIn = seconds;
     this.felt = 0;
   }
-  private bare(way: Way, seconds: number) {
+  private bare(way: "cut" | "trick", seconds: number) {
     this.bareFor = Math.max(this.bareFor, seconds);
     this.events.push({ type: "bared", way });
   }
@@ -480,12 +483,11 @@ export class Giant extends Colossus {
   /** Its own blow came down on a part of itself, and nobody was there any more. */
   override missed(part: Box) {
     const i = this.guarding;
-    if (i === null || part !== this.hand[i]) return false;
+    if (i === null || part !== this.hand[i]) return;
     this.unguard(T.guard.reel);
     this.reels = 0;
     this.events.push({ type: "roar" });
     this.bare("trick", T.guard.reel);
-    return true;
   }
 
   /** From the hand that was struck, straight on to the chest it has laid bare. */
@@ -544,7 +546,7 @@ export class Giant extends Colossus {
       if (this.felt > G.patience && !this.rebuff && !this.isStriking) {
         if (isAlone || this.isFree(next)) {
           this.cover(next, isAlone);
-          this.bare("over", T.wipe.raise * this.slowOf(next) + T.wipe.slide + G.over);
+          this.events.push({ type: "bared", way: "over" });
         }
       }
     }
@@ -622,6 +624,13 @@ export class Giant extends Colossus {
       !!r &&
       (part === this.hand[r.side] || part === this.fore[r.side] || part === this.upper[r.side])
     );
+  }
+  /** Its head comes from straight ahead, so the way out is to the nearer side. */
+  override aside(from: Vector3, out: Vector3) {
+    out.set(0, 0, 0);
+    if (!this.doing("bell")) return out;
+    const x = this.torso.toLocal(from, out).x;
+    return out.set(x < 0 ? -1 : 1, 0, 0).applyQuaternion(this.torso.quat);
   }
   override threatens(f: Fighter) {
     if (f.on && this.drawn?.meets(f.on.box, f.on.face)) {
