@@ -10,7 +10,7 @@ import {
   ShaderMaterial,
   Vector3,
 } from "three";
-import { type Motion, smooth } from "./motion";
+import type { Pose } from "./sequence";
 
 const sky = `
 float hash(vec2 p){return fract(sin(dot(mod(p,1024.),vec2(12.33,31.77)))*4375.5453);}
@@ -46,7 +46,7 @@ export function shore(scene: Scene) {
   const rim = new DirectionalLight("#d2ecff", 3.3);
   rim.position.set(1, 2, 4);
   scene.add(hemi, sun, rim);
-  const uniforms = { travel: { value: 0 }, lift: { value: 0 } };
+  const uniforms = { rock: { value: 0 }, travel: { value: 0 }, lift: { value: 0 } };
   const landscape = new Mesh(
     new PlaneGeometry(2, 2),
     new ShaderMaterial({
@@ -57,7 +57,7 @@ export function shore(scene: Scene) {
     void main(){gl_Position=vec4(position.xy,.99,1.);
     ray=transpose(mat3(viewMatrix))*vec3(position.x/projectionMatrix[0][0],position.y/projectionMatrix[1][1],-1.);}`,
       fragmentShader: `varying vec3 ray;
-    uniform float travel,lift;
+    uniform float travel,lift,rock;
     ${sky}
     void main(){
       vec3 d=normalize(ray);
@@ -81,6 +81,16 @@ export function shore(scene: Scene) {
         sea+=vec3(.03,.055,.07)*smoothstep(3.,16.,dist);
         c=mix(sea,c,smoothstep(4.,38.,dist));
       }
+      if(rock>0.){
+        vec2 uv=vec2(atan(d.x,d.z)*6.,d.y*3.+lift*.17);
+        uv.x+=.38*uv.y;
+        float strata=clouds(uv*vec2(3.,.78)+.17*clouds(uv*3.));
+        float seams=abs(fract(strata*5.+uv.y*.42)-.5);
+        float facet=floor(strata*7.)*.142;
+        vec3 cliff=mix(vec3(.006,.011,.021),vec3(.09,.132,.155),facet*facet);
+        cliff*=.67+.36*smoothstep(.03,.095,seams);
+        c=mix(cliff,c*.53,(1.-smoothstep(1.3,4.,lift))*smoothstep(-.02,.37,-d.y));
+      }
       gl_FragColor=vec4(c,1.);
       #include <colorspace_fragment>
     }`,
@@ -89,32 +99,25 @@ export function shore(scene: Scene) {
   landscape.frustumCulled = false;
   landscape.renderOrder = -5;
   scene.add(landscape);
-  return uniforms;
+  return { ...uniforms, landscape };
 }
-export function frame(camera: PerspectiveCamera, m: Motion, far: boolean) {
-  const { t, height, arc } = m;
-  const retreat = far ? 1 : smooth((t - 21.42) / 1.8);
-  camera.fov = 38 + 24 * retreat;
+export function frame(camera: PerspectiveCamera, m: Pose, far: boolean, silhouette: boolean) {
+  const away = far
+    ? 8
+    : silhouette
+      ? 5.86
+      : 6.18 + 0.59 * Math.max(0, Math.min(1, m.t - 32, 40 - m.t));
+  camera.fov = far ? 62 : 38;
+  camera.aspect = silhouette ? 16 / 9 : 640 / 720;
   camera.updateProjectionMatrix();
-  const ramp = (a: number, b: number, r: number) => smooth((t - a) / r) * smooth((b - t) / r);
-  const airborne = ramp(4.7, 13.7, 1.24),
-    tether = ramp(6.6, 13.37, 1.3);
-  const combat = ramp(13.13, 18.16, 1.1),
-    heavy = ramp(16.74, 20.56, 1.08);
-  const close =
-    4.59 +
-    0.68 * (ramp(1.5, 5.6, 1) + ramp(20.3, 24, 0.93)) +
-    2.24 * airborne +
-    1.93 * combat +
-    1.83 * heavy -
-    0.46 * ramp(19.77, 21.5, 0.58);
-  const away = close + (7 - close) * retreat;
-  const yaw = 0.18 * Math.cos(t * 0.43) + 0.29 * combat + 0.63 * heavy + 1.13 * tether + 0.22 * arc;
-  const y = 0.955 + 0.72 * height + 0.14 * tether + 0.22 * heavy - 0.093 * ramp(19.71, 21.3, 0.52);
+  const side = Math.max(0, Math.min(1, m.t - 12, 25.8 - m.t));
+  const yaw = far || silhouette ? 0 : 0.27 * Math.cos(m.t * 0.56) + 0.18 + 0.59 * side;
+  const y = 1.03 + m.height;
+  const pitch = far ? 0.155 : 0.103;
   camera.position.set(
-    -away * Math.sin(yaw),
-    y + 0.37 + 0.41 * smooth((t - 13) / 2) + 0.6 * retreat,
-    -away * Math.cos(yaw),
+    -away * Math.sin(yaw) * Math.cos(pitch),
+    y + away * Math.sin(pitch),
+    -away * Math.cos(yaw) * Math.cos(pitch),
   );
   camera.lookAt(new Vector3(0, y, 0));
 }

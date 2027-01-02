@@ -101,11 +101,14 @@ UAL2_Standard.glb has 43 entries, including A_TPose.
 
 ## Hunter export
 
+The export includes eight clips from the first library and one from the second. The other 18 actions are original.
+
+- Hit_Chest
 - Idle_Loop
 - Jump_Land
 - Jump_Loop
 - Jump_Start
 - Roll
 - Sprint_Loop
-- Sword_Regular_Combo
-- TreeChopping_Loop
+- Walk_Loop
+- Hit_Knockback (second library)

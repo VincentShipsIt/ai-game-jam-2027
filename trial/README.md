@@ -1,25 +1,41 @@
-# Hunter motion trial
+# Player hunter rig
 
-Run `bun run dev` and open `/trial/hunter.html`. This page is outside the game's navigation and production build. Use the motion menu, time slider and camera switch to compare the same 24-second sequence. The last run pulls back to normal play size.
+This standalone study is excluded from the public build. Run the following from the repository root with the `art/arms` branch fetched. The build reads the real weapon and winch modules at the revision pinned in [build.ts](build.ts) using Git. Set `ARMS_REVISION` to test another revision with the same interfaces. No files are copied into the game.
 
-The left side calls the existing HunterLook. A trial-only adapter hides the lance and outline, places the equipment on the belt and gloves, and turns the airborne pose about the waist. The present strike fires three times and the grounded dodge crouches. The right side blends eight Quaternius clips on an original mesh. Its rope pose starts with Jump_Loop, its offhand cut augments Sword_Regular_Combo, and its overhead grip uses arm IK over TreeChopping_Loop. All timing lives in the presentation. No simulation input or rule is added.
+```sh
+bun trial/build.ts
+```
 
-## Reproduce
+Open [the resulting page](dist/hunter.html) directly from a folder. Keep its one plain script alongside it. Vite embeds the GLB and the loader parses a byte array in memory. There is no model request, server or network dependency during playback. For development, `bun trial/build.ts --dev` serves the source page at `/trial/hunter.html`.
 
-The GLB is ready to use. To rebuild with Blender 5.3, extract only the two [Standard GLBs](licences/README.md) outside the checkout. Run this from the repository root with the two source paths set in the environment.
+The menu, scrubber, distance, sky, rock and silhouette controls share one timeline. The left side uses the existing HunterLook with a trial adapter for the new equipment. It keeps the old strike and grounded dodge and uses the closest existing movement for each new action. The right side uses a single skinned body. The study omits the outline pass on both sides. The reference benchmark uses the unchanged player, equipment and outline.
+
+## Posing
+
+[sequence.ts](sequence.ts) supplies demonstration inputs. [Rigged.draw](motion.ts) samples local tracks at normalized progress with an optional previous sample and blend weight. Progress 0.4 holds the heavy wind-up. Neither a timer callback nor clip completion advances an action. Root tracks are omitted. The stage supplies translation, speed, turn and an optional world anchor.
+
+| Source                                      | Actions                                                                              |
+| ------------------------------------------- | ------------------------------------------------------------------------------------ |
+| [Quaternius Standard 1](licences/README.md) | Idle_Loop, Walk_Loop, Sprint_Loop, Jump_Start, Jump_Loop, Jump_Land, Roll, Hit_Chest |
+| Quaternius Standard 2                       | Hit_Knockback                                                                        |
+| Original travel and recovery                | Slide, Hang, Swing, Reel, Zip, Climb, Ceiling, Shake, Down                           |
+| Original attacks                            | Quick, Heavy, Flight, Dive, Rising, Counter, Wrench, Sword, Lance                    |
+
+The rope poses rotate about the waist. The legs, shoulders, head, hair and two joints per coat panel react to speed, turn and phase. A vertex pass resolves the skirt against leg capsules and the ground. The `_DYE` vertex attribute isolates cloth for recolouring. The skin writes the existing outline stencil. A skinned outline draw still needs integration.
+
+The hand bones carry `grip-right` and `grip-left`. Weapon +Y follows the blade and +Z faces the edge. For both two-handed grips the wrist solver reads the weapon's actual `grip2` offset. The pelvis carries `belt` at the rear seam and `lamp` at the left hinge. The deployed line begins at the moving winch `ring`. The stage's loose plate demonstrates the wrench without requiring a giant or a simulation.
+
+## Rebuild and verify
+
+The GLB is checked in. To rebuild with Blender 5.3, extract only the two [Standard GLBs](licences/README.md) outside the checkout and set their paths in the environment. The generator discards the mannequin, builds the mesh and weights, transfers nine clips, then bakes original poses from [actions.py](actions.py) in the armature's exported axes.
 
 ```sh
 blender -b -Y --python-exit-code 1 -P trial/forge.py -- "$UAL1_GLB" "$UAL2_GLB" trial/hunter.glb
-```
-
-The generator discards the original mannequin, builds and weights the new mesh, adds coat, curl and lamp joints, then copies only selected motion tracks. The old bone names are mapped to their equivalents on the second rig. The blades, reel and light use runtime geometry.
-
-```sh
 bunx tsc -p trial
 bunx biome check trial
+bun trial/build.ts
 node trial/check.mjs
+node trial/record.mjs "$OUTPUT_DIRECTORY"
 ```
 
-The check starts a local Vite server and runs Chromium with WebGL. It checks the weapon tips and grip spacing at 30 samples per second, then prints raw timings. Each case warms for 60 frames and runs 15 alternating batches of 40 frames, synchronized by one pixel readback per batch. Times are milliseconds per frame, excluding the environment, simulation and display wait. The current case uses the unmodified player and instanced company. The rigged stress case animates all 24 skeletons, with a point light only for the player. Load times use 11 uncached local requests in an already running page.
-
-For recording, `?capture` pauses playback and exposes `window.draw(seconds)` to sample the canvas at fixed intervals.
+The check opens a file URL offline in Playwright Chromium and Firefox, rejects fetch and XHR, exercises all four viewing conditions, checks blade framing, socket drift and direct seeking, and prints JSON. The frame benchmark warms 60 frames and alternates 15 batches of 40 frames per player with one pixel readback per batch. It excludes the stage, simulation and display wait. The startup samples include 11 in-memory decodes, parses and player builds. The recorder needs FFmpeg. It writes seven silhouettes and a silent 30 fps movie with close sky and eight-metre rock passes.
