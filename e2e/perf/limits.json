@@ -64,6 +64,21 @@
       "calls": 140,
       "triangles": 300321,
       "memory": 206
+    },
+    "enter-breakpalm": {
+      "calls": 225,
+      "triangles": 569479,
+      "memory": 206
+    },
+    "enter-keelpicker": {
+      "calls": 240,
+      "triangles": 522398,
+      "memory": 203
+    },
+    "enter-hushbill": {
+      "calls": 227,
+      "triangles": 530111,
+      "memory": 208
     }
   },
   "growth": {

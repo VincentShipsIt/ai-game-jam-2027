@@ -1,12 +1,12 @@
 import { DoubleSide, MeshStandardMaterial, type ShaderMaterial, Vector4 } from "three";
-import { type Floor, HEART } from "../../sim/inside";
+import { HEART } from "../../sim/inside";
 import { TILE } from "../../sim/salt";
 import { saltBed } from "./saltBed";
 import { noise } from "./tide";
 
 /** The fracture network is independent of the broad salt relief and its brine pools. */
-export function halite(detail: boolean, floors: Floor[], water: ShaderMaterial) {
-  const bed = saltBed(floors, detail);
+export function halite(detail: boolean, relief: Uint8Array<ArrayBuffer>, water: ShaderMaterial) {
+  const bed = saltBed(relief);
   const material = new MeshStandardMaterial({ side: DoubleSide, flatShading: true });
   material.addEventListener("dispose", () => bed.dispose());
   const falling = new Vector4();
