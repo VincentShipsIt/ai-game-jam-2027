@@ -35,6 +35,8 @@ export const OPENING = {
   past: 28,
   /** On the giant this long counts as having been there. */
   clung: 0.4,
+  /** So long the heavy blow is explained to somebody who only strikes lightly. Nothing needs it. */
+  teach: 5,
   /** Blows on the first plate before the way off is shown, or seconds. */
   blows: 3,
   stays: 6,
@@ -83,7 +85,7 @@ export class Opening {
   /** How much of the camp stands, 0 to 1. */
   built = 0;
   /** What the player has done so far, so that its hint can go away. */
-  readonly done = { ran: false, struck: 0, heavy: 0, cuts: 0 };
+  readonly done = { ran: false, struck: 0, heavy: 0, cuts: 0, taught: 0 };
   /** Seconds the player has clung to the giant. */
   clung = 0;
   private readonly look = new Vector3(0, 0, -1);
@@ -199,6 +201,7 @@ export class Opening {
     if (this.time < OPENING.runts) return;
     this.runts.step(this.me, this.look, dt);
     if (this.phase !== "over") this.meet();
+    if (this.isPrelude && this.done.struck >= 3 && this.isAttacked) this.done.taught += dt;
     if (this.logs.step(this.me, dt)) events.push({ type: "wood", at: this.me.pos.clone() });
     if (this.phase === "run") this.carry();
     else if (this.phase === "camp") this.raise(dt);
@@ -217,6 +220,7 @@ export class Opening {
     if (!hasLeft && this.time < OPENING.patience) return;
     this.phase = "over";
     this.runts.leave();
+    this.logs.leave();
     this.giant.pace = 1;
     this.plate = null;
     // The first warning is the one that is seen best: it lifts its hand.
@@ -261,10 +265,10 @@ export class Opening {
     const isGone = me.onGiant || !!me.hook?.plate;
     if (this.built < 1 || !(runts.isBeaten || this.raided > OPENING.raid || isGone)) return;
     runts.leave(1);
-    runts.moveOn(OPENING.rest);
     this.phase = "plate";
     this.giant.pace = 1;
     this.shine();
+    runts.moveOn(OPENING.rest, this.plate ? this.plate.box.pos.distanceTo(me.pos) : 0);
     this.world.events.push({ type: "bell" });
   }
 

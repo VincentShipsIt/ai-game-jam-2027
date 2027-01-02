@@ -68,7 +68,8 @@ export function openingGuide(
   }
   if (done.struck < 3) return "Left mouse to hit";
   if (done.heavy) return "";
-  return me.moves.charge >= 1 ? "Let go!" : "Hold left mouse";
+  if (me.moves.charge >= 1) return "Let go!";
+  return done.taught < OPENING.teach ? "Hold left mouse" : "";
 }
 
 /** What to do against Breakpalm right now: the move that fits this moment, until it is known. */

@@ -1,4 +1,4 @@
-import { Color, InstancedMesh, MeshBasicMaterial, Object3D, type Scene, type Vector3 } from "three";
+import { Color, InstancedMesh, MeshBasicMaterial, Object3D, Vector3 } from "three";
 import { RUNTS, type Runt } from "../sim/runts";
 import { paint, Sculpt } from "./look/sculpt";
 
@@ -41,6 +41,27 @@ const o = new Object3D();
 const plain = new Color(1, 1, 1);
 const hot = new Color(2.6, 2.1, 1.5);
 
+/**
+ * One that is nearer to the lens than the hunter by more than `room`, and not farther than `wide`
+ * from the line between them, goes down into the surf in `time` seconds until it is out of the way.
+ */
+const WAY = { room: 0.8, wide: 3.6, time: 0.16, deep: 3.2 };
+const line = new Vector3();
+const off = new Vector3();
+/** Whether something at `at` stands before the hunter at `me`, seen from the lens. */
+function hides(at: Vector3, lens: Vector3, me: Vector3) {
+  line.copy(me).sub(lens).setY(0);
+  const far = line.length();
+  if (far < 0.1) return false;
+  line.divideScalar(far);
+  off.copy(at).sub(lens).setY(0);
+  const ahead = off.dot(line);
+  // A little behind the lens still counts, because they are wide.
+  return (
+    ahead > -2 && ahead < far - WAY.room && off.addScaledVector(line, -ahead).length() < WAY.wide
+  );
+}
+
 /** Draws them all at once. They are there from the first picture on, under the sea. */
 export class RuntsLook {
   private readonly shells = new InstancedMesh(shell().geometry(), paint(), RUNTS.count);
@@ -50,9 +71,11 @@ export class RuntsLook {
     RUNTS.count,
   );
   private readonly heights: number[] = new Array(RUNTS.count).fill(-9);
+  /** How far each has gone out of the way of the lens, 0 to 1. */
+  private readonly clear: number[] = new Array(RUNTS.count).fill(0);
 
   constructor(
-    scene: Scene,
+    scene: Object3D,
     private readonly splash: (at: Vector3, isBig: boolean) => void,
   ) {
     for (const mesh of [this.shells, this.lights]) {
@@ -63,7 +86,16 @@ export class RuntsLook {
     for (let i = 0; i < RUNTS.count; i++) this.shells.setColorAt(i, plain);
   }
 
-  draw(all: readonly Runt[]) {
+  dispose() {
+    for (const mesh of [this.shells, this.lights]) {
+      mesh.removeFromParent();
+      mesh.geometry.dispose();
+      mesh.dispose();
+    }
+    this.lights.material.dispose();
+  }
+
+  draw(all: readonly Runt[], lens: Vector3, me: Vector3, dt: number) {
     const isSeen = all.some((r) => r.mood !== "gone");
     this.shells.visible = this.lights.visible = isSeen;
     if (!isSeen) return;
@@ -75,6 +107,10 @@ export class RuntsLook {
       else if (was > 0.3 && r.pos.y <= 0.3) this.splash(r.pos, false);
       this.heights[i] = r.pos.y;
       o.position.copy(r.pos);
+      const goal = hides(r.pos, lens, me) ? 1 : 0;
+      const step = dt / WAY.time;
+      this.clear[i] += Math.max(-step, Math.min(step, goal - this.clear[i]));
+      o.position.y -= WAY.deep * this.clear[i];
       const hop = r.mood === "hop" ? Math.min(1, r.clock / RUNTS.hop.time) : 1;
       // Gathered before a hop and after it, stretched in between.
       const long = r.mood === "hop" ? 1 + 0.16 * Math.sin(Math.PI * hop) : 1;
