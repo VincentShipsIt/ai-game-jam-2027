@@ -1,12 +1,4 @@
-import {
-  CircleGeometry,
-  Color,
-  Mesh,
-  PlaneGeometry,
-  type Scene,
-  Vector3,
-  Vector4,
-} from "three";
+import { CircleGeometry, Color, Mesh, PlaneGeometry, type Scene, Vector3, Vector4 } from "three";
 import { random } from "../../sim/boxes";
 import { Hollow } from "../../sim/hollow";
 import { type Floor, HEART, type Inside } from "../../sim/inside";
