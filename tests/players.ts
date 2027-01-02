@@ -44,7 +44,7 @@ export function oneButton(how: "hold" | "tap", only: number | null = null, flees
     if (how === "hold") input.strike = strike;
     const far = from.distanceTo(goal.box.pos);
     if (flees) {
-      const left = g.slapIn ?? g.stompIn ?? 9;
+      const left = g.slapIn ?? g.wipeIn ?? g.stompIn ?? 9;
       if (me.state === "climb" && g.threatens(me) && left < 0.5) {
         input.look.copy(from).sub(g.body).setY(0).normalize();
         input.y = 1;
@@ -52,7 +52,6 @@ export function oneButton(how: "hold" | "tap", only: number | null = null, flees
         fled = world.time;
         return input;
       }
-      if (me.state === "climb" && g.shaken !== null) input.brace = true;
       if (me.state === "air" && world.time - fled < 0.8) return input;
       // It knows no answer to a dodge, so it lets that moment pass.
       if (me.state === "climb" && me.moves.canCounter) return input;
