@@ -7,7 +7,17 @@
 import { Vector3 } from "three";
 import { Box, random } from "./boxes";
 import { Brawl, Brawler, type Move as BrawlMove, taken, turnTo } from "./brawl";
-import { bladeOf, type Contact, contact, type Part, shown, shownOf } from "./contact";
+import {
+  biteAt,
+  bladeOf,
+  bladesOf,
+  type Contact,
+  contact,
+  exact,
+  type Part,
+  shown,
+  shownOf,
+} from "./contact";
 import { Fighter, type Input, idle } from "./fighter";
 import { type Hurt, kindOf, Wounds } from "./hurt";
 import { Lock } from "./lock";
@@ -46,7 +56,7 @@ export const DUEL_CUTTER: Cutter = {
   counter: { ...K.counter, cut: D.cut.counter, lands: 0.1, time: 0.4, close: D.parry.answer },
   heavy: { ...K.heavy, cut: D.cut.heavy, lands: 0.14, time: 0.5, full: 0.55, least: 0.6 },
   arrive: { perMetre: D.cut.perMetre, weight: 0.6 },
-  rise: { ...K.rise, cut: D.air.rise, lands: 0.1, time: 0.35 },
+  rise: { ...K.rise, cut: D.air.rise, lands: 0.14, time: 0.4 },
   dive: { ...K.dive, cut: D.air.dive, perMetre: 0, time: 0.6 },
 };
 
@@ -218,6 +228,9 @@ export class Duel extends Brawl<Beast> {
   /** Seconds both have been up in the air together, or -1. */
   aloft = -1;
   private airCuts = 0;
+  /** How near the hunter comes for the present blow of the air chain. */
+  private bite = 0;
+  private riseFrom = 0;
   /** Blows of the chain behind the jump. */
   private leaptFrom = 0;
   /** A parry or dodge asked for in the last moment of a blow. */
@@ -489,6 +502,7 @@ export class Duel extends Brawl<Beast> {
       } else if (started.move === "dive") started.isFinish = true;
       else if (started.isCarried) moves.arrive();
       if (started.move === "rise") this.lift();
+      if (inAir) this.measure(started.move, started.index);
       if (this.isFinishing && started.move === "heavy") {
         started.cut *= D.finish.more;
         started.lands = D.finish.lands;
@@ -610,6 +624,17 @@ export class Duel extends Brawl<Beast> {
     beast.isLifted = true;
     beast.vel.set(0, 0, 0);
     me.vel.set(0, 0, 0);
+    this.riseFrom = me.pos.y;
+  }
+
+  /** Finds how near this blow of the air chain has to come for its blades to reach. */
+  private measure(move: Move, index: number) {
+    const { me, beast } = this;
+    const A = D.air;
+    toward(me.pos, beast.pos, this.aimWay);
+    const y = move === "rise" ? A.low : move === "dive" ? 0 : A.high;
+    const at = c.copy(beast.pos).setY(move === "pass" ? A.high + A.over : 0);
+    this.bite = biteAt(bladesOf(move, index), this.aimWay, y, at, beast.facing, D.room);
   }
 
   private hang(dt: number) {
@@ -618,11 +643,21 @@ export class Duel extends Brawl<Beast> {
     const act = me.moves.act;
     this.aloft += dt;
     toward(me.pos, beast.pos, this.aimWay);
-    const close = Math.max(0, this.gap - D.close);
-    me.vel.copy(this.aimWay).multiplyScalar(Math.min(20, close * 10));
+    const close = this.gap - this.bite;
+    // There in the step the blow lands.
+    const left = !act
+      ? 0
+      : act.isCarried
+        ? me.pos.y / A.fall
+        : act.hasLanded
+          ? 0
+          : act.lands - act.age;
+    const go = act && !act.hasLanded ? close / Math.max(dt, left) : 0;
+    me.vel.copy(this.aimWay).multiplyScalar(Math.max(-A.close, Math.min(A.close, go)));
     if (act?.move === "dive" && act.isCarried) {
-      me.vel.set(0, -A.fall, 0);
-      me.pos.y = Math.max(0, me.pos.y + me.vel.y * dt);
+      me.vel.y = -A.fall;
+      me.pos.addScaledVector(me.vel, dt);
+      me.pos.y = Math.max(0, me.pos.y);
       beast.pos.y = Math.max(0, me.pos.y - 0.6);
       if (me.pos.y > 0) return;
       this.aloft = -1;
@@ -643,9 +678,21 @@ export class Duel extends Brawl<Beast> {
       if (beast.alive) beast.reel(0.5, false);
       return;
     }
+    // In the step a blow lands both stay where the blades met.
+    if (act?.hasLanded && act.age - act.lands < dt - EPS) {
+      me.vel.set(0, 0, 0);
+      return;
+    }
+    if (act?.move === "rise" && !act.hasLanded) {
+      // Down under it first. Both go up once the blades have met it.
+      const k = Math.min(1, (act.age + dt) / act.lands + 0.01);
+      me.vel.y = (this.riseFrom + (A.low - this.riseFrom) * k - me.pos.y) / dt;
+      me.pos.addScaledVector(me.vel, dt);
+      return;
+    }
     me.vel.y = (A.high - me.pos.y) * A.lift;
     me.pos.addScaledVector(me.vel, dt);
-    beast.pos.y += (me.pos.y + 0.3 - beast.pos.y) * Math.min(1, dt * 12);
+    beast.pos.y += (me.pos.y + A.over - beast.pos.y) * Math.min(1, dt * 20);
   }
 
   private raise() {
@@ -826,15 +873,21 @@ export class Duel extends Brawl<Beast> {
     const guards = beast.wards > 0 && this.isBefore(beast);
     const dives = act.move === "dive";
     let met: Contact | null = null;
-    if (beast.alive && beast.mood !== "rise") {
-      const blade = bladeOf(act.move, act.index);
-      met = contact(blade, me.pos, this.aimWay, beast.pos, beast.facing, guards);
-      // Held up together, or driven down, the blade always finds it.
-      if (!met && (beast.isLifted || dives))
-        met = { part: "body", side: 1, leg: -1, at: beast.pos.clone().setY(beast.pos.y + 0.7) };
-    }
+    const aloft = dives || act.move === "rise" || act.move === "pass";
+    if (beast.alive && beast.mood !== "rise")
+      met = aloft
+        ? exact(bladesOf(act.move, act.index), me.pos, this.aimWay, beast.pos, beast.facing)
+        : contact(
+            bladeOf(act.move, act.index),
+            me.pos,
+            this.aimWay,
+            beast.pos,
+            beast.facing,
+            guards,
+          );
     if (!met) {
       this.events.push({ type: "whiff", move: act.move });
+      if (act.move === "rise") this.aloft = D.air.hangs;
       return;
     }
     const answer = act.move === "counter" && act.isClose;
@@ -842,7 +895,7 @@ export class Duel extends Brawl<Beast> {
     const finish = (heavy && this.isFinishing) || dives;
     // Only for the picture and the sound.
     const seen = shown(
-      shownOf(act.move, act.index, finish),
+      shownOf(act.move, act.index),
       met,
       me.pos,
       this.aimWay,

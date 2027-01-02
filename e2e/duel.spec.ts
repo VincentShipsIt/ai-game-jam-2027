@@ -185,3 +185,28 @@ test("the duel plays with the hunter's new motion", async ({ page }) => {
   });
   expect(faults).toEqual([]);
 });
+
+test("the time of a win goes when the next one comes, and effects can be left out", async ({
+  page,
+}) => {
+  await page.goto("/?duel&manual&seed=3&picture=light&effects=off");
+  await page.waitForFunction(() => "duel" in window);
+  await page.evaluate(() => {
+    const { duel } = window as unknown as Duelled;
+    const { me, beast } = duel.rules;
+    me.pos.set(0, 0, 0);
+    beast.pos.set(0, 0, -3);
+    beast.set("drift");
+    beast.patience = 1e9;
+    beast.health = 1;
+    duel.draw(100);
+  });
+  expect(await page.evaluate(() => (window as unknown as Duelled).duel.view.effects)).toBe(false);
+  await page.mouse.click(640, 360);
+  await skip(page, 0.5);
+  await page.evaluate(() => (window as unknown as Duelled).duel.draw(20));
+  await expect(page.locator("#goal")).toContainText("Beaten in");
+  await skip(page, 2.2);
+  await page.evaluate(() => (window as unknown as Duelled).duel.draw(20));
+  await expect(page.locator("#goal")).toHaveText("");
+});

@@ -15,6 +15,7 @@ export const TOOLS = [
   "replay",
   "company",
   "duel",
+  "effects",
 ];
 /** Marks that other sites add to a link. */
 const MARKS = ["from", "fbclid", "gclid", "igshid", "si", "t", "s", "ref"];

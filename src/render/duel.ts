@@ -29,6 +29,7 @@ import type { Duel, DuelEvent } from "../sim/duel";
 import { T } from "../sim/tuning";
 import { BeastLook } from "./beast";
 import { DuelCamera } from "./duel-camera";
+import { drawPair, hearPair, hideTrails, type Pair, pairOf } from "./duel-pair";
 import { Debris } from "./effects";
 import { HunterLook } from "./hunter";
 import { clash } from "./look/clash";
@@ -176,7 +177,9 @@ export class DuelView {
   /** The way the camera looks, level. */
   readonly look = this.chase.look;
   private readonly hunters: HunterLook;
-  private readonly company: { fighters: Duel["fighters"]; giant: { isDirect: boolean } };
+  private readonly company: Pair;
+  /** False leaves out trails, chips, sparks and rings of blows, for filming. */
+  effects = true;
   private readonly beast = new BeastLook();
   private readonly sea: ShaderMaterial;
   private readonly sun = new DirectionalLight("#ffebc8", 3.2);
@@ -227,7 +230,7 @@ export class DuelView {
     shore(s);
     for (const thing of s.children.slice(before)) thing.position.y -= 0.7;
     const ground = shelf();
-    this.company = { fighters: duel.fighters, giant: { isDirect: true } };
+    this.company = pairOf(duel);
     this.hunters = new HunterLook(s, this.company);
     this.hunters.calm();
     this.sparks = clash(s);
@@ -264,58 +267,61 @@ export class DuelView {
     this.chase.reset();
     this.wounds?.reset();
   }
+  /** Only heavy hits shake the view. */
   private bump(k: number) {
-    if (!this.reduced) this.chase.shake = Math.max(this.chase.shake, k);
+    if (!this.reduced && this.effects && k >= 0.25)
+      this.chase.shake = Math.max(this.chase.shake, k);
+  }
+  private spark(at: Vector3, heavy: boolean) {
+    if (this.effects) this.sparks.strike(at, heavy, false);
+  }
+  private chip(...how: Parameters<Debris["burst"]>) {
+    if (this.effects) this.chips.burst(...how);
   }
 
   hear(e: DuelEvent) {
+    hearPair(this.hunters, e);
     switch (e.type) {
-      case "left":
-        this.hunters.leave();
-        break;
       case "blow":
-        this.hunters.hit(e.move, false);
         if (e.part === "log")
-          this.chips.burst(e.at, 8 + Math.round(12 * e.weight), 6 + 4 * e.weight, 0.1, 0.2);
-        else this.sparks.strike(e.at, e.finish, false);
-        if (e.finish) this.chips.burst(e.at, 16, 9, 0.1, 0.4);
+          this.chip(e.at, 8 + Math.round(12 * e.weight), 6 + 4 * e.weight, 0.1, 0.2);
+        else this.spark(e.at, e.finish);
+        if (e.finish) this.chip(e.at, 16, 9, 0.1, 0.4);
         if (e.move === "dive") {
-          this.chips.burst(e.at, 30, 12, 0.14, 1.5);
+          this.chip(e.at, 30, 12, 0.14, 1.5);
           this.wave.position.copy(e.at).setY(0.06);
           this.waveAge = 0;
         }
         this.bump(e.finish ? 0.28 : 0.04 + 0.1 * e.weight);
         break;
       case "blocked":
-        this.hunters.hit(e.move, true);
-        this.chips.burst(e.at, 14, 7, 0.1, 0.3);
+        this.chip(e.at, 14, 7, 0.1, 0.3);
         this.bump(0.08);
         break;
       case "broken":
-        this.chips.burst(e.at, 26, 10, 0.13, 0.8);
+        this.chip(e.at, 26, 10, 0.13, 0.8);
         this.bump(0.2);
         break;
       case "won":
         if (e.finish) {
           const at = this.beast.root.position.clone().setY(1);
-          this.chips.burst(at, 40, 13, 0.16, 1.5);
+          this.chip(at, 40, 13, 0.16, 1.5);
           this.wave.position.copy(at).setY(0.06);
           this.waveAge = 0;
           this.bump(0.4);
         }
         break;
       case "parry":
-        this.sparks.strike(e.at, true, false);
+        this.spark(e.at, true);
         this.guard.position.copy(e.at);
         this.guardAge = 0;
         this.bump(0.12);
         break;
       case "guard":
-        this.sparks.strike(e.at, false, false);
+        this.spark(e.at, false);
         this.bump(0.08);
         break;
       case "hurt":
-        this.hunters.leave();
         this.bump(e.kind === "thrown" ? 0.35 : 0.2);
         {
           const me = this.company.fighters[0].pos;
@@ -332,7 +338,7 @@ export class DuelView {
         if (e.attack === "slam") {
           this.wave.position.copy(e.at).setY(0.06);
           this.waveAge = 0;
-          this.chips.burst(e.at, 24, 10, 0.14, 2);
+          this.chip(e.at, 24, 10, 0.14, 2);
           this.bump(0.3);
         }
         break;
@@ -346,23 +352,9 @@ export class DuelView {
   draw(duel: Duel, dt: number, time: number) {
     const { me, beast } = duel;
     this.chase.follow(duel, dt, time);
-    v.set(Math.sin(me.facing), 0, Math.cos(me.facing));
-    this.hunters.guard = me.alive && (duel.isGuarding || duel.isParrying || duel.sinceParry < 0.3);
-    this.hunters.flick = Math.max(0, 1 - Math.min(duel.sinceRaise, duel.sinceParry) / 0.25);
-    const { wounds } = duel;
-    this.hunters.reeling = duel.reply === "hit" ? wounds.strength : 0;
-    this.hunters.isThrown = wounds.kind === "thrown";
-    this.hunters.isAiling = wounds.isLow;
-    this.wounds?.draw(me.health, wounds.isLow || !me.alive, dt, time, this.reduced);
-    this.hunters.duel = duel;
-    this.hunters.draw(this.company, me, v, this.camera.position, dt, time);
-    this.beast.draw(
-      beast,
-      dt,
-      time,
-      duel.gap,
-      (duel.isGuarding && !duel.isParrying) || (duel.reply === "guard" && duel.reels > 0),
-    );
+    this.wounds?.draw(me.health, duel.wounds.isLow || !me.alive, dt, time, this.reduced);
+    drawPair(this.hunters, this.beast, this.company, duel, this.camera.position, dt, time);
+    if (!this.effects) hideTrails(this.scene);
 
     const target = duel.lock.on;
     // It makes way for every warning.
@@ -384,13 +376,13 @@ export class DuelView {
       this.fill.scale.setScalar(Math.max(0.01, reach * k));
     }
     this.waveAge += dt;
-    this.wave.visible = this.waveAge < 0.4;
+    this.wave.visible = this.effects && this.waveAge < 0.4;
     if (this.wave.visible) {
       this.wave.scale.setScalar(D.attacks.slam.reach * (0.6 + this.waveAge * 2));
       this.wave.material.opacity = 1 - this.waveAge / 0.4;
     }
     this.guardAge += dt;
-    this.guard.visible = this.guardAge < 0.3;
+    this.guard.visible = this.effects && this.guardAge < 0.3;
     if (this.guard.visible) {
       this.guard.quaternion.copy(this.camera.quaternion);
       this.guard.scale.setScalar(0.25 + this.guardAge * 2);

@@ -4,7 +4,7 @@ import { DuelTape, replayDuel } from "../src/duel-tape";
 import { ACTIONS, actionOfKey, actionOfMouse, KEYS, nameOf } from "../src/keys";
 import { edgeOf, Lag } from "../src/render/wounds";
 import { readReplay } from "../src/replay";
-import { bladeOf, contact, SHOWN, shownOf } from "../src/sim/contact";
+import { bladeOf, bladesOf, contact, exact, SHOWN, shownOf } from "../src/sim/contact";
 import { ATTACKS, type Attack, Duel, type DuelEvent } from "../src/sim/duel";
 import { createDuelBot } from "../src/sim/duel-bot";
 import { type Input, idle } from "../src/sim/fighter";
@@ -641,11 +641,11 @@ test("measured blades only move where a blow shows", () => {
   const c = contact(left, o, east, new Vector3(2.5, 0, -1), -Math.PI / 2)!;
   expect(c.at.z).toBeCloseTo(-1, 1);
   // Tap 1 comes from the right hand and ends left of the middle.
-  const [first] = shownOf("quick", 0, false)!;
+  const [first] = shownOf("quick", 0)!;
   expect(first.hand[0]).toBeLessThan(0);
   expect(first.tip[0]).toBeGreaterThan(0);
-  expect(shownOf("heavy", 0, false)).toBeNull();
-  expect(shownOf("heavy", 0, true)).toHaveLength(2);
+  expect(shownOf("arrive", 0)).toBeNull();
+  expect(shownOf("heavy", 0)).toHaveLength(2);
 
   const f = duel();
   f.tap();
@@ -657,4 +657,77 @@ test("measured blades only move where a blow shows", () => {
   SHOWN.quick[0] = kept;
   expect(blows(g)[0].cut).toBe(was.cut);
   expect(g.beast.pos.toArray()).toEqual(f.beast.pos.toArray());
+});
+
+/** How far a point in the world lies from the blades of this move. */
+function offBlade(f: ReturnType<typeof duel>, at: Vector3) {
+  const act = f.me.moves.act!;
+  const a = f.me.facing;
+  const x = at.x - f.me.pos.x;
+  const z = at.z - f.me.pos.z;
+  const p = new Vector3(
+    x * Math.cos(a) - z * Math.sin(a),
+    at.y - f.me.pos.y,
+    x * Math.sin(a) + z * Math.cos(a),
+  );
+  let least = 99;
+  for (const b of bladesOf(act.move, act.index)) {
+    const h = new Vector3(...b.hand);
+    const u = new Vector3(...b.tip).sub(h);
+    const k = Math.min(1, Math.max(0, p.clone().sub(h).dot(u) / u.lengthSq()));
+    least = Math.min(least, h.addScaledVector(u, k).distanceTo(p));
+  }
+  return { least };
+}
+function until(f: ReturnType<typeof duel>, move: string, input: Partial<Input> = {}) {
+  for (let i = 0; i < 120; i++) {
+    f.play(T.step, input);
+    const e = f.d.events.find((e) => e.type === "blow" && e.move === move);
+    if (e?.type === "blow") return e;
+  }
+  throw new Error(`no ${move}`);
+}
+
+test("the rising cut closes in until its blades reach, and reaches no further", () => {
+  const o = new Vector3();
+  const ahead = new Vector3(0, 0, 1);
+  expect(exact(bladesOf("rise", 0), o, ahead, new Vector3(0, 0, 3.6), Math.PI)).toBeNull();
+  for (const [far, turn] of [
+    [0, 0],
+    [2, 0],
+    [1, 1.5],
+    [1, 3],
+  ]) {
+    const f = duel();
+    chain(f, 2);
+    f.beast.pos.z -= far;
+    f.beast.facing = turn;
+    f.beast.reel(1, false);
+    f.play(T.step, { up: true });
+    f.play(T.step, { strike: true });
+    const e = until(f, "rise");
+    expect(offBlade(f, e.at).least).toBeLessThan(0.02);
+    expect(f.beast.pos.y).toBeLessThan(0.6);
+  }
+});
+
+test("cuts in the air change hands, and the dive lands on its blades", () => {
+  const f = duel();
+  chain(f, 2);
+  f.play(T.step, { up: true });
+  f.play(T.step, { strike: true });
+  f.play(0.45);
+  for (let i = 0; i < 3; i++) {
+    f.play(0.05, { strike: true });
+    const e = until(f, "pass");
+    expect(e.index).toBe(i);
+    expect(offBlade(f, e.at).least).toBeLessThan(0.02);
+    // The left hand first, cutting across to the right, then mirrored.
+    const [b] = bladesOf("pass", i);
+    expect(Math.sign(b.hand[0])).toBe(i % 2 ? -1 : 1);
+    expect(Math.sign(b.tip[0])).toBe(i % 2 ? 1 : -1);
+    f.play(0.2);
+  }
+  const e = until(f, "dive", { strike: true });
+  expect(offBlade(f, e.at).least).toBeLessThan(0.02);
 });

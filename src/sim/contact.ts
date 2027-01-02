@@ -1,7 +1,7 @@
 /**
  * Where a blade is at the moment a blow lands, and which part of the monster it meets there.
  * `BLADES` decides whether a blow hits, the same for every hunter that is drawn. `SHOWN` holds
- * the blades as the new hunter holds them and only says where a hit shows.
+ * the blades of the ground moves as the new hunter holds them and only says where a hit shows.
  */
 import { Vector3 } from "three";
 import type { Move } from "./weapons";
@@ -19,6 +19,28 @@ export interface Blade {
   seeks?: Part;
 }
 
+const cut = (hand: V, tip: V, seeks: Part = "body"): Blade => ({ hand, tip, across: 0, seeks });
+/**
+ * The moves of the air chain, measured on the hunter at contact. They are short and exact, so the
+ * hunter closes in until they reach.
+ */
+const AIR = {
+  // Both low under its front.
+  rise: [
+    cut([-0.428, 0.867, 0.519], [-0.215, 0.141, 1.851]),
+    cut([0.398, 0.907, 0.5], [0.185, 0.181, 1.832]),
+  ],
+  // The left blade first, then the right, across the body.
+  pass: [
+    cut([0.171, 1.077, 0.598], [-0.49, 0.955, 1.974]),
+    cut([-0.171, 1.077, 0.598], [0.49, 0.955, 1.974]),
+  ],
+  dive: [
+    cut([-0.271, 1.165, 0.562], [-0.057, 0.224, 1.751]),
+    cut([0.271, 1.165, 0.562], [0.057, 0.224, 1.751]),
+  ],
+};
+
 export const BLADES = {
   quick: [
     // Down from the right shoulder onto the head.
@@ -31,15 +53,20 @@ export const BLADES = {
   heavy: { hand: [0, 1.3, 0.7], tip: [0, 0.6, 2.3], across: 0.7, seeks: "body" },
   counter: { hand: [-0.3, 1.1, 0.7], tip: [0.4, 0.7, 2.3], across: 0.8, seeks: "head" },
   arrive: { hand: [-0.2, 1.1, 0.7], tip: [0.3, 0.7, 2.3], across: 0.8, seeks: "body" },
-  rise: { hand: [0.1, 0.9, 0.7], tip: [0, 1.6, 2.2], across: 0.7, seeks: "body" },
-  pass: { hand: [0.3, 1, 0.6], tip: [-0.5, 0.9, 2.2], across: 0.9, seeks: "body" },
-  dive: { hand: [0, 1.2, 0.6], tip: [0, 0.2, 2], across: 0.9, seeks: "body" },
+  ...AIR,
   wrench: { hand: [0, 1, 0.6], tip: [0, 0.8, 2], across: 0.6 },
 } satisfies Record<Move, Blade | Blade[]>;
 
 export function bladeOf(move: Move, index: number): Blade {
   const b = BLADES[move];
   return Array.isArray(b) ? b[index % b.length] : b;
+}
+
+/** Every blade that strikes in this move. In the air both count, as measured. */
+export function bladesOf(move: Move, index: number): readonly Blade[] {
+  if (move === "rise") return AIR.rise;
+  if (move === "dive") return AIR.dive;
+  return [bladeOf(move, index)];
 }
 
 const both = (hand: V, tip: V, seeks: Part): Blade[] =>
@@ -67,10 +94,10 @@ export const SHOWN = {
 };
 
 /** The blades that show this blow, if they were measured. */
-export function shownOf(move: Move, index: number, finish: boolean): readonly Blade[] | null {
+export function shownOf(move: Move, index: number): readonly Blade[] | null {
   if (move === "quick") return SHOWN.quick[index % SHOWN.quick.length];
   if (move === "counter") return SHOWN.counter;
-  if (move === "heavy" && finish) return SHOWN.finish;
+  if (move === "heavy") return SHOWN.finish;
   return null;
 }
 
@@ -103,6 +130,23 @@ export const BODY: readonly Piece[] = [
     }),
   ),
   { part: "log", from: [-2, 0.95, 0.15], to: [2.3, 0.95, 0.15], r: 0.25 },
+];
+/** Closer to the drawn body, which is flatter than it is wide. For the exact blades. */
+const DRAWN: readonly Piece[] = [
+  { part: "head", from: [0, 0.57, 0.65], to: [0, 0.56, 0.98], r: 0.17 },
+  { part: "body", from: [0, 0.55, -0.7], to: [0, 0.55, 0.3], r: 0.3 },
+  { part: "body", from: [0.3, 0.55, -0.45], to: [0.3, 0.55, 0.05], r: 0.26 },
+  { part: "body", from: [-0.3, 0.55, -0.45], to: [-0.3, 0.55, 0.05], r: 0.26 },
+  ...LEGS.map(
+    ([x, , z], leg): Piece => ({
+      part: "leg",
+      from: [x * 0.95, 0.12, z],
+      to: [x * 0.7, 0.55, z],
+      r: 0.13,
+      leg,
+    }),
+  ),
+  { part: "log", from: [-1.9, 0.95, 0.15], to: [2.2, 0.95, 0.15], r: 0.22 },
 ];
 /** With the log held in front. */
 const GUARDED: readonly Piece[] = [
@@ -169,7 +213,9 @@ export function contact(
   facing: number,
   guards = false,
   slack = SLACK,
+  onBlade = false,
 ): Contact | null {
+  const pieces = onBlade ? DRAWN : guards ? GUARDED : BODY;
   const cos = Math.cos(facing);
   const sin = Math.sin(facing);
   // Into the monster's measure.
@@ -185,7 +231,7 @@ export function contact(
   for (const off of [0, -1, 1, -0.5, 0.5]) {
     into(blade.hand, off * blade.across * 0.4, hand);
     into(blade.tip, off * blade.across, tip);
-    for (const piece of guards ? GUARDED : BODY) {
+    for (const piece of pieces) {
       const gap = nearest(hand, tip, s.fromArray(piece.from), e.fromArray(piece.to)) - piece.r;
       if (gap > slack) continue;
       // The middle of the cut counts first, and what the blade meets first on its way.
@@ -195,9 +241,12 @@ export function contact(
       if (score >= least) continue;
       least = score;
       best = piece;
-      met.subVectors(p, q);
-      if (met.length() > piece.r) met.setLength(piece.r);
-      met.add(q);
+      if (onBlade) met.copy(p);
+      else {
+        met.subVectors(p, q);
+        if (met.length() > piece.r) met.setLength(piece.r);
+        met.add(q);
+      }
     }
   }
   if (!best) return null;
@@ -219,6 +268,8 @@ export function contact(
   };
 }
 
+const straight = (b: Blade): Blade => ({ ...b, across: 0 });
+
 /** Where a blow that hit shows. Falls back on where the rules found it. */
 export function shown(
   blades: readonly Blade[] | null,
@@ -234,5 +285,53 @@ export function shown(
     const c = contact(b, from, way, pos, facing, guards, 1);
     if (c && (!best || c.score! < best.score!)) best = c;
   }
-  return best ?? met;
+  if (!best || !blades) return met;
+  // The point itself lies on the edge, where that is deepest in the drawn body.
+  const on = guards ? null : exact(blades.map(straight), from, way, pos, facing, 0.6);
+  if (on) best.at.copy(on.at);
+  return best;
+}
+
+/** How far an exact blade may fall short: about the width of the edge. */
+export const EDGE = 0.1;
+
+/** What the blades of an air move meet, with no reach beyond the edge. The place lies on the blade. */
+export function exact(
+  blades: readonly Blade[],
+  from: Vector3,
+  way: Vector3,
+  pos: Vector3,
+  facing: number,
+  slack = EDGE,
+): Contact | null {
+  let best: Contact | null = null;
+  for (const b of blades) {
+    const c = contact(b, from, way, pos, facing, false, slack, true);
+    if (c && (!best || c.score! < best.score!)) best = c;
+  }
+  return best;
+}
+
+const probe = new Vector3();
+/**
+ * How far from the monster's middle the hunter must stand for these blades to bite into it, coming
+ * along `way` at height `y`. Never nearer than `least`.
+ */
+export function biteAt(
+  blades: readonly Blade[],
+  way: Vector3,
+  y: number,
+  pos: Vector3,
+  facing: number,
+  least: number,
+) {
+  let leg = 0;
+  for (let d = 3.6; d > least; d -= 0.05) {
+    probe.copy(pos).addScaledVector(way, -d).setY(y);
+    const c = exact(blades, probe, way, pos, facing, -0.1);
+    if (!c) continue;
+    if (c.part === "body" || c.part === "head") return d;
+    leg ||= d;
+  }
+  return leg || least;
 }

@@ -184,13 +184,14 @@ export function poseOf(s: Beast, out: Pose, time: number, reach = 0) {
     return s.mood === "attack" ? 1000 : 14;
   }
   if (s.isLifted) {
-    // Carried up, legs kicking, turning over slowly.
-    out.pitch = -0.5;
-    out.roll = Math.sin(time * 6) * 0.5;
-    out.twist = s.hitSide * 0.4;
-    out.paws = 0.8;
-    out.spread = 0.6;
-    out.nod = -0.5;
+    // Carried up, legs kicking. The body stays where the blades find it.
+    if (s.pos.y < 0.05) return 30;
+    out.pitch = -0.08;
+    out.roll = Math.sin(time * 6) * 0.1;
+    out.twist = s.hitSide * 0.08;
+    out.paws = 0.5;
+    out.spread = 0.4;
+    out.nod = -0.15;
     return 20;
   }
   if (s.mood === "stagger") {
@@ -387,6 +388,7 @@ export class BeastLook {
     // The body answers where it was struck, from the picture after the contact on.
     const jolt =
       Math.min(1, Math.max(0, s.sinceHit - 0.02) / 0.05) *
+      (s.isLifted ? 0.4 : 1) *
       Math.exp(-s.sinceHit * 8) *
       (0.5 + s.hitWeight);
     const on = (part: Beast["hitPart"]) => (s.hitPart === part ? jolt : 0);
@@ -430,9 +432,10 @@ export class BeastLook {
         x * (0.45 + p.spread * 0.6 + buckles),
       );
     }
-    const flash = s.sinceHit < 0.07 ? 0.22 : 0;
+    // A light tint for two pictures, only on what was struck, so that the shape stays.
+    const flash = s.sinceHit < 0.04 ? 0.06 : 0;
     this.hide.emissive.copy(HOT).multiplyScalar(s.hitPart === "log" ? 0 : flash);
-    this.wood.emissive.copy(HOT).multiplyScalar(s.hitPart === "log" ? flash : flash * 0.4);
+    this.wood.emissive.copy(HOT).multiplyScalar(s.hitPart === "log" ? flash : 0);
   }
 
   private carry(s: Beast, dt: number) {

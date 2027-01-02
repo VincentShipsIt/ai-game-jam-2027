@@ -26,6 +26,8 @@ const view = new DuelView(
   $("health").parentElement!,
 );
 const controls = new TableControls($("view"));
+// `&effects=off` leaves out trails, chips and sparks, for filming.
+view.effects = query.get("effects") !== "off";
 const sound = new Sound();
 
 document.body.classList.add("duel");
@@ -123,6 +125,9 @@ function hear(e: DuelEvent) {
       if (e.finish) sound.impact(0.8);
       said = `Beaten in ${e.seconds.toFixed(1)} s`;
       break;
+    case "next":
+      said = "";
+      break;
     case "lost":
       said = `You fell after ${e.seconds.toFixed(1)} s. ${againKey()} to start over`;
       break;
@@ -132,7 +137,14 @@ function hear(e: DuelEvent) {
 function advance() {
   const read = controls.read(T.step);
   const input = isBot ? bot(tape.duel) : read;
-  if (!isBot) input.look.copy(view.look);
+  if (!isBot) {
+    input.look.copy(view.look);
+    // Turned far away by hand: let go of the target, through the same input as the key.
+    if (view.chase.letsGo && tape.duel.lock.on && !input.target) {
+      input.target = true;
+      view.chase.letsGo = false;
+    }
+  }
   // Thumbs have no key of their own to start again.
   const { me } = tape.duel;
   if (isTouch() && tape.duel.outcome === "lost" && me.downFor > 1 && input.strike && !wasStruck)

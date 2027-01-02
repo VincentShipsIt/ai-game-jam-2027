@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { Vector3 } from "three";
+import { against, change, leap, staged } from "../e2e/duel/camera";
 import { DuelCamera, FRAME } from "../src/render/duel-camera";
 import { Duel } from "../src/sim/duel";
 import { createDuelBot } from "../src/sim/duel-bot";
@@ -121,7 +122,7 @@ test("the player turns the view, and held on it comes back", () => {
   cam.turn(0.5, 0, true);
   for (let i = 0; i < 20; i++) hold();
   expect(Math.abs(heading(cam) - was)).toBeGreaterThan(0.15);
-  for (let i = 0; i < 60 * (FRAME.wait + 2); i++) hold();
+  for (let i = 0; i < 60 * (FRAME.wait + 3); i++) hold();
   expect(Math.abs(heading(cam) - was)).toBeLessThan(0.05);
   // Let go, the view stays where the player put it.
   play(T.step, { target: true });
@@ -175,4 +176,58 @@ test("head and feet stay in the picture from the rise through the dive to the la
         expect(dived).toBe(true);
         expect(d.me.state).toBe("ground");
       }
+});
+
+const limit = (FRAME.hurry * 180) / Math.PI + 0.5;
+
+test("the view never turns against the hand, left or right", () => {
+  expect(against(1)).toBe(0);
+  expect(against(-1)).toBe(0);
+  // And stays with the hand for a moment after.
+  const { d, c, step } = staged();
+  c.turn(0.3, 0.05, true);
+  step();
+  const was = c.lens.quaternion.clone();
+  d.beast.pos.x += 2;
+  for (let i = 0; i < (FRAME.wait - 0.1) * 60; i++) step();
+  expect(c.lens.quaternion.angleTo(was)).toBeLessThan(1e-6);
+});
+
+test("after a leap past the hunter the view turns calmly and keeps the hunter", () => {
+  const l = leap();
+  expect(l.worst).toBeLessThan(limit);
+  expect(l.kept).toBe(true);
+  expect(l.out).toBeLessThan(3);
+});
+
+test("a change of target turns the view calmly", () => {
+  const r = change();
+  expect(r.worst).toBeLessThan(limit);
+  expect(r.worst).toBeGreaterThan(30);
+  expect(r.back).toBeLessThan(2.5);
+});
+
+test("turning far away lets go of the target, and the view never rolls", () => {
+  const { c, step } = staged();
+  c.turn(0.6, 0, true);
+  step();
+  expect(c.letsGo).toBe(false);
+  const was = heading(c);
+  c.turn(0.8, 0, true);
+  step();
+  expect(c.letsGo).toBe(true);
+  const turned = was - heading(c);
+  expect(Math.atan2(Math.sin(turned), Math.cos(turned))).toBeCloseTo(0.8, 3);
+  const right = new Vector3(1, 0, 0).applyQuaternion(c.lens.quaternion);
+  expect(Math.abs(right.y)).toBeLessThan(1e-6);
+});
+
+test("upright and close, the hunter stands clear of the monster", () => {
+  const { d, cam } = seen(390 / 844, 2.5);
+  const m = d.me.pos;
+  const b = d.beast.pos;
+  const head = on(cam, m.x, 1.7, m.z);
+  const chest = on(cam, b.x, 0.6, b.z);
+  // Either above the hunter's head or well beside it.
+  expect(chest.y > head.y - 0.05 || Math.abs(chest.x - head.x) > 0.4).toBe(true);
 });

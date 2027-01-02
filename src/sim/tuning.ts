@@ -582,6 +582,11 @@ export const T = {
       dive: 34,
       fall: 32,
       open: 1.4,
+      /** Height of the hunter when the rising cut lands, how far above the hunter it hangs, and
+       * how fast the hunter closes in. */
+      low: 0.3,
+      over: 0.3,
+      close: 45,
     },
     /**
      * How each quick blow moves the hunter: metres a second sideways (right is positive) and how
