@@ -2,48 +2,48 @@
   "scenes": {
     "breakpalm": {
       "calls": 138,
-      "triangles": 301959,
-      "memory": 341
+      "triangles": 299319,
+      "memory": 245
     },
     "keelpicker": {
       "calls": 157,
-      "triangles": 306429,
-      "memory": 181
+      "triangles": 307153,
+      "memory": 145
     },
     "hushbill": {
       "calls": 174,
-      "triangles": 311998,
-      "memory": 316
+      "triangles": 311888,
+      "memory": 284
     },
     "rip": {
-      "calls": 139,
-      "triangles": 304803,
-      "memory": 334
+      "calls": 147,
+      "triangles": 311323,
+      "memory": 230
     },
     "fall": {
-      "calls": 187,
-      "triangles": 332949,
-      "memory": 299
+      "calls": 197,
+      "triangles": 355169,
+      "memory": 248
     },
     "inside-breakpalm": {
       "calls": 180,
-      "triangles": 492248,
-      "memory": 174
+      "triangles": 492359,
+      "memory": 175
     },
     "inside-keelpicker": {
       "calls": 196,
-      "triangles": 446108,
-      "memory": 190
+      "triangles": 446218,
+      "memory": 185
     },
     "inside-hushbill": {
       "calls": 181,
-      "triangles": 446887,
-      "memory": 189
+      "triangles": 446997,
+      "memory": 186
     },
     "menu": {
       "calls": 151,
-      "triangles": 158007,
-      "memory": 70
+      "triangles": 156593,
+      "memory": 69
     },
     "town": {
       "calls": 118,
@@ -51,19 +51,19 @@
       "memory": 39
     },
     "body": {
-      "calls": 166,
-      "triangles": 285445,
-      "memory": 282
+      "calls": 164,
+      "triangles": 284787,
+      "memory": 233
     },
     "hollow": {
       "calls": 188,
-      "triangles": 530576,
+      "triangles": 530396,
       "memory": 179
     }
   },
   "growth": {
-    "breakpalm": 5.54,
-    "keelpicker": 6.08,
-    "hushbill": 6.04
+    "breakpalm": 4.99,
+    "keelpicker": 6.23,
+    "hushbill": 6.12
   }
 }
