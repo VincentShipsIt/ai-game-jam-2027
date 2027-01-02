@@ -404,8 +404,8 @@ export class Giant extends Colossus {
     const begin = (kind: "stomp" | "slap" | "shudder", side: 0 | 1) => {
       this.rebuffs++;
       this.rebuff = { kind, side, clock: 0, landed: false, rider, isAside: false };
-      if (kind === "shudder") this.pending.push({ type: "roar" });
-      this.pending.push({ type: "warn", kind, at: rider.pos.clone(), who: rider.id });
+      if (kind === "shudder") this.events.push({ type: "roar" });
+      this.events.push({ type: "warn", kind, at: rider.pos.clone(), who: rider.id });
       return true;
     };
     // Every fourth answer it shudders, and that gets everybody off.
@@ -435,8 +435,6 @@ export class Giant extends Colossus {
     this.mark(rider);
     return begin("slap", side);
   }
-  /** Events from between two steps. */
-  private pending: GiantEvent[] = [];
   /** With someone at its chest it throws its head up, which leaves room to fight there. */
   override feel(fighters: Fighter[]) {
     this.bares = fighters.some(
@@ -472,7 +470,7 @@ export class Giant extends Colossus {
     this.aim.copy(at);
     this.stepFrom.copy(this.feet[this.attackSide]);
     this.setMood(mood);
-    this.pending.push({ type: "warn", kind: mood, at: this.aim.clone(), who: null });
+    this.events.push({ type: "warn", kind: mood, at: this.aim.clone(), who: null });
   }
 
   private beginStep() {
@@ -495,8 +493,7 @@ export class Giant extends Colossus {
 
   step(dt: number) {
     this.remember();
-    this.events = this.pending;
-    this.pending = [];
+    this.events = [];
     this.clock += dt;
     const t = this.clock;
     const G = T.giant;
