@@ -28,6 +28,7 @@ import {
 } from "../src/sim/town";
 import { type NumbersOptions, numbersBeside, openNumbers, writeTotals } from "./numbers";
 import { countRefusals, type Reason } from "./refusals";
+import { openVotes, votesBeside } from "./votes";
 
 interface Options {
   /** A file path, or ":memory:" in tests. */
@@ -39,6 +40,7 @@ interface Options {
   proxy?: boolean;
   now?: () => number;
   numbers?: Partial<NumbersOptions>;
+  votes?: Partial<Parameters<typeof openVotes>[0]>;
   /** Where refused results are written. */
   log?: (line: string) => void;
 }
@@ -102,6 +104,7 @@ export function serveTowns({
   proxy = false,
   now = Date.now,
   numbers: extra,
+  votes: voting,
   log = console.log,
 }: Options) {
   const refusals = countRefusals(log);
@@ -299,6 +302,16 @@ export function serveTowns({
     headers,
     ...extra,
   });
+  const votes = openVotes({
+    data: votesBeside(data),
+    villageOf: (key) => {
+      const row = find.get(secret(key));
+      return row ? { id: row.id, town: readTown(row.state)! } : undefined;
+    },
+    now,
+    headers,
+    ...voting,
+  });
 
   const server = Bun.serve({
     port,
@@ -318,6 +331,8 @@ export function serveTowns({
       }
       if (request.method === "OPTIONS") return new Response(null, { status: 204, headers });
       const action = pathname.slice(5);
+      if (action === "votes")
+        return votes.take(request, visitor(request, self.requestIP(request)?.address));
       if (request.method === "GET" && action === "health") return json({ ok: true, ...running });
       if (request.method === "GET" && action === "shore") return shore();
       if (request.method !== "POST") return no("Not found", 404);
@@ -344,6 +359,7 @@ export function serveTowns({
       server.stop(true);
       refusals.stop();
       numbers.stop();
+      votes.stop();
       db.close();
     },
   };
