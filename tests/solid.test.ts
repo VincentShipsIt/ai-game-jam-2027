@@ -408,3 +408,80 @@ test("kneeling and rising again, the legs turn without flipping over", () => {
   }
   expect(most).toBeLessThan(0.3);
 });
+
+/** How deep someone who stands at `p` is, at the height of the shins, inside the giant. */
+const deepAt = (g: Giant, p: Vector3) =>
+  Math.max(...g.parts.map((b) => depth(b, p.clone().setY(1))));
+
+test("on the ground every flank is a wall, for whoever runs, dodges or lands beside it", () => {
+  let along = 0;
+  let deepest = 0;
+  let highest = 0;
+  for (const mood of ["walk", "kneel"] as const)
+    for (let i = 0; i < 40; i++)
+      for (const way of ["run", "dodge", "fly"]) {
+        const { world, me, g, play, fly } = hunt();
+        const turn = (i / 40) * Math.PI * 2;
+        const out = new Vector3(Math.sin(turn), 0, Math.cos(turn));
+        const middle = () =>
+          g.body
+            .clone()
+            .setY(0)
+            .add(new Vector3(0, 0, -17));
+        const start = middle().addScaledVector(out, 165);
+        if (way === "fly") fly(start.setY(30), out.clone().multiplyScalar(-40));
+        else me.pos.copy(start);
+        if (mood === "kneel") g.setMood("kneel");
+        for (let k = 0; k < 14 * 60; k++) {
+          const look = middle().sub(me.pos).setY(0).normalize();
+          play(DT, { y: 1, look, dodge: way === "dodge" && k % 50 < 2 });
+          if (me.state !== "ground") continue;
+          highest = Math.max(highest, me.pos.y);
+          deepest = Math.max(deepest, deepAt(g, me.pos));
+          if (g.flanks.some((b) => world.touching(me.pos, 1) === b)) along++;
+        }
+      }
+  expect(deepest).toBe(0);
+  expect(highest).toBe(0);
+  expect(along).toBeGreaterThan(1000);
+});
+
+test("whoever stands still is pushed along by a flank that comes, and is free to walk away", () => {
+  const { me, g, play } = hunt();
+  const [, flank] = g.flanks;
+  // In front of it, on its way to the town.
+  me.pos.copy(g.body).add(new Vector3(120, 0, 8)).setY(0);
+  const from = me.pos.z;
+  let most = 0;
+  for (let i = 0; i < 60 * 25; i++) {
+    const was = me.pos.clone();
+    play(DT);
+    most = Math.max(most, was.distanceTo(me.pos));
+    expect(depth(flank, me.pos.clone().setY(1))).toBe(0);
+  }
+  expect(me.pos.z - from).toBeGreaterThan(40);
+  expect(most).toBeLessThan(0.3);
+  const at = me.pos.clone();
+  play(2, { y: 1, look: new Vector3(0, 0, 1) });
+  expect(me.pos.distanceTo(at)).toBeGreaterThan(15);
+});
+
+test("whoever leaps off a limb that swings goes along with it first, and is never inside it", () => {
+  let leaps = 0;
+  for (const mood of ["slam", "sweep"] as const)
+    for (const seconds of [0.7, 1, 1.3, 1.6, 2])
+      for (const part of ["upper", "fore", "hand"] as const)
+        for (const axis of [0, 1, 2] as const)
+          for (const sign of [1, -1] as const) {
+            const h = hunt();
+            h.g.attack(mood, h.g.body.clone().add(new Vector3(20, 0, 10)));
+            h.play(seconds - 0.3);
+            const box = h.g[part][1];
+            h.cling(box, new Vector3(1, 1, 1), { axis, sign });
+            if (h.me.state !== "climb" || sunk(h.world, h.me) > 0) continue;
+            h.play(DT, { dodge: true, y: 1, look: new Vector3(0, 0, -1) });
+            leaps++;
+            expect(h.seen.deepest).toBeLessThan(0.02);
+          }
+  expect(leaps).toBeGreaterThan(40);
+});

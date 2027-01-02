@@ -187,7 +187,7 @@ One button does everything, and what the hook bites decides what it is for.
 ## Rules of a hunt
 
 1. The giant walks toward the town. If it arrives, the hunt is lost.
-2. Its steps and blows send out rings on the ground. Dodge through a ring to avoid it.
+2. Its steps and blows send out rings on the ground. Dodge through a ring to avoid it. Where its flanks hang into the water they are walls: you are pushed along them, never through.
 3. Fly to a plate on the cable, cling to it and cut it off. Each state of the armour asks for another move. On Keelpicker and Hushbill, for now, you hold the cable and the plate tears as the giant moves away; between its movements you haul, and a haul just as the cable pulls tight tears much more. A cable held too tight snaps.
 4. What you cut off changes the fight. Two plates gone from one leg: it falls to its knees and its hands become ramps.
 5. On its body, it strikes at you, stomps and wipes its hand over you. Each comes with a warning. Leap clear in time.
