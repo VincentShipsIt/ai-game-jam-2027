@@ -198,7 +198,7 @@ export function* send(opened: Opened, tally: Tally): Work {
   const things = thingsIn(opened).all;
   const textures = new Set<Texture>();
   for (const m of new Set(things.flatMap((o) => o.material))) texturesOf(renderer, m, textures);
-  // Water looks for the lights of its scene the first time it is drawn, so not in the holder.
+  // Water only reflects in its own scene.
   const all = things.filter((o) => !waters.includes(o));
   tally.all = views.length + textures.size + Math.ceil(all.length / SENT);
   for (const view of views) {
