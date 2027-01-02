@@ -508,6 +508,21 @@ export class Boom {
     return here < 0.4 ? 1 : 0.5;
   }
 
+  /** How far a way from the hunter is free of stone, with air for the lens at its end. */
+  free(from: Vector3, way: Vector3, far: number) {
+    return this.stones.free(from, way, far + 0.6, 0.5) - 0.6;
+  }
+
+  /** Goes on from here: something else had to move the lens. */
+  take(to: Vector3) {
+    p.subVectors(to, this.at);
+    const r = p.length();
+    p.divideScalar(r || 1);
+    this.yaw.x = yawOf(p);
+    this.pitch.x = clamp(pitchOf(p), -1.4, 1.4);
+    this.far.x = Math.log(Math.max(NEAREST, r));
+  }
+
   /** Stone that touches the lens moves it aside, no faster than the arm travels. */
   private give(dt: number) {
     const { stones, lens, at } = this;

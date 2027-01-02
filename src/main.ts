@@ -14,7 +14,7 @@ import { Controls } from "./input";
 import { openNumbers } from "./numbers/open";
 import { hasTools } from "./numbers/origin";
 import { Sound } from "./render/audio";
-import { bestLook, watchLook } from "./render/camera";
+import { watchLook } from "./render/camera";
 import { InsideView } from "./render/inside";
 import { View } from "./render/scene";
 import { openTape } from "./replay";
@@ -1091,12 +1091,7 @@ function frame(now: number) {
     goal.y = Math.min(goal.y, 0.35);
     shown.lerp(goal.normalize(), 1 - Math.exp(-2.5 * dt)).normalize();
     look.copy(shown);
-  } else {
-    const isDirect = !hall && world.giant.isDirect && world.outcome === "fighting";
-    const better = live && bestLook(me, from, isDirect ? controls.look(look) : undefined);
-    if (better) controls.guide(better, dt);
-    controls.look(look);
-  }
+  } else controls.look(look);
   tape.frame(behind / T.step);
   if (hall && hallView) {
     hallView.draw(hall, me, look, dt, time);
