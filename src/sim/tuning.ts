@@ -173,7 +173,7 @@ export const T = {
     /** The same after the plate of the guarding hand is cut off. */
     sore: 7,
     /** It puts up with somebody at the open half this long. Then the hands change over. */
-    patience: 5,
+    patience: 3.5,
   },
   giant: {
     hip: 58,
@@ -200,8 +200,7 @@ export const T = {
    * `tests/first-hunt.ts`.
    */
   first: {
-    /** The last stretch begins this far from the town, in metres. The giant roars and slows down to
-     * this share of its pace. */
+    /** The last stretch begins this far from the town, in metres: it roars, and keeps this share of its pace. */
     near: 110,
     late: 0.8,
     /** It stands this many seconds when a plate cracks, comes loose and falls off. */
@@ -209,7 +208,7 @@ export const T = {
     /** It goes down once its legs have lost as much armour as this many plates hold, wherever. */
     knees: 2,
     /** It puts up with whoever clings to it this many seconds. */
-    patience: 5,
+    patience: 3.5,
     /** A heavy blow cuts this many times as deep, so that trying something else pays at once. */
     heavy: { whole: 1, cracked: 1.5, loose: 3 },
   },

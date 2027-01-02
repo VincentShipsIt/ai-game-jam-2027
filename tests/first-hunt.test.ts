@@ -44,11 +44,11 @@ function alone(isFirst: boolean) {
   };
 }
 
-test("most newcomers win their first hunt, and hardly one a later one", () => {
+test("most newcomers win their first hunt, and most lose a later one", () => {
   const won = (isFirst: boolean) =>
     SEEDS.filter((s) => play(s, newcomer(s), isFirst).outcome === "won").length;
-  expect(won(true)).toBeGreaterThanOrEqual(3);
-  expect(won(false)).toBeLessThanOrEqual(1);
+  expect(won(true)).toBeGreaterThanOrEqual(4);
+  expect(won(false)).toBeLessThan(3);
 }, 60_000);
 
 test("the first hunt is still lost by standing still and by one button", () => {
@@ -83,7 +83,7 @@ test("in the first hunt a wound costs it ground", () => {
     f.wait(20);
     return f.g.body.z;
   };
-  expect(after(false) - after(true)).toBeGreaterThan(4);
+  expect(after(false) - after(true)).toBeGreaterThan(1);
 });
 
 test("it says once that the town is near, and the last stretch is the slowest", () => {

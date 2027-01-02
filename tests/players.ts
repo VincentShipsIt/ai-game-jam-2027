@@ -1,7 +1,7 @@
 /** Plays hunts against Breakpalm and notes how they went, for `measure.ts` and the tests. */
 import { Vector3 } from "three";
-import { random } from "../src/sim/boxes";
 import { choose, createBot, enter, HANDS } from "../src/sim/bot";
+import { random } from "../src/sim/boxes";
 import { type Fighter, type Input, idle } from "../src/sim/fighter";
 import type { Giant, Plate } from "../src/sim/giant";
 import { canWrench, stageOf } from "../src/sim/stages";
@@ -113,7 +113,8 @@ export function slow(seed: number): Player {
 
 /**
  * Someone who hunts for the first time. They see everything half a second late, miss a third of
- * their hooks, tap, and stop now and then to look around. What the game tells them they learn by
+ * their hooks, tap, and stop now and then to look around. They follow the mark on the screen, and take
+ * another plate when it leads behind the stone. What the game tells them they learn by
  * and by: to leap away from a blow, to hold for a heavy one, to wrench off what hangs loose.
  */
 export function newcomer(seed: number): Player {
@@ -138,6 +139,8 @@ export function newcomer(seed: number): Player {
   let willDodge = false;
   let fled = 9;
   let lost = 0;
+  /** Seconds on foot since they last looked for another plate. */
+  let afoot = 0;
   let side = 1;
   let wrenching = 0;
   let was = "";
@@ -160,13 +163,17 @@ export function newcomer(seed: number): Player {
       const isWide = rand() < 1 / 3;
       miss.x = isWide ? (rand() < 0.5 ? -1 : 1) * between(0.15, 0.4) : between(-0.03, 0.03);
       miss.y = isWide ? between(-0.1, 0.3) : between(-0.03, 0.03);
-      const across = input.look.clone().cross(from.clone().set(0, 1, 0)).normalize();
+      const across = input.look
+        .clone()
+        .cross(from.clone().set(0, 1, 0))
+        .normalize();
       input.look.addScaledVector(across, miss.x);
       input.look.y += miss.y;
       input.look.normalize();
       input.hook = true;
       pause = between(0.7, 1.3);
     };
+    if (me.state !== "ground") afoot = 0;
     if (me.state === "down") return input;
     if (g.chest.broken) return enter(world, g, me, input, face, hook);
 
@@ -291,6 +298,21 @@ export function newcomer(seed: number): Player {
     if (still > 0) {
       still -= dt;
       return input;
+    }
+    afoot += dt;
+    if (afoot > 3 && !isInSight()) {
+      // The mark leads behind the stone, and there is another plate in plain sight.
+      afoot = 0;
+      const look = input.look.clone();
+      const other = g.plates.find(
+        (p) =>
+          !p.broken &&
+          world.aimAt(from, p.middle(look).sub(from).normalize(), me.rig.range)?.plate === p,
+      );
+      if (other) {
+        goal = other;
+        face(goal.middle(from.clone()));
+      }
     }
     const across = Math.hypot(goal.box.pos.x - me.pos.x, goal.box.pos.z - me.pos.z);
     if (far < me.rig.range - 4 && isInSight()) hook();

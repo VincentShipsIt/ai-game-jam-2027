@@ -97,7 +97,7 @@ Built on January 2, 2027. Measured with a computer player that plays like somebo
 
 - Cuts anywhere on its legs count together. Once they have lost as much armour as two plates hold, the giant goes down.
 - Each plate that cracks, comes loose or falls off makes it stand still for a moment.
-- It puts up with whoever clings to it for 5 seconds and not 2.5.
+- It puts up with whoever clings to it for 3.5 seconds and not 2.5.
 - A heavy blow cuts 1.5 times as deep into cracked armour and 3 times as deep into loose armour.
 - 110 metres before the town it roars, and walks slower from there on.
 

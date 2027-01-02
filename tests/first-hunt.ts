@@ -89,17 +89,26 @@ const show = (name: string, values: number[], digits = 0) =>
 
 for (const [name, make] of PLAYERS) {
   if (only && !name.startsWith(only)) continue;
-  const all = Array.from({ length: Number(count) }, (_, i) => play(i + Number(begin), make(i + Number(begin))));
+  const all = Array.from({ length: Number(count) }, (_, i) =>
+    play(i + Number(begin), make(i + Number(begin))),
+  );
   const won = all.filter((r) => r.won);
   const lost = all.filter((r) => !r.won);
-  const of = (key: "first" | "idle" | "dry" | "hits" | "falls" | "down") =>
-    all.map((r) => r[key]);
+  const of = (key: "first" | "idle" | "dry" | "hits" | "falls" | "down") => all.map((r) => r[key]);
   console.log(
     `${name}: won ${won.length} of ${all.length}, ` +
       `lost to the town ${lost.filter((r) => r.why === "town").length}, ` +
       `company gone ${lost.filter((r) => r.why === "company").length}`,
   );
-  console.log(`  ${show("seconds of a win", won.map((r) => r.length))}, ${show("of a loss", lost.map((r) => r.length))}`);
+  console.log(
+    `  ${show(
+      "seconds of a win",
+      won.map((r) => r.length),
+    )}, ${show(
+      "of a loss",
+      lost.map((r) => r.length),
+    )}`,
+  );
   console.log(
     `  ${show("first cut", of("first"), 1)}, ${show("longest without a target", of("idle"), 1)}, ${show("longest without a cut", of("dry"), 1)}`,
   );
@@ -107,6 +116,9 @@ for (const [name, make] of PLAYERS) {
     `  ${show("hits", of("hits"))}, ${show("falls", of("falls"))}, ${show("seconds down", of("down"), 1)}`,
   );
   console.log(
-    `  at a loss: ${show("plates off", lost.map((r) => r.plates))}, chest cut to ${lost.map((r) => r.chest.toFixed(2)).join(" ")}`,
+    `  at a loss: ${show(
+      "plates off",
+      lost.map((r) => r.plates),
+    )}, chest cut to ${lost.map((r) => r.chest.toFixed(2)).join(" ")}`,
   );
 }
