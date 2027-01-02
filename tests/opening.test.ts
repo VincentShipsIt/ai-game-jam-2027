@@ -238,6 +238,24 @@ test("the giant strikes back only once the player has left its body", () => {
   }
 });
 
+test("the light stays on one plate for whoever runs to and fro between the legs", () => {
+  const { world, me, until } = visit();
+  until(OPENING.past + 1, (i) => (i.y = world.time < 14 ? 1 : 0));
+  const { opening, giant } = world;
+  // The lower plate of each leg.
+  const low = [...giant.holds].sort((p, q) => p.box.pos.y - q.box.pos.y);
+  const [one, two] = low.map((p) => p.box.pos.x);
+  const middle = (one + two) / 2;
+  const lit = new Set<unknown>();
+  for (let n = 0; n < 8; n++) {
+    me.pos.x = middle + (n % 2 ? 3 : -3);
+    until(world.time + 0.2);
+    lit.add(opening!.plate);
+  }
+  expect(opening!.plate).not.toBeNull();
+  expect(lit.size).toBe(1);
+});
+
 test("who clings and stays is not struck either, until patience ends", () => {
   const { world, me, until, heard } = visit();
   const bot = createOpeningBot();
