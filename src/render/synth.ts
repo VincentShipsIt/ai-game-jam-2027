@@ -231,6 +231,7 @@ export class Synth implements Voices {
     this.burst(3600, 0.3, 0.45, "highpass");
     this.tone(stage > 1 ? 210 : 540, stage > 1 ? 90 : 260, 0.6, 0.3, "sawtooth");
   }
+  rolls() {}
   roar() {
     this.tone(58, 92, 1.3, 0.7, "sawtooth");
     this.tone(87, 44, 2.6, 0.55, "sawtooth");

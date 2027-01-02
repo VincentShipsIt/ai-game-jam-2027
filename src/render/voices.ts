@@ -26,6 +26,8 @@ export interface Voices {
   // The giant. `near` is 1 at the ear and 0 where nothing is heard.
   impact(near: number, what: Landing): void;
   roar(): void;
+  /** Call it with every picture: how near a rolling wheel is, 0 when none rolls. */
+  rolls(near: number): void;
   knees(): void;
   breath(part: "whistle" | "gulp" | "hush"): void;
   /** It picks up a noise. */

@@ -137,6 +137,9 @@ export class Recorded implements Voices {
   roar() {
     this.samples?.play(`roar-${NAMES[this.map]}`, { bend: 0.03 });
   }
+  rolls(near: number) {
+    this.samples?.loop("roll-loop", near ** 1.3, 0.12);
+  }
   knees() {
     this.samples?.play(`knees-${NAMES[this.map]}`, { bend: 0.02 });
   }

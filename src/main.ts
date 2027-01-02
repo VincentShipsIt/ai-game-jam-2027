@@ -1136,6 +1136,9 @@ function frame(now: number) {
   $("light").style.opacity = String(light);
   flash = Math.max(0, flash - dt * 1.4);
   $("flash").style.opacity = String(flash);
+  const { giant } = world;
+  const isRolling = !hall && giant instanceof Keelpicker && giant.rolling;
+  sound.rolls(isRolling ? view.near(giant.hub) : 0);
   sound.rush(live ? me.vel.length() : 0);
   sound.strain(me.state === "tether" ? me.strain : 0);
   sound.mood(moodNow());
