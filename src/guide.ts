@@ -106,7 +106,8 @@ export function openingGuide(
 function strikeGuide({ done }: Opening, me: Fighter) {
   if (done.struck < 3) return "Left mouse to hit";
   if (done.heavy) return "";
-  return me.moves.charge >= 1 ? "Let go!" : "Hold left mouse";
+  if (me.moves.charge >= 1) return "Let go!";
+  return done.taught < OPENING.teach ? "Hold left mouse" : "";
 }
 
 /** What the hunter sees and did, for the words on the way to a plate. */
