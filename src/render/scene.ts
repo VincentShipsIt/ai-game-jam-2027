@@ -355,6 +355,11 @@ export class View {
     this.scraps.burst(at, 18 * stage, 12, 0.12 + 0.08 * stage, 3);
     this.chase.bump(0.35 * stage, 1.2);
   }
+  /** Its hand scraped over its own armour. */
+  wipe(at: Vector3) {
+    this.stones.burst(at, 14, 12, 0.4, 5);
+    return this.kick(at, 20);
+  }
   slap(at: Vector3) {
     this.stones.burst(at, 30, 18, 0.5, 5);
     this.scraps.burst(at, 24, 16, 0.2, 5);
@@ -403,6 +408,16 @@ export class View {
     this.draw(world, me, AHEAD, dt, time, lens, isDown);
   }
 
+  /** The turn that the lens of the opening leaves to the player, once they take over the view. */
+  takeTurn() {
+    return this.opening?.takeTurn();
+  }
+
+  /** The bell of the camp swings. */
+  ringBell() {
+    this.camp?.ring();
+  }
+
   draw(
     world: World,
     me: Fighter,
@@ -416,7 +431,8 @@ export class View {
     this.friends.draw(dt, time);
     this.ground?.draw(time);
     this.town.draw(time);
-    this.camp?.draw(world.opening?.built ?? 1, time, lens.position);
+    if (world.camp)
+      this.camp?.draw(world.opening?.built ?? 1, world.camp, time, dt, lens.position, me.pos);
     this.mouth.group.visible = world.outcome === "calm";
     if (this.mouth.group.visible) {
       world.mouth(this.mouth.group.position);
@@ -473,7 +489,7 @@ export class View {
     }
     this.chase.follow(world, me, look, dt);
     if (opening) {
-      this.opening?.frame(opening, world.giant, this.camera, dt);
+      this.opening?.frame(opening, world.giant, this.camera, dt, this.chase.idle);
       this.opening?.draw(world, opening, this.camera, time);
     }
     if (world.outcome === "won") this.watchFall(world);

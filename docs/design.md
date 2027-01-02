@@ -79,9 +79,17 @@ Breakpalm answers whoever clings to it, without stopping its walk. Each answer i
 
 - It stomps with the leg you hold. Leap off, hold on, or get to the other leg.
 - Its hand comes for the place where you cling. A red ring follows you and turns white when the hand has chosen its spot. Gone in time, the hand breaks the armour there.
-- Now and then it shudders and throws off everybody who does not hold on.
-- What is cut off changes the fight. One bare leg brings it to its knees. A bare hand can neither sweep nor slap. An arm without its shoulder plate moves slowly.
-- The chest plate can be cut at any time, at half strength while the giant stands and fully while it kneels or shudders. When you come near it, the giant lifts its head.
+- Its hand wipes along its own body, over the place where you cling. The arm comes up beside that place and draws back while golden marks on the armour show the way it will take. Then it comes, and whoever it meets is thrown off ahead of it. Get round it, or climb at it and over its fingertips onto its back. On a leg this is every fourth answer. _Changed: it used to shudder, which any giant could do. Nobody is thrown off any more who is not in the way of the hand, and Shift no longer helps against it. The time in which the shudder laid the chest open is now earned at its guarding hand, see below._
+- What is cut off changes the fight. One bare leg brings it to its knees. A bare hand can neither sweep, slap nor wipe. An arm without its shoulder plate moves slowly.
+- The chest plate can be cut at any time, at three eighths of the strength while the giant stands and fully while it kneels or its wound lies bare. When you come near it, the giant lifts its head.
+
+Once its chest plate is cracked, the fight turns. The giant roars, lays one hand over half of the plate and limps on with the other. The open half can always be cut, which is the slowest way. There are three ways to get the hand off. The first two also lay the whole wound bare for some seconds, in which the chest gives fully:
+
+- **Cut the hand.** It is a ledge to land and cling on. With its plate gone it drops for good.
+- **Trick it.** Stay on the hand and the other one comes to strike you. Leave in time and it strikes its own hand. The giant reels. Striking back takes you straight to the chest.
+- **Draw the other hand over.** Work at the open half for a while and the other hand wipes over it, to lie there instead. The first half comes free: fly round and strike there.
+
+With one good hand left, that hand draws back off the wound and wipes across the whole chest before it lies down again. With both hands bare it beats its chest with its head, the bell. Get off in time and it breaks its own armour. Whoever then clings to its back or its arms is left alone: it has nothing to reach them with. Falling to its knees, or the horn, takes the hand off the wound too. A hunt saved before this change still opens, but plays differently from the first wipe or the first cut at the chest on, and the game says which version it was saved with.
 
 ### How Breakpalm hears
 
@@ -188,22 +196,27 @@ Built on January 2, 2027. All three are one picture with a few words in its lowe
 
 Built on January 2, 2027. Whoever comes for the first time starts in the hunt, in a plain coat and without a name. The village asks for both after that hunt. Whoever has hunted before starts straight in the hunt, and "Play the opening" behind "Controls" shows it again.
 
-| Second   | What happens                                                                                                                               | What the player can do                                          |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------- |
-| 0 to 3   | Low tide at a wooden quay. The water draws back from the posts and Breakpalm rises out of the fog                                          | Any key, click or touch skips the view. Enter skips to the camp |
-| 3 to 6   | One hand comes down in the surf. The lens comes down behind the hunter, who already runs                                                   | Run. The first key takes over the hunter                        |
-| 6 to 10  | Nine small monsters come out of the water across the way. They fall in two or three blows, hurt nobody yet, and each leaves a log          | Strike, quick or heavy. Run past a log to pick it up            |
-| 10 to 13 | With five logs the camp builds itself ahead of the hunter, in 3 seconds: a fire, two lean-tos, a rack for blades, a mast with a bell       | Run on                                                          |
-| 13 to 20 | The bell rings. The company comes, Breakpalm begins to walk and the nearest plate on a leg shines. Three more small monsters cross the way | Strike, aim, hook, cut, leap off                                |
-| The leap | Breakpalm strikes back. Its first blow comes from a hand, which is seen best. From here it is the hunt with all its rules                  | Everything                                                      |
+| Second   | What happens                                                                                                                                                                   | What the player can do                                          |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------- |
+| 0 to 3   | Low tide at a wooden quay. The water draws back from the posts and Breakpalm rises out of the fog                                                                              | Any key, click or touch skips the view. Enter skips to the camp |
+| 3 to 6   | One hand comes down in the surf. The lens comes down behind the hunter, who already runs                                                                                       | Run. The first key takes over the hunter                        |
+| 5 to 10  | Nine small monsters come out of the water across the way. They fall in two or three blows, hurt nobody yet, and each leaves a log                                              | Strike, quick or heavy. Run past a log to pick it up            |
+| 10 to 14 | With five logs the camp builds itself ahead of the hunter, in 3 seconds: a fire, two lean-tos, a rack for blades, a mast with a bell. The company comes in from both sides     | Run to the fire                                                 |
+| 12 to 17 | While the last logs still fall, three bigger small monsters come up out of the surf between the fire and Breakpalm and attack the camp                                         | Defend it, in the light of the fire                             |
+| 17 to 25 | The last of the three has fallen and the bell rings. Breakpalm begins to walk, and the nearest plate on a leg shines. Three more small ones cross the way, one after the other | Run to the light, strike, aim, hook, cut, leap off              |
+| The leap | Breakpalm strikes back. Its first blow comes from a hand, which is seen best. From here it is the hunt with all its rules                                                      | Everything                                                      |
 
 - It is the same hunt in the same world, with no film and nothing to load afterwards. The rules are in `src/sim/opening.ts`, the camp and the wood in `src/sim/camp.ts` and `src/render/camp.ts`, and the lens and the quay in `src/render/opening.ts`.
 - The small monsters are stand-ins. How they move is in `src/sim/runts.ts` and how they look in `src/render/runts.ts`, so the real ones only replace those two.
 - The camp is the first thing people own here, smaller and poorer than any village after it. It stands on the shore in every hunt for Breakpalm, and whoever knows the hunt sets out from it.
-- Until the bell rings Breakpalm wades on the spot, far from the camp, and the company waits.
+- The bell is the signal to set out. It rings when the three at the camp have fallen, 9 seconds after they came at the latest, or at once for whoever already hooks the giant. Until then Breakpalm wades on the spot, the company stands beside the camp, and nothing sends the player on.
+- While small monsters are near, no line on the screen points anywhere else.
+- The camp stands where Breakpalm walks. Its feet pass on both sides of the fire, and what they step on breaks and stays broken for that hunt: the mast, the rack, the lean-tos. The fire lies between the feet and burns on. This changes nothing in the fight.
+- A lean-to or the rack between the lens and the hunter draws back for as long as it is in the way. The glow of the fire gets smaller near the lens, so it never covers the sky or the giant.
 - The wood goes to the town as the goods of the first small kind, once, with the first hunt that ends, also a lost one.
-- Nobody gets stuck. Without the wood the company has built the camp after 28 seconds, or once the hunter has run past the place. After 75 seconds the giant strikes back in any case.
+- Nobody gets stuck. Whoever comes near with fewer than five logs finds that the company brings the rest: the camp begins 28 m ahead of them instead of 33 m, so that they see it go up. Whoever never comes finds it begun after 28 seconds. After 75 seconds the giant strikes back in any case.
 - One short line at a time says what to do, and it goes once it is done.
+- The hand on the view always wins. While the lens still flies it turns the picture at once and in full, the horizon stays level, and the first turn after the lens has left the quay ends the flight early.
 - With reduced motion the lens starts behind the hunter and nothing shakes.
 - Counting for the player numbers starts when the bell rings, so the opening is never counted as a short or lost hunt.
 - `?opening` plays it. Links with a tool such as `?seed`, `?bot` or `?manual` leave it out.
@@ -214,7 +227,7 @@ Built on January 2, 2027. Whoever comes for the first time starts in the hunt, i
 2. Its steps and blows send out rings on the ground. Dodge through a ring to avoid it.
 3. Fly to a plate on the cable, cling to it and cut it off. Each state of the armour asks for another move. On Keelpicker and Hushbill, for now, you hold the cable and the plate tears as the giant moves away; between its movements you haul, and a haul just as the cable pulls tight tears much more. A cable held too tight snaps.
 4. What you cut off changes the fight. Two plates gone from one leg: it falls to its knees and its hands become ramps.
-5. On its body, it strikes at you, stomps and shudders. Each comes with a warning. Leap clear in time, or hold on.
+5. On its body, it strikes at you, stomps and wipes its hand over you. Each comes with a warning. Leap clear in time.
 6. Get the chest plate off and go in.
 7. Inside, the fallen giant lies still and the floor does not tilt. _Changed on January 2, 2027: the hall used to lean left and right, and nobody could see why._ Only two rooms move, each for a reason you can see and with a warning every time: Keelpicker's street turns with its great wheel, and Hushbill's lung breathes.
 8. Each stretch ends at a closed bud. It opens when its guards are gone, and the hook carries you on.

@@ -31,5 +31,5 @@ No level, character, menu or game rule comes from an earlier game.
 GPT-6.3 Astra in Codex built the website and recorded the game footage. The website hosts three Latin web fonts from Fontsource under the SIL Open Font License 1.1.
 
 - [Marcellus](https://fontsource.org/fonts/marcellus), regular · [licence](site/public/fonts/marcellus-OFL.txt)
-- [EB Garamond](https://fontsource.org/fonts/eb-garamond), italic · [licence](site/public/fonts/eb-garamond-OFL.txt)
+- [EB Garamond](https://fontsource.org/fonts/eb-garamond), italic and regular · [licence](site/public/fonts/eb-garamond-OFL.txt)
 - [Barlow](https://fontsource.org/fonts/barlow), semibold · [licence](site/public/fonts/barlow-OFL.txt)

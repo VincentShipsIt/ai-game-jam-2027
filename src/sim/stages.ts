@@ -17,6 +17,8 @@ export interface Armour {
   broken: boolean;
   /** The last blow of a chain opened a seam in it. */
   seam?: boolean;
+  /** How hard a hand presses it back onto its seat, 0 to 1. */
+  pressed?: number;
 }
 
 /** How much of each move gets through, in the order of `WORN`. */
@@ -79,11 +81,14 @@ export const feelOf = (share: number): Feel =>
  */
 export const HANG = { lean: 0.16, open: 0.14, slip: 3, tilt: 0.08 };
 
+/** The angle loose armour leans out by, less while a hand presses on it. */
+export const leanOf = (pressed = 0) => HANG.lean * (1 - pressed);
+
 /** How much further out than its seat loose armour stands at height `y`, -1 at the bottom to 1. */
 export function hangOff(a: Armour, y: number, half: number, isShell: boolean) {
   if (stageOf(a) !== "loose") return 0;
   const up = (Math.max(-1, Math.min(1, y)) + 1) * half;
-  return isShell ? HANG.open * half : Math.tan(HANG.lean) * up;
+  return isShell ? HANG.open * half : Math.tan(leanOf(a.pressed)) * up;
 }
 
 /** Only loose armour comes away on the cable. */

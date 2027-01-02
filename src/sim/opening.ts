@@ -1,5 +1,5 @@
 import { Vector3 } from "three";
-import { CAMP, Logs } from "./camp";
+import { CAMP, Logs, post } from "./camp";
 import type { Fighter, Input } from "./fighter";
 import type { Giant, Plate } from "./giant";
 import { RUNTS, Runts } from "./runts";
@@ -9,10 +9,15 @@ import type { World } from "./world";
 /** Seconds from the start of the opening, and metres. */
 export const OPENING = {
   /** Where the hunter sets out, in front of the quay and as far from the camp as the run is long. */
-  start: CAMP.at.z + 110,
-  /** The company waits this far behind its usual place, and before the camp stands it comes no nearer. */
-  company: 198,
-  hold: 45,
+  start: CAMP.at.z + 116,
+  /**
+   * The company comes along the shore from both sides, from this far beside its posts at the camp.
+   * It sets out at `comes`, and before the camp is begun it stops at `hold` metres from them.
+   */
+  company: 75,
+  comes: 4,
+  hold: 32,
+  pace: 12,
   /** Breakpalm comes up from this far under its usual height, in `rise` seconds. */
   under: 74,
   rise: 2.9,
@@ -22,12 +27,12 @@ export const OPENING = {
   runs: 6.5,
   /** The small ones come out of the water. */
   runts: 5.2,
-  /** The rest of them come up this long after the camp was begun. */
-  rest: 4.2,
+  /** The camp is attacked for this long at most. Then the bell rings in any case. */
+  raid: 9,
+  /** The last of them come up this long after the bell. */
+  rest: 1,
   /** Whoever has not brought the wood by then finds that the company did. */
   past: 28,
-  /** So does whoever has run this far past the place. */
-  beyond: 30,
   /** On the giant this long counts as having been there. */
   clung: 0.4,
   /** Blows on the first plate before the way off is shown, or seconds. */
@@ -44,7 +49,7 @@ export const OPENING = {
 export type OpeningEvent =
   /** The first knuckle comes down in the surf. */
   | { type: "surf"; at: Vector3 }
-  /** The camp begins to stand, and its bell says that it is done. */
+  /** The camp begins to stand. Its bell rings once it was defended, and sends everybody out. */
   | { type: "camp" }
   | { type: "bell" }
   /** A log reached the hunter. */
@@ -69,8 +74,8 @@ export class Opening {
   /** The player has taken over. Until then the hunter runs toward the giant. */
   isSteered = false;
   /**
-   * First the run with the small ones and their wood, then the camp that it builds, then the first
-   * plate, until the player has left the giant once. After that it is the hunt with all its rules.
+   * First the run with the small ones and their wood, then the camp that it builds and that is
+   * attacked at once, then the first plate, until the player has left the giant once. After that it is the hunt with all its rules.
    */
   phase: "run" | "camp" | "plate" | "over" = "run";
   readonly runts = new Runts();
@@ -82,6 +87,7 @@ export class Opening {
   /** Seconds the player has clung to the giant. */
   clung = 0;
   private readonly look = new Vector3(0, 0, -1);
+  private readonly way = new Vector3();
   get isOver() {
     return this.phase === "over";
   }
@@ -103,22 +109,29 @@ export class Opening {
   get hasWood() {
     return this.logs.held >= CAMP.needs;
   }
+  /** Seconds since the small ones came for the camp. */
+  private raided = -1;
   private left = 0;
   private hasLanded = false;
   readonly giant: Giant;
+  private readonly others: Fighter[];
 
   constructor(
     private readonly world: World,
     readonly me: Fighter,
   ) {
     this.giant = world.giant as Giant;
+    this.others = world.fighters.filter((f) => f !== me);
     // Beside the fire of the camp to come, for whoever only runs.
     me.pos.set(-3.5, 0, OPENING.start);
     me.facing = Math.PI;
     this.giant.sink(OPENING.under);
     // It wades on the spot until the camp stands.
     this.giant.pace = 0;
-    for (const f of world.fighters) if (f !== me) f.pos.z += OPENING.company;
+    for (const [n, f] of this.others.entries()) {
+      post(n, f.pos);
+      f.pos.x += Math.sign(f.pos.x) * OPENING.company;
+    }
   }
 
   /** Straight to the finished camp, with the wood of everybody who would have crossed the way. */
@@ -129,23 +142,26 @@ export class Opening {
     this.hasLanded = true;
     this.time = Math.max(this.time, OPENING.runs);
     giant.sink(2);
-    logs.held = Math.max(logs.held, RUNTS.first);
+    logs.held = Math.max(logs.held, RUNTS.waves[0]);
     logs.all.length = 0;
     me.pos.copy(CAMP.at).add(HERE);
     me.vel.set(0, 0, 0);
     me.facing = Math.PI;
-    for (const f of this.world.fighters)
-      if (f !== me) f.pos.z = Math.min(f.pos.z, CAMP.at.z + OPENING.hold + (f.id % 9) * 4);
+    for (const [n, f] of this.others.entries()) post(n, f.pos);
     if (this.phase === "run") this.begin();
     this.built = 1;
+    this.raided = OPENING.raid;
   }
 
-  /** The company keeps its distance until the bell rings. */
-  waits(f: Fighter) {
+  /** Until the bell rings the company does not hunt. It comes to the camp and stands by it. */
+  gathers(f: Fighter, dt: number) {
     if (!this.isPrelude) return false;
-    const isHere = f.pos.z < CAMP.at.z + OPENING.hold;
-    if (this.time > OPENING.runts && !isHere) return false;
-    f.vel.set(0, 0, 0);
+    const way = post(this.others.indexOf(f), this.way).sub(f.pos);
+    const far = way.length();
+    const isComing = this.time > OPENING.comes && far > (this.phase === "run" ? OPENING.hold : 0.3);
+    f.vel.copy(way).setLength(isComing ? Math.min(OPENING.pace, far / dt) : 0);
+    f.pos.addScaledVector(f.vel, dt);
+    f.facing = isComing ? Math.atan2(way.x, way.z) : Math.PI;
     return true;
   }
 
@@ -215,21 +231,37 @@ export class Opening {
     else if (!this.plate || far(near) < far(this.plate) - OPENING.sways) this.plate = near;
   }
 
+  /** Small ones that the hunter has to deal with first. */
+  get isAttacked() {
+    const { runts, me } = this;
+    return runts.isComing || runts.standing.some((r) => r.pos.distanceTo(me.pos) < RUNTS.near);
+  }
+
   /** Wood comes to the hunter, and with enough of it the camp begins. */
   private carry() {
     const { me } = this;
-    const far = Math.hypot(me.pos.x - CAMP.at.x, me.pos.z - CAMP.at.z);
-    const isPast = me.pos.z < CAMP.at.z - OPENING.beyond || me.onGiant || !!me.hook?.plate;
-    if ((this.hasWood && far < CAMP.near) || isPast || this.time > OPENING.past) this.begin();
+    // Across the whole shore, so that it also goes up before whoever passes it at the side.
+    const far = me.pos.z - CAMP.at.z;
+    if (far < (this.hasWood ? CAMP.near : CAMP.short) || this.time > OPENING.past) this.begin();
   }
   private begin() {
     this.phase = "camp";
-    this.runts.moveOn(OPENING.rest);
+    this.runts.leave(0);
     this.world.events.push({ type: "camp" });
   }
   private raise(dt: number) {
     this.built = Math.min(1, this.built + dt / CAMP.time);
-    if (this.built < 1) return;
+    if (this.raided >= 0) this.raided += dt;
+    else if (this.built >= CAMP.raid) {
+      this.raided = 0;
+      this.runts.raid(CAMP.at);
+    }
+    const { me, runts } = this;
+    // Somebody who flies to the giant already does not wait for a bell.
+    const isGone = me.onGiant || !!me.hook?.plate;
+    if (this.built < 1 || !(runts.isBeaten || this.raided > OPENING.raid || isGone)) return;
+    runts.leave(1);
+    runts.moveOn(OPENING.rest);
     this.phase = "plate";
     this.giant.pace = 1;
     this.shine();
