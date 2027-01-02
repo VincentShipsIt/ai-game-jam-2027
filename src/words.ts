@@ -8,7 +8,7 @@ interface Line {
   /** The last land has nobody left to help. */
   notLast?: true;
   /** Only where you cut armour off yourself, or only where the cable still tears it. */
-  fight?: "cut" | "tear";
+  fight?: "cut" | "tear" | "sword";
 }
 
 /** Shown where the game waits anyway: before a hunt, and between two lands. */
@@ -40,20 +40,39 @@ export const LINES: readonly Line[] = [
     text: "Three quick cuts open a seam for a heavier move. Hook a loose plate and leap away with it.",
     fight: "cut",
   },
+  {
+    text: "Tap left mouse, and again as the great sword comes round. Then hold it and let go at the top.",
+    thumbs:
+      "Tap Strike, and again as the great sword comes round. Then hold it and let go at the top.",
+    fight: "sword",
+  },
+  {
+    text: "Climb high above a plate and hold left mouse. The higher the fall, the harder the blow.",
+    thumbs: "Climb high above a plate and hold Strike. The higher the fall, the harder the blow.",
+    fight: "sword",
+  },
   { text: "The company is your shared pool of lives. When you fall, another steps up." },
   { text: "The sea returns to every hollow. Leave before the water closes over you." },
 ];
 
 /** One line for the land you are about to hunt in. `pick` goes from 0 up to 1. */
-export function lineFor(land: number, isPhone: boolean, pick: number) {
+export function lineFor(land: number, isPhone: boolean, pick: number, hasSword = false) {
   // Only the first giant is fought with cuts so far.
-  const fight = land === 0 ? "cut" : "tear";
+  const fight = land === 0 ? (hasSword ? "sword" : "cut") : "tear";
   const fit = LINES.filter(
     (l) => (!l.notLast || land < LANDS.length - 1) && (!l.fight || l.fight === fight),
   );
   const line = fit[Math.floor(pick * fit.length)];
   return (isPhone && line.thumbs) || line.text;
 }
+
+/** The rows of the list of controls that change with the great sword. */
+export const SWORD_KEYS: Record<string, [string, string]> = {
+  Strike: ["Strike", "Left mouse, and again as the blade comes round"],
+  "Rise, strike back": ["Cleave", "Hold left mouse and let go at the top"],
+  "In flight": ["Great fall", "From high above a plate, hold left mouse to fall on the marked one"],
+  Wrench: ["Lever, heave", "Hook a loose plate, then Space. Or Space, then left mouse"],
+};
 
 /** The same hint for thumbs: the names on the buttons instead of keys and mouse. */
 export const forThumbs = (hint: string) =>

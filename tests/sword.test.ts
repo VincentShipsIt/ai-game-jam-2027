@@ -197,6 +197,7 @@ test("from the back and the shoulders a held strike falls far onto the plate loo
     f.me.cut = { plate, time: 0 };
     f.face(plate.box.pos);
     const high = f.me.pos.y;
+    f.play(0.2);
     expect(fightGuide(f.g, f.me, null, {})).toContain("Hold left mouse");
     f.until(() => f.me.moves.act?.move === "dive", { strike: true }, 1);
     f.until(() => f.me.state !== "air");
@@ -206,6 +207,58 @@ test("from the back and the shoulders a held strike falls far onto the plate loo
     expect(f.blows().at(-1)).toMatchObject({ form: "fall", isTrue: true });
     expect(plate.tear).toBeGreaterThan(35);
   }
+});
+
+test("the plate of a fall is shown before the fall begins, and that is where it goes", () => {
+  const f = fight();
+  f.on(0);
+  expect(f.sword.foreseen).toBeNull();
+  f.atop(f.g.ridge);
+  const plate = f.g.plates[1];
+  f.me.cut = { plate, time: 0 };
+  f.face(plate.box.pos);
+  f.play(0.3);
+  expect(f.sword.foreseen?.plate).toBe(plate);
+  expect(f.sword.foreseen?.isGreat).toBe(true);
+  f.play(0.05, { strike: true });
+  // Looking elsewhere once the button is down changes nothing.
+  f.face(f.g.plates[3].box.pos);
+  f.until(() => f.me.moves.act?.move === "dive", { strike: true }, 1);
+  expect(f.me.course?.plate).toBe(plate);
+  expect(f.sword.foreseen).toBeNull();
+});
+
+test("a fall whose mark only just came into sight waits until it was seen", () => {
+  const f = fight();
+  const plate = f.g.plates[1];
+  f.me.pos.set(plate.box.pos.x - 10, plate.box.pos.y + 50, plate.box.pos.z + 30);
+  f.me.state = "air";
+  f.me.airTime = 1;
+  f.face(plate.box.pos);
+  f.sword.foreseen = null;
+  f.sword.sinceLook = 99;
+  let shown = 0;
+  f.until(
+    () => {
+      if (f.sword.foreseen) shown = f.sword.foreseen.shown;
+      return f.me.moves.act?.move === "dive";
+    },
+    { strike: true },
+    1,
+  );
+  expect(shown).toBeGreaterThan(FALL.shown - 0.05);
+  expect(f.me.course?.plate).toBeTruthy();
+});
+
+test("there is something to attack beside a plate and high above one, and nothing far away", () => {
+  const f = fight();
+  f.me.pos.set(150, 0, -100);
+  expect(f.world.canStrike(f.me)).toBe(false);
+  f.on(0);
+  expect(f.world.canStrike(f.me)).toBe(true);
+  f.atop(f.g.ridge);
+  expect(f.world.plateNear(f.me, f.look)).toBeNull();
+  expect(f.world.canStrike(f.me)).toBe(true);
 });
 
 test("leaping off the top and holding strike is the same great fall", () => {
@@ -256,7 +309,8 @@ test("the hints name the beat, the top of the wind-up and the buttons", () => {
 });
 
 test("good hands win a hunt with the sword, in varied blows and with falls from high up", () => {
-  const r = hunt(2, good(), 200, "sword");
+  const r = hunt(2, good(), 200, "sword", true);
+  expect(r.more.idle).toBeLessThan(3);
   expect(r.row.won).toBe(1);
   expect(r.row.length).toBeLessThan(130);
   expect(r.row.moves).toBeGreaterThanOrEqual(5);

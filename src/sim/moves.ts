@@ -27,6 +27,8 @@ export interface Stance {
   canArrive: boolean;
   /** Standing high over a mark with nothing in reach: holding on leaps off into a dive. */
   canPlunge?: boolean;
+  /** Where a dive would go is being shown, and it may not begin yet. */
+  isShowing?: boolean;
 }
 
 /** The move under way. */
@@ -267,7 +269,8 @@ export class Moves {
       if (this.held >= M.hold) {
         this.wasLong = true;
         const flies = s.footing === "air" || s.footing === "cable";
-        if ((s.canPlunge || (flies && (s.canDive || this.isAtTop))) && !this.isWinding) {
+        if (s.isShowing && !this.isWinding) this.held = M.hold;
+        else if ((s.canPlunge || (flies && (s.canDive || this.isAtTop))) && !this.isWinding) {
           this.let();
           this.out = this.waits = 0;
           this.hasCut = true;

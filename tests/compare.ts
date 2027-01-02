@@ -11,7 +11,7 @@ export function compare(ids: WeaponId[]) {
   const base = ids.includes("knives") ? null : mid(SEEDS.map((s) => hunt(s, good()).row.length));
   let knives = base ?? 0;
   for (const id of ids) {
-    const all = SEEDS.map((s) => hunt(s, good(), 400, id));
+    const all = SEEDS.map((s) => hunt(s, good(), 400, id, true));
     const of = (k: keyof (typeof all)[0]["row"]) => all.map((r) => r.row[k]);
     const more = (k: keyof (typeof all)[0]["more"]) => all.map((r) => r.more[k]);
     const length = mid(of("length"));
@@ -26,6 +26,7 @@ export function compare(ids: WeaponId[]) {
     console.log(`  first leg broken    ${span(more("knees"))} s`);
     console.log(`  first cut           ${span(of("first"))} s`);
     console.log(`  longest gap         ${span(of("gap"))} s`);
+    console.log(`  nothing to attack   ${span(more("idle"))} s`);
     console.log(`  moves used          ${span(of("moves"))}`);
     console.log(`  longest run of one  ${span(more("run"))}`);
     console.log(`  hurt                ${mean(of("hurts")).toFixed(1)}`);

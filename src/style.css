@@ -550,6 +550,12 @@ a:focus-visible {
   right: 138px;
   bottom: 152px;
 }
+/* The moment to strike, or to let go, with the great sword. */
+.cued #touch .strike {
+  border-color: #ffd07a;
+  background: #c8701acc;
+  box-shadow: 0 0 18px #ffb347;
+}
 #touch .brace {
   right: 44px;
   bottom: 212px;

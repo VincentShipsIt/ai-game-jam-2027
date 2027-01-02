@@ -6,7 +6,7 @@ import type { Hushbill } from "./sim/hushbill";
 import type { Keelpicker } from "./sim/keelpicker";
 import { LANDS } from "./sim/round";
 import { bite, canWrench, feelOf, type Stage, stageOf } from "./sim/stages";
-import { BEAT, FALL } from "./sim/sword";
+import { BEAT } from "./sim/sword";
 import { T } from "./sim/tuning";
 import type { Move } from "./sim/weapons";
 
@@ -56,8 +56,17 @@ export function fightGuide(g: Giant, me: Fighter, near: Plate | null, done: Less
     );
   if (g.shaken !== null && me.state === "climb")
     return teach("brace", "Hold Shift to hang on, or leap off");
-  if (moves.isClose) return teach("counter", "It missed! Left mouse to strike back");
+  if (moves.isClose)
+    return teach(
+      "counter",
+      me.wield ? "It missed! Left mouse to wheel back in" : "It missed! Left mouse to strike back",
+    );
   const held = me.hook?.plate;
+  if (me.wield && held && me.hook!.flight <= 0 && canWrench(held) && me.state !== "zip")
+    return teach(
+      "wrench",
+      near === held ? "Space: lever the plate off" : "Space: fly in and lever it off",
+    );
   if (held && me.hook!.flight <= 0 && canWrench(held) && me.state !== "zip")
     return teach(
       "wrench",
@@ -132,21 +141,23 @@ function swordGuide(
   const sword = me.wield!;
   const { moves } = me;
   if (moves.charge > 0) return sword.isAtPeak ? teach("heavy", "Now! Let go of left mouse") : "";
-  const isHigh = (p: Plate) =>
-    !p.broken && p.kind !== "hand" && me.pos.y - p.box.pos.y > FALL.great;
+  const mark = sword.foreseen;
   if (me.state === "air" || me.state === "swing") {
     if (moves.act || (moves.isFleeing && g.threatens(me))) return "";
-    if (g.plates.some(isHigh)) return teach("fall", "Hold left mouse: fall on the plate below");
+    if (mark?.isGreat) return teach("fall", "Hold left mouse: fall on the marked plate");
+    if (mark) return teach("dive", "Hold left mouse to drop on the marked plate");
     return "";
   }
   if (!near) {
     if (me.state !== "climb") return "";
-    const fall =
-      g.plates.some(isHigh) && teach("fall", "High up! Hold left mouse to fall on a plate");
+    const fall = mark && teach("fall", "High up! Hold left mouse to fall on the marked plate");
     return fall || teach("stick", "Climb to a plate, or hook one with right mouse");
   }
   if (stageOf(near) === "loose")
-    return me.state === "climb" ? teach("wrench", "Loose! Right mouse, then Space: wrench") : "";
+    return me.state === "climb"
+      ? teach("wrench", "Loose! Right mouse, then Space: lever it off") ||
+          teach("rise", "Loose. Space, then left mouse at once to heave it up")
+      : "";
   if (sword.swing > 0.95)
     return (
       teach("heavy", "The blade swings! Hold left mouse, let go at the top") ||
@@ -156,6 +167,14 @@ function swordGuide(
   if (sword.untilBeat < 1 && sword.untilBeat > -BEAT.late)
     return teach("beat", sword.isOnBeat ? "Now! Left mouse" : "Wait for the blade to come round");
   return teach("quick", "Left mouse for a heavy swing, again as the blade comes round");
+}
+
+/** The moment to press or let go with the sword: on its beat, at the top, or over a great fall. */
+export function swordCue(me: Fighter) {
+  const s = me.wield;
+  if (!s) return false;
+  if (me.moves.charge > 0) return s.isAtPeak;
+  return (s.isOnBeat && s.swing < 0.95) || !!s.foreseen?.isGreat;
 }
 
 /** What the screen says on foot about a giant that hunts by sound. Empty when nothing is urgent. */

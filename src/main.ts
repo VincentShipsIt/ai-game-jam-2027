@@ -9,11 +9,13 @@ import {
   knows,
   type Lessons,
   STAGE_NAMES,
+  swordCue,
 } from "./guide";
 import { Controls } from "./input";
 import { Sound } from "./render/audio";
 import { bestLook, watchLook } from "./render/camera";
 import { InsideView } from "./render/inside";
+import { fallLook, stopOf } from "./render/look/great-sword";
 import { View } from "./render/scene";
 import { createBot } from "./sim/bot";
 import { calmBot } from "./sim/calm-bot";
@@ -39,7 +41,7 @@ import { eye, World } from "./sim/world";
 import { canGive, DONE, goodsText, needText, WAY } from "./town/goods";
 import { openTown } from "./town/store";
 import { choices, hollowStep, insideStep, type Mark, type Step, shoreStep } from "./way";
-import { forThumbs, INTRO_TIME, INTROS, lineFor } from "./words";
+import { forThumbs, INTRO_TIME, INTROS, lineFor, SWORD_KEYS } from "./words";
 
 const $ = <E extends HTMLElement>(id: string) => document.getElementById(id) as E;
 /** Only the online version is built with the address of its website. The ZIP has no outside links. */
@@ -207,7 +209,7 @@ $("give").onclick = async () => {
 /** A line to read where the game waits anyway. */
 function tell(land: number) {
   const isPhone = document.body.classList.contains("touched");
-  $("line").textContent = lineFor(land, isPhone, Math.random());
+  $("line").textContent = lineFor(land, isPhone, Math.random(), !!outside.wield);
   $("line").hidden = false;
 }
 if (!watching) tell(world.map);
@@ -216,6 +218,11 @@ if (!world.giant.isDirect)
     "It walks toward the town. You are too small to break it, so make it break itself.";
 for (const row of document.querySelectorAll<HTMLElement>("[data-fight]"))
   row.hidden = (row.dataset.fight === "cut") !== world.giant.isDirect;
+if (outside.wield)
+  for (const name of document.querySelectorAll('[data-fight="cut"] dt')) {
+    const row = SWORD_KEYS[name.textContent ?? ""];
+    if (row) [name.textContent, name.nextElementSibling!.textContent] = row;
+  }
 $("cable").style.setProperty("--cracks", `${T.stages[0] * 100}%`);
 $("cable").style.setProperty("--span", `${(T.stages[1] - T.stages[0]) * 100}%`);
 $("intro").querySelector("strong")!.textContent = LANDS[world.map];
@@ -263,7 +270,7 @@ function react() {
       case "rip":
         view.rip(e.plate);
         sound.rip();
-        stop(0.09);
+        stop(me.wield ? Math.max(0.09, freeze) : 0.09);
         break;
       case "snap":
         sound.snap();
@@ -288,6 +295,12 @@ function react() {
         if (e.seam) learn("seam");
         if (e.isTrue && e.form === "fall") learn("fall");
         if (e.isTrue && e.form === "hew") learn("beat");
+        if (me.wield) {
+          view.hew(e, me);
+          stop(stopOf(e, me));
+          if (feel !== "dull") learn(move);
+          break;
+        }
         if (move === "arrive") {
           view.arrive(e.at, feel, me);
           stop(0.06);
@@ -906,7 +919,9 @@ function hud() {
             (p, q) =>
               q.tear - p.tear || p.box.pos.distanceTo(me.pos) - q.box.pos.distanceTo(me.pos),
           )[0];
-  if (target && !isNear) point([{ at: target.box.pos, label: "Plate" }], view.camera);
+  if (me.wield) document.body.classList.toggle("cued", swordCue(me));
+  if (target && !isNear && !me.wield?.foreseen)
+    point([{ at: target.box.pos, label: "Plate" }], view.camera);
   const hasArrived = isNear && me.state === "climb";
   if (hasArrived && !wasThere) learn("stick");
   wasThere = hasArrived;
@@ -940,7 +955,9 @@ function plateBar(g: Giant, near: Plate | null) {
   if (!plate || plate.broken) return;
   const stage = stageOf(plate);
   const { charge } = me.moves;
-  $("cable").className = `staged ${stage}${charge >= 1 ? " now" : ""}${plate.seam ? " seam" : ""}`;
+  const sword = me.wield;
+  const isNow = sword ? swordCue(me) : charge >= 1;
+  $("cable").className = `staged ${stage}${isNow ? " now" : ""}${plate.seam ? " seam" : ""}`;
   $("cable-text").textContent =
     me.strain > 0.72
       ? "Too tight: move toward it or let go"
@@ -951,7 +968,8 @@ function plateBar(g: Giant, near: Plate | null) {
           : STAGE_NAMES[stage];
   scale("tear", worn(plate));
   // The thin bar fills with the wind-up of a heavy blow.
-  scale("strain", charge || (held ? me.strain : 0));
+  // With the sword it also shows the swing gathered in the blade.
+  scale("strain", charge || (held ? me.strain : 0) || (sword?.swing ?? 0));
 }
 
 const isHanging = () => me.state === "swing" || (me.state === "tether" && !!me.hook?.hanging);
@@ -1054,7 +1072,7 @@ function frame(now: number) {
     if (hall) watchInside(hall, goal);
     else if (world.outcome === "calm")
       goal.copy(world.mouth(new Vector3())).sub(me.pos).normalize();
-    else watchLook(world, me, goal.copy(shown));
+    else if (!fallLook(me, goal)) watchLook(world, me, goal.copy(shown));
     goal.y = Math.min(goal.y, 0.35);
     shown.lerp(goal.normalize(), 1 - Math.exp(-2.5 * dt)).normalize();
     look.copy(shown);

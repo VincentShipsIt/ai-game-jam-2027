@@ -4,8 +4,8 @@
  * go at once. It breaks cracked armour best. Loose armour gives way under it and has to be heaved
  * up or levered off.
  */
-import { Vector3 } from "three";
-import { rayBox } from "./boxes";
+import { Matrix4, Vector3 } from "three";
+import { type Box, rayBox } from "./boxes";
 import type { Act, Moves } from "./moves";
 import type { Cutter, Move } from "./weapons";
 import { type Field, type Hit, nearest, strike, type Target, tearOff, type Wield } from "./wield";
@@ -180,7 +180,25 @@ export const FALL = {
   turnIn: 10,
   /** Speed of the bound out over the edge. */
   bound: 55,
+  /** Seconds between two looks for a mark, and seconds a mark is shown before the fall begins. */
+  looks: 0.15,
+  /** Metres beyond reach that must be free of armour before a hold on the body is a fall. */
+  room: 6,
+  shown: 0.18,
 };
+
+/** The fall that holding Strike would begin. Its plate is shown before it can begin. */
+export interface Foreseen<P> {
+  plate: P;
+  /** Where it lands, in the world. */
+  to: Vector3;
+  /** Points to pass on the way, as offsets from `to`. */
+  way: Vector3[];
+  /** A great fall along a way laid out for it. */
+  isGreat: boolean;
+  /** Seconds this plate has been shown. */
+  shown: number;
+}
 
 const FORMS: Record<Exclude<Move, "quick">, SwordForm> = {
   heavy: "cleave",
@@ -260,9 +278,20 @@ export function wayDown(
     const side = level.clone().applyAxisAngle(UP, t);
     return { side, to: land(side) };
   });
+  // The last stretch in from each place is asked for often and answered once.
+  const ends = new Map<number, boolean>();
+  const isOpen = (i: number, r: number, low: Vector3) => {
+    const key = i * 1000 + r;
+    let open = ends.get(key);
+    if (open === undefined) {
+      open = isFree(low, sides[i].to, true);
+      ends.set(key, open);
+    }
+    return open;
+  };
   // The shortest ways first.
   for (const [lift, r, bends] of TRIES)
-    for (const s of sides) {
+    for (const [i, s] of sides.entries()) {
       const off = s.to.clone().addScaledVector(s.side, r);
       const high = off.clone().setY(Math.max(from.y, to.y) + lift);
       if (bends === 1) {
@@ -270,25 +299,127 @@ export function wayDown(
         continue;
       }
       const low = off.setY(s.to.y + FALL.turnIn);
-      if (isFree(low, s.to, true) && isFree(high, low, false) && isFree(from, high, false))
+      if (isOpen(i, r, low) && isFree(high, low, false) && isFree(from, high, false))
         return { to: s.to, way: [high, low] };
     }
   // Hemmed in: first out to the side at this height, then round and down.
+  const y = from.y + FALL.lift[0];
+  const round = sides.slice(0, 5).flatMap((s, i) => {
+    const low = s.to
+      .clone()
+      .addScaledVector(s.side, FALL.out[2])
+      .setY(s.to.y + FALL.turnIn);
+    const high = low.clone().setY(y);
+    return isOpen(i, FALL.out[2], low) && isFree(high, low, false) ? [{ to: s.to, high, low }] : [];
+  });
+  if (round.length === 0) return null;
   for (const r of FALL.out)
     for (const t of [1.57, -1.57, 2.4, -2.4, 0.8, -0.8]) {
       const ahead = to.clone().sub(from).setY(0).normalize().applyAxisAngle(UP, t);
       const exit = from.clone().addScaledVector(ahead, r * 1.5);
       exit.y += FALL.lift[0];
       if (!isFree(from, exit, false)) continue;
-      for (const s of sides.slice(0, 5)) {
-        const high = s.to.clone().addScaledVector(s.side, FALL.out[2]).setY(exit.y);
-        const low = high.clone().setY(s.to.y + FALL.turnIn);
-        if (!isFree(low, s.to, true) || !isFree(high, low, false) || !isFree(exit, high, false))
-          continue;
-        return { to: s.to, way: [exit, high, low] };
+      for (const s of round) {
+        if (!isFree(exit, s.high, false)) continue;
+        return { to: s.to, way: [exit, s.high, s.low] };
       }
     }
   return null;
+}
+
+const PAD = 1.5;
+const turn = new Matrix4();
+/** Per box: its middle, the square of the ball around it, half its size, and how it is turned. */
+const ROW = 16;
+
+/** Boxes laid out flat, for asking thousands of times in one moment whether a way is free. */
+export class Solid {
+  private readonly rows: Float64Array;
+  private readonly own: number;
+
+  constructor(boxes: readonly Box[], own: Box | null = null) {
+    this.own = own ? boxes.indexOf(own) : -1;
+    const r = new Float64Array(boxes.length * ROW);
+    this.rows = r;
+    boxes.forEach(({ pos, half, quat }, i) => {
+      const e = turn.makeRotationFromQuaternion(quat).elements;
+      const k = i * ROW;
+      r[k] = pos.x;
+      r[k + 1] = pos.y;
+      r[k + 2] = pos.z;
+      r[k + 3] = half.lengthSq() * 1.001 + 0.01;
+      r[k + 4] = half.x;
+      r[k + 5] = half.y;
+      r[k + 6] = half.z;
+      for (let ax = 0; ax < 3; ax++)
+        for (let c = 0; c < 3; c++) r[k + 7 + ax * 3 + c] = e[ax * 4 + c];
+    });
+  }
+
+  /** Whether `p` lies in one of them, or just beside. */
+  touches(p: Vector3) {
+    const r = this.rows;
+    for (let k = 0; k < r.length; k += ROW) {
+      const x = p.x - r[k],
+        y = p.y - r[k + 1],
+        z = p.z - r[k + 2];
+      if (x * x + y * y + z * z > r[k + 3] * 2 + 20) continue;
+      let isIn = true;
+      for (let ax = 0; ax < 3 && isIn; ax++) {
+        const m = k + 7 + ax * 3;
+        isIn = Math.abs(x * r[m] + y * r[m + 1] + z * r[m + 2]) < r[k + 4 + ax] + PAD;
+      }
+      if (isIn) return true;
+    }
+    return false;
+  }
+
+  /** Whether the way from `p` to `q` runs into one of them. `short` metres at the end are free. */
+  crosses(p: Vector3, q: Vector3, short: number) {
+    const r = this.rows;
+    let dx = q.x - p.x,
+      dy = q.y - p.y,
+      dz = q.z - p.z;
+    const full = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    const d = full - Math.max(0, short);
+    if (d <= 0) return false;
+    dx /= full;
+    dy /= full;
+    dz /= full;
+    next: for (let k = 0; k < r.length; k += ROW) {
+      const x = p.x - r[k],
+        y = p.y - r[k + 1],
+        z = p.z - r[k + 2];
+      const t = Math.max(0, Math.min(d, -(x * dx + y * dy + z * dz)));
+      const ox = x + dx * t,
+        oy = y + dy * t,
+        oz = z + dz * t;
+      if (ox * ox + oy * oy + oz * oz > r[k + 3]) continue;
+      if (short >= 0 && k === this.own * ROW) continue;
+      let near = 0,
+        end = d,
+        entered = false;
+      for (let ax = 0; ax < 3; ax++) {
+        const m = k + 7 + ax * 3;
+        const h = r[k + 4 + ax];
+        const o = x * r[m] + y * r[m + 1] + z * r[m + 2];
+        const v = dx * r[m] + dy * r[m + 1] + dz * r[m + 2];
+        if (Math.abs(v) < 1e-8) {
+          if (Math.abs(o) > h) continue next;
+          continue;
+        }
+        const t1 = (-Math.sign(v) * h - o) / v;
+        if (t1 > near) {
+          near = t1;
+          entered = true;
+        }
+        end = Math.min(end, (Math.sign(v) * h - o) / v);
+        if (near > end) continue next;
+      }
+      if (entered) return true;
+    }
+    return false;
+  }
 }
 
 // ---------------------------------------------------------------- the arc
@@ -421,8 +552,15 @@ export class Sword<P extends Target = Target> implements Wield<P> {
   way: Vector3[] = [];
   /** This fall follows a way that was laid out. */
   isLed = false;
-  /** Whether a great fall was in sight below when this press began up on the body. */
-  aloft: boolean | null = null;
+  /** The fall that holding Strike leads to from here. */
+  foreseen: Foreseen<P> | null = null;
+  /** Seconds since a mark was looked for, and where the hunter looked then. */
+  sinceLook = 99;
+  readonly looked = new Vector3();
+  /** Whether the fall was looked for from up on the body, or in flight. */
+  wasAloft = false;
+  /** Where that fall lands, on the plate itself. */
+  readonly seat = new Vector3();
   /** Metres the last fall dropped. */
   dropped = 0;
   private since = 99;
@@ -524,6 +662,8 @@ export class Sword<P extends Target = Target> implements Wield<P> {
     this.due = -99;
     this.way = [];
     this.isLed = false;
+    this.foreseen = null;
+    this.sinceLook = 99;
   }
 
   meets(

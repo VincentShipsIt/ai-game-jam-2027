@@ -10,7 +10,7 @@ import { Hushbill } from "./hushbill";
 import { Keelpicker } from "./keelpicker";
 import type { Act, Footing, Stance } from "./moves";
 import { bite, canWrench, type Feel, feelOf, hangOff, mark, type Stage, stageOf } from "./stages";
-import { carriedOn, FALL, Sword, wayDown } from "./sword";
+import { carriedOn, FALL, Solid, Sword, wayDown } from "./sword";
 import { NO_PERKS, type Perks } from "./town";
 import { T } from "./tuning";
 import { CUTTERS, type Move, type WeaponId } from "./weapons";
@@ -2344,32 +2344,39 @@ export class World {
   private wielding(f: Fighter, w: Sword<Plate>, input: Input, press: boolean) {
     return {
       step: (strike: boolean, leap: boolean, stance: Stance, dt: number) => {
-        const landed = w.step(strike, leap, this.field(f, input, stance, press), dt);
+        const landed = w.step(strike, leap, this.field(f, input, stance, press, dt), dt);
         this.drag(f, input, dt);
         return landed;
       },
     };
   }
 
-  private field(f: Fighter, input: Input, stance: Stance, press: boolean): Field<Plate> {
+  private field(
+    f: Fighter,
+    input: Input,
+    stance: Stance,
+    press: boolean,
+    dt: number,
+  ): Field<Plate> {
     const near = this.inReach(f, input.look)?.plate ?? null;
     const w = f.wield!;
-    // Held on up on the body with no armour near: bound off the edge into a great fall.
-    if (!input.strike) w.aloft = null;
-    else if (f.state === "climb" && !near && f.moves.charge === 0) {
-      w.aloft ??=
-        !this.inReach(f, input.look, f.cutter.reach + 8) && !!this.markBelow(f, input.look);
-      stance.canPlunge = w.aloft;
+    const mark = this.foresee(f, w, input, stance, near, press, dt);
+    if (mark) {
+      // Held on up on the body with no armour near: bound off the edge into a great fall.
+      stance.canPlunge = f.state === "climb";
+      // A great fall in sight may begin on the way up as well.
+      if (mark.isGreat && f.state !== "climb") stance.canDive = true;
+      stance.isShowing = mark.shown < FALL.shown;
+      // High above everything, with no armour beside, a leap and a held strike go down, not up.
+      if (
+        press &&
+        mark.isGreat &&
+        stance.canRise &&
+        f.moves.hasLeapt &&
+        !this.inReach(f, input.look, f.cutter.reach + FALL.room)
+      )
+        stance.canRise = false;
     }
-    // High above everything, with no armour beside, a leap and a held strike go down, not up.
-    if (
-      press &&
-      stance.canRise &&
-      f.moves.hasLeapt &&
-      !this.inReach(f, input.look, f.cutter.reach + 8) &&
-      this.markBelow(f, input.look)
-    )
-      stance.canRise = false;
     const held = f.hook && f.hook.flight <= 0 ? f.hook.plate : null;
     const isAfoot = f.state === "ground";
     return {
@@ -2470,19 +2477,15 @@ export class World {
       probe.y = isLid ? pos.y + 20 : low;
       return this.seat(plate, probe, new Vector3());
     };
-    return wayDown(start, out, land, (p, q, isLast) => {
-      if (!isLast && this.touching(q, 1.5)) return false;
-      const dir = q.clone().sub(p);
-      const d = dir.length() - (isLast ? 4 : 0);
-      if (d <= 0) return true;
-      dir.normalize();
-      return !this.giant.parts.some(
-        (part) =>
-          !(isLast && part === plate.part) &&
-          !this.giant.strikes(part) &&
-          rayBox(p, dir, part, d) >= 0,
-      );
-    });
+    const parts = this.giant.parts.filter((part) => !this.giant.strikes(part));
+    const solid = new Solid(parts, plate.part);
+    const stones =
+      this.friends.length || parts.length < this.giant.parts.length
+        ? new Solid([...this.stones()])
+        : solid;
+    return wayDown(start, out, land, (p, q, isLast) =>
+      isLast ? !solid.crosses(p, q, 4) : !stones.touches(q) && !solid.crosses(p, q, -1),
+    );
   }
 
   /** The plate a great fall from here goes for: well below and near where one looks. */
@@ -2510,13 +2513,157 @@ export class World {
     return null;
   }
 
-  private plunge(f: Fighter, w: Sword<Plate>, look: Vector3) {
-    // Just above a plate the fall is the short, usual one.
+  /** Where a short fall from here lands on `plate`: on its lower half. */
+  private lowSeat(f: Fighter, plate: Plate) {
+    const { pos, half } = plate.box;
+    const low = pos.y - Math.max(4, Math.max(half.x, half.y, half.z) * 0.7);
+    const from = eye(f, new Vector3());
+    return this.seat(plate, from.setY(Math.min(from.y, low)), new Vector3());
+  }
+
+  /** Keeps up to date which plate a fall from here would go for. A press holds on to it. */
+  private foresee(
+    f: Fighter,
+    w: Sword<Plate>,
+    input: Input,
+    stance: Stance,
+    near: Plate | null,
+    press: boolean,
+    dt: number,
+  ) {
+    const { moves } = f;
+    const { look } = input;
+    const isAloft = f.state === "climb";
+    const isHeld = input.strike && !press;
+    const flies = stance.footing === "air" || stance.footing === "cable";
+    const can =
+      !moves.act?.isCarried &&
+      moves.charge === 0 &&
+      (isAloft
+        ? !near && ((isHeld && !!w.foreseen) || !this.inReach(f, look, f.cutter.reach + FALL.room))
+        : flies &&
+          f.pos.y > T.cut.diveFrom &&
+          !(stance.footing === "cable" && f.hook?.plate) &&
+          (moves.act?.move !== "rise" || input.strike));
+    if (!can) {
+      w.foreseen = null;
+      w.sinceLook = 99;
+      return null;
+    }
+    let mark = w.foreseen;
+    if (mark && (mark.plate.broken || w.wasAloft !== isAloft)) mark = w.foreseen = null;
+    w.wasAloft = isAloft;
+    if (mark) mark.shown += dt;
+    w.sinceLook += dt;
+    // Flown on since: a short fall that has grown long, or lost its way, is looked at again.
+    if (mark && !mark.isGreat && isHeld) {
+      const { pos, half } = mark.plate.box;
+      const isHigh = f.pos.y - (pos.y - half.y * 0.7) >= FALL.great;
+      if (
+        (isHigh && w.sinceLook >= FALL.looks) ||
+        !this.isClear(f.pos, this.seat(mark.plate, f.pos, a), mark.plate)
+      ) {
+        const kept = isHigh ? this.descent(f, mark.plate) : null;
+        if (kept) {
+          mark.plate.box.toLocal(kept.to, w.seat);
+          mark.to = kept.to;
+          mark.way = kept.way.map((p) => p.sub(kept.to));
+          mark.isGreat = true;
+        }
+        const now = kept ? mark : this.fallFrom(f, look, near, false);
+        if (now?.plate === mark.plate) now.shown = mark.shown;
+        mark = w.foreseen = now;
+        w.sinceLook = 0;
+      }
+    }
+    const turned = w.looked.dot(look) < 0.985;
+    const isDue = press || (w.sinceLook >= FALL.looks && !(isHeld && (mark || isAloft)));
+    if (isDue || (turned && !isHeld && w.sinceLook > 0.05)) {
+      w.sinceLook = 0;
+      w.looked.copy(look);
+      const was = mark;
+      mark = w.foreseen = this.fallFrom(f, look, near, isAloft);
+      if (mark && was?.plate === mark.plate) mark.shown = was.shown;
+    } else if (mark && !mark.isGreat) mark.to.copy(this.lowSeat(f, mark.plate));
+    else if (mark) mark.to.copy(mark.plate.box.toWorld(w.seat, b));
+    return mark;
+  }
+
+  /** The fall that is worth showing: every great one, and a short one onto armour out of reach. */
+  private fallFrom(f: Fighter, look: Vector3, near: Plate | null, isAloft: boolean) {
+    const w = f.wield!;
     const close = this.ahead(f, look, 40, true) ?? this.under(f);
-    if (close && f.pos.y - (close.box.pos.y - close.box.half.y * 0.7) < FALL.great) return false;
-    const mark = this.markBelow(f, look);
-    if (!mark) return false;
-    const { plate, to, way } = mark;
+    const isLow = !!close && f.pos.y - (close.box.pos.y - close.box.half.y * 0.7) < FALL.great;
+    const great = isLow ? null : this.markBelow(f, look);
+    if (great) {
+      const { plate, to, way } = great;
+      plate.box.toLocal(to, w.seat);
+      return { plate, to, way: way.map((p) => p.sub(to)), isGreat: true, shown: 0 };
+    }
+    if (isAloft) return null;
+    const plate = this.ahead(f, look, f.cutter.dive.far, true) ?? this.under(f);
+    if (!plate || plate === near) return null;
+    return { plate, to: this.lowSeat(f, plate), way: [], isGreat: false, shown: 0 };
+  }
+
+  /** Whether there is any plate this fighter could strike or fall on from here. */
+  canStrike(f: Fighter) {
+    const { act } = f.moves;
+    const w = f.cutter;
+    if ((act && f.course?.plate) || (f.hook?.plate && !f.hook.plate.broken)) return true;
+    if (f.state === "down") return false;
+    const from = eye(f, new Vector3());
+    const flies = f.state === "air" || f.state === "swing" || f.state === "tether";
+    const open = this.giant.plates.filter((p) => !p.broken && !this.giant.strikes(p.part));
+    const at = new Vector3();
+    for (const p of open) {
+      const high = this.edge(p, from, at).y;
+      if (at.distanceTo(from) <= w.reach) return true;
+      if (!flies) continue;
+      const d = this.seat(p, from, at).distanceTo(from);
+      const sweeps = f.state === "air" && d <= w.pass.far;
+      const dives = f.pos.y > T.cut.diveFrom && d <= w.dive.far && high <= from.y + 4;
+      if ((sweeps || dives) && this.isClear(f.pos, at, p)) return true;
+    }
+    if (!f.wield || !(flies || f.state === "climb")) return false;
+    return open.some((p) => {
+      const { pos, half } = p.box;
+      const drop = f.pos.y - pos.y + half.y * 0.5;
+      return drop >= FALL.great && pos.distanceTo(f.pos) <= w.dive.far && !!this.descent(f, p);
+    });
+  }
+
+  /** Begins the fall that was shown. Without one, a fall goes down onto what is near or nowhere. */
+  private plunge(f: Fighter, w: Sword<Plate>, look: Vector3) {
+    const mark = w.foreseen;
+    w.foreseen = null;
+    w.sinceLook = 99;
+    const { dive } = f.cutter;
+    const plate = mark?.plate ?? this.ahead(f, look, dive.far, true) ?? this.under(f);
+    const from = eye(f, new Vector3());
+    if (
+      !plate ||
+      plate.broken ||
+      (!mark && this.edge(plate, from, b).distanceTo(from) > dive.reach)
+    ) {
+      const down = look.clone();
+      down.setY(Math.min(down.y, -1.2 * Math.max(0.3, Math.hypot(down.x, down.z))));
+      f.course = {
+        box: null,
+        plate: null,
+        local: new Vector3(),
+        way: down.normalize(),
+        from: f.pos.y,
+      };
+      return true;
+    }
+    let to = mark?.to ?? this.lowSeat(f, plate);
+    let way: Vector3[] = [];
+    if (mark?.isGreat) {
+      const now = this.descent(f, plate);
+      if (now) to = now.to;
+      way = now ? now.way.map((p) => p.sub(now.to)) : mark.way;
+    } else to = this.lowSeat(f, plate);
     f.course = {
       box: plate.part,
       plate,
@@ -2525,8 +2672,10 @@ export class World {
       // The height that counts is the one leapt from.
       from: f.pos.y,
     };
-    w.way = way.map((p) => p.sub(to));
-    w.isLed = true;
+    if (mark?.isGreat) {
+      w.way = way;
+      w.isLed = true;
+    }
     return true;
   }
 

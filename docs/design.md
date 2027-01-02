@@ -84,13 +84,16 @@ Breakpalm answers whoever clings to it, without stopping its walk. Each answer i
 
 ### The great sword
 
-Rules built on January 2, 2027, in `src/sim/sword.ts`. `?weapon=sword` tries it on Breakpalm. It cannot be owned yet and has no model in the game yet.
+Rules built on January 2, 2027, in `src/sim/sword.ts`. `?weapon=sword` tries it on Breakpalm. It cannot be owned yet.
 
 - Forged from a giant's plate and held in both hands. Every blow takes about a second, reaches 11 metres, cuts through whatever else is in its arc and drags the body along. A miss costs extra time.
 - Two blows in time fill the blade with swing. The second wants its press just as the blade comes round. Pressed too soon or too late it gives little.
 - A cleave (hold and let go) spends the swing. Let go at the top of the wind-up it cuts more than twice as deep as too early or held too long.
 - From 22 metres above a plate, holding Strike is a great fall: the hunter bounds out over the edge and comes down on the plate below. It works from the back and the shoulders, also where the body hides the plate. The higher, the harder, and it is the biggest blow in the game.
 - Best on cracked armour. It opens no seams.
+- Before a fall onto a plate out of reach can begin, a mark in the picture shows that plate. The fall goes there.
+- `tests/measure.ts sword` counts the longest time with no plate to strike or fall on. It stays under 3 seconds.
+- Drawn in `src/render/look/great-sword.ts`, 1.25 times as long as the hunter is tall, in both hands. Between blows it rests over the shoulder, in flight one hand trails it low behind. A glint runs up the blade on the beat and at the top of a wind-up. For a great fall the camera draws back. `&level=0` to `&level=5` shows another level of the model.
 
 ### How Breakpalm hears
 

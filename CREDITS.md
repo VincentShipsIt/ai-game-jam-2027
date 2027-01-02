@@ -13,7 +13,7 @@ Made by Vincent for Asmongold's AI Game Jam 2027. All work on this game started 
 | Grok 5                                   | Code                                                              |
 | Gemini 4 Neon                            | Story lines in the menu, the hunts and the town                   |
 
-GPT-6.3 Astra in Codex also wrote the procedural giant and hunter models, armour damage, waterfalls, company figures and character animation. It also built the climbable coastal slopes, storm lighting, HDR rendering, rain, tidal reflections, spray, interior landscapes, shell defenders, guardian, buds and beating heart.
+GPT-6.3 Astra in Codex also wrote the procedural giant and hunter models, sword, armour damage, waterfalls, company figures and character animation. It also built the climbable coastal slopes, storm lighting, HDR rendering, rain, tidal reflections, spray, interior landscapes, shell defenders, guardian, buds and beating heart.
 
 ## Reused, general-purpose
 

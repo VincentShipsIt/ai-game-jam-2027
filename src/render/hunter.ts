@@ -24,6 +24,7 @@ import type { Flow, World } from "../sim/world";
 import { Cable } from "./cable";
 import { halo } from "./look/coast";
 import { dyeCloth } from "./look/dye";
+import { GreatSword } from "./look/great-sword";
 import { Belt, clearOf, heldModel, sheath, sideOf } from "./look/held";
 import { Loads } from "./look/loads";
 import {
@@ -204,6 +205,7 @@ export class HunterLook {
   private wasSwinging = false;
 
   private airborne = false;
+  readonly great: GreatSword | null;
   constructor(
     scene: Scene,
     world: Company,
@@ -276,6 +278,14 @@ export class HunterLook {
     this.hero.add(this.flare);
     for (const { skirt } of this.sides) this.hero.add(skirt);
     this.hero.add(this.torso);
+    this.great = GreatSword.for(owner, scene, () => ({
+      hero: this.hero,
+      torso: this.torso,
+      hair: this.hair,
+      sides: this.sides,
+      tools: this.tools,
+      yaw: () => this.yaw,
+    }));
     reflect(this.coats);
     reflect(this.lanterns);
     reflect(this.hero);
@@ -296,6 +306,7 @@ export class HunterLook {
 
   /** The point of the weapon in the leading hand. */
   tip(out: Vector3) {
+    if (this.great) return this.great.tip(out);
     return this.tools[0].group.localToWorld(out.copy(this.model.tip));
   }
 
@@ -307,6 +318,7 @@ export class HunterLook {
     this.swing = 1;
   }
   arrive() {
+    if (this.great) return;
     Object.assign(this.blow, {
       stroke: STROKES.arrive,
       move: "arrive",
@@ -321,6 +333,7 @@ export class HunterLook {
   private follow(me: Fighter, dt: number, isDirect: boolean) {
     const { blow } = this;
     const { chain } = me.cutter;
+    if (this.great) return;
     if (isDirect) {
       const { act, isOut } = me.moves;
       if (act) {
@@ -407,6 +420,7 @@ export class HunterLook {
     const edge: { value: number } = this.material.userData.rush;
     const bright = me.state === "ground" ? 0 : Math.max(0, Math.min(1, fast));
     edge.value += (bright - edge.value) * (1 - Math.exp(-6 * dt));
+    this.great?.draw(me, world.giant instanceof Giant ? world.giant : null, camera, dt, time);
     this.hero.updateMatrixWorld();
     this.outline.follow(this.hero.visible);
     // The ring stays on the side of the cable until the last of it is back.
@@ -595,7 +609,7 @@ export class HunterLook {
   ) {
     this.follow(me, dt, isDirect);
     const { blow } = this;
-    const charge = isDirect ? me.moves.charge : 0;
+    const charge = isDirect && !this.great ? me.moves.charge : 0;
     this.wound = charge > 0 ? charge : blow.age < 0.05 ? 0 : Math.max(0, this.wound - dt * 8);
     const owned = isDirect ? this.owned : 0;
     const cut = this.through;

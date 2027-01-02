@@ -3,6 +3,7 @@ import { Vector3 } from "three";
 import { choose, createBot, enter } from "../src/sim/bot";
 import { type Fighter, type Input, idle } from "../src/sim/fighter";
 import type { Giant, Plate } from "../src/sim/giant";
+import { T } from "../src/sim/tuning";
 import type { Move, WeaponId } from "../src/sim/weapons";
 import { eye, World } from "../src/sim/world";
 
@@ -102,7 +103,16 @@ export function oneButton(
   };
 }
 
-export function hunt(seed: number, player: Player, most = 400, weapon: WeaponId = "knives") {
+/** Seconds between two looks for something to attack. */
+const LOOKS = 0.1;
+
+export function hunt(
+  seed: number,
+  player: Player,
+  most = 400,
+  weapon: WeaponId = "knives",
+  countsIdle = false,
+) {
   const world = new World(seed);
   const me = world.join()!;
   if (weapon !== "knives") world.arm(me, weapon);
@@ -131,7 +141,12 @@ export function hunt(seed: number, player: Player, most = 400, weapon: WeaponId 
   let row = 0;
   let taps = 0;
   /** For comparing weapons: the longest row of any one move, when a leg first broke, and more. */
-  const more = { run: 0, knees: -1, great: 0, timed: 0, biggest: 0 };
+  const more = { run: 0, knees: -1, great: 0, timed: 0, biggest: 0, idle: 0 };
+  let idleFor = 0;
+  let looks = 0;
+  /** The player left armour in reach to climb higher. */
+  let climbs = false;
+  let climbed = 0;
   let same = 0;
   let before: Move | null = null;
   const use = (m: Move) => {
@@ -157,7 +172,12 @@ export function hunt(seed: number, player: Player, most = 400, weapon: WeaponId 
   let fallen = 0;
   while (world.outcome === "fighting" && world.time < most) {
     const was = mine;
-    world.send(me.id, player(world, me));
+    const input = player(world, me);
+    if (countsIdle && input.hook && !me.hook && input.look.y > 0.6) {
+      climbs = !!world.plateNear(me, input.look);
+      climbed = 0;
+    }
+    world.send(me.id, input);
     world.step();
     let swung = false;
     for (const e of world.events) {
@@ -180,6 +200,22 @@ export function hunt(seed: number, player: Player, most = 400, weapon: WeaponId 
       reached = last = world.time;
     if (reached < 0 || world.giant.chest.broken) continue;
     fight++;
+    if (countsIdle) {
+      climbed += T.step;
+      // Over once a move carries them to armour, or a moment after they let go up there.
+      if (climbs && (me.course?.plate || me.hook?.plate)) climbs = false;
+      if (climbs && climbed > 0.5 && !me.hook && (me.state !== "air" || me.airTime > 1.5))
+        climbs = false;
+      looks += T.step;
+      if (looks >= LOOKS) {
+        looks = 0;
+        if (world.canStrike(me)) idleFor = 0;
+        else if (!climbs) {
+          idleFor += LOOKS;
+          more.idle = Math.max(more.idle, idleFor);
+        }
+      }
+    }
     if (mine > was) {
       longest = Math.max(longest, world.time - last);
       last = world.time;

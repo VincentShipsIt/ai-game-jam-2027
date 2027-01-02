@@ -24,7 +24,7 @@ import { Hushbill } from "../sim/hushbill";
 import { Keelpicker } from "../sim/keelpicker";
 import type { Feel } from "../sim/stages";
 import type { Move } from "../sim/weapons";
-import { eye, type Flow, type World } from "../sim/world";
+import { eye, type Flow, type World, type WorldEvent } from "../sim/world";
 import { BreathShore } from "./breath";
 import { ChaseCamera } from "./camera";
 import { Echoes } from "./echoes";
@@ -291,6 +291,19 @@ export class View {
     b.mesh.quaternion.copy(this.camera.quaternion);
     b.mesh.material.color.setRGB(tint.r * 1.6, tint.g * 1.6, tint.b * 1.6);
   }
+  /** A blow of the great sword. */
+  hew(e: Extract<WorldEvent, { type: "blow" }>, me: Fighter) {
+    const felt = this.hunters.great?.hit(e.at, e.move, e.form, !!e.isTrue, e.feel, me);
+    if (!felt) return;
+    if (e.move === "wrench") this.pulled = me.vel.clone();
+    this.chase.bump(felt.shake, 2.2);
+    // A great fall shakes the water below.
+    if (e.form === "fall" && e.isTrue && me.pos.y < 45)
+      this.breakers.burst(v.copy(me.pos).setY(0), 30, this.world.time, true);
+    const plate = me.cut?.plate;
+    if (plate && felt.jolt && e.form && this.giant instanceof GiantLook)
+      this.giant.jolt(plate, felt.jolt);
+  }
   seam(at: Vector3) {
     this.burst(at, 2.4, { r: 0.3, g: 0.8, b: 1 });
   }
@@ -420,6 +433,7 @@ export class View {
     this.impacts.update(dt, this.camera.position);
     this.chase.follow(world, me, look, dt);
     if (world.outcome === "won") this.watchFall(world);
+    this.hunters.great?.sway(this.camera, world, me, dt, time);
     this.sea.uniforms.time.value = time;
     this.sea.uniforms.eyeAt.value.copy(this.camera.position);
     this.sun.target.position.copy(me.pos).lerp(world.giant.body, 0.35).setY(0);

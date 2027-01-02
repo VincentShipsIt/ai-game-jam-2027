@@ -3,6 +3,8 @@
  * fight feels in numbers. `first` counts from the start of the hunt, `taps` is the longest row of
  * quick blows. Not a test: run it with `bun tests/measure.ts`, before and after a change.
  * `bun tests/measure.ts sword` measures another weapon, `all` sets every weapon side by side.
+ * Those also count the longest time with nothing to attack: no plate that a blow, a cut in flight,
+ * a fall or the cable already in it could reach. Time spent climbing away by choice is left out.
  */
 import { T } from "../src/sim/tuning";
 import { CUTTERS, MOVES, type Move, type WeaponId } from "../src/sim/weapons";

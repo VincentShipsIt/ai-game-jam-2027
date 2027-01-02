@@ -191,7 +191,7 @@ export function createBot(bait = false) {
     }
     if (plan === "fall" && me.state === "air") {
       face(aim);
-      if (since < 1) {
+      if (since < 1 || (since < 2 && sword?.foreseen)) {
         // Wait out the moment after a leap in which a strike would heave upward.
         input.strike = since > (moves.hasLeapt ? T.moves.rise + 0.02 : 0.05);
         return input;
@@ -207,6 +207,10 @@ export function createBot(bait = false) {
       if (world.gap(goal, me) > me.cutter.reach - 0.5) {
         input.strike = false;
         hold = 0;
+        if (sword?.foreseen && !input.brace && !me.hook) {
+          input.strike = true;
+          return input;
+        }
         if (input.brace || pause > 0) return input;
         // Cut what is here while the way to the other is shut.
         const other = world.plateNear(me, input.look);
@@ -414,6 +418,13 @@ export function createBot(bait = false) {
         return input;
       plan = "";
       input.strike = false;
+      // Adrift above the body with a fall in sight: take it.
+      if (sword?.foreseen?.isGreat && me.airTime > 0.15 && !me.held.strike) {
+        plan = "fall";
+        since = 0.5;
+        input.strike = true;
+        return input;
+      }
       if (from.distanceTo(aim) < me.rig.range - 4 && seek()) hook();
       else if (me.airTime > 0.35) {
         const isLost = goal !== g.chest || me.airTime > 0.9 || tries > 1;
