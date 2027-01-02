@@ -42,7 +42,16 @@ export const MOVES = [
 export type MoveName = (typeof MOVES)[number];
 
 /** What took the last health of a hunter. New ones go at the end. */
-export const KILLERS = ["unknown", "blow", "ring", "gulp", "sweep", "shake", "fall", "inside"] as const;
+export const KILLERS = [
+  "unknown",
+  "blow",
+  "ring",
+  "gulp",
+  "sweep",
+  "shake",
+  "fall",
+  "inside",
+] as const;
 export type Killer = (typeof KILLERS)[number];
 
 /** `going` also stands for a hunt that was left: then no later report ever comes. */
@@ -69,17 +78,46 @@ export interface HuntReport {
   moves: number[];
   /** In the order of `KILLERS`. */
   deaths: number[];
-  /** Pictures measured. Without any, the five numbers below are 0. */
-  pictures: number;
-  /** Tenths of a millisecond between two pictures: the median, and what the slowest 1% take. */
-  gap: [number, number];
-  /** Tenths of a millisecond the processor works on one picture. */
-  work: [number, number];
-  /** Pictures a second the screen shows. */
-  screen: number;
-  /** How often the picture was made lighter. */
+  /** How often the picture was made lighter, and how many seconds into the hunt the first time. */
   lowered: number;
+  firstDrop: number;
 }
+
+/** Where pictures are drawn. Each place has its own speed. */
+export const PLACES = ["shore", "fall", "inside", "hollow", "calm"] as const;
+export type PlaceName = (typeof PLACES)[number];
+
+/** Upper edges in milliseconds. One more count at the end holds everything above. */
+export const EDGES = [1, 2, 3.3, 4.2, 5.6, 7, 8.4, 11.2, 16.8, 25, 33.4, 50, 100] as const;
+
+/** How the game ran in one place of one map, for the whole visit. */
+export interface PlaceReport {
+  place: PlaceName;
+  map: number;
+  pictures: number;
+  /** How many pictures fell between each two `EDGES`: time from picture to picture. */
+  gaps: number[];
+  /** The same for the time the processor works on a picture. Some browsers round it to 1 ms. */
+  works: number[];
+  /** Milliseconds of work on all pictures together, which stays right where single times do not. */
+  work: number;
+  /** The longest single ones, in milliseconds. */
+  longestGap: number;
+  longestWork: number;
+}
+
+/** Only the maker of the graphics card, or "software" without one. The full name could single out a person. */
+export const CARDS = [
+  "unknown",
+  "software",
+  "apple",
+  "intel",
+  "nvidia",
+  "amd",
+  "adreno",
+  "mali",
+  "other",
+] as const;
 
 export interface Report {
   format: 1;
@@ -89,6 +127,11 @@ export interface Report {
   version: string;
   player: (typeof PLAYERS)[number];
   device: (typeof DEVICES)[number];
+  card: (typeof CARDS)[number];
+  /** Pictures a second the screen shows, from the most common time between two. 0 while unknown. */
+  screen: number;
+  /** Drawn pixels in half millions, rounded, so that it tells nobody apart. */
+  pixels: number;
   /** Only the name of the site that led here, such as "x.com". Empty when there was none. */
   site: string;
   /** The `from` of a link we gave out, such as "?from=trailer". Empty when there was none. */
@@ -99,6 +142,8 @@ export interface Report {
   seconds: number;
   /** The hunts that changed since the last report that arrived. */
   hunts: HuntReport[];
+  /** The places that changed since the last report that arrived. */
+  places: PlaceReport[];
   /** Kind and place of script errors, such as "TypeError index-Bx1.js:12:80". Never the message. */
   errors: string[];
 }
@@ -115,6 +160,6 @@ export const VISIT_PAUSE = 30 * 60_000;
 /** Between two reports while somebody plays, in milliseconds. */
 export const PACE = 30_000;
 /** The longest report the server reads, in characters. */
-export const REPORT_LIMIT = 4_000;
+export const REPORT_LIMIT = 8_000;
 export const MOST_HUNTS = 200;
 export const MOST_ERRORS = 5;
