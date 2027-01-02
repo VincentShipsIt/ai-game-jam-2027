@@ -398,6 +398,28 @@ a:focus-visible {
   outline: 3px solid #fff;
   outline-offset: 3px;
 }
+/* While the game gets ready, a number fills the place of the button, in the button's own size. */
+#start {
+  display: grid;
+}
+#start > * {
+  grid-area: 1 / 1;
+}
+#start > #play {
+  visibility: hidden;
+}
+#loading {
+  width: 0;
+  min-width: 100%;
+  padding-inline: 0;
+  text-align: center;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  cursor: default;
+}
+#start:has(#play[hidden]) {
+  display: none;
+}
 @media (max-width: 620px) {
   dl,
   #keys {
