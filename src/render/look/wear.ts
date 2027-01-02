@@ -417,7 +417,7 @@ export class Wear {
       hinge(group, v.set(0, -h.y, 0), Z, -side * m.off * (HANG.lean + sway));
     } else {
       group.position.add(v.set(0, 0, give).applyQuaternion(p.box.quat));
-      hinge(group, v.set(0, -h.y, 0), X, m.off * (HANG.lean + sway));
+      hinge(group, v.set(0, -h.y, 0), X, m.off * (HANG.lean + sway) * (1 - p.pressed));
     }
     const rock = m.angle * rocking(m.age, m.blow);
     if (rock) hinge(group, v.copy(m.struck), m.axis, rock);
