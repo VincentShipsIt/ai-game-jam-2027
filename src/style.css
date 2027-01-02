@@ -870,3 +870,34 @@ section#menu #numbers summary {
   letter-spacing: 0.02em;
   text-transform: none;
 }
+/* While the game gets ready, a number stands in the place of the gold button, in its size. */
+#start {
+  display: grid;
+}
+#start > * {
+  grid-area: 1 / 1;
+}
+#start > #play {
+  visibility: hidden;
+}
+#start:has(#play[hidden]) {
+  display: none;
+}
+section#menu #loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 0;
+  min-width: 100%;
+  color: var(--gold);
+  font-size: clamp(30px, 3.1vw, 42px);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+section#menu:has(#controls[open]) #loading {
+  visibility: hidden;
+}

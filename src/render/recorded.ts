@@ -96,18 +96,49 @@ export class Recorded {
   private gulps = 0;
   private lastGuard = -GUARDS;
 
+  /** Built ahead and kept apart until `start`, so that nothing is asked of it before. */
+  private waiting: { ctx: AudioContext; samples: Samples } | null = null;
+  private last: AudioNode | null = null;
+
   constructor(
     private map: number,
     private shelf: Shelf,
+    /** Gives the context that others play through too. `stop` leaves that one open. */
+    private shared?: () => AudioContext,
   ) {}
+
+  /** Builds everything before the first click. Nothing is heard. */
+  prepare() {
+    if (this.ctx || this.waiting || !this.shared) return;
+    const ctx = this.shared();
+    try {
+      this.waiting = { ctx, samples: this.build(ctx) };
+    } catch {
+      // `start` tries again.
+      this.last?.disconnect();
+      this.last = null;
+    }
+  }
 
   /** Call it from a click: a browser allows sound only then. */
   start() {
-    if (!this.ctx) this.open(new AudioContext());
+    const ahead = this.waiting;
+    this.waiting = null;
+    if (ahead && ahead.ctx.state !== "closed") {
+      this.ctx = ahead.ctx;
+      this.samples = ahead.samples;
+      this.samples.loud(this.volume);
+      this.places();
+    } else if (!this.ctx) this.open(this.shared ? this.shared() : new AudioContext());
     if (this.ctx instanceof AudioContext) void this.ctx.resume();
   }
   open(ctx: BaseAudioContext) {
     this.ctx = ctx;
+    this.samples = this.build(ctx);
+    this.samples.loud(this.volume);
+    this.places();
+  }
+  private build(ctx: BaseAudioContext) {
     const out = ctx.createGain();
     out.gain.value = 0.8;
     // Catches the moments when much happens at once. A single sound passes as it is.
@@ -120,14 +151,16 @@ export class Recorded {
     const back = ctx.createGain();
     back.gain.value = 1 / BOOST;
     out.connect(top).connect(back).connect(ctx.destination);
-    this.samples = new Samples(ctx, out, this.shelf);
-    this.samples.loud(this.volume);
-    this.places();
+    this.last = back;
+    return new Samples(ctx, out, this.shelf);
   }
   /** For good. Whoever calls it has other sounds. */
   stop() {
-    if (this.ctx instanceof AudioContext) void this.ctx.close();
-    this.ctx = this.samples = null;
+    if (this.shared) {
+      this.samples?.end();
+      this.last?.disconnect();
+    } else if (this.ctx instanceof AudioContext) void this.ctx.close();
+    this.ctx = this.samples = this.waiting = this.last = null;
   }
   /** The music on or off. */
   music(isOn: boolean) {

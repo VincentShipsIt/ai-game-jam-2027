@@ -1,6 +1,6 @@
 import { Color, InstancedMesh, MeshBasicMaterial, Object3D, Vector3 } from "three";
 import { RUNTS, type Runt } from "../sim/runts";
-import { paint, Sculpt } from "./look/sculpt";
+import { paintMany, Sculpt } from "./look/sculpt";
 
 /** How the stand-ins look: a shell of plain shapes on two arms, with one light in front. */
 function shell() {
@@ -64,7 +64,7 @@ function hides(at: Vector3, lens: Vector3, me: Vector3) {
 
 /** Draws them all at once. They are there from the first picture on, under the sea. */
 export class RuntsLook {
-  private readonly shells = new InstancedMesh(shell().geometry(), paint(), RUNTS.count);
+  private readonly shells = new InstancedMesh(shell().geometry(), paintMany(), RUNTS.count);
   private readonly lights = new InstancedMesh(
     lit().geometry(),
     new MeshBasicMaterial({ color: "#ffc45c", fog: false }),

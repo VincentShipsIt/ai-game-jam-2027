@@ -238,6 +238,9 @@ test("without the opening the first hints say where to look and how to get off, 
   expect(hint({})).not.toBe(look);
   // Who has been on it a few times follows the arrow without a word.
   expect(hint({ stick: 3, fly: 1 }, { isLost: true })).toBe("");
+  expect(hint({ stick: 3, fly: 1 }, { isLost: true, isBehind: true })).toBe(
+    "It is behind you. Turn around",
+  );
   // Thrown onto it by the giant, and never flown.
   expect(hint({ stick: 3 }, { aimed: giant.plates[0] })).toBe("Tap right mouse to fly in");
   me.state = "climb";

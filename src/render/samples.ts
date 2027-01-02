@@ -156,6 +156,13 @@ export class Samples {
     }
     return buffer;
   }
+  /** Ends everything that runs on. */
+  end() {
+    for (const { from } of this.loops.values()) from.stop();
+    this.loops.clear();
+    this.track?.from.stop();
+    this.track = this.piece = null;
+  }
   /** How much of each sound comes back from the walls. 0 is the open shore. */
   room(wet: number) {
     this.hall.gain.setTargetAtTime(wet, this.ctx.currentTime, 0.3);

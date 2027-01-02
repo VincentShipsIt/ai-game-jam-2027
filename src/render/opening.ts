@@ -23,6 +23,7 @@ import { halo } from "./look/coast";
 import { paint, Sculpt } from "./look/sculpt";
 import { RuntsLook } from "./runts";
 import { glow } from "./shapes";
+import { finish, type Steps } from "./steps";
 
 /** Seconds. The lens stays at the quay until `stay`, and is behind the hunter at `home`. */
 const LENS = { stay: 2.6, home: 5.7, skip: 0.7 };
@@ -125,8 +126,8 @@ export class OpeningLook {
   private readonly all = new Group();
   private readonly quay = new Group();
   private readonly lanterns: Group[] = [];
-  private readonly runts: RuntsLook;
-  private readonly logs: LogsLook;
+  private runts!: RuntsLook;
+  private logs!: LogsLook;
   /** Shows where to go: the place of the camp, then the first plate, also through the limb it lies on. */
   private readonly beacon = halo(glow(), 1, "#ff9a2e");
   private readonly isCalm =
@@ -151,9 +152,25 @@ export class OpeningLook {
     private readonly scene: Scene,
     private readonly sea: ShaderMaterial,
     private readonly spray: Spray,
+    isLater = false,
   ) {
     this.clear = (scene.fog as FogExp2).density;
+    this.all.visible = false;
+    scene.add(this.all);
+    if (!isLater) finish(this.furnish());
+  }
+
+  /** The same in steps, for a loading screen. */
+  static *build(scene: Scene, sea: ShaderMaterial, spray: Spray): Steps<OpeningLook> {
+    const look = new OpeningLook(scene, sea, spray, true);
+    yield;
+    yield* look.furnish();
+    return look;
+  }
+
+  private *furnish(): Steps<void> {
     this.quay.add(quay().mesh(paint()));
+    yield;
     const posts = new Sculpt();
     for (const d of [0.4, 15])
       for (const side of [-1, 1]) {
@@ -170,14 +187,15 @@ export class OpeningLook {
         hung.position.set(x + side * 1.25, top + 0.28, z);
         this.lanterns.push(hung);
         this.quay.add(hung);
+        yield;
       }
     this.quay.add(posts.mesh(paint()));
     this.beacon.material.depthTest = false;
     this.beacon.visible = false;
     this.all.add(this.quay, this.beacon);
-    this.all.visible = false;
-    scene.add(this.all);
+    yield;
     this.logs = new LogsLook(this.all);
+    yield;
     this.runts = new RuntsLook(this.all, (at, isBig) =>
       this.spray.burst(at, isBig ? 54 : 9, isBig ? 11 : 6, isBig ? 1.1 : 0.4),
     );

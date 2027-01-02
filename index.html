@@ -48,7 +48,7 @@
       <h1 id="title">Goliath Falls</h1>
       <p id="lead" hidden></p>
       <p id="spoils" role="status" hidden></p>
-      <button id="play" type="button">Click to hunt</button>
+      <div id="start"><button id="play" type="button">Click to hunt</button><div id="loading" role="progressbar" aria-label="Getting ready" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" data-files="10">Getting ready 0%</div></div>
       <div class="actions">
         <a href="./town.html">Town</a>
         <a href="./hunter.html">Hunter</a>
@@ -76,11 +76,25 @@
       </div>
     </section>
     <script>
-      // A first visit goes straight into the game. Its menu must not show while the game loads.
-      try {
-        document.getElementById("menu").hidden =
-          !localStorage.getItem("town") && !localStorage.getItem("town-key");
-      } catch {}
+      // Everybody sees the title while the game loads. Counts the scripts of this page as they arrive. Their sizes are not known beforehand.
+      (() => {
+        const gauge = document.getElementById("loading");
+        const files = new Set(
+          [...document.querySelectorAll('script[src], link[rel="modulepreload"]')].map(
+            (f) => f.src || f.href,
+          ),
+        );
+        if (!files.size || !window.PerformanceObserver) return;
+        const here = new Set();
+        const watch = new PerformanceObserver((list) => {
+          for (const { name } of list.getEntries()) if (files.has(name)) here.add(name);
+          if (!gauge.isConnected || gauge.dataset.begun) return watch.disconnect();
+          const n = Math.floor((gauge.dataset.files * here.size) / files.size);
+          gauge.setAttribute("aria-valuenow", n);
+          gauge.textContent = `Getting ready ${n}%`;
+        });
+        watch.observe({ type: "resource", buffered: true });
+      })();
     </script>
     <script type="module" src="./src/main.ts"></script>
   </body>

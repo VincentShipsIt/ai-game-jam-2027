@@ -1,3 +1,5 @@
+// First, so that the speed report sees when the script starts.
+import "./marks";
 import { type Camera, Vector3 } from "three";
 import {
   breathGuide,
@@ -13,6 +15,8 @@ import {
   wayOf,
 } from "./guide";
 import { Controls } from "./input";
+import { load, whenLoaded } from "./loading";
+import { forSpeed, mark, withSpeed } from "./marks";
 import { openNumbers } from "./numbers/open";
 import { hasTools } from "./numbers/origin";
 import { Ahead } from "./render/ahead";
@@ -63,8 +67,8 @@ if (website) {
   $("more").append(about);
 }
 const town = openTown();
-const numbers = openNumbers(town);
-const query = new URLSearchParams(location.search);
+const numbers = withSpeed(openNumbers(town));
+const query = forSpeed(new URLSearchParams(location.search));
 /** Opened with a tool parameter: nobody is greeted, and nothing starts by itself. */
 const isTool = hasTools(query);
 /** A first visit begins with the opening. Built with `VITE_OPENING=off`, it begins at the camp. */
@@ -96,6 +100,7 @@ world.invite(
       : town.read().round.friends,
 );
 const outside = world.join()!;
+mark("world");
 tape.begin(world, seed);
 /** The hunter you control now. Going inside gives you a fresh one. */
 let me: Fighter = outside;
@@ -106,7 +111,10 @@ let spared = query.get("bot") === "spare" || query.has("spared");
 /** What you carried out of the body so far. The shared goal of a map takes it from here. */
 const spoils = noGoods();
 let visits = 0;
+const sound = new PageSound(world.map);
+if (!watching && !query.has("manual")) sound.wake();
 const view = openView();
+mark("view");
 /** Makes the next hall ready while you are still outside. */
 const ahead = new Ahead(view.renderer, view.quality, () => new Forge());
 /** The country in this giant. How many can follow you in is known at the wound. */
@@ -114,7 +122,6 @@ const country = new Inside(seed, 1, 1, WAYS[world.map]);
 let den: Hollow | null = null;
 const controls = new Controls($("view"));
 numbers.watch(world, view, controls, () => hall);
-const sound = new PageSound(world.map);
 const bot =
   query.get("bot") === "swing"
     ? createSwingBot()
@@ -196,7 +203,7 @@ const shown = new Vector3(0, 0, -1);
 /** Some computers have 3D switched off. Say so instead of showing a dead page. */
 function openView() {
   try {
-    return new View($<HTMLCanvasElement>("view"), world);
+    return new View($<HTMLCanvasElement>("view"), world, !query.has("manual"));
   } catch (error) {
     $("menu").hidden = false;
     $("title").textContent = "No 3D here";
@@ -506,7 +513,8 @@ function announce(isFalling: boolean) {
     "You go in through the wound. Find its heart, past the guards inside.";
 }
 /** The small dungeon of the next visit. Each visit has its own. */
-const nextDen = () => new Hollow(seed + 977 * (visits + 1), 1, 1, spared, bodyGood(world.map));
+const nextDen = (living = spared) =>
+  new Hollow(seed + 977 * (visits + 1), 1, 1, living, bodyGood(world.map));
 /** Through the split on its back: a small dungeon in the body. */
 function descend() {
   if (den?.living !== spared) den = nextDen();
@@ -557,8 +565,11 @@ function goOut() {
   tape.out(spared, isFirstTrip);
   hallView?.leave();
   hall = hallView = null;
-  den = nextDen();
-  ahead.start(den);
+  // Made ready while the game loaded, when this giant was down already.
+  if (!den || den.living !== spared || !ahead.holds(den)) {
+    den = nextDen();
+    ahead.start(den);
+  }
   me = outside;
   if (world.outcome === "calm") world.stepOut(outside);
   else world.rest(spared);
@@ -1294,10 +1305,12 @@ $("opening").onclick = () => {
 function openUp() {
   world.playOpening();
   if (!world.opening) return;
-  setTimeout(() => {
-    for (const type of ["keydown", "pointerdown"])
-      window.addEventListener(type, () => view.skip(), { capture: true, once: true });
-  });
+  whenLoaded(() =>
+    setTimeout(() => {
+      for (const type of ["keydown", "pointerdown"])
+        window.addEventListener(type, () => view.skip(), { capture: true, once: true });
+    }),
+  );
 }
 /** Past the first minute, to the camp that it builds. */
 function skipOpening() {
@@ -1343,11 +1356,17 @@ function wake(e: Event) {
 }
 const HANDS = ["keydown", "mousedown", "pointerup"];
 function start() {
+  // Who leaves while the game loads was here too.
+  numbers.stay();
   if (hasOpening) openUp();
   setOut();
   // Somebody who came from another page of the game has clicked already.
-  if (navigator.userActivation?.hasBeenActive) sound.start();
-  for (const type of HANDS) window.addEventListener(type, wake, true);
+  whenLoaded(() => {
+    if (navigator.userActivation?.hasBeenActive) sound.start();
+    for (const type of HANDS) window.addEventListener(type, wake, true);
+    // Ready while nobody looks: the hunt waits for them.
+    if (!manual && document.hidden) pause();
+  });
 }
 const drawMusic = () => {
   $("music").textContent = `M, now ${sound.style}`;
@@ -1413,7 +1432,10 @@ const skip = (seconds: number) => {
   for (let i = 0; i < seconds * 60 && (!ended || tape.isReplay); i++) tape.advance(advance, true);
 };
 if (query.has("inside")) enter();
-else ahead.start(country);
+else if (!watching && !query.has("manual") && home.round.phase !== "hunt") {
+  den = nextDen(home.round.spared);
+  ahead.start(den);
+} else ahead.start(country);
 // Straight to the shore after the hunt, or into the dead body.
 if (query.has("body") || query.has("hollow")) goOut();
 if (query.has("hollow")) descend();
@@ -1440,4 +1462,8 @@ Object.assign(window, {
 tape.start(controls, look, advance, enter, descend, goOut, (s, fill) => {
   [spared, isFirstTrip, ended] = [s, fill, false];
 });
-next = requestAnimationFrame(frame);
+const game = { query, view, ahead, world, me, controls, sound, hall, hallView, visit: visitTown };
+load({ ...game, hasBegun: () => begun, isDown: mapIsDown }, () => {
+  if (!manual) last = performance.now();
+  next = requestAnimationFrame(frame);
+});

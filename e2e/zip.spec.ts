@@ -93,7 +93,7 @@ test("the unpacked ZIP plays from the first page to the end, without internet", 
     const next = (await page.locator("#play").textContent())!;
     const isNewPage = / to (hunt again|step out)$/.test(next);
     if (part) await page.locator("#play").click();
-    else await expect(page.locator("#menu")).toBeHidden();
+    else await expect(page.locator("#menu")).toBeHidden({ timeout: 60_000 });
     if (next.endsWith(" to meet the village")) {
       await expect(page).toHaveURL(/town\.html$/);
       await expect(page.locator("#title")).toHaveText("Your town");

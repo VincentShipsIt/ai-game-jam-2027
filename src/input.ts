@@ -14,6 +14,8 @@ export class Controls {
   locked = false;
   /** False while the menu is open. Stays true when a browser refuses to capture the mouse. */
   active = false;
+  /** True while the game loads. Then no key and no click counts, whatever `active` says. */
+  isLoading = false;
   /** Seconds since the player last turned the view. */
   private still = 9;
   private readonly keys = new Set<string>();
@@ -35,18 +37,18 @@ export class Controls {
   private readonly padWas = { go: false, menu: false };
 
   constructor(private readonly target: HTMLElement) {
-    this.touch = new Touch(target, (x, y) => this.active && this.turn(x, y));
+    this.touch = new Touch(target, (x, y) => this.listens && this.turn(x, y));
     window.addEventListener("keydown", (e) => {
       this.usesPad = false;
       if (e.code === "Space" && this.active) e.preventDefault();
       this.keys.add(e.code);
-      if (this.active && !e.repeat && e.code === "Space") this.tapped.add("dodge");
-      if (this.active && !e.repeat && e.code === "KeyE") this.tapped.add("hook");
+      if (this.listens && !e.repeat && e.code === "Space") this.tapped.add("dodge");
+      if (this.listens && !e.repeat && e.code === "KeyE") this.tapped.add("hook");
     });
     window.addEventListener("keyup", (e) => this.keys.delete(e.code));
     window.addEventListener("mousedown", (e) => {
       this.usesPad = false;
-      if (!this.active) return;
+      if (!this.listens) return;
       // A browser can refuse the mouse for a moment, such as right after Escape. So ask again.
       if (!this.locked) this.lock();
       this.buttons.add(e.button);
@@ -57,7 +59,7 @@ export class Controls {
     window.addEventListener("contextmenu", (e) => e.preventDefault());
     window.addEventListener("blur", () => this.clear());
     window.addEventListener("mousemove", (e) => {
-      if (this.active) this.turn(e.movementX * 0.0022, e.movementY * 0.0022);
+      if (this.listens) this.turn(e.movementX * 0.0022, e.movementY * 0.0022);
       const x = e.clientX / innerWidth;
       this.edge = x < EDGE ? -1 : x > 1 - EDGE ? 1 : 0;
     });
@@ -75,6 +77,9 @@ export class Controls {
     });
   }
 
+  private get listens() {
+    return this.active && !this.isLoading;
+  }
   lock() {
     this.active = true;
     // When a browser refuses, the game still plays: the mouse then works until the window edge.
@@ -115,7 +120,7 @@ export class Controls {
     const now = menu && !padWas.menu ? "menu" : go && !padWas.go ? "go" : null;
     Object.assign(padWas, { go, menu });
     if (!pad.buttons.some((b) => b.pressed)) this.padRests = false;
-    if (!this.active) this.padRests = true;
+    if (!this.listens) this.padRests = true;
     return now;
   }
   /** Tells the buttons on a touch screen whether the hunter hangs on the cable. */
