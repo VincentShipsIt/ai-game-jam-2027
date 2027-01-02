@@ -111,14 +111,18 @@ export function strata(mist: MeshStandardMaterial) {
     shader.uniforms.lane = { value: lane };
     shader.uniforms.limestone = { value: rock };
     shader.vertexShader =
-      "attribute vec4 bed; varying vec4 stoneAt;\n" +
+      "attribute vec4 bed; varying vec4 stoneAt; varying float soaked;\n" +
       shader.vertexShader.replace(
         "#include <begin_vertex>",
         `#include <begin_vertex>
-    stoneAt=bed;`,
+    stoneAt=bed;
+    // The three spillways wash the front face of each flank.
+    float x=abs(bed.x);
+    float gap=min(min(abs(x-64.)-10.5,abs(x-44.)-6.),abs(x-19.)-5.);
+    soaked=max(0.,-bed.w)*smoothstep(11.,18.,bed.z)*(1.-smoothstep(.0,5.,gap));`,
       );
     shader.fragmentShader =
-      "uniform sampler2D limestone,lane; varying vec4 stoneAt;\n" +
+      "uniform sampler2D limestone,lane; varying vec4 stoneAt; varying float soaked;\n" +
       shader.fragmentShader
         .replace(
           "#include <color_fragment>",
@@ -144,7 +148,8 @@ export function strata(mist: MeshStandardMaterial) {
       lichen=mix(lichen,paving*1.23,verge*abs(stoneAt.w));
       float nearRock=1.-smoothstep(52.,115.,length(vViewPosition));
       vec3 cliffColor=mix(bedrock*vec3(.67,.78,.85),lichen*(.38+.77*grain.r)*(.84+.36*fleck),peat);
-      diffuseColor.rgb=mix(diffuseColor.rgb,cliffColor,nearRock*.91);`,
+      diffuseColor.rgb=mix(diffuseColor.rgb,cliffColor,nearRock*.91);
+      diffuseColor.rgb*=1.-vec3(.62,.54,.43)*soaked*(.59+.42*wash);`,
         )
         .replace(
           "#include <opaque_fragment>",
