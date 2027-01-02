@@ -224,7 +224,7 @@ export function* drawInPieces(
     if (size < all.length) yield* built(renderer);
     // A draw builds what it needs however small it is. Without a graphics card, whole pictures
     // would take seconds here.
-    for (const [i, set] of sets.entries()) {
+    for (const set of sets) {
       for (const some of pieces(all, size)) {
         // The reflection only draws together with its water.
         const now = new Set([...some, ...waters]);
@@ -237,8 +237,7 @@ export function* drawInPieces(
           const were = small.map((t) => t.viewport.clone());
           for (const t of small) t.viewport.set(0, 0, 1, 1);
           if (!target) renderer.setViewport(0, 0, 1, 1);
-          // Shadows do not depend on the number of lights.
-          if (i > 0) renderer.shadowMap.autoUpdate = false;
+          // Shadows come along each time: Three.js counts the lights for their shaders too.
           try {
             renderer.render(scene, camera);
           } finally {
