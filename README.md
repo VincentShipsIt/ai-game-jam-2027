@@ -4,7 +4,7 @@ You hunt giants the size of mountains. You are too small to break one, so you ho
 
 Work in progress for Asmongold's AI Game Jam, started on January 1, 2027.
 
-![Concept art: tearing a plate off a giant](concept/b/2-break.png)
+![Concept art: tearing a plate off a giant](https://cdn.goliathfalls.com/concept/b/2-break.1b8f9b0ee8d027d0.png)
 
 _Concept art, not a screenshot. The game still uses plain shapes._
 
@@ -24,6 +24,8 @@ bun run online
 ```
 
 The website, goliathfalls.com, is the plain page in `site/`. Look at it with `bunx serve site/public`.
+
+Pictures, models and sounds are not in this repository. `assets.json` lists them, and `bun run assets` fetches what the game needs into `assets/`. The sounds are private: without access to them, your build plays the sounds made by code.
 
 - [Design](docs/design.md)
 - [Helping out](CONTRIBUTING.md)
