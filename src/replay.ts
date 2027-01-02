@@ -658,15 +658,18 @@ export class Tape {
     this.replay = replay;
   }
 
-  /** Call it once the friends are invited and the hunter has joined. */
-  begin(world: World, seed: number) {
+  /**
+   * Call it once the friends are invited and the hunter has joined. A hunt that goes on after a
+   * reload has lost its first part, so there is nothing to replay.
+   */
+  begin(world: World, seed: number, isWhole = true) {
     this.world = world;
     if (this.replay) {
       // Before the picture is built, which looks at them once.
       world.friends.length = 0;
       world.invite(this.replay.friends);
     }
-    if (this.isReplay) return;
+    if (this.isReplay || !isWhole) return;
     const recorder = new Recorder(world, seed);
     this.recorder = recorder;
     window.addEventListener("keydown", (e) => {
@@ -713,7 +716,7 @@ export class Tape {
     } else if (this.player && !this.player.isOver) {
       this.player.step();
       if (this.player.isOver) this.finish();
-    }
+    } else if (!this.isReplay) advance(computer);
   }
 
   private see() {
