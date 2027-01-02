@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { Vector3 } from "three";
 import { DuelTape, replayDuel } from "../src/duel-tape";
-import { ACTIONS, actionOfKey, actionOfMouse, KEYS } from "../src/keys";
+import { ACTIONS, actionOfKey, actionOfMouse, KEYS, nameOf } from "../src/keys";
 import { edgeOf, Lag } from "../src/render/wounds";
 import { readReplay } from "../src/replay";
 import { bladeOf, contact } from "../src/sim/contact";
@@ -260,6 +260,10 @@ test("a saved duel with parries plays back the same", () => {
 test("each action has keys of its own, and no key means two things", () => {
   expect(actionOfKey("KeyE")).toBe("parry");
   expect(actionOfKey("ShiftLeft")).toBe("dodge");
+  expect(actionOfKey("KeyC")).toBe("dodge");
+  expect(nameOf(KEYS.dodge)).toBe("Shift or C");
+  expect(nameOf({ keys: ["KeyC", "ShiftLeft", "ShiftRight"] })).toBe("C or Shift");
+  expect(nameOf(KEYS.attack)).toBe("Left mouse");
   expect(actionOfKey("Space")).toBe("up");
   expect(actionOfKey("Tab")).toBe("target");
   expect(actionOfMouse(0)).toBe("attack");

@@ -65,10 +65,12 @@ test("the duel begins at once and each key does one thing", async ({ page }) => 
   await page.keyboard.up("KeyE");
   await skip(page, 0.5);
 
-  await page.keyboard.press("ShiftLeft");
-  await skip(page);
-  expect(await state(page)).toMatchObject({ dodging: true, air: false, parrying: false });
-  await skip(page, 1);
+  for (const key of ["ShiftLeft", "KeyC"]) {
+    await page.keyboard.press(key);
+    await skip(page);
+    expect(await state(page)).toMatchObject({ dodging: true, air: false, parrying: false });
+    await skip(page, 1);
+  }
 
   await page.keyboard.press("Space");
   await skip(page);

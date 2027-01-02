@@ -2,7 +2,7 @@
 import "./duel.css";
 import { TableControls } from "./controls";
 import { DuelTape } from "./duel-tape";
-import { type Action, AGAIN, KEYS } from "./keys";
+import { type Action, AGAIN, type Binding, KEYS, nameOf } from "./keys";
 import { Sound } from "./render/audio";
 import { DuelView } from "./render/duel";
 import type { DuelEvent } from "./sim/duel";
@@ -62,7 +62,7 @@ for (const type of ["pointerdown", "pointerup"])
   window.addEventListener(type, () => sound.start(), { capture: true });
 
 const againKey = () =>
-  isTouch() ? KEYS.attack.touch : controls.usesPad ? AGAIN.padName : AGAIN.name;
+  isTouch() ? KEYS.attack.touch : controls.usesPad ? AGAIN.padName : nameOf(AGAIN);
 
 function hear(e: DuelEvent) {
   view.hear(e);
@@ -158,14 +158,14 @@ const HINTS: [Action, string][] = [
   ["up", "jump. After two taps, attack to lift it"],
   ["target", "let go of the target"],
 ];
-const list = (by: "name" | "padName") =>
+const list = (by: (b: Pick<Binding, "keys" | "mouse" | "padName">) => string) =>
   [
-    ...HINTS.map(([a, what]) => `${KEYS[a][by]}: ${what}`),
+    ...HINTS.map(([a, what]) => `${by(KEYS[a])}: ${what}`),
     "Leave the white ring. Mix your blows",
-    `${AGAIN[by]}: start over`,
+    `${by(AGAIN)}: start over`,
   ].join("\n");
-const BY_KEYS = list("name");
-const BY_PAD = list("padName");
+const BY_KEYS = list(nameOf);
+const BY_PAD = list((b) => b.padName);
 const BY_THUMB = `${KEYS.parry.touch} just before it hits, hold to guard. ${KEYS.dodge.touch}, or ${KEYS.up.touch} over a sweep. Leave the white ring. Mix your blows.`;
 const keys = () => (isTouch() ? BY_THUMB : controls.usesPad ? BY_PAD : BY_KEYS);
 

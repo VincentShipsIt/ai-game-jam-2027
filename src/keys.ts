@@ -10,7 +10,7 @@ export type Action = "attack" | "cable" | "up" | "dodge" | "parry" | "use" | "ta
 export interface Binding {
   /** The field of `Input` it sets, or null while the rules have none for it. */
   input: Button | null;
-  /** `KeyboardEvent.code`. A second choice is one more entry. */
+  /** `KeyboardEvent.code`. A second choice is one more entry. Hints name them in this order. */
   keys: readonly string[];
   /** `MouseEvent.button`. */
   mouse?: number;
@@ -19,8 +19,6 @@ export interface Binding {
   padName: string;
   /** The word on its thumb button, if it has one. */
   touch?: string;
-  /** How a hint names it. */
-  name: string;
   does: string;
 }
 
@@ -32,7 +30,6 @@ export const KEYS: Record<Action, Binding> = {
     pad: 2,
     padName: "X",
     touch: "Attack",
-    name: "Left mouse",
     does: "Tap to chain, hold for a heavy blow, hold in the air to dive",
   },
   cable: {
@@ -42,7 +39,6 @@ export const KEYS: Record<Action, Binding> = {
     pad: 7,
     padName: "RT",
     touch: "Cable",
-    name: "Right mouse",
     does: "Cable",
   },
   up: {
@@ -51,16 +47,14 @@ export const KEYS: Record<Action, Binding> = {
     pad: 0,
     padName: "A",
     touch: "Up",
-    name: "Space",
     does: "Jump, leave a wall, rise",
   },
   dodge: {
     input: "dodge",
-    keys: ["ShiftLeft", "ShiftRight"],
+    keys: ["ShiftLeft", "ShiftRight", "KeyC"],
     pad: 1,
     padName: "B",
     touch: "Dodge",
-    name: "Shift",
     does: "Dodge",
   },
   parry: {
@@ -69,7 +63,6 @@ export const KEYS: Record<Action, Binding> = {
     pad: 4,
     padName: "LB",
     touch: "Parry",
-    name: "E",
     does: "Tap in time to parry, hold to guard and step quietly",
   },
   use: {
@@ -77,7 +70,6 @@ export const KEYS: Record<Action, Binding> = {
     keys: ["KeyF"],
     pad: 3,
     padName: "Y",
-    name: "F",
     does: "Do something with a thing",
   },
   target: {
@@ -85,7 +77,6 @@ export const KEYS: Record<Action, Binding> = {
     keys: ["Tab"],
     pad: 11,
     padName: "Right stick pressed",
-    name: "Tab",
     does: "Let go of the target or take the next",
   },
   call: {
@@ -93,13 +84,12 @@ export const KEYS: Record<Action, Binding> = {
     keys: ["KeyQ"],
     pad: 6,
     padName: "LT",
-    name: "Q",
     does: "Call the company",
   },
 };
 
 /** Outside the fight: start the test again. On a touch screen Attack does it after a fall. */
-export const AGAIN = { keys: ["KeyR"], pad: 9, padName: "Start", name: "R" } as const;
+export const AGAIN = { keys: ["KeyR"], pad: 9, padName: "Start" } as const;
 
 /** Walking: forward, left, back, right. */
 export const WALK = {
@@ -108,6 +98,18 @@ export const WALK = {
   back: ["KeyS", "ArrowDown"],
   right: ["KeyD", "ArrowRight"],
 } as const;
+
+/** How hints name keys and mouse buttons. A letter or digit without an entry names itself. */
+const NAMES: Record<string, string> = { ShiftLeft: "Shift", ShiftRight: "Shift" };
+const MOUSE_NAMES = ["Left mouse", "Middle mouse", "Right mouse"];
+export const keyName = (code: string) => NAMES[code] ?? code.replace(/^(Key|Digit)/, "");
+
+/** What a hint calls the keys of a binding, in the order of the table: "Shift or C". */
+export function nameOf(b: { keys: readonly string[]; mouse?: number }) {
+  const names = b.keys.map(keyName);
+  if (b.mouse !== undefined) names.unshift(MOUSE_NAMES[b.mouse]);
+  return [...new Set(names)].join(" or ");
+}
 
 export const ACTIONS = Object.keys(KEYS) as Action[];
 export const actionOfKey = (code: string) => ACTIONS.find((a) => KEYS[a].keys.includes(code));
