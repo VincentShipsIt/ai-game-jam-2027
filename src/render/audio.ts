@@ -84,6 +84,13 @@ export class Sound {
     this.tune();
   }
 
+  /** Falls silent for good, until `start` is called again. */
+  stop() {
+    clearInterval(this.heart);
+    void this.ctx?.close();
+    this.ctx = null;
+  }
+
   /** What the music should follow. Call it with every picture. */
   mood(now: Mood) {
     if (this.ctx?.state === "running" && this.style !== "off") this.music.play(now);
@@ -228,8 +235,13 @@ export class Sound {
       this.wind.gain.setTargetAtTime(part === "hush" ? 0 : 0.1, this.ctx.currentTime, 0.08);
   }
   /** The bell it has for a head picks up a noise. */
-  heard() {
-    this.tone(523, 494, 0.7, 0.035, "triangle");
+  heard(loud = 1) {
+    this.tone(523, 494, 0.7 * loud, 0.035 * loud, "triangle");
+  }
+  /** One log knocks against another. */
+  wood() {
+    this.tone(330, 190, 0.11, 0.16, "triangle");
+    this.burst(1500, 0.07, 0.2, "bandpass");
   }
   /** A defender or a giant is about to attack. */
   warn(big: boolean) {
