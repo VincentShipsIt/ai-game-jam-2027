@@ -51,6 +51,7 @@ export const KILLERS = [
   "shake",
   "fall",
   "inside",
+  "roll",
 ] as const;
 export type Killer = (typeof KILLERS)[number];
 
