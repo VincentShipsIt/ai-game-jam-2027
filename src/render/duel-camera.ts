@@ -50,6 +50,7 @@ export class DuelCamera {
   private slide = 0;
   private readonly pivot = new Vector3();
   private readonly other = new Vector3();
+  private high = 0;
   private isFresh = true;
   shake = 0;
 
@@ -131,8 +132,12 @@ export class DuelCamera {
         this.pivot.x = me.pos.x + (lx / lag) * 0.5;
         this.pivot.z = me.pos.z + (lz / lag) * 0.5;
       }
-      this.pivot.y += (me.pos.y * 0.7 - this.pivot.y) * ease(6, dt);
+      // While it may not turn it goes up and down with the hunter, as in a dive.
+      if (isStill) this.pivot.y += me.pos.y - this.high;
+      else this.pivot.y += (me.pos.y * 0.7 - this.pivot.y) * ease(6, dt);
     }
+
+    this.high = me.pos.y;
 
     // How far back both fit across the picture.
     const ahead = (this.other.x - this.pivot.x) * fx + (this.other.z - this.pivot.z) * fz;

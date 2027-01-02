@@ -132,3 +132,21 @@ test("the player turns the view, and held on it comes back", () => {
   const turned = free - heading(cam);
   expect(Math.atan2(Math.sin(turned), Math.cos(turned))).toBeCloseTo(1, 1);
 });
+
+test("the hunter stays in the picture through a dive", () => {
+  const { d, cam, play, move } = seen(1.6, 3);
+  move();
+  for (let i = 0; i < 2; i++) {
+    play(0.05, { strike: true });
+    play(0.3);
+  }
+  play(T.step, { up: true });
+  play(T.step, { strike: true });
+  play(0.6);
+  expect(d.aloft).toBeGreaterThan(0);
+  for (let i = 0; i < 50; i++) {
+    play(T.step, { strike: i < 20 });
+    expect(inside(points(cam, d)[0])).toBe(true);
+  }
+  expect(d.me.state).toBe("ground");
+});
