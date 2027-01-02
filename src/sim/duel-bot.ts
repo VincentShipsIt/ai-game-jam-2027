@@ -31,6 +31,8 @@ export function createDuelBot(style: Style = "parries", seed = 1) {
   let hold = 0;
   let heavyNext = true;
   let planned = 0;
+  let goesUp = false;
+  let cuts = 0;
   let sinceCable = 9;
   const gauss = () => (rand() + rand() + rand() + rand() - 2) * 1.73;
   return (duel: Duel): Input => {
@@ -83,6 +85,20 @@ export function createDuelBot(style: Style = "parries", seed = 1) {
       return input;
     }
     if (duel.cable) return input;
+    // Whoever only dodges and taps waits to land.
+    if (!mixes && me.state === "air") return input;
+    if (duel.aloft >= 0) {
+      if (cuts < 2) {
+        tap();
+        if (me.moves.act?.move === "pass") cuts = me.moves.act.index + 1;
+      } else input.strike = true;
+      return input;
+    }
+    if (goesUp && me.state === "air") {
+      goesUp = false;
+      input.strike = true;
+      return input;
+    }
     if (me.moves.isClose) {
       hold = 0;
       input.strike = !me.held.strike;
@@ -117,6 +133,12 @@ export function createDuelBot(style: Style = "parries", seed = 1) {
       // After the second blow, often the heavy one.
       if (act?.move === "quick" && act.index === 1 && act.hasLanded && heavyNext) {
         if (me.held.strike) return input;
+        if (rand() < 0.35) {
+          goesUp = true;
+          cuts = 0;
+          input.up = true;
+          return input;
+        }
         return heavy();
       }
       if (act?.move === "quick" && act.index === 0 && !act.hasLanded && act.id !== planned) {

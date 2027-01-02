@@ -150,6 +150,16 @@ export function poseOf(s: Beast, out: Pose, time: number) {
     }
     return s.mood === "attack" ? 70 : 14;
   }
+  if (s.isLifted) {
+    // Carried up, legs kicking, turning over slowly.
+    out.pitch = -0.5;
+    out.roll = Math.sin(time * 6) * 0.5;
+    out.twist = s.hitSide * 0.4;
+    out.paws = 0.8;
+    out.spread = 0.6;
+    out.nod = -0.5;
+    return 20;
+  }
   if (s.mood === "stagger") {
     if (s.isOpen) {
       // Thrown open: reared back and over on one side, the log askew.

@@ -273,6 +273,11 @@ export class DuelView {
           this.chips.burst(e.at, 8 + Math.round(12 * e.weight), 6 + 4 * e.weight, 0.1, 0.2);
         else this.sparks.strike(e.at, e.answer || e.finish, false);
         if (e.finish) this.chips.burst(e.at, 16, 9, 0.1, 0.4);
+        if (e.move === "dive") {
+          this.chips.burst(e.at, 30, 12, 0.14, 1.5);
+          this.wave.position.copy(e.at).setY(0.06);
+          this.waveAge = 0;
+        }
         this.bump(e.finish ? 0.28 : 0.04 + 0.1 * e.weight);
         break;
       case "blocked":

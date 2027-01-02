@@ -96,7 +96,7 @@ function hear(e: DuelEvent) {
       if (e.part === "log") sound.wood(0.6 + e.weight * 0.4);
       else sound.knock(0.5 + e.weight * 0.5);
       sound.blow(e.move, true, e.weight, e.answer || e.finish ? "deep" : "fair");
-      if (e.finish) sound.impact(0.5);
+      if (e.finish) sound.impact(e.move === "dive" ? 0.9 : 0.5);
       break;
     case "throw":
       sound.throwing();
@@ -153,6 +153,7 @@ const scale = (id: string, k: number) => {
 const HINTS: [Action, string][] = [
   ["attack", "tap three times, or tap, tap, hold"],
   ["cable", "cable in, or pull it to you"],
+  ["up", "after two taps, with attack: take it up"],
   ["parry", "parry just before it hits, hold to guard"],
   ["dodge", "dodge"],
   ["up", "jump over a sweep"],

@@ -562,12 +562,27 @@ export const T = {
     /** How near a blow carries the hunter, so that the blade meets the body. */
     close: 2.5,
     /** What each blow takes. The answer after a parry or a late dodge takes double. */
-    cut: { quick: [5, 5, 8], counter: 7, heavy: 14, arrive: 6, perMetre: 0.5 },
+    cut: { quick: [6, 6, 9], counter: 7, heavy: 14, arrive: 6, perMetre: 0.5 },
     /**
      * Tap, tap, hold: the finisher on the ground. It cuts `more` times as deep as a heavy blow,
      * carries further, stops any warning but that of a slam and lays the monster open.
      */
     finish: { after: 2, more: 1.8, lands: 0.2, time: 0.65, lunge: 8, open: 1.2, push: 18 },
+    /**
+     * Tap, tap, up and strike: both go up. `cuts` blows up there, then holding drives it down.
+     * `high` metres, `hangs` seconds at most, `fall` how fast the dive comes down.
+     */
+    air: {
+      high: 3.2,
+      lift: 9,
+      hangs: 2.2,
+      cuts: 3,
+      cut: 4,
+      rise: 7,
+      dive: 34,
+      fall: 32,
+      open: 1.4,
+    },
     /**
      * How each quick blow moves the hunter: metres a second sideways (right is positive) and how
      * hard it drives the monster back.
@@ -591,7 +606,7 @@ export const T = {
     flinch: 0.7,
     provoked: 0.7,
     beast: {
-      health: 190,
+      health: 240,
       speed: 6.5,
       near: 4.2,
       windup: 0.6,

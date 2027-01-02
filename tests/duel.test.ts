@@ -574,3 +574,47 @@ test("a killing blow at the end of a chain breaks the log off", () => {
   g.tap();
   expect(g.events).toContainEqual(expect.objectContaining({ type: "won", finish: false }));
 });
+
+test("tap, tap, up and strike takes it up, and holding drives it into the ground", () => {
+  const f = duel();
+  f.me.health = 50;
+  chain(f, 2);
+  f.play(T.step, { up: true });
+  f.play(T.step, { strike: true });
+  f.play(0.4);
+  expect(blows(f)[2].move).toBe("rise");
+  expect(f.me.pos.y).toBeGreaterThan(2);
+  expect(f.beast.pos.y).toBeGreaterThan(2);
+  for (let i = 0; i < 2; i++) {
+    f.play(0.05, { strike: true });
+    f.play(0.25);
+  }
+  expect(blows(f).filter((b) => b.move === "pass")).toHaveLength(2);
+  f.play(0.3, { strike: true });
+  f.play(0.2);
+  const last = blows(f).at(-1)!;
+  expect(last.move).toBe("dive");
+  expect(last.finish).toBe(true);
+  expect(last.cut).toBeGreaterThan(D.cut.heavy * D.finish.more);
+  expect(f.me.state).toBe("ground");
+  expect(f.beast.pos.y).toBe(0);
+  expect(f.beast.isOpen).toBe(true);
+  expect(f.me.health).toBe(50 + T.hurt.heal.finish);
+
+  // Without the two taps before, a jump stays a jump.
+  const g = duel();
+  g.play(T.step, { up: true });
+  g.play(0.05, { strike: true });
+  g.play(0.3);
+  expect(g.count("begin")).toBe(0);
+});
+
+test("left up in the air, both come down again", () => {
+  const f = duel();
+  chain(f, 2);
+  f.play(T.step, { up: true, strike: true });
+  f.play(D.air.hangs + 1.5);
+  expect(f.me.state).toBe("ground");
+  expect(f.beast.pos.y).toBe(0);
+  expect(f.beast.isLifted).toBe(false);
+});

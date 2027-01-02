@@ -46,6 +46,8 @@ export const DUEL_CUTTER: Cutter = {
   counter: { ...K.counter, cut: D.cut.counter, lands: 0.1, time: 0.4, close: D.parry.answer },
   heavy: { ...K.heavy, cut: D.cut.heavy, lands: 0.14, time: 0.5, full: 0.55, least: 0.6 },
   arrive: { perMetre: D.cut.perMetre, weight: 0.6 },
+  rise: { ...K.rise, cut: D.air.rise, lands: 0.1, time: 0.35 },
+  dive: { ...K.dive, cut: D.air.dive, perMetre: 0, time: 0.6 },
 };
 
 export type DuelEvent =
@@ -119,6 +121,8 @@ export class Beast extends Brawler {
   sinceKind = 99;
   /** Laid open by a finisher since its last attack: the next one only shakes it. */
   wasFelled = false;
+  /** Held up in the air with the hunter. */
+  isLifted = false;
   /** Felled at the end of a chain. */
   isBroken = false;
   /** What the cable holds on to. */
@@ -211,6 +215,11 @@ export class Duel extends Brawl<Beast> {
   private readonly cableFrom = new Vector3();
   /** The present blow is a finisher at the end of a chain. */
   isFinishing = false;
+  /** Seconds both have been up in the air together, or -1. */
+  aloft = -1;
+  private airCuts = 0;
+  /** Blows of the chain behind the jump. */
+  private leaptFrom = 0;
   /** A parry or dodge asked for in the last moment of a blow. */
   private kept: "" | "parry" | "dodge" = "";
   reply: Reply = "none";
@@ -244,6 +253,8 @@ export class Duel extends Brawl<Beast> {
     me.release();
     this.cable = "";
     this.cableWait = 0;
+    this.aloft = -1;
+    this.leaptFrom = 0;
     me.facing = Math.PI;
     me.dodge = me.dodgeWait = me.strike = me.downFor = 0;
     me.sinceHurt = 99;
@@ -298,8 +309,11 @@ export class Duel extends Brawl<Beast> {
     if (s.mood === "fall") {
       s.clock += dt;
       s.age += dt;
-      s.vel.multiplyScalar(Math.exp(-5 * dt));
+      s.vel.x *= Math.exp(-5 * dt);
+      s.vel.z *= Math.exp(-5 * dt);
+      if (s.pos.y > 0) s.vel.y -= T.fighter.gravity * dt;
       s.pos.addScaledVector(s.vel, dt);
+      if (s.pos.y <= 0) s.pos.y = s.vel.y = 0;
     } else this.think(s, dt);
     this.apart();
     s.box.remember();
@@ -316,7 +330,7 @@ export class Duel extends Brawl<Beast> {
       const r = Math.hypot(p.x, p.z);
       if (r > D.ground) p.multiply(c.set(D.ground / r, 1, D.ground / r));
     }
-    if (!beast.alive || me.pos.y > 1.2 || me.dodge > 0) return;
+    if (!beast.alive || (me.pos.y > 1.2 && this.aloft < 0) || me.dodge > 0) return;
     const d = this.gap;
     if (d >= D.room) return;
     toward(beast.pos, me.pos, a);
@@ -394,6 +408,7 @@ export class Duel extends Brawl<Beast> {
       if (wants && this.reels < 0.2) this.kept = wants;
       wants = "";
     }
+    if (this.aloft >= 0) wants = "";
     if (wants && this.cable) this.unhook();
     if (wants === "parry") this.raise();
     if (wants === "dodge" && me.dodgeWait <= 0 && me.state === "ground") this.dodge(steer);
@@ -411,30 +426,60 @@ export class Duel extends Brawl<Beast> {
       !this.cable;
 
     const isDrawn = this.cable === "draw" || this.cable === "fly";
-    this.stance.footing = isDrawn ? "pulled" : "firm";
-    this.stance.speed = isDrawn ? D.cable.draw : 0;
-    this.stance.canArrive = isDrawn;
+    const isUp = this.aloft >= 0;
+    const inAir = me.state === "air";
+    const st = this.stance;
+    st.footing = isDrawn ? "pulled" : inAir ? "air" : "firm";
+    st.speed = isDrawn ? D.cable.draw : 0;
+    st.canArrive = isDrawn;
+    st.canRise =
+      inAir &&
+      !isUp &&
+      this.leaptFrom >= D.finish.after &&
+      this.gap < D.lunge &&
+      beast.alive &&
+      beast.mood !== "rise" &&
+      !(beast.attack === "slam" && beast.landsIn !== null);
+    st.canSweep = isUp && this.airCuts < D.air.cuts;
+    st.canDive = isUp;
     if (this.cable || moves.charge > 0) moves.keep();
     const canStrike =
-      this.reels <= 0 && (me.state === "ground" || isDrawn) && this.outcome === "fighting";
+      this.reels <= 0 &&
+      (me.state === "ground" || isDrawn || isUp || st.canRise) &&
+      this.outcome === "fighting";
     const linked = moves.linked;
-    const landed = moves.step(canStrike && input.strike && !this.isRaised, false, this.stance, dt);
+    const landed = moves.step(canStrike && input.strike && !this.isRaised, false, st, dt);
     if (!canStrike && input.strike) moves.spend();
-    const { started } = moves;
+    let { started } = moves;
+    if (started?.move === "quick" && inAir) {
+      // No cuts left up there: only the dive.
+      moves.act = started = null;
+    }
     if (started) {
-      if (started.isCarried) moves.arrive();
-      this.isFinishing = started.move === "heavy" && linked >= D.finish.after;
-      if (this.isFinishing) {
+      this.isFinishing =
+        (started.move === "heavy" && linked >= D.finish.after) || started.move === "dive";
+      if (started.move === "pass") {
+        // Up in the air a cut has its own wind-up.
+        started.isCarried = false;
+        started.index = this.airCuts++;
+        started.cut = D.air.cut;
+        started.lands = 0.08;
+        started.time = 0.24;
+        started.weight = 0.35;
+      } else if (started.move === "dive") started.isFinish = true;
+      else if (started.isCarried) moves.arrive();
+      if (started.move === "rise") this.lift();
+      if (this.isFinishing && started.move === "heavy") {
         started.cut *= D.finish.more;
         started.lands = D.finish.lands;
         started.time = D.finish.time;
         started.weight = 1;
         started.isFinish = true;
-      } else if (started.move === "quick" ? started.index === 0 : !started.isClose)
+      } else if (!inAir && (started.move === "quick" ? started.index === 0 : !started.isClose))
         this.foresee(started.move);
       me.dodge = 0;
       this.isGuarding = false;
-      if (locked) toward(me.pos, locked.pos, this.aimWay);
+      if (locked || inAir) toward(me.pos, beast.pos, this.aimWay);
       else if (steer.lengthSq() > 0.01) this.aimWay.copy(steer).normalize();
       else this.aimWay.set(Math.sin(me.facing), 0, Math.cos(me.facing));
       this.events.push({ type: "begin", move: started.move, index: started.index });
@@ -447,6 +492,7 @@ export class Duel extends Brawl<Beast> {
     const d = this.gap;
     const now = moves.act;
     if (this.cable) this.reelIn(dt);
+    else if (this.aloft >= 0) this.hang(dt);
     else if (me.state === "air") {
       me.airTime += dt;
       me.vel.y -= F.gravity * dt;
@@ -509,7 +555,7 @@ export class Duel extends Brawl<Beast> {
       me.vel.add(a).setY(0);
       me.pos.addScaledVector(me.vel, dt);
     }
-    if (this.cable) me.facing = Math.atan2(to.x, to.z);
+    if (this.cable || this.aloft >= 0) me.facing = Math.atan2(to.x, to.z);
     else if (now) me.facing = Math.atan2(this.aimWay.x, this.aimWay.z);
     else if (locked || (beast.alive && (this.isRaised || this.isGuarding) && d < D.lunge))
       me.facing = Math.atan2(to.x, to.z);
@@ -518,7 +564,9 @@ export class Duel extends Brawl<Beast> {
 
   private jump(steer: Vector3) {
     const { me } = this;
-    me.moves.cancel();
+    this.leaptFrom = me.moves.linked;
+    if (this.leaptFrom >= D.finish.after) me.moves.leapt(true);
+    else me.moves.cancel();
     this.isRaised = false;
     me.state = "air";
     me.airTime = 0;
@@ -527,6 +575,55 @@ export class Duel extends Brawl<Beast> {
       .multiplyScalar(D.run * 0.6)
       .setY(D.jump);
     this.events.push({ type: "jump" });
+  }
+
+  /** Up into the air, and the monster comes along. */
+  private lift() {
+    const { me, beast } = this;
+    this.aloft = 0;
+    this.airCuts = 0;
+    this.leaptFrom = 0;
+    if (beast.wards > 0) this.breakWard(beast.box.pos.clone());
+    beast.reel(D.air.hangs + 1, false);
+    beast.isLifted = true;
+    beast.vel.set(0, 0, 0);
+    me.vel.set(0, 0, 0);
+  }
+
+  private hang(dt: number) {
+    const { me, beast, stance } = this;
+    const A = D.air;
+    const act = me.moves.act;
+    this.aloft += dt;
+    toward(me.pos, beast.pos, this.aimWay);
+    const close = Math.max(0, this.gap - D.close);
+    me.vel.copy(this.aimWay).multiplyScalar(Math.min(20, close * 10));
+    if (act?.move === "dive" && act.isCarried) {
+      me.vel.set(0, -A.fall, 0);
+      me.pos.y = Math.max(0, me.pos.y + me.vel.y * dt);
+      beast.pos.y = Math.max(0, me.pos.y - 0.6);
+      if (me.pos.y > 0) return;
+      this.aloft = -1;
+      beast.isLifted = false;
+      me.state = "ground";
+      me.vel.set(0, 0, 0);
+      stance.footing = "firm";
+      const hit = me.moves.arrive(A.high);
+      if (hit) this.lands(hit);
+      return;
+    }
+    if (this.aloft > A.hangs || !beast.alive) {
+      // Let fall.
+      this.aloft = -1;
+      beast.isLifted = false;
+      me.moves.cancel();
+      me.vel.set(0, 0, 0);
+      if (beast.alive) beast.reel(0.5, false);
+      return;
+    }
+    me.vel.y = (A.high - me.pos.y) * A.lift;
+    me.pos.addScaledVector(me.vel, dt);
+    beast.pos.y += (me.pos.y + 0.3 - beast.pos.y) * Math.min(1, dt * 12);
   }
 
   private raise() {
@@ -705,24 +802,22 @@ export class Duel extends Brawl<Beast> {
   private lands(act: Act) {
     const { me, beast } = this;
     const guards = beast.wards > 0 && this.isBefore(beast);
-    const met: Contact | null =
-      beast.alive && beast.mood !== "rise"
-        ? contact(
-            bladeOf(act.move, act.index),
-            me.pos,
-            this.aimWay,
-            beast.pos,
-            beast.facing,
-            guards,
-          )
-        : null;
+    const dives = act.move === "dive";
+    let met: Contact | null = null;
+    if (beast.alive && beast.mood !== "rise") {
+      const blade = bladeOf(act.move, act.index);
+      met = contact(blade, me.pos, this.aimWay, beast.pos, beast.facing, guards);
+      // Held up together, or driven down, the blade always finds it.
+      if (!met && (beast.isLifted || dives))
+        met = { part: "body", side: 1, leg: -1, at: beast.pos.clone().setY(beast.pos.y + 0.7) };
+    }
     if (!met) {
       this.events.push({ type: "whiff", move: act.move });
       return;
     }
     const answer = act.move === "counter" && act.isClose;
     const heavy = act.move === "heavy";
-    const finish = heavy && this.isFinishing;
+    const finish = (heavy && this.isFinishing) || dives;
     const { at } = met;
     beast.sinceHit = 0;
     beast.hitWeight = act.weight;
@@ -770,11 +865,19 @@ export class Duel extends Brawl<Beast> {
     if (beast.health <= 0) {
       beast.health = 0;
       beast.wards = 0;
+      beast.isLifted = false;
       beast.set("fall");
       beast.isBroken = act.isFinish || answer;
       beast.vel.copy(a).multiplyScalar(beast.isBroken ? 16 : 4 + 8 * act.weight);
       this.wins++;
       this.end("won");
+      return;
+    }
+    if (beast.isLifted) return;
+    if (dives) {
+      beast.reel(D.air.open, true);
+      beast.isFirm = beast.wasFelled = true;
+      beast.vel.copy(a).multiplyScalar(4);
       return;
     }
     const slams = beast.attack === "slam" && beast.landsIn !== null;
@@ -960,7 +1063,7 @@ export class Duel extends Brawl<Beast> {
     if (s.clock > n.lands + 0.2) this.next(s);
   }
   protected override walk(s: Beast, dt: number) {
-    if (s.mood === "attack") return;
+    if (s.mood === "attack" || s.isLifted) return;
     super.walk(s, dt);
   }
 
