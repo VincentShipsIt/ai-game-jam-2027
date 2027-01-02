@@ -88,133 +88,225 @@ export function flower(scene: Scene, bud: Bud) {
 export function heart(scene: Scene) {
   const root = new Group(),
     muscle = new Sculpt(),
+    cords = new Sculpt(),
     roots = new Sculpt(),
     rand = random(88);
   root.position.copy(HEART);
 
-  // The left ventricle hangs below the other one. Follow its twist with the outer
-  // muscle and the cords so they stay bedded in the same skin through a beat.
-  const surface = (a: number, v: number, pad = 0): Point => {
-    const belly = Math.sin(Math.PI * v) ** 0.53;
-    const seam = a - 0.48 + 1.65 * (v - 0.47) + 0.16 * Math.sin(v * 7);
-    const cleft = Math.exp(-13 * (1 - Math.cos(seam)));
+  // Each bundle winds from a different height into a root. Sculpt the valley
+  // and both banks in one skin so no shell edge can cut through a lit area.
+  const bundles = [
+    [-0.87, 0.94, 0.06, 0.47, 1.12],
+    [-1.42, 0.49, 0.26, 0.26, 0.81],
+    [0.86, -0.97, 0.13, 0.38, 1.42],
+    [1.49, -1.23, 0.23, 0.31, 0.89],
+    [2.41, 0.84, 0.09, 0.63, 1.17],
+    [-2.46, 0.65, 0.16, 0.63, 1.03],
+  ];
+  const lowerFolds = [
+    [-1.76, 1.48, 0.21, 0.78],
+    [-0.63, -0.68, 0.15, 0.55],
+    [0.84, 1.05, 0.24, 0.93],
+    [1.94, -1.42, 0.18, 0.63],
+  ];
+  const surface = (a: number, v: number, pad = 0): [Point, string, number, [number, number]] => {
+    const belly = Math.sin(Math.PI * v) ** 0.47;
+    let rise = 0,
+      groove = 0,
+      pull = 0;
+    for (const [angle, turn, start, span, height] of bundles) {
+      if (v <= start) continue;
+      const t = (v - start) / (1 - start);
+      const axis =
+        angle +
+        turn * (t - 0.46) +
+        0.115 * Math.sin(t * 5 + angle) +
+        0.034 * Math.sin(t * 17 + 2 * angle);
+      const d = ((1 - Math.cos(a - axis)) * 2) / (span * span);
+      const arch = Math.sin(Math.PI * t) ** 0.52;
+      rise += height * arch * Math.exp(-d * 1.35);
+      groove += arch * Math.exp(-((d - 1.08) ** 2) * 2.1);
+      pull += Math.exp(-d * 1.75) * t ** 4;
+    }
+    // Carry the shoulders down into the underside. A narrow crest on each
+    // bundle turns into a broad fold before it meets the weight at the tip.
+    let keel = 0;
+    for (const [axis, turn, width, drop] of lowerFolds) {
+      const across = a - axis - v * turn + 0.06 * Math.sin(v * 14 + axis);
+      const bank = Math.sqrt(2 * (1 - Math.cos(across))) / width;
+      keel += drop * Math.max(0, 1 - bank * 0.6) ** 2 * belly * Math.exp(-((v - 0.14) ** 2) * 14);
+    }
+    rise += keel;
+    const dent = Math.exp(-9 * (1 - Math.cos(a + 1.25)) - (v - 0.59) ** 2 * 132);
+    const swell = Math.exp(-3 * (1 - Math.cos(a - 0.98)) - (v - 0.41) ** 2 * 23);
+    const seam = a - 0.46 + 1.45 * (v - 0.47) + 0.14 * Math.sin(v * 7);
+    const cleft = Math.exp(-19 * (1 - Math.cos(seam)));
     const shape =
       1 -
-      cleft * (0.055 + 0.16 * v) +
-      0.095 * Math.sin(2 * a - v * 4) +
-      0.045 * Math.cos(5 * a + v * 3) +
-      0.023 * Math.sin(9 * a - v * 8 + Math.sin(3 * a + v * 11));
-    const r = 6.72 * belly * (0.68 + 0.61 * v) * shape + pad;
-    return [
-      Math.sin(a) * r - 2.45 * (1 - v) ** 2 + 0.42 * Math.sin(v * 5),
-      -7.65 + 14.2 * v + belly * (1.42 * Math.sin(a + 0.44) * v - cleft * v ** 2 * 1.84),
-      Math.cos(a) * r * 0.85 + 0.45 * Math.sin(v * 6),
+      0.14 * cleft -
+      0.19 * dent +
+      0.21 * swell +
+      0.071 * Math.sin(2 * a - v * 4) +
+      0.034 * Math.cos(5 * a + v * 3) +
+      0.015 * Math.sin(11 * a - v * 9);
+    const r = 6.11 * belly * (0.92 + 0.19 * v) * shape + rise - 0.3 * groove + pad;
+    const point: Point = [
+      Math.sin(a) * r - 2.67 * (1 - v) ** 2 + 0.36 * Math.sin(v * 5),
+      -7.65 +
+        14.2 * v -
+        1.19 * keel +
+        belly * (1.15 * Math.sin(a + 0.44) * v + 2.18 * pull - 1.25 * swell - 0.75 * cleft * v),
+      Math.cos(a) * r * 0.83 + 0.45 * Math.sin(v * 6),
     ];
+    return [point, "#fff", 1, [rise, groove]];
   };
-  // Vertex brightness measures transmission. The root and the thick folds
-  // absorb much more of the amber light than the stretched lower wall.
-  muscle.grid(92, 56, (u, v) => [surface(tau * (u - 0.5), v), "#ffffff"]);
-  for (const [angle, turn, start, end, span, height] of [
-    [-0.88, 1.04, 0.04, 0.96, 0.46, 0.95],
-    [-1.22, -0.23, 0.23, 0.94, 0.52, 0.79],
-    [0.86, -0.96, 0.14, 0.95, 0.49, 1.09],
-    [0.45, -0.91, 0.54, 0.97, 0.42, 0.88],
-    [1.73, -0.84, 0.23, 0.99, 0.43, 0.82],
-    [2.41, 0.84, 0.09, 0.96, 0.72, 1.13],
-    [-2.46, 0.65, 0.16, 0.91, 0.65, 0.87],
-  ]) {
-    muscle.grid(10, 28, (u, t) => {
-      const w = u * 2 - 1,
-        v = start + t * (end - start),
-        arch = Math.sin(Math.PI * t);
-      const a =
-        angle + turn * (t - 0.46) + span * w * arch ** 0.45 + 0.13 * Math.sin(t * 5 + angle);
-      const lift =
-        height * arch ** 0.7 * (1 - w * w) ** 0.66 * (1 + 0.14 * Math.sin(w * 9 + v * 4)) - 0.12;
-      return [surface(a, v, lift), "#ffffff", 0.11 + 0.18 * (1 - w * w) + 0.2 * (1 - t)];
-    });
-  }
-  // One main descending vessel with forks, smaller tributaries along the sides.
-  for (const [angle, turn, end, radius] of [
-    [-0.26, 0.98, 0.12, 0.34],
-    [0.98, 0.46, 0.31, 0.22],
-    [-1.42, 0.84, 0.24, 0.28],
-    [2.28, -1.23, 0.1, 0.36],
-    [-2.8, 0.85, 0.39, 0.2],
-  ]) {
-    const path = (t: number) =>
-      angle + turn * t + 0.17 * Math.sin(6 * t + angle) + 0.053 * Math.sin(16 * t);
-    for (const [start, length, bend, size] of [
-      [0, 1, 0, 1],
-      [0.34, 0.51, -0.47, 0.55],
-      [0.55, 0.29, 0.43, 0.34],
-      [0.25, 0.25, -0.28, 0.26],
-    ]) {
-      const cord: [...Point, number][] = [];
-      for (let i = 0; i <= 24; i++) {
-        const f = i / 24,
-          t = start + length * f;
-        const r = radius * size * (1 - f) ** 0.74 * (1 + 0.12 * Math.sin(t * 31));
-        cord.push([...surface(path(t) + bend * f, 0.94 - t * (0.94 - end), 0.12 * r), r]);
-      }
-      muscle.sweep("#474747", cord, 6);
-    }
-  }
+  muscle.grid(102, 54, (u, v) => surface(tau * (u - 0.5), v));
 
-  for (const [a, spread, width] of [
-    [-0.72, 31, 2.4],
-    [0.59, 39, 2.05],
-    [1.68, 27, 1.76],
-    [-1.73, 44, 1.91],
-    [2.63, 31, 2.14],
-    [-2.69, 23, 1.42],
-  ]) {
-    const branch: [...Point, number][] = [];
-    const turn = (rand() - 0.5) * 1.46;
-    for (let i = 0; i <= 22; i++) {
-      const t = i / 22,
-        d = 3 + spread * t ** 1.82;
-      const theta = a + turn * t + 0.17 * Math.sin(t * 8 + a);
-      branch.push([
-        d * Math.sin(theta),
-        2.1 + 32 * t - 2.7 * Math.sin(t * 6 + a) * t,
-        d * Math.cos(theta) * 0.75,
-        width * (0.99 - 0.53 * t + 0.085 * Math.sin(14 * t + a)),
-      ]);
+  // Branch from a point on the parent vessel. Sink both ends into
+  // the membrane, allowing the middle to bridge the recess of the chamber.
+  const vein = (start: number, end: number, width: number, angle: (t: number) => number) => {
+    const points: [...Point, number][] = [];
+    const segments = width < 0.1 ? 22 : 42;
+    for (let i = 0; i <= segments; i++) {
+      const t = i / segments;
+      const r = width * (1.24 - 0.38 * t) * (1 - t) ** 0.61 * (1 + 0.11 * Math.cos(25 * t));
+      const lift = 0.028 - 0.17 * r - 0.11 * t ** 10 - (width * 1.27 + 0.09) * (1 - t) ** 8;
+      points.push([...surface(angle(t), start + (end - start) * t, lift)[0], r]);
     }
-    roots.sweep("#393939", branch, 12);
-    roots.sweep(
-      "#585858",
-      branch.map(([x, y, z, r], i) => [
-        x + Math.sin(a + i * 0.14) * r * 0.92,
-        y + 0.19 * r,
-        z + Math.cos(a + i * 0.14) * r * 0.92,
-        r * 0.29,
-      ]),
-      6,
+    cords.sweep("#555", points, width < 0.1 ? 5 : 7);
+  };
+  const path = (t: number) =>
+    -0.33 + 0.87 * t + 0.15 * Math.sin(t * 6) + 0.046 * Math.sin(t * 19) + 0.018 * Math.sin(t * 46);
+  vein(0.97, 0.09, 0.31, path);
+  for (const [start, length, bend, size] of [
+    [0.28, 0.48, 0.46, 0.115],
+    [0.45, 0.38, -0.54, 0.102],
+    [0.58, 0.26, 0.19, 0.068],
+    [0.35, 0.27, -0.32, 0.052],
+  ]) {
+    vein(
+      0.97 - start * 0.88,
+      0.97 - (start + length) * 0.88,
+      size,
+      (t) => path(start + length * t) + bend * t + 0.05 * Math.sin(t * 9),
     );
   }
+  vein(0.96, 0.24, 0.21, (t) => 1.15 + 0.82 * t + 0.1 * Math.sin(t * 11));
+  vein(0.94, 0.16, 0.26, (t) => -1.26 - 0.84 * t + 0.15 * Math.sin(t * 8));
+  vein(0.95, 0.12, 0.32, (t) => 2.49 - 0.98 * t + 0.21 * Math.sin(t * 7));
 
+  // Small cords peel off the inner banks into the window of thin skin.
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 7; i++) {
+      const v = 0.28 + rand() * 0.63,
+        length = 0.09 + rand() * 0.24;
+      const a = side * (0.83 - 0.85 * (v - 0.48));
+      const reach = 0.29 + 0.39 * rand();
+      vein(
+        v,
+        Math.max(0.06, v - length),
+        0.037 + 0.047 * rand(),
+        (t) => a - side * (t * reach + 0.046 * Math.sin(7 * t + i) + 0.012 * Math.sin(21 * t + i)),
+      );
+    }
+  }
+
+  for (const [angle, turn, start, span, height] of bundles) {
+    const branch: [...Point, number][] = [];
+    const bend = (rand() - 0.5) * 1.3;
+    const width = height + span + 0.61;
+    // The roots divide into broad tendons below the shoulder. The lowest
+    // ring is buried, the upper rings run past the ceiling into the vault.
+    const a = angle + turn * 0.54 + 0.115 * Math.sin(5 + angle);
+    for (let i = 0; i < 12; i++) {
+      const t = i / 12,
+        v = 0.47 + start * 0.5 + t * (0.4 - start * 0.5);
+      const k = (v - start) / (1 - start);
+      const theta = angle + turn * (k - 0.46) + 0.115 * Math.sin(5 * k + angle);
+      const r = width * t ** 1.36;
+      const [x, y, z] = surface(theta, v, -0.77 * r - 0.29 * (1 - t))[0];
+      const blend = t ** 2;
+      branch.push([
+        x + (3.48 * Math.sin(a) - x) * blend,
+        y + (7.42 - y) * blend,
+        z + (2.68 * Math.cos(a) - z) * blend,
+        r,
+      ]);
+    }
+    for (let i = 0; i <= 19; i++) {
+      const t = i / 19,
+        d = 3.48 + (26 + 11 * height) * t ** 1.84;
+      const theta = a + bend * t + 0.18 * Math.sin(t * 8);
+      branch.push([
+        d * Math.sin(theta),
+        7.42 + 27 * t - 2.7 * Math.sin(t * 6 + a) * t,
+        d * Math.cos(theta) * 0.77,
+        width * (1 - 0.53 * t + 0.085 * Math.sin(14 * t + a)),
+      ]);
+    }
+    roots.sweep("#666", branch, 11);
+    for (const side of [-1, 1]) {
+      roots.sweep(
+        "#777",
+        branch.map(([x, y, z, r], i) => {
+          const theta = a + side * (0.52 + i * 0.056) + 0.21 * Math.sin(i * 0.62);
+          return [
+            x + Math.sin(theta) * r * 0.84,
+            y + 0.13 * r,
+            z + Math.cos(theta) * r * 0.84,
+            r * (0.28 + 0.069 * Math.sin(i * 0.8)),
+          ];
+        }),
+        5,
+      );
+    }
+  }
+  // Signed distance to the blade and half the opening. Use the same incision
+  // on the membrane and the cords so both pull back from the wound together.
+  const incision = `
+    vec2 wound(vec3 at, float index){
+      float x=at.x+.8-index*.54;
+      float across=at.y+3.46-index*2.39+x*(.37-index*.34)
+        +(.17-index*.095)*(at.z-4.)+.24*sin(.84*x+index*2.4)+.09*sin(2.36*x-index);
+      float tip=max(0.,1.-x*x*.033);
+      float span=(.47+.08*sin(x*1.73+index))*tip*smoothstep(-.8,1.9,at.z);
+      return vec2(across,span);
+    }
+  `;
   const flesh = new ShaderMaterial({
     uniforms: {
       time: { value: 0 },
       cuts: { value: 0 },
       spared: { value: 0 },
+      lastBeat: { value: 0 },
       grain: { value: weather },
+      heartAt: { value: HEART },
     },
     vertexColors: true,
     side: DoubleSide,
     vertexShader: `
       uniform float time,cuts;
       varying vec3 p,m,eye;
-      varying float thickness,pulse;
+      varying vec2 relief;
+      varying float skin,pulse;
+      ${incision}
       void main(){
         p=position;
-        thickness=color.r;
+        skin=color.r;
+        relief=uv;
         float down=clamp((6.-p.y)/13.,0.,1.);
         float phase=time*2.4-down*.69;
         pulse=(pow(max(0.,sin(phase)),6.)+.5*pow(max(0.,sin(phase-.9)),8.))*(1.-cuts/3.);
         vec3 pos=p;
+        for(int i=0;i<3;i++){
+          if(float(i)>=cuts)break;
+          vec2 slit=wound(p,float(i));
+          float d=abs(slit.x);
+          float cavity=1.-smoothstep(.0,slit.y+.09,d);
+          float lip=1.-smoothstep(.0,.32,abs(d-slit.y));
+          pos.z+=slit.y*(.36*lip-1.05*cavity);
+          pos.y+=slit.y*.26*sign(slit.x)*lip;
+        }
         pos.xz*=1.+pulse*.054*down;
         pos.y+=pulse*.61*down;
         vec4 seen=modelViewMatrix*vec4(pos,1.);
@@ -224,50 +316,80 @@ export function heart(scene: Scene) {
       }`,
     fragmentShader: `
       uniform sampler2D grain;
-      uniform float cuts,spared;
+      uniform float cuts,spared,lastBeat;
+      uniform vec3 heartAt;
       varying vec3 p,m,eye;
-      varying float thickness,pulse;
+      varying vec2 relief;
+      varying float skin,pulse;
+      ${incision}
       vec3 field(vec2 q){return texture2D(grain,q/256.).rgb;}
       void main(){
-        vec2 q=vec2(p.x+.42*p.y-.51*p.z+.46*sin(.59*p.y),p.y+.37*p.z);
-        vec3 cloud=field(q*.83);
-        q+=cloud.rg*.44;
-        vec3 tissue=field(q*vec2(4.,1.4));
-        vec3 strand=field(q*vec2(29.,3.4)+tissue.xy);
-        float fibre=dot(strand,vec3(.48,.31,.21))-.5;
-        float density=.64*cloud.r+.27*tissue.g+.09*strand.b;
+        // Pigment and relief stay put as the viewer moves. A second, deeper
+        // set of folds shifts behind them along the ray through the skin.
+        vec2 q=vec2(p.x-.35*p.z,p.y+.27*p.z);
+        vec3 mass=field(q*.83);
+        q.x+=.42*abs(p.x)*sin(p.y*.38)+.27*mass.g;
+        vec3 tissue=field(q*vec2(4.,2.8));
+        vec3 small=field(q*vec2(19.,9.)+tissue.xy);
+        float fibre=dot(small,vec3(.48,.31,.21))-.5;
+        float ridge=skin>.5?relief.x:1.;
+        float recess=skin>.5?relief.y:0.;
+        float shade=1.-.83*smoothstep(.03,.85,recess);
         vec3 N=normalize(m);
         vec3 V=normalize(eye);
         if(dot(N,V)<0.)N=-N;
-        N=normalize(N+vec3(tissue.xy-.5,0.)*.16+vec3(fibre,-fibre,0.)*.23);
-        float face=max(0.,dot(N,V));
+        N=normalize(N+vec3(tissue.xy-.5,0.)*.23+vec3(fibre,-fibre,0.)*.32);
+        float face=clamp(dot(N,V),0.,1.);
         float wet=max(0.,dot(N,normalize(V+vec3(-.69,.67,-.23))));
         float rim=1.-face;
-        float top=smoothstep(2.,16.,p.y);
-        float light=.48+.32*N.y-.19*N.x+.23*cloud.b+.23*fibre;
-        vec3 c=mix(vec3(.051,.012,.023),vec3(.245,.061,.041),density)*light;
-        c*=.39+thickness*.64;
-        c+=vec3(.44,.49,.59)*(.23*pow(wet,13.)+1.6*pow(wet,118.)+.25*rim*rim)*(.26+tissue.b);
-        c=mix(c,vec3(.048,.026,.057),top*.69);
-        vec2 center=vec2(p.x+.45-.34*p.y,p.y+1.25);
-        float core=exp(-dot(center*center,vec2(.068,.056)));
-        float warmth=core*(.44+1.21*density+.14*fibre)*(.23+.77*face);
-        float depth=thickness*warmth;
+        float top=smoothstep(2.,21.,p.y);
+        float light=.48+.32*N.y-.19*N.x+.23*mass.b+.23*fibre;
+        vec3 c=mix(vec3(.045,.009,.021),vec3(.201,.048,.045),mass.g*.7+.3*tissue.r)*light;
+        c*=shade*(.57+skin*.46)*(.86+.55*ridge);
+        float bead=smoothstep(.47,.86,small.b+.26*(tissue.g-.5));
+        c+=vec3(.44,.49,.59)*(.035*pow(wet,13.)+1.25*pow(wet,155.)*bead*skin+.107*rim*rim)*shade;
+        c=mix(c,vec3(.04,.023,.047),top*.69);
+        vec3 ray=normalize(p+heartAt-cameraPosition);
+        vec2 deep=p.xy+ray.xy*1.47;
+        vec2 foldUV=vec2(deep.x+.45*sin(deep.y*1.15)+.37*mass.r,deep.y);
+        vec3 fold=field(foldUV*vec2(2.4,.74));
+        float veil=field(foldUV*vec2(6.7,2.1)+fold.gb*1.63).r;
+        float membrane=.11+.89*smoothstep(.13,.89,fold.r+.44*(mass.r-.5)+.31*fibre+.36*(veil-.5));
+        vec3 pores=field(q*vec2(34.,25.)+tissue.rg);
+        membrane*=.68+.54*pores.r+.16*small.b;
+        membrane*=.42+.58*smoothstep(.02,.23,abs(fold.g+.09*veil-.43));
+        float thin=skin*(1.-smoothstep(.0,.85,ridge+.26*recess+.32*(tissue.x-.5)+.21*fibre));
+        vec2 center=deep+vec2(1.53,2.75);
+        float core=exp(-dot(center*center,vec2(.43,.29)));
+        float warmth=exp(-dot(center*center,vec2(.054,.052)));
+        float energy=(1.+pulse*.51+spared*1.42)*(1.-cuts/3.+lastBeat);
         float farLight=smoothstep(39.,147.,length(eye));
-        float energy=(1.+pulse*.48+spared*.47)*(1.-cuts/3.);
-        c+=energy*(vec3(.65,.087,.014)*warmth*sqrt(thickness)
-            +vec3(2.6,.89,.12)*depth*depth+vec3(1.,.51,.1)*farLight*2.*thickness);
+        float glow=thin*membrane*(.44+.56*face);
+        c+=energy*(vec3(.68,.119,.022)*warmth*(.078*skin+glow)
+          +vec3(2.94,1.17,.16)*core*glow+vec3(1.,.51,.1)*farLight*2.*skin);
         for(int i=0;i<3;i++){
-          float g=float(i);
-          float seam=abs(p.y+3.1-g*2.85+p.x*(.47-g*.43)+density*.39);
-          if(g<cuts)c=mix(c,vec3(.032,.009,.014),1.-smoothstep(.035,.21,seam));
+          if(float(i)>=cuts)break;
+          vec2 slit=wound(p,float(i));
+          float rag=.34*(tissue.g-.5)+.19*(small.r-.5)+.12*(pores.g-.5);
+          float across=slit.x+rag*slit.y;
+          float d=abs(across);
+          float width=slit.y*(.8+.38*mass.b+.3*fibre);
+          float bank=d-width;
+          float lip=1.-smoothstep(.0,.18,abs(bank-.064));
+          float split=1.-smoothstep(-.09,.025,bank);
+          float inside=1.-smoothstep(.0,width+.02,d);
+          vec3 wall=mix(vec3(.016,.006,.014),vec3(.112,.034,.027),tissue.b*(1.-inside));
+          wall+=energy*vec3(3.1,1.16,.19)*inside*(.47+.66*veil+.22*fibre);
+          vec3 torn=c*(.55+.53*mass.r)+vec3(.14,.042,.022)*(.5+small.g);
+          torn*=across>0. ? .62 : 1.28;
+          c=mix(c,mix(mix(c,torn,lip),wall,split),smoothstep(.0,.105,slit.y));
         }
         gl_FragColor=vec4(c,1.);
         #include <colorspace_fragment>
       }`,
   });
   const bloom = halo(glow(), 27, "#ff9b37");
-  bloom.position.z = 6.6;
+  bloom.position.set(-1.5, -2.4, 6.6);
   bloom.renderOrder = 3;
   const drop = new Sculpt();
   drop.loft("#ffd379", [
@@ -282,17 +404,23 @@ export function heart(scene: Scene) {
   tear.add(glint);
   root.add(muscle.mesh(flesh), bloom, tear);
   reflect(root);
+  const vessels = cords.mesh(flesh);
+  vessels.castShadow = false;
+  root.add(vessels);
   const wood = roots.mesh(flesh);
   wood.castShadow = false;
   wood.position.copy(HEART);
   scene.add(root, wood);
+  let takenAt = 0;
   return (beat: number, cuts: number, time: number, spared: boolean, eye: Vector3) => {
+    if (cuts === 3 && flesh.uniforms.cuts.value !== 3) takenAt = time;
+    flesh.uniforms.lastBeat.value = cuts === 3 ? Math.max(0, 1 - (time - takenAt) * 1.9) : 0;
     flesh.uniforms.time.value = time;
     flesh.uniforms.spared.value = Number(spared);
     flesh.uniforms.cuts.value = cuts;
     const far = Math.min(1, Math.max(0, (eye.distanceTo(HEART) - 45) / 117));
-    bloom.material.opacity = (spared ? 0.49 : 0.067 + beat * 0.064 + far * 0.52) * (1 - cuts / 3);
+    bloom.material.opacity = far * (spared ? 0.72 : 0.52 + beat * 0.039) * (1 - cuts / 3);
     tear.visible = cuts < 3;
-    tear.position.set(-2.45, -7.7 - 7.5 * ((time * 0.51) % 1) ** 2, -0.13);
+    tear.position.set(-2.67, -7.7 - 7.5 * ((time * 0.51) % 1) ** 2, -0.13);
   };
 }
