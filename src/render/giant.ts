@@ -9,6 +9,7 @@ import { falls } from "./look/falls";
 import { bronze } from "./look/foundry";
 import { wrist } from "./look/limbs";
 import { quarry, railway } from "./look/quarry";
+import { surface } from "./look/rig/contact";
 import { paint } from "./look/sculpt";
 import { reflect } from "./look/tide";
 import { FLAT, Warning, Wear } from "./look/wear";
@@ -65,6 +66,7 @@ export class GiantLook {
         } else if (g.fore.includes(part) || g.upper.includes(part)) mesh.material = arm;
         else mesh.material = g.foot.includes(part) ? foot : rock;
         body.add(mesh);
+        surface(part, mesh);
         const fore = g.fore.indexOf(part);
         if (fore >= 0) this.wrists.push(wrist(mesh, part, g.hand[fore]));
       }
@@ -146,6 +148,7 @@ export class PlateLook {
       body.add(piece.wound);
       if (reflection) reflect(piece.group);
       this.scene.add(piece.group);
+      surface(p.part, piece.group.children[0], p);
       this.plates.set(p, piece);
       this.wear?.add(p, piece.group, body);
     }

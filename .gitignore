@@ -6,3 +6,7 @@ playwright-report/
 .env*
 .claude/
 *.local
+
+# Local player rig, embedded only when available
+/src/render/look/rig/hunter.glb
+/trial/assets/
