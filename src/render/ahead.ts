@@ -39,6 +39,9 @@ export class Ahead {
   get isComing() {
     return !!this.hall;
   }
+  holds(hall: Inside) {
+    return this.hall === hall;
+  }
   /** Nothing is left to do. */
   get isReady() {
     return !!this.view && !this.drawing;

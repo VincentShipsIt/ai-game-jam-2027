@@ -478,7 +478,8 @@ function announce(isFalling: boolean) {
     "You go in through the wound. Find its heart, past the guards inside.";
 }
 /** The small dungeon of the next visit. Each visit has its own. */
-const nextDen = () => new Hollow(seed + 977 * (visits + 1), 1, 1, spared, bodyGood(world.map));
+const nextDen = (living = spared) =>
+  new Hollow(seed + 977 * (visits + 1), 1, 1, living, bodyGood(world.map));
 /** Through the split on its back: a small dungeon in the body. */
 function descend() {
   if (den?.living !== spared) den = nextDen();
@@ -529,8 +530,11 @@ function goOut() {
   tape.out(spared, isFirstTrip);
   hallView?.leave();
   hall = hallView = null;
-  den = nextDen();
-  ahead.start(den);
+  // Made ready while the game loaded, when this giant was down already.
+  if (!den || den.living !== spared || !ahead.holds(den)) {
+    den = nextDen();
+    ahead.start(den);
+  }
   me = outside;
   if (world.outcome === "calm") world.stepOut(outside);
   else world.rest(spared);
@@ -1342,7 +1346,10 @@ const skip = (seconds: number) => {
   for (let i = 0; i < seconds * 60 && (!ended || tape.isReplay); i++) tape.advance(advance, true);
 };
 if (query.has("inside")) enter();
-else ahead.start(country);
+else if (!watching && !query.has("manual") && home.round.phase !== "hunt") {
+  den = nextDen(home.round.spared);
+  ahead.start(den);
+} else ahead.start(country);
 // Straight to the shore after the hunt, or into the dead body.
 if (query.has("body") || query.has("hollow")) goOut();
 if (query.has("hollow")) descend();

@@ -52,11 +52,13 @@ interface Played {
   heavy: boolean;
   inside: boolean;
   updates: number;
+  places: number;
 }
 interface Opened {
   late: string[];
   phases: string[];
   seen: string[];
+  places: number;
 }
 type Watched = typeof globalThis & {
   hunt: Hunt;
@@ -92,12 +94,17 @@ function watch(drawsPixels: boolean) {
       if (play && getComputedStyle(play).visibility !== "hidden") wasEarly = true;
       const { x, y, width, height } = gauge.getBoundingClientRect();
       before = { x, y, width, height };
-    } else if (numbers.length) {
+    } else if (numbers.length) observer.disconnect();
+  });
+  // From this moment on everything counts, also in the first picture of each place.
+  const mark = performance.mark.bind(performance);
+  performance.mark = (name: string, options?: PerformanceMarkOptions) => {
+    if (name === "playable") {
       isLoaded = true;
       ms = performance.now();
-      observer.disconnect();
     }
-  });
+    return mark(name, options);
+  };
   observer.observe(document, {
     subtree: true,
     childList: true,
@@ -310,8 +317,10 @@ function watch(drawsPixels: boolean) {
   const opened = new Set<Scene>();
   function draw(step: number) {
     names = null;
+    scene = null;
     page.hunt.draw(step);
     const here = scene as Scene | null;
+    if (!here) throw new Error(`nothing was drawn ${moment}`);
     // Look at everything, so that the check does not depend on where the camera points.
     if (here && !opened.has(here)) {
       opened.add(here);
@@ -328,7 +337,7 @@ function watch(drawsPixels: boolean) {
     const { hunt } = page;
     const { world } = hunt;
     hunt.hold(true);
-    moment = "at the start of the hunt";
+    moment = "in the first picture of the hunt";
     draw(16);
     let step = 0;
     let since = 0;
@@ -374,7 +383,7 @@ function watch(drawsPixels: boolean) {
     const seconds = step / 60;
     const inside = !!hunt.hall;
     if (inside) {
-      moment = "when entering the giant";
+      moment = "in the first picture inside the giant";
       draw(16);
       for (let i = 0; i < 60 * 20; i++) {
         hunt.skip(1 / 60);
@@ -391,7 +400,7 @@ function watch(drawsPixels: boolean) {
         draw(100);
       }
     }
-    return { late: [...late], seconds, heavy: heavy > 0, inside, updates };
+    return { late: [...late], seconds, heavy: heavy > 0, inside, updates, places: opened.size };
   }
 
   /** The way of a newcomer through the opening, into the hunt. */
@@ -399,7 +408,7 @@ function watch(drawsPixels: boolean) {
     const { hunt } = page;
     const { world } = hunt;
     hunt.hold(true);
-    moment = "at the start of the opening";
+    moment = "in the first picture of the opening";
     draw(16);
     const phases: string[] = [];
     const seen = new Set<string>();
@@ -465,7 +474,7 @@ function watch(drawsPixels: boolean) {
       moment = `at ${(step / 60).toFixed(1)} s of the opening (${phase}, ${hunt.me.state}${last})`;
       draw(100);
     }
-    return { late: [...late], phases, seen: [...seen] };
+    return { late: [...late], phases, seen: [...seen], places: opened.size };
   }
 
   function loaded(): Loaded {
@@ -521,6 +530,7 @@ test("after 100% nothing is built, compiled or uploaded for the first time", {
   expect(played.seconds).toBeGreaterThan(60);
   expect(played.heavy).toBe(true);
   expect(played.inside).toBe(true);
+  expect(played.places).toBe(2);
   expect(played.updates).toBeGreaterThan(0);
   expect(played.late, `made while playing:\n${played.late.join("\n")}`).toEqual([]);
 });
@@ -550,6 +560,7 @@ test("a newcomer sees the title while loading, and then nothing is made in the o
   expect(errors).toEqual([]);
   expect(way.phases).toEqual(["run", "camp", "plate", "over"]);
   expect(way.seen).toContain("bell");
+  expect(way.places).toBe(1);
   expect(way.seen.some((what) => what.startsWith("swat"))).toBe(true);
   expect(await page.evaluate(() => (globalThis as Watched).hunt.view.quality.hdr)).toBe(true);
   expect(fetched).toEqual([]);
