@@ -28,7 +28,7 @@ export const BUTTONS = Object.entries(idle())
   .filter(([, v]) => typeof v === "boolean")
   .map(([k]) => k as Button);
 
-const axis = (v: number) => Math.round(Math.max(-1, Math.min(1, v || 0)) * 127);
+const axis = (v: number) => Math.round(Math.max(-1, Math.min(1, v || 0)) * 127) || 0;
 
 export function encode(input: Input, view: DataView, at: number) {
   view.setInt8(at, axis(input.x));
@@ -191,6 +191,14 @@ export function apply(world: World, me: Fighter, { kind, data }: Note): boolean 
     case "fillPortal":
       world.fillPortal();
       return true;
+    case "out":
+      if (world.outcome === "calm") world.stepOut(me);
+      else world.rest(d.spared === true);
+      if (d.fill === true) world.fillPortal();
+      return true;
+    case "inside":
+    case "hollow":
+      return true;
     case "dead":
       world.giant.setMood("dead");
       return true;
@@ -214,6 +222,8 @@ export class Playback {
   readonly length: number;
   readonly unknown = new Set<string>();
   step = 0;
+  /** The hunter is inside the body, where the world outside stands still. */
+  isInside = false;
   private readonly view: DataView;
   private readonly notes: Note[];
   private next = 0;
@@ -235,11 +245,16 @@ export class Playback {
     while (this.next < this.notes.length && this.notes[this.next].step <= this.step) {
       const n = this.notes[this.next++];
       if (!apply(this.world, this.me, n)) this.unknown.add(n.kind);
+      if (n.kind === "inside" || n.kind === "hollow") this.isInside = true;
+      if (n.kind === "out") this.isInside = false;
     }
     return decode(this.view, this.step++ * BYTES);
   }
   advance() {
-    this.world.send(this.me.id, this.input());
+    const input = this.input();
+    if (this.isInside) return;
+    this.world.send(this.me.id, input);
     this.world.step();
+    if (this.world.events.some((e) => e.type === "won")) this.world.giant.setMood("dead");
   }
 }

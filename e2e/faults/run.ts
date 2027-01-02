@@ -34,8 +34,6 @@ export function play(
       size: world.fighters.length,
       friends: [],
     });
-    rec.note("player", who);
-    rec.note("fps", fps);
     const d = new Detector(world, me, { ...more, player: who, seed, fps });
     const brain = player(who, map, seed);
     const most = Math.round((minutes * 60) / T.step);
@@ -49,16 +47,34 @@ export function play(
   });
 }
 
+/** `replay-<map>-<player>-<seed>-<fps>.json` tells who played and how fast it was drawn. */
+export const replayName = (h: Hunt) => `replay-${h.map}-${h.player}-${h.seed}-${h.fps}.json`;
+export function told(path: string): Partial<Setup> {
+  const m = /replay-\d+-([\w]+)-\d+-(\d+)\.json$/.exec(path);
+  return m ? { player: m[1], fps: Number(m[2]) } : {};
+}
+/** Hunts saved by a person in the game carry no such name. */
+export const byPerson = (path: string) => !told(path).player;
+
 export function again(replay: Replay, more: Partial<Setup> = {}) {
   return seeded(replay.seed, () => {
     const back = new Playback(replay);
-    const told = (kind: string) => replay.notes.find((n) => n.kind === kind)?.data;
-    const who = told("player");
-    const rate = told("fps");
-    const name = typeof who === "string" ? who : "replay";
-    const fps = more.fps ?? (typeof rate === "number" ? rate : 60);
-    const d = new Detector(back.world, back.me, { ...more, player: name, seed: replay.seed, fps });
-    while (back.step < back.length) d.advance(back.input());
+    const name = more.player ?? "person";
+    const fps = more.fps ?? 60;
+    const d = new Detector(back.world, back.me, {
+      isPerson: name === "person",
+      ...more,
+      player: name,
+      seed: replay.seed,
+      fps,
+    });
+    while (back.step < back.length) {
+      const input = back.input();
+      // The time spent inside the body is not watched.
+      if (back.isInside) continue;
+      d.step = back.step - 1;
+      d.advance(input);
+    }
     const hunt: Hunt = {
       map: replay.map,
       seed: replay.seed,

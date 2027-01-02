@@ -10,6 +10,7 @@ Made by Vincent for Asmongold's AI Game Jam 2027. All work on this game started 
 | GPT-6.3 Astra and Codex image generation | Concept art in `concept/`                                         |
 | GPT-6.3 Astra in Codex                   | Concept trailer: storyboard, recording, editing and sound effects |
 | Grok                                     | Research on the jam and other entries, with ideas for the trailer |
+| Grok 5                                   | Fault detector in `e2e/faults/` and its tests                     |
 | Grok 5                                   | Code                                                              |
 | Gemini 4 Neon                            | Story lines in the menu, the hunts and the town                   |
 

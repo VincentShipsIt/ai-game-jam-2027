@@ -53,6 +53,7 @@ export function wild(seed: number): Player {
   let was = "";
   let spent = 0;
   let wander = 0;
+  let stuck = 0;
 
   return (world, me) => {
     const input = idle();
@@ -198,7 +199,8 @@ export function wild(seed: number): Player {
             if (spent > 6) input.dodge = true;
           }
         }
-        if (spent > 8) input.dodge = !me.held.dodge;
+        stuck = me.vel.lengthSq() < 1 ? stuck + dt : 0;
+        if (spent > 8 || stuck > 1.5) input.dodge = !me.held.dodge;
         break;
     }
     input.strike = strike > 0;

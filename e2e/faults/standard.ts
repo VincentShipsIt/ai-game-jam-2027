@@ -16,7 +16,8 @@ export const STANDARDS: Record<
     body: typeof BODY;
   }
 > = {
-  1: {
+  // 1 was pushed before the wild player and the naming of faults were final.
+  2: {
     seeds: 3,
     minutes: 2,
     fps: 60,
@@ -29,7 +30,7 @@ export const STANDARDS: Record<
     body: { height: 1.9, radius: 0.3 },
   },
 };
-export const LATEST = 1;
+export const LATEST = 2;
 
 export function standard(n = LATEST) {
   const s = STANDARDS[n];

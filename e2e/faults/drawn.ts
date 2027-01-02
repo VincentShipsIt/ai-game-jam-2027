@@ -65,7 +65,16 @@ export interface Listed {
 /** One drawn copy of a mesh, placed in the world. */
 export class Piece {
   readonly world = new Matrix4();
-  readonly back = new Matrix4();
+  private readonly inverse = new Matrix4();
+  isTurned = true;
+  least = 1;
+  get back() {
+    if (this.isTurned) {
+      this.inverse.copy(this.world).invert();
+      this.isTurned = false;
+    }
+    return this.inverse;
+  }
   readonly before = new Matrix4();
   readonly centre = new Vector3();
   radius = 0;
@@ -116,6 +125,8 @@ const isMesh = (o: object): o is Mesh => "isMesh" in o && o.isMesh === true;
 const isMany = (o: object): o is InstancedMesh =>
   "isInstancedMesh" in o && o.isInstancedMesh === true;
 const isNode = (o: object): o is Object3D => "isObject3D" in o && o.isObject3D === true;
+
+const len = (x: number, y: number, z: number) => Math.sqrt(x * x + y * y + z * z);
 
 const versionOf = (a: BufferAttribute | InterleavedBufferAttribute) =>
   "version" in a ? a.version : a.data.version;
@@ -391,7 +402,7 @@ export class Drawn {
         } else piece.world.copy(s.mesh.matrixWorld);
         if (!piece.isPlaced) piece.before.copy(piece.world);
         piece.isPlaced = true;
-        piece.back.copy(piece.world).invert();
+        piece.isTurned = true;
         this.bound(piece);
       }
     }
@@ -400,15 +411,15 @@ export class Drawn {
   private bound(piece: Piece) {
     const { min, max } = piece.source.solid;
     const e = piece.world.elements;
-    const sx = Math.hypot(e[0], e[1], e[2]),
-      sy = Math.hypot(e[4], e[5], e[6]),
-      sz = Math.hypot(e[8], e[9], e[10]);
+    const sx = len(e[0], e[1], e[2]),
+      sy = len(e[4], e[5], e[6]),
+      sz = len(e[8], e[9], e[10]);
     piece.scale = Math.cbrt(sx * sy * sz) || 1;
+    piece.least = Math.max(1e-3, Math.min(sx, sy, sz));
     piece.centre
       .set((min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2)
       .applyMatrix4(piece.world);
-    piece.radius =
-      Math.hypot((max[0] - min[0]) * sx, (max[1] - min[1]) * sy, (max[2] - min[2]) * sz) / 2;
+    piece.radius = len((max[0] - min[0]) * sx, (max[1] - min[1]) * sy, (max[2] - min[2]) * sz) / 2;
     // Until it is worked out again, a bending mesh may have grown.
     if (piece.source.isStale) piece.radius += 12;
   }
@@ -440,7 +451,7 @@ export class Drawn {
     if (piece.centre.distanceToSquared(at) > far * far) return false;
     const { min, max } = this.solidOf(piece);
     p.copy(at).applyMatrix4(piece.back);
-    const k = reach / this.least(piece);
+    const k = reach / piece.least;
     return (
       p.x > min[0] - k &&
       p.x < max[0] + k &&
@@ -450,25 +461,13 @@ export class Drawn {
       p.z < max[2] + k
     );
   }
-  private least(piece: Piece) {
-    const e = piece.world.elements;
-    return Math.max(
-      1e-3,
-      Math.min(
-        Math.hypot(e[0], e[1], e[2]),
-        Math.hypot(e[4], e[5], e[6]),
-        Math.hypot(e[8], e[9], e[10]),
-      ),
-    );
-  }
-
   /** Signed distance to one piece. */
   one(piece: Piece, at: Vector3, reach: number, out: Hit, exact = false): Hit {
     out.d = reach;
     out.piece = null;
     if (!this.isNear(piece, at, reach)) return out;
     const solid = piece.source.solid;
-    const k = reach / this.least(piece);
+    const k = reach / piece.least;
     if (exact) solid.exact(p.x, p.y, p.z, k, n);
     else solid.distance(p.x, p.y, p.z, k, n);
     if (n.shell < 0) {
@@ -541,7 +540,7 @@ export class Drawn {
     );
     sub.source.pieces.push(sub);
     sub.world.copy(piece.world);
-    sub.back.copy(piece.back);
+
     sub.isShown = true;
     this.bound(sub);
     return sub;

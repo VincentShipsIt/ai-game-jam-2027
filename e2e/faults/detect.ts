@@ -86,6 +86,10 @@ export interface Setup {
   fps?: number;
   make?: MakeLook;
   kinds?: readonly Kind[];
+  /** A person played: the camera looks where they aimed. */
+  isPerson?: boolean;
+  /** Width over height of the picture. */
+  aspect?: number;
   /** Lets an experiment change what the camera sees as solid. */
   solid?: (world: World, drawn: Drawn) => Parameters<ChaseCamera["follow"]>[0];
   /** Lets an experiment look at every fault as it begins. */
@@ -100,6 +104,7 @@ export class Detector {
   readonly tally: Tally = { steps: 0, inside: zero(), faults: [] };
   readonly look = new Vector3(0, 0, -1);
   step = 0;
+  private readonly aimed = new Vector3(0, 0, -1);
   private readonly goal = new Vector3();
   private readonly open = new Map<Kind, Open>();
   private readonly kinds: Set<Kind>;
@@ -134,7 +139,7 @@ export class Detector {
       world.friends,
     );
     this.body = new Body(world);
-    this.chase.lens.aspect = 16 / 9;
+    this.chase.lens.aspect = setup.aspect ?? 16 / 9;
     this.chase.lens.updateProjectionMatrix();
     this.kinds = new Set(setup.kinds ?? KINDS);
     this.fps = setup.fps ?? 60;
@@ -150,7 +155,11 @@ export class Detector {
     world.send(me.id, input);
     world.step();
     this.step++;
-    if (world.outcome !== "fighting" && world.outcome !== "calm") return;
+    if (this.setup.isPerson) this.aimed.copy(input.look);
+    if (world.outcome !== "fighting" && world.outcome !== "calm") {
+      if (world.events.some((e) => e.type === "won")) world.giant.setMood("dead");
+      return;
+    }
     this.react();
     const now = this.step * T.step;
     this.moved.subVectors(me.pos, this.was).divideScalar(T.step);
@@ -225,6 +234,9 @@ export class Detector {
         case "hurt":
           if (mine && me.state === "air") this.thrown = this.jumped = now;
           break;
+        case "snap":
+          if (mine) this.thrown = this.jumped = now;
+          break;
         case "haul":
           if (!mine) break;
           this.body.look.strike();
@@ -252,10 +264,13 @@ export class Detector {
   private draw(dt: number) {
     const { world, me, look, goal } = this;
     this.time += dt;
-    if (world.outcome === "calm") goal.copy(world.mouth(this.p)).sub(me.pos).normalize();
-    else watchLook(world, me, goal.copy(look));
-    goal.y = Math.min(goal.y, 0.35);
-    look.lerp(goal.normalize(), 1 - Math.exp(-2.5 * dt)).normalize();
+    if (this.setup.isPerson) look.copy(this.aimed);
+    else {
+      if (world.outcome === "calm") goal.copy(world.mouth(this.p)).sub(me.pos).normalize();
+      else watchLook(world, me, goal.copy(look));
+      goal.y = Math.min(goal.y, 0.35);
+      look.lerp(goal.normalize(), 1 - Math.exp(-2.5 * dt)).normalize();
+    }
     this.body.pose(world, me, look, this.chase.lens.position, dt, this.time);
     this.chase.follow(this.solid, me, look, dt);
   }
@@ -449,6 +464,8 @@ export class Detector {
     f.plate = round(plate);
     f.doing = doing(me, { sinceThrown: now - this.thrown, isStruck: o.isStruck });
     f.state = me.state;
+    f.speed = round(this.moved.length(), 10);
+    f.limbSpeed = round(this.limb.length(), 10);
     f.held = held?.name ?? "";
     f.sinceJump = this.jumped < 0 ? -1 : round(now - this.jumped);
     if (isNew) this.setup.watch?.(f, this);

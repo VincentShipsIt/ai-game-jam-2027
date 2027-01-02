@@ -1,4 +1,7 @@
 import { expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   BoxGeometry,
   type BufferGeometry,
@@ -7,15 +10,22 @@ import {
   Vector2,
   Vector3,
 } from "three";
+import { drawCustom, loadLook } from "../e2e/faults/custom";
 import { Detector, seeded } from "../e2e/faults/detect";
 import { Drawn, hit, makeLook } from "../e2e/faults/drawn";
+import { fit } from "../e2e/faults/fit";
 import { wild } from "../e2e/faults/players";
 import { apply, BUTTONS, begin, Playback, parse, Recorder } from "../e2e/faults/replay";
+import { again, play, replayName, told } from "../e2e/faults/run";
 import { near, Solid } from "../e2e/faults/solid";
+import { block } from "../src/render/look/masonry";
 import { Sculpt } from "../src/render/look/sculpt";
+import type { Box } from "../src/sim/boxes";
 import { idle } from "../src/sim/fighter";
 import { newGear } from "../src/sim/gear";
 import { Giant } from "../src/sim/giant";
+import { Hushbill } from "../src/sim/hushbill";
+import { Keelpicker } from "../src/sim/keelpicker";
 
 const solidOf = (g: BufferGeometry) =>
   new Solid(g.attributes.position.array, g.index?.array ?? null);
@@ -171,4 +181,77 @@ test("the detector counts a hunter put inside a limb", () => {
     expect(found[0].part).toBe("torso");
     expect(found[0].depth).toBeGreaterThan(3);
   });
+});
+
+test("separate faces that close a block are sewn into one solid", () => {
+  const s = new Sculpt();
+  block(s, "#fff", 0, 0, 0, 4, 6, 8);
+  block(s, "#fff", 4, 0, 0, 4, 6, 8);
+  const solid = solidOf(s.geometry());
+  expect(solid.shells.length).toBe(2);
+  expect(inside(solid, 0, 0, 0)).toBe(true);
+  expect(inside(solid, 4, 1, 1)).toBe(true);
+  expect(inside(solid, 0, 5, 0)).toBe(false);
+  expect(inside(solidOf(new BoxGeometry(4, 4, 4)), 0, 0, 0)).toBe(true);
+});
+
+test("known points on Keelpicker and Hushbill", () => {
+  const at = (box: Box, x: number, y: number, z: number) =>
+    box.toWorld(new Vector3(x, y, z), new Vector3());
+  const k = new Keelpicker();
+  const d = new Drawn(k, (s) => makeLook(s, k));
+  for (const b of [k.torso, ...k.upper, ...k.fore, ...k.rim])
+    expect(d.holder(b.pos)).not.toBeNull();
+  // The hollow inside the wheel, above the axle.
+  expect(d.holder(k.hub.clone().add(new Vector3(0, 10, 0)))).toBeNull();
+  // Two metres beside the wheel.
+  const side = at(k.rim[1], k.rim[1].half.x + 12, 0, 0);
+  const back = k.rim[1].pos.clone().sub(side).normalize();
+  const t = d.ray(side, back, 30);
+  expect(d.holder(side.clone().addScaledVector(back, t - 2))).toBeNull();
+  expect(d.holder(side.clone().addScaledVector(back, t + 3))).not.toBeNull();
+
+  const h = new Hushbill();
+  const e = new Drawn(h, (s) => makeLook(s, h));
+  for (const b of [h.torso, h.rump, ...h.thigh, ...h.shin, ...h.neck])
+    expect(e.holder(b.pos)).not.toBeNull();
+  expect(e.holder(at(h.head, 1, 1, 0))).not.toBeNull();
+  expect(e.holder(at(h.bill, 2, 1, 0))).not.toBeNull();
+  expect(e.holder(h.shin[0].pos.clone().lerp(h.shin[1].pos, 0.5))).toBeNull();
+  expect(e.holder(at(h.torso, 0, -h.torso.half.y - 6, 0))).toBeNull();
+});
+
+test("another look is compared with its own boxes", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "look-"));
+  const three = import.meta.resolve("three");
+  const boxes = join(import.meta.dir, "../src/sim/boxes.ts");
+  writeFileSync(
+    join(dir, "look.ts"),
+    `import { BoxGeometry, Mesh, MeshStandardMaterial, Vector3 } from "${three}";
+import { Box } from "${boxes}";
+export const frame = () => ({ parts: [new Box("trunk", new Vector3(5, 5, 5))] });
+export class TrunkLook {
+  constructor(scene, g) {
+    // One metre too wide in x, two metres too short in y.
+    scene.add(new Mesh(new BoxGeometry(12, 6, 10), new MeshStandardMaterial()));
+  }
+  draw() {}
+}`,
+  );
+  const custom = await loadLook(join(dir, "look.ts"));
+  rmSync(dir, { recursive: true });
+  const { frame, drawn } = drawCustom(custom, new Giant());
+  const [f] = fit(drawn, frame.parts);
+  expect(f.part).toBe("trunk");
+  expect(f.faces["+x"].median).toBeCloseTo(1, 1);
+  expect(f.faces["+y"].median).toBeCloseTo(-2, 1);
+  expect(f.outside.most).toBeCloseTo(1, 1);
+});
+
+test("the same seed gives the same faults at another picture rate", () => {
+  const a = play(0, 2, "wild", 0.4, { fps: 144, kinds: ["hunter", "camera"] });
+  const b = again(a.replay, told(replayName(a.hunt)));
+  expect(b.hunt.faults.filter((f) => f.kind === "hunter" || f.kind === "camera")).toEqual(
+    a.hunt.faults,
+  );
 });

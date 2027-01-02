@@ -1,0 +1,35 @@
+{
+  "commit": "faab3291eb",
+  "guard": {
+    "standard": 2,
+    "seeds": [1, 2],
+    "minutes": 1,
+    "players": ["bot", "swing", "wild"]
+  },
+  "limits": {
+    "Breakpalm": {
+      "hunter": 18.17,
+      "camera": 4.33,
+      "rope": 8,
+      "hover": 12.83,
+      "deep": 4.17,
+      "time": 11.15
+    },
+    "Keelpicker": {
+      "hunter": 10.5,
+      "camera": 8.17,
+      "rope": 9.67,
+      "hover": 6.67,
+      "deep": 4,
+      "time": 12.29
+    },
+    "Hushbill": {
+      "hunter": 11,
+      "camera": 4.17,
+      "rope": 10.5,
+      "hover": 10.83,
+      "deep": 2.33,
+      "time": 5.53
+    }
+  }
+}

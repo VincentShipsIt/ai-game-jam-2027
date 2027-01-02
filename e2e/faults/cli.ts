@@ -7,8 +7,21 @@ import { drawCustom, loadLook } from "./custom";
 import { Drawn, makeLook, NAMES } from "./drawn";
 import { FIT_HEAD, fit, fitRows } from "./fit";
 import { playersFor } from "./players";
+import { type Job, playAll } from "./pool";
 import { parse } from "./replay";
-import { again, faultTable, type Played, play, show, showMeshes, summarize, table } from "./run";
+import {
+  again,
+  badness,
+  byPerson,
+  faultTable,
+  type Hunt,
+  replayName,
+  show,
+  showMeshes,
+  summarize,
+  table,
+  told,
+} from "./run";
 import { LATEST, standard } from "./standard";
 
 const args = process.argv
@@ -30,6 +43,11 @@ const { values: o } = parseArgs({
     meshes: { type: "boolean", default: false },
     boxes: { type: "boolean", default: false },
     look: { type: "string" },
+    film: { type: "string" },
+    worst: { type: "string", default: "5" },
+    at: { type: "string" },
+    workers: { type: "string" },
+    engine: { type: "string" },
   },
 });
 
@@ -59,6 +77,13 @@ function compare(map: number) {
   return { fits, meshes: drawn.listed };
 }
 
+/** The worst faults of hunter and camera, or of any kind when those are missing. */
+function pick(hunts: Hunt[], n: number) {
+  const all = hunts.flatMap((h) => h.faults).sort((a, b) => badness(b) - badness(a));
+  const main = all.filter((f) => f.kind === "hunter" || f.kind === "camera");
+  return (main.length ? main : all).slice(0, n);
+}
+
 const maps =
   o.map === undefined ? (custom ? [0] : NAMES.map((_, i) => i)) : o.map.split(",").map(Number);
 
@@ -71,15 +96,30 @@ if (o.replay) {
     !replay.commit.startsWith(commit)
   )
     console.log(`Recorded on ${replay.commit}, played on ${commit}. The hunt may differ.`);
-  const { hunt, meshes, unknown } = again(replay, {
-    fps: o.fps ? Number(o.fps) : undefined,
-    make: custom?.make,
-  });
+  const more = told(o.replay);
+  if (o.fps) more.fps = Number(o.fps);
+  const inBrowser = o.engine ? o.engine === "chromium" : byPerson(o.replay) && !custom;
+  if (inBrowser)
+    console.log("Checking in Chromium, where this hunt was saved (--engine bun skips that).");
+  const { hunt, meshes, unknown } = inBrowser
+    ? await (await import("./browser")).againInBrowser(replay, {
+        fps: more.fps,
+        player: more.player ?? "person",
+      })
+    : again(replay, { ...more, make: custom?.make });
   if (unknown.length) console.log(`Unknown notes, ignored: ${unknown.join(", ")}`);
   console.log(show(summarize(hunt.map, [hunt]), [hunt]));
   console.log(`\nAll faults:\n${faultTable(hunt.faults)}`);
   if (o.meshes) console.log(showMeshes(meshes));
   console.log(`\nJSON: ${save("replay-faults.json", { commit, hunt, meshes })}`);
+  if (o.film) {
+    const { film } = await import("./film");
+    const at = o.at?.split(",").map(Number);
+    const faults = at
+      ? hunt.faults.filter((f) => at.includes(f.step))
+      : pick([hunt], Number(o.worst));
+    await film([{ replay, faults }], o.film);
+  }
 } else if (o.boxes || custom?.frame) {
   const all = maps.map((map) => ({ map, ...compare(map) }));
   if (o.meshes) for (const a of all) console.log(showMeshes(a.meshes));
@@ -90,13 +130,24 @@ if (o.replay) {
   const minutes = fixed?.minutes ?? Number(o.minutes ?? 3);
   console.log(`Counted on commit ${commit || "unknown"}${fixed ? `, standard ${o.standard}` : ""}`);
   const report = [];
-  for (const map of maps) {
-    const played: Played[] = [];
-    const who = fixed?.players[map] ?? o.players?.split(",") ?? playersFor(map);
+  const jobs: Job[] = [];
+  for (const map of maps)
     for (const fps of rates)
-      for (const name of who)
+      for (const player of fixed?.players[map] ?? o.players?.split(",") ?? playersFor(map))
         for (let seed = 1; seed <= seeds; seed++)
-          played.push(play(map, seed, name, minutes, { fps, commit, make: custom?.make }));
+          jobs.push({
+            map,
+            seed,
+            player,
+            minutes,
+            fps,
+            commit,
+            look: o.look,
+            standard: fixed ? Number(o.standard) : undefined,
+          });
+  const everything = await playAll(jobs, o.workers ? Number(o.workers) : undefined);
+  for (const map of maps) {
+    const played = everything.filter((p) => p.hunt.map === map);
     const hunts = played.map((p) => p.hunt);
     const summary = summarize(map, hunts, custom?.name);
     const meshes = played[0].meshes;
@@ -109,7 +160,7 @@ if (o.replay) {
     const replays: Record<number, string> = {};
     for (const [i] of summary.worst) {
       const { hunt, replay } = played[i];
-      const name = `replay-${map}-${hunt.player}-${hunt.seed}-${hunt.fps}.json`;
+      const name = replayName(hunt);
       writeFileSync(join(out, name), JSON.stringify(replay));
       replays[i] = name;
     }
@@ -119,4 +170,17 @@ if (o.replay) {
   console.log(
     `\nJSON: ${save("faults.json", { commit, standard: fixed ? Number(o.standard) : null, giants: report })}`,
   );
+  if (o.film) {
+    const { film } = await import("./film");
+    const chosen = pick(
+      everything.map((p) => p.hunt),
+      Number(o.worst),
+    );
+    await film(
+      everything
+        .map((p) => ({ replay: p.replay, faults: chosen.filter((f) => p.hunt.faults.includes(f)) }))
+        .filter((j) => j.faults.length),
+      o.film,
+    );
+  }
 }
