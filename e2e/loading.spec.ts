@@ -10,6 +10,7 @@ import type {
   Texture,
   WebGLRenderer,
 } from "three";
+import { TOWNS } from "../playwright.config";
 import type { View } from "../src/render/scene";
 import type { Fighter } from "../src/sim/fighter";
 import type { Inside } from "../src/sim/inside";
@@ -553,6 +554,62 @@ test("a newcomer sees the title while loading, and then nothing is made in the o
   expect(await page.evaluate(() => (globalThis as Watched).hunt.view.quality.hdr)).toBe(true);
   expect(fetched).toEqual([]);
   expect(way.late, `made in the opening:\n${way.late.join("\n")}`).toEqual([]);
+});
+
+test("the word Privacy shows on the title while a first visit loads", async ({ page }) => {
+  await page.route("**/api/numbers", (route) => route.fulfill({ status: 204 }));
+  await page.addInitScript(() => {
+    const seen = { shown: 0, missing: 0 };
+    Object.assign(window, { privacy: seen });
+    // Holds the loading back until the word was looked at a few times.
+    const devtools = new EventTarget();
+    let held = true;
+    const wrapped = new WeakSet<object>();
+    devtools.addEventListener("observe", (e) => {
+      const r = (e as CustomEvent<WebGLRenderer>).detail;
+      if (!("compile" in r)) return;
+      const compile = r.compile.bind(r);
+      r.compile = (...args) => {
+        const result = compile(...args);
+        for (const p of (r.info.programs ?? []) as unknown as { isReady(): boolean }[]) {
+          if (wrapped.has(p)) continue;
+          wrapped.add(p);
+          const isReady = p.isReady.bind(p);
+          p.isReady = () => !held && isReady();
+        }
+        return result;
+      };
+    });
+    Object.assign(window, { __THREE_DEVTOOLS__: devtools });
+    const look = () => {
+      const gauge = document.getElementById("loading");
+      if (!gauge) return;
+      if (gauge.dataset.begun) {
+        const word = document.querySelector("#numbers summary");
+        const box = word?.getBoundingClientRect();
+        const isSeen =
+          !!word &&
+          !!box &&
+          word.textContent === "Privacy" &&
+          word.checkVisibility({ visibilityProperty: true, opacityProperty: true }) &&
+          box.width > 0 &&
+          box.bottom <= innerHeight &&
+          box.right <= innerWidth;
+        if (isSeen) seen.shown++;
+        else seen.missing++;
+        if (seen.shown + seen.missing >= 5) held = false;
+      }
+      setTimeout(look, 50);
+    };
+    addEventListener("DOMContentLoaded", look);
+  });
+  await page.goto(`http://localhost:${TOWNS}/`);
+  await expect(page.locator("#hud")).toBeVisible(slow);
+  const seen = await page.evaluate(
+    () => (window as unknown as { privacy: { shown: number; missing: number } }).privacy,
+  );
+  expect(seen.missing).toBe(0);
+  expect(seen.shown).toBeGreaterThan(0);
 });
 
 test("the number is there before the scripts, and the links work meanwhile", async ({ page }) => {

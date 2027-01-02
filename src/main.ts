@@ -1288,6 +1288,8 @@ function wake(e: Event) {
 }
 const HANDS = ["keydown", "mousedown", "pointerup"];
 function start() {
+  // Who leaves while the game loads was here too.
+  numbers.stay();
   openUp();
   setOut();
   // Somebody who came from another page of the game has clicked already.
