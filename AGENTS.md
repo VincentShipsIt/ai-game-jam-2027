@@ -51,6 +51,7 @@ No game design document, prompts, art, music, story, levels, code or prototype f
 - `src/sim` holds all rules, runs at a fixed 60 steps a second and never touches the page, so tests and a future server can run it. `src/render` only draws what the sim says.
 - `src/sim/town.ts` holds the town's rules, shared by the pages (`town.html`, `hunter.html`), the hunt and the optional server (`server/town.ts`). Pages change the town only through `src/town/store.ts`.
 - `giants.html` shows each giant in the real game: `bun run dev`, then open `/giants.html`. Drag to turn, scroll to come closer. It is a tool for us and is not part of the build. `bun e2e/giants.ts <folder>` takes pictures of it.
+- Every pull request belongs to an issue, and the board shows them all. Write "Closes #12" in the description when it finishes the issue, or "Part of #12" when more follows. No issue yet? Open one first, two lines are enough. A check looks for it.
 - A change is checked by "Rules, types and style" and a short fight in a browser (the tests tagged `@quick`). Merging puts nothing of the game online.
 - A release runs every check on one commit of main, puts it online only when all are green, and publishes it: `gh workflow run release.yml -f version=v0.1.0`. Add `-f commit=<full commit>` for an earlier one. https://play.goliathfalls.com/api/health shows what runs.
 - To put an earlier version online again: `gh workflow run release.yml -f version=v0.1.0 -f what="go back"`. Never start a release from your computer in another way.
