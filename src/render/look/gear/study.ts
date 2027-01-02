@@ -1,0 +1,136 @@
+import {
+  Color,
+  DirectionalLight,
+  Group,
+  HemisphereLight,
+  OrthographicCamera,
+  PerspectiveCamera,
+  Scene,
+  Vector3,
+  WebGLRenderer,
+} from "three";
+import { random } from "../../../sim/boxes";
+import { sky } from "../../storm";
+import { coat, extremity, head, limb, oilskin, tail } from "../outfit";
+import { shelf } from "../reef";
+import { paint, Sculpt } from "../sculpt";
+import { kinds } from "./kinds";
+import { sword } from "./sword";
+
+// /gear.html?view=side&kind=salt&level=5 or view=mist|sky|rock|swing&phase=0.5
+const query = new URLSearchParams(location.search);
+const view = query.get("view") ?? "mist";
+const level = Number(query.get("level") ?? 5);
+const phase = Number(query.get("phase") ?? 0);
+const selected = kinds.filter((k) => !query.has("kind") || k.id === query.get("kind"));
+const canvas = document.querySelector("canvas")!;
+const renderer = new WebGLRenderer({ canvas, antialias: true, stencil: true });
+const scene = new Scene();
+const sun = new DirectionalLight("#ffebcf", 3.1);
+sun.position.set(-4, 7, 9);
+scene.add(new HemisphereLight("#d3e6ff", "#958b88", 2.05), sun);
+scene.background = new Color(view === "side" ? "#f6ead6" : view === "rock" ? "#262f36" : "#d2d7df");
+if (view === "sky") {
+  const clouds = sky();
+  clouds.material.uniforms.fog.value = new Color("#e8f4ff");
+  clouds.material.uniforms.calm.value = 1;
+  scene.add(clouds);
+} else if (view === "rock") {
+  const cliff = new Sculpt(),
+    rand = random(41);
+  for (let i = 0; i < 140; i++) shelf(cliff, null, rand() * 30 - 15, rand() * 18 - 9, rand);
+  const rock = cliff.mesh(paint());
+  rock.rotation.x = Math.PI / 2;
+  rock.position.z = -3;
+  scene.add(rock);
+}
+const material = oilskin();
+const up = new Vector3(0, 1, 0);
+function hunter(item: ReturnType<typeof sword>) {
+  const body = new Group();
+  const torso = coat(material);
+  torso.position.y = 0.87;
+  torso.rotation.y = Math.PI;
+  body.add(torso);
+  const hair = head(material);
+  hair.position.y = 1.432;
+  hair.rotation.y = Math.PI;
+  body.add(hair);
+  const held = item.root;
+  held.rotation.set(0, Math.PI / 2, -0.49, "ZXY");
+  held.position.set(0.447, 1.08, -0.13);
+  if (view === "swing") {
+    held.rotation.set(0.36 - 2.14 * phase, Math.PI, -0.32, "ZXY");
+    held.position.set(0.18 - 0.26 * phase, 1.64 - 0.48 * phase, -0.42 - 0.2 * phase);
+  }
+  body.add(held);
+  function segment(leg: boolean, lower: boolean, a: Vector3, b: Vector3) {
+    const mesh = limb(leg, lower, material);
+    mesh.position.copy(a);
+    mesh.scale.y = a.distanceTo(b);
+    mesh.quaternion.setFromUnitVectors(up, b.clone().sub(a).normalize());
+    body.add(mesh);
+  }
+  for (const sign of [-1, 1]) {
+    const skirt = tail(sign, material);
+    skirt.position.y = 0.87;
+    skirt.rotation.y = Math.PI;
+    body.add(skirt);
+    const knee = new Vector3(0.162 * sign, 0.514, -0.055);
+    const foot = extremity(true, material);
+    foot.position.set(0.213 * sign, 0.126, 0);
+    foot.rotation.y = Math.PI - 0.18 * sign;
+    body.add(foot);
+    segment(true, false, new Vector3(0.115 * sign, 0.87, 0), knee);
+    segment(true, true, knee, foot.position);
+    const hand = extremity(false, material);
+    if (sign === 1) hand.position.copy(held.position);
+    else if (view === "swing") held.localToWorld(hand.position.copy(item.grip2.position));
+    else hand.position.set(-0.347, 0.844, -0.061);
+    const shoulder = new Vector3(0.24 * sign, 1.34, 0);
+    const elbow = shoulder.clone().lerp(hand.position, 0.5);
+    elbow.x += sign * 0.097;
+    elbow.y -= view === "swing" ? 0.156 : sign === 1 ? 0.193 : 0.038;
+    elbow.z += 0.105;
+    segment(false, false, shoulder, elbow);
+    segment(false, true, elbow, hand.position);
+    body.add(hand);
+  }
+  return body;
+}
+
+for (const [i, kind] of selected.entries()) {
+  const item = sword(kind.id, level, material);
+  const offset = i - (selected.length - 1) / 2;
+  if (view === "side") {
+    item.root.rotation.set(0, Math.PI / 2, -Math.PI / 2, "ZXY");
+    item.root.position.set(-0.75, -0.08 - offset * 0.76, 0);
+    scene.add(item.root);
+  } else {
+    const figure = hunter(item);
+    figure.position.x = offset * 1.94 - (view === "swing" ? 0 : 0.49);
+    scene.add(figure);
+  }
+}
+function render() {
+  const w = innerWidth,
+    h = innerHeight;
+  renderer.setPixelRatio(devicePixelRatio);
+  renderer.setSize(w, h, false);
+  const b = Math.max(0.38 * selected.length, (1.23 * h) / w),
+    a = (b * w) / h;
+  const camera =
+    view === "side"
+      ? new OrthographicCamera(-a, a, b, -b, 0.1, 20)
+      : new PerspectiveCamera(
+          Number(query.get("fov") ?? (view === "swing" ? 29 : 22)),
+          w / h,
+          0.1,
+          2600,
+        );
+  camera.position.set(0, view === "side" ? 0 : view === "swing" ? 1.8 : 1.45, 8);
+  renderer.render(scene, camera);
+  canvas.dataset.ready = "true";
+}
+render();
+window.addEventListener("resize", render);
