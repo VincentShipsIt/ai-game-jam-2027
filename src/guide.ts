@@ -10,7 +10,9 @@ import { T } from "./sim/tuning";
 import type { Move } from "./sim/weapons";
 
 /** How often each thing has been done. Its hint goes away once it is known. */
-export type Lessons = Partial<Record<Move | "stick" | "escape" | "over" | "seam" | "hand" | "bare", number>>;
+export type Lessons = Partial<
+  Record<Move | "stick" | "escape" | "over" | "seam" | "hand" | "bare", number>
+>;
 const KNOWN: Record<keyof Lessons, number> = {
   quick: 9,
   seam: 4,
@@ -45,7 +47,10 @@ export function fightGuide(g: Giant, me: Fighter, near: Plate | null, done: Less
   const isOnGuard = !!g.resting && me.on?.box === g.resting;
   if (me.state === "climb" && g.threatens(me)) {
     if (g.slapIn === null && g.wipeIn !== null)
-      return teach("over", "Its hand wipes over this place. Space to get off, or climb at it and over");
+      return teach(
+        "over",
+        "Its hand wipes over this place. Space to get off, or climb at it and over",
+      );
     return teach(
       "escape",
       g.slapIn === null

@@ -12,6 +12,8 @@ import {
 } from "three";
 
 const LENGTH = 16;
+/** What is left of a cut's light once something else is the bright shape. */
+export const FAINT = 0.25;
 /** Steps drawn between two pictures, so that a fast cut is an arc and not a few flat pieces. */
 const BETWEEN = 3;
 const ROWS = (LENGTH - 1) * BETWEEN + 1;
@@ -75,6 +77,11 @@ export class Slash {
 
   tint(color: Color) {
     this.mesh.material.uniforms.tint.value.copy(color);
+  }
+
+  /** What was cut so far stays as a faint trace. */
+  dim() {
+    for (let i = 0; i < LENGTH; i++) this.heat[i] *= FAINT;
   }
 
   /** `bright` is 0 while the weapon only moves along with the body. */
@@ -168,6 +175,9 @@ export class Arc {
     }
     this.mesh.geometry.attributes.fade.needsUpdate = true;
     this.mesh.visible = this.head > 0 && this.glow > 0;
+  }
+  dim() {
+    this.glow = Math.min(this.glow, FAINT);
   }
   clear() {
     this.glow = 0;

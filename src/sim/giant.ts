@@ -46,6 +46,10 @@ export class Plate {
     if (this.covered * local.x > 0) local.x = 0;
     return local;
   }
+  /** The middle of what no hand covers. */
+  middle(out: Vector3) {
+    return this.box.toWorld(out.set(-this.covered * this.box.half.x * 0.5, 0, 0), out);
+  }
   /** Level direction from the plate into open air, where a fighter can hang and a camera can be. */
   outward(from: Vector3, out: Vector3) {
     if (this.kind === "leg" || this.kind === "coil" || this.kind === "collar")
@@ -825,7 +829,13 @@ export class Giant extends Colossus {
             if (late > S.down && !r.landed) {
               r.landed = true;
               const at = this.slapAt;
-              this.events.push({ type: "slap", at, hand: this.head, out: this.slapOut, on: this.torso });
+              this.events.push({
+                type: "slap",
+                at,
+                hand: this.head,
+                out: this.slapOut,
+                on: this.torso,
+              });
             }
             if (late > S.down + S.back) this.rebuff = null;
           } else if (r.kind === "slap") {

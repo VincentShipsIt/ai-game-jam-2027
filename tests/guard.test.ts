@@ -38,7 +38,11 @@ function fight(cracked = true, answers = false) {
     expect(done()).toBe(true);
   };
   const cling = (box: Box, local: Vector3, on: Face) => {
-    me.on = { box, face: on, local: local.setComponent(on.axis, on.sign * box.half.getComponent(on.axis)) };
+    me.on = {
+      box,
+      face: on,
+      local: local.setComponent(on.axis, on.sign * box.half.getComponent(on.axis)),
+    };
     me.state = "climb";
     me.vel.set(0, 0, 0);
     box.toWorld(local, me.pos);
@@ -75,7 +79,25 @@ function fight(cracked = true, answers = false) {
     wear(g.chest, CRACKS + 0.02);
     until(() => !!g.resting);
   }
-  return { world, me, g, events, look, seen, play, until, cling, fly, face, onChest, onHand, tap, ways, count, wear };
+  return {
+    world,
+    me,
+    g,
+    events,
+    look,
+    seen,
+    play,
+    until,
+    cling,
+    fly,
+    face,
+    onChest,
+    onHand,
+    tap,
+    ways,
+    count,
+    wear,
+  };
 }
 
 test("when its chest plate cracks it roars and lays one hand on it, announced", () => {

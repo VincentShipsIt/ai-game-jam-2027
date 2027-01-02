@@ -129,11 +129,6 @@ const lessons: Lessons = {};
 const learn = (what: keyof Lessons) => {
   lessons[what] = (lessons[what] ?? 0) + 1;
 };
-const isCalm = matchMedia("(prefers-reduced-motion: reduce)");
-/** A short stop on impact. With reduced motion there is none in the fight with moves. */
-const stop = (seconds: number) => {
-  if (!(world.giant.isDirect && isCalm.matches)) freeze = seconds;
-};
 let ended = false;
 /** Seconds left to watch the giant go down before you are inside it. */
 let falling = 0;
@@ -288,7 +283,8 @@ function react() {
       case "rip":
         view.rip(e.plate);
         sound.rip();
-        stop(0.09);
+        // Cut off by a blow, it has the weight of the blow. Torn off by the giant, the picture stops.
+        if (!world.giant.isDirect) freeze = 0.09;
         break;
       case "snap":
         sound.snap();
@@ -313,17 +309,13 @@ function react() {
         if (e.seam) learn("seam");
         if (move === "arrive") {
           view.arrive(e.at, feel, me);
-          stop(0.06);
           learn(move);
           break;
         }
         if (move === "pass") {
           view.pass(e.at, e.speed, me);
-          stop(0.04);
         } else {
           view.blow(e.at, move, weight, feel, me);
-          // Heavy blows stop the picture longer than light ones.
-          stop(feel === "dull" ? 0.015 : 0.02 + 0.1 * weight * weight);
         }
         if (feel !== "dull") learn(move);
         break;
@@ -339,7 +331,7 @@ function react() {
         break;
       case "seam":
         if (e.who === me.id) {
-          view.seam(e.at);
+          view.seam();
           sound.seam();
         }
         break;
@@ -927,9 +919,9 @@ function hud() {
             ? "It guards its wound. Get that hand off, or cut the open half"
             : g.crippled > 0
               ? "Cut off the chest plate, or break the other leg"
-          : loose
-            ? "That plate is loose. Cut it off!"
-            : "Cut both plates off one leg";
+              : loose
+                ? "That plate is loose. Cut it off!"
+                : "Cut both plates off one leg";
   // Always something to fly to.
   const target = g.chest.broken
     ? null

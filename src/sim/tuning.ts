@@ -160,7 +160,7 @@ export const T = {
     /** Off the body and back to the ground. */
     leave: 0.9,
     /** How fast it takes along whoever it meets. */
-    throws: 20,
+    throws: 30,
     /** This close to the hand that comes you are met by it, or step over its edge. */
     near: 0.4,
   },

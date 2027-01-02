@@ -9,6 +9,7 @@ import { eye, type World } from "./world";
 const from = new Vector3();
 const to = new Vector3();
 const way = new Vector3();
+const middle = new Vector3();
 
 /**
  * Hands of a person: seconds until they react, between two actions, how far the aim is off, and how
@@ -119,13 +120,13 @@ export function createBot(bait = false) {
     }
     if (goal === g.chest || goal.kind === "hand") {
       const next =
-        guard !== null && isForHand && g.laid[guard] >= 1 && !g.low && g.bareFor <= 0
+        guard !== null && isForHand && g.resting && !g.low && g.bareFor <= 0
           ? g.plates[7 + guard]
           : g.chest;
       if (next !== goal) tries = 0;
       goal = next;
     }
-    const aim = goal.box.pos;
+    const aim = goal.middle(middle);
     face(aim);
     /** Looks at a part of the plate that can be seen from here. */
     const seek = () => {
@@ -164,8 +165,10 @@ export function createBot(bait = false) {
     // Badly hurt, nobody stays for one more.
     if (isThreatened && danger === 0) isGreedy = rand() < HANDS.greed && me.health > 50;
     danger = isThreatened ? danger + dt : 0;
-    const left = g.slapIn ?? g.stompIn ?? 0;
-    if (danger > HANDS.react && left < 0.6 && !isGreedy) {
+    const left = g.slapIn ?? g.wipeIn ?? g.stompIn ?? 0;
+    // On the guarding hand there is the other hand to be seen coming, and more at stake.
+    const early = me.on?.box === g.resting ? 0.8 : 0.6;
+    if (danger > HANDS.react && left < early && !isGreedy) {
       // Off it, and back in once the blow has missed.
       outward(g, me, input.look);
       input.y = 1;
@@ -178,7 +181,6 @@ export function createBot(bait = false) {
       (me.state === "ground" && world.gap(goal, me) < me.cutter.reach - 2)
     ) {
       plan = "";
-      if (g.shaken !== null && me.state === "climb") input.brace = g.shaken > HANDS.react;
       if (world.gap(goal, me) > me.cutter.reach - 0.5) {
         input.strike = false;
         hold = 0;
@@ -340,13 +342,17 @@ export function createBot(bait = false) {
       }
       if (
         since < wait &&
-        (plan !== "flee" || g.slapIn !== null || g.stompIn !== null || since < 0.2)
+        (plan !== "flee" ||
+          g.slapIn !== null ||
+          g.wipeIn !== null ||
+          g.stompIn !== null ||
+          since < 0.2)
       )
         return input;
       plan = "";
       input.strike = false;
       if (from.distanceTo(aim) < me.rig.range - 4 && seek()) hook();
-      else if (goal.kind === "hand" && sees(world, me, g.chest)) {
+      else if (goal.kind === "hand" && me.airTime > 0.9 && sees(world, me, g.chest)) {
         // Beside the hand only its edge can be seen. The open half of the chest is right there.
         isForHand = false;
       } else if (me.airTime > 0.35) {
@@ -445,7 +451,7 @@ function around(world: World, me: Fighter, goal: Plate, look: Vector3) {
 }
 
 const sees = (world: World, me: Fighter, p: Plate) =>
-  world.aimAt(from, way.copy(p.box.pos).sub(from).normalize(), me.rig.range - 6)?.plate === p;
+  world.aimAt(from, p.middle(way).sub(from).normalize(), me.rig.range - 6)?.plate === p;
 
 /** Another plate that can be hooked from here, legs first. */
 function visible(world: World, g: Giant, me: Fighter, not: Plate) {
@@ -500,7 +506,7 @@ export function enter(
  * comes down there and hook the shoulder. True while there is something to do for that.
  */
 function baitHand(world: World, g: Giant, me: Fighter, input: Input) {
-  if (g.plates.some((p) => p.kind === "shoulder" && p.broken) || g.shaken !== null) return false;
+  if (g.plates.some((p) => p.kind === "shoulder" && p.broken)) return false;
   const { heard } = g;
   const turn = (p: Vector3) => input.look.copy(p).sub(from).normalize();
   const plate = g.plates[4 + g.attackSide];

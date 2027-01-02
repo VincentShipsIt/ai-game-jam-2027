@@ -67,6 +67,7 @@ export type WorldEvent =
   | { type: "stage"; plate: Plate; from: Stage; to: Stage }
   | Extract<GiantEvent, { type: "warn" }>
   | Extract<GiantEvent, { type: "bared" }>
+  | Extract<GiantEvent, { type: "wiped" }>
   /** Its hand came down on its own body. */
   | { type: "slap"; at: Vector3 }
   | { type: "thrown"; who: number }
@@ -513,7 +514,10 @@ export class World {
       else if (e.type === "fall") this.events.push({ type: "knees" });
       else if (e.type === "mend" || e.type === "breath" || e.type === "warn" || e.type === "bared")
         this.events.push(e);
-      else if (e.type === "slap") this.slapped(e.at, e.hand, e.out, e.on);
+      else if (e.type === "wiped") {
+        this.events.push(e);
+        for (const f of this.fighters) this.evade(f, e.at);
+      } else if (e.type === "slap") this.slapped(e.at, e.hand, e.out, e.on);
       else {
         const h = T.hit[e.kind];
         this.events.push({ type: "impact", at: e.at, size: h.ring });
@@ -1026,7 +1030,6 @@ export class World {
       const { move, index, weight } = started;
       this.events.push({ type: "begin", who, move, index, weight });
       this.set(f, started, input);
-      if (f.state === "climb" && input.brace) f.grip = Math.max(0, f.grip - T.cut.grip);
     }
     if (landed) this.lands(f, landed, input);
     if (!moves.act) f.course = null;
@@ -1172,7 +1175,7 @@ export class World {
     if (lean < 0) across.negate();
     const wide = face ? Math.max(box.half.x, box.half.y, box.half.z) * 0.8 : box.half.x;
     // Over the middle of what is open.
-    const at = box.toWorld(new Vector3(-plate.covered * box.half.x * 0.5, 0, 0), new Vector3());
+    const at = plate.middle(new Vector3());
     at.y += Math.max(-box.half.y * 0.5, Math.min(box.half.y * 0.5, f.pos.y - at.y));
     at.addScaledVector(out, (face ? 0 : box.half.x) + 5);
     // Sloping down a little on the way out.
@@ -2622,6 +2625,7 @@ export class World {
       return;
     }
     faceNormal(on.face, on.box, n);
+    if (this.isWiped(f, input)) return;
     const flatTop = n.y > 0.55;
     if (leap) {
       const isFleeing = this.cuts && this.giant.threatens(f);
@@ -2674,6 +2678,54 @@ export class World {
       this.finish("won");
   }
 
+  /**
+   * A hand that wipes along the body takes whoever it meets off with it. Whoever climbs toward it
+   * gets over its edge and onto its back.
+   */
+  private isWiped(f: Fighter, input: Input) {
+    const on = f.on!;
+    const { wipers } = this.giant;
+    if (wipers.includes(on.box)) return false;
+    for (const box of wipers) {
+      if (this.solid.spaceOn(f.pos, box, 2) > T.wipe.near) continue;
+      const [hand] = wipers;
+      const way = hand.velocityAt(new Vector3(), T.step, new Vector3());
+      // As seen by whoever clings to the body, which walks on meanwhile.
+      way.sub(on.box.velocityAt(on.local, T.step, b)).normalize();
+      if (box === hand && this.along(input, n, a).dot(way) < -0.3 && this.mount(f, hand))
+        return true;
+      const out = n.clone();
+      this.throwOff(f, T.hit.thrown);
+      f.vel.copy(way).multiplyScalar(T.wipe.throws).addScaledVector(out, 12);
+      f.vel.y += 4;
+      return true;
+    }
+    return false;
+  }
+
+  /** Over the fingertips and onto the back of a hand that lies on the body. */
+  private mount(f: Fighter, hand: Box) {
+    const { half } = hand;
+    const local = hand.toLocal(f.pos, new Vector3());
+    const edge = local.clone().setComponent(2, half.z - 2);
+    const first = holdOf(hand, edge, { axis: 1, sign: 1 });
+    const hold = this.isOpen(first) ? first : this.search(first, 8, (h) => this.isOpen(h));
+    if (!hold) return false;
+    const top = hand.toLocal(this.perch(hold, hold.local, new Vector3()), new Vector3());
+    const ahead = half.z + this.solid.room(-1) + 0.3;
+    const via = [Math.max(local.y, -half.y), top.y].map((y) => ({
+      box: hand,
+      local: new Vector3(top.x, y, ahead),
+    }));
+    f.release();
+    f.route = routeOf(via, hold);
+    f.on = { box: hand, face: { ...hold.face }, local: hold.local.clone() };
+    f.left = null;
+    f.vel.set(0, 0, 0);
+    f.transferWait = 0.3;
+    return true;
+  }
+
   /** From the ground up onto a hand or a foot: out to its nearest edge, up beside it and over. */
   private board(f: Fighter, box: Box, local: Vector3) {
     const s = this.solid;
@@ -2715,7 +2767,9 @@ export class World {
     this.perch(on, on.local, goal);
     const via = f.route?.via;
     if (via?.length) {
-      // Still on the way up.
+      // Still on the way up, and taken along by what it leads over.
+      carried.copy(f.pos).sub(box.prevPos).applyQuaternion(undo.copy(box.prevQuat).invert());
+      box.toWorld(carried, f.pos);
       const p = via[0].box.toWorld(via[0].local, passed);
       p.y = Math.max(0, p.y);
       const gap = p.distanceTo(f.pos);
