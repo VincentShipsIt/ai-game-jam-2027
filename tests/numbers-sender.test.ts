@@ -1188,9 +1188,11 @@ test("a million pictures and steps stay within their budget", async () => {
   run(200_000);
   Bun.gc(true);
   const before = getHeapStatistics();
-  const from = performance.now();
+  // Processor time, because a busy machine may put this process aside for a while.
+  const from = process.cpuUsage();
   run(1_000_000);
-  const each = (performance.now() - from) / 1_000_000;
+  const { user, system } = process.cpuUsage(from);
+  const each = (user + system) / 1000 / 1_000_000;
   const after = getHeapStatistics();
   // Everything made meanwhile, also what was cleared away again.
   const made = after.total_allocated_bytes - before.total_allocated_bytes;
