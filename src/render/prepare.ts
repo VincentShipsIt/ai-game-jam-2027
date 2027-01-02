@@ -225,14 +225,6 @@ export function* drawInPieces(
     const live = lights.some((l) => l.parent === scene && l.castShadow);
     if (!live) views.length = 1;
     else if (views.length > 1) for (const l of lights) if (l.parent === scene) l.layers.enable(1);
-    const plan = plans.get(scene);
-    if (plan) {
-      const count = (n: number) => Math.max(1, Math.ceil(n / size));
-      for (const view of views)
-        plan.asked.all +=
-          sets.length * count(all.filter((o) => o.layers.test(view.camera.layers)).length);
-      plan.drawn.all = sets.length * count(all.length);
-    }
     // Asked for all at once, the driver builds the shaders side by side.
     // A material that does not follow the lights keeps the shader of its first draw. That may be the
     // one in the mirror, which sees fewer lights, so each view asks for its own.
@@ -257,12 +249,19 @@ export function* drawInPieces(
           lend(renderer, view.target, () => {
             for (const m of renderer.compile(only, view.camera, scene)) had.add(m);
           });
-          if (plan) plan.asked.done++;
+          counted(scene, "asked", () => {
+            const count = (n: number) => Math.max(1, Math.ceil(n / size));
+            let asks = 0;
+            for (const v of views)
+              asks += sets.length * count(all.filter((o) => o.layers.test(v.camera.layers)).length);
+            return { asked: asks, drawn: sets.length * count(all.length) };
+          });
           yield "work";
         }
       }
     }
     // Without pieces there is no later moment to come back in.
+    const plan = plans.get(scene);
     if (plan) {
       plan.asked.done = plan.asked.all;
       yield* plan.between({ renderer, scene, camera, target, views });
@@ -290,7 +289,7 @@ export function* drawInPieces(
             for (const [k, t] of small.entries()) t.viewport.copy(were[k]);
           }
         });
-        if (plan) plan.drawn.done++;
+        counted(scene, "drawn");
         yield "work";
       }
     }
@@ -324,4 +323,18 @@ const plans = new WeakMap<Scene, Plan>();
 export function planFor(scene: Scene, plan: Plan | null) {
   if (plan) plans.set(scene, plan);
   else plans.delete(scene);
+}
+function counted(
+  scene: Scene,
+  what: "asked" | "drawn",
+  total?: () => { asked: number; drawn: number },
+) {
+  const plan = plans.get(scene);
+  if (!plan) return;
+  if (total && plan.drawn.all === 0) {
+    const { asked, drawn } = total();
+    plan.asked.all = asked;
+    plan.drawn.all = drawn;
+  }
+  plan[what].done++;
 }

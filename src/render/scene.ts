@@ -342,6 +342,16 @@ export class View {
     this.hunters.dye(color);
   }
 
+  /** Draws the hunt once and leaves the scene as the menu shows it. */
+  rehearse(world: World, me: Fighter, look: Vector3) {
+    const back = keepScene(this.scene);
+    try {
+      this.draw(world, me, look, 0, 0);
+    } finally {
+      back();
+    }
+  }
+
   heard(at: Vector3, loud: number) {
     this.echoes.add(at, loud);
   }
@@ -362,16 +372,6 @@ export class View {
     lens.position.set(giant.body.x + 50, 18, giant.body.z + giant.front + 46);
     lens.lookAt(v.copy(giant.body).setY(26));
     lens.updateMatrixWorld();
-  }
-
-  /** Draws the hunt once and leaves the scene as the menu shows it. */
-  rehearse(world: World, me: Fighter, look: Vector3) {
-    const back = keepScene(this.scene);
-    try {
-      this.draw(world, me, look, 0, 0);
-    } finally {
-      back();
-    }
   }
 
   /** Before the hunt: your town, with the giant far behind it. */
