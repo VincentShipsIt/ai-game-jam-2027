@@ -346,10 +346,10 @@ if(HAS_slate&&slate>.01){
   cav=mix(cav,.4+q1.z*.3,slate);
 }
 if(HAS_kelp&&kelp>.01){
-  vec3 kc=base*(.56+.4*hA.w)*(.85+.3*hC.z);
+  vec3 kc=base*(.38+.32*hA.w)*(.75+.4*hC.z);
   col=mix(col,kc,kelp);
   bump=mix(bump,(hA.xy-.5)*.5,kelp);
-  rough=mix(rough,.61-.16*hA.w,kelp);
+  rough=mix(rough,.8-.18*hA.w,kelp);
   cav=mix(cav,.55,kelp);
 }
 if(HAS_bone&&bone>.01){
@@ -388,6 +388,7 @@ if(HAS_shellK&&shellK>.01){
   vec3 dark=base*(.55+.9*s2.z)*(.85+.3*stp*ringAA);
   vec3 green=mix(vec3(.027,.088,.071),vec3(.095,.244,.202),s1.z)*(.75+.45*hA.z);
   vec3 sc=mix(dark,green,verd*.85);
+  sc*=1.+.56*close*smoothstep(.35,.8,occ)*(1.-wear);
   sc*=1.-ringLine*.36;
   sc=mix(sc,vec3(.53,.285,.085)*(.8+.4*s1.z),worn);
   // Exposed bronze reflects the storm. Oxide and dirt scatter its light.

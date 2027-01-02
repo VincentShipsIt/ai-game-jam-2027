@@ -103,9 +103,15 @@ export function shingle(f: Form, at: Surf, o: Shingle) {
   const h = (v: number) => mix(-sink, o.lift, clamp(v, 0, 1.2) ** 0.9);
   const bev = Math.min(0.16, (thick * 0.5) / o.w);
   const bevV = Math.min(0.12, (thick * 0.5) / o.len);
-  const inner = ring.map(([u, v]) => P3(u * (1 - bev), v - bevV * v, h(v)));
-  const outer = ring.map(([u, v], i) => P3(u, v, h(v) - thick * (0.43 + 0.24 * rnd(20 + i))));
-  const foot = ring.map(([u, v]) => P3(u * 0.97, v, h(v) - thick));
+  // One battered corner folds down into the shadow of the leaf below.
+  const bent = skew < 0 ? 3 : 4;
+  const inner = ring.map(([u, v], i) =>
+    P3(u * (1 - bev), v - bevV * v, h(v) - (i === bent ? 0.68 * thick : 0)),
+  );
+  const outer = ring.map(([u, v], i) =>
+    P3(u, v, h(v) - thick * (i === bent ? 0.96 : 0.43 + 0.32 * rnd(20 + i))),
+  );
+  const foot = ring.map(([u, v]) => P3(u * 0.96, v * 0.98, h(v) - thick * 1.22));
   const k0 = P3(skew * 0.3, 0.15, h(0.15) + keel * 0.4);
   const k1 = P3(skew * 0.5, 0.62, h(0.62) + keel);
   const inside = P3(0, 0.5, h(0.5) - thick - 3);

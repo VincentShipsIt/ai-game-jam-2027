@@ -285,7 +285,8 @@ function scute(
   for (let i = 0; i <= cols; i++) C.push([i / cols, 0]);
   C.push([1, 1], [1, 2]);
   const Rw: [number, number][] = [];
-  for (let j = 0; j <= rows; j++) Rw.push([(j / rows) * 0.948, 0]);
+  const faceEnd = fr.kind === "chest" ? 0.91 : 0.948;
+  for (let j = 0; j <= rows; j++) Rw.push([(j / rows) * faceEnd, 0]);
   Rw.push([1, 1], [1, 2], [0.55, 3]);
   const bev = 0.44 * R;
   const coordsFor = (ci: number, rj: number) => {
@@ -298,14 +299,22 @@ function scute(
     let u = mix(a, b, cu);
     if (ck === 0) u = mix(a + inset, b - inset, cu);
     const k = Math.max(ck, rk === 3 ? 0 : rk);
-    const [x, y] = place(u, v);
-    const top = height(u, v);
+    // A broken free end curls back over its own wall. The two sides
+    // of a fault must still meet when the plate is whole.
+    const free = fr.kind !== "hand" && !(cut0 && cu === 0) && !(cut1 && cu === 1);
+    const bend = free ? ss(0.48, 0.98, v) * ss(0.28, 0.92, Math.abs(u)) : 0;
+    const knock = free ? ss(0.6, 1, v) * bell(u - 0.53 * Math.sign(s.lean || 1), 0.23) : 0;
+    const foot = k === 2 && free ? -0.02 : 0;
+    const [x, y] = place(u * (1 - foot), v - foot * v - 0.075 * knock);
+    const top = height(u, v) - R * (0.61 * bend + 0.44 * knock);
     let d = top;
     // The underside spans several rows. Keep its long triangles beneath
     // the curled face even when the broken pieces spread apart.
     if (rk === 3) d = fr.kind === "hand" ? Math.min(-1.42, top - thick) : -2.5;
-    else if (k === 1) d = top - bev * (1 + 0.48 * noise(u * 5, v * 4, s.seed));
-    else if (k === 2) d = Math.min(fr.kind === "hand" ? -1.32 : -2.05, top - thick);
+    else if (k === 1) {
+      d = top - bev * (1 + 0.48 * noise(u * 5, v * 4, s.seed));
+      if (free) d = Math.min(d, -0.5 - 0.72 * bend - 0.61 * knock);
+    } else if (k === 2) d = Math.min(fr.kind === "hand" ? -1.32 : -2.05, top - thick);
     return { x, y, d, u, v, k: rk === 3 ? 3 : k, cu };
   };
   const grid: ReturnType<typeof coordsFor>[] = [];
@@ -322,13 +331,13 @@ function scute(
       const rimWear = k === 1 ? 1 : k === 0 ? ss(0.9, 0.1, edge) * 0.73 : 0.2;
       const keelWear =
         k === 0 ? crease(u, 0.14) * 0.32 * ss(0.3, 0.8, v) * Math.min(1, s.keel * 1.5) : 0;
-      const patchy = 0.66 + 0.82 * noise(u * 3.5 + s.seed * 5, v * 5, 2.2);
+      const patchy = 0.72 + 0.82 * noise(u * 3.5 + s.seed * 5, v * 5, 2.2);
       // The roots sit in the shadow of the row above. Keep the torn
       // walls dark even where the open sky catches the worn bevel.
       const shade = mix(0.12, 1, ss(0.13, 0.51, v)) * (onCut ? 0.32 : 1);
-      const wall = k >= 2 ? 0.08 : k === 1 ? 0.78 : 1;
+      const wall = k >= 2 ? 0.08 : k === 1 ? 0.81 : 1;
       const st: Stuff = {
-        c: tone,
+        c: k === 1 ? blend(tone, "#926942", 0.62) : tone,
         shell: 1,
         l: (0.9 + 0.2 * noise(s.seed, 4.4)) * (k >= 2 ? 0.25 : 1),
         wear: onCut ? 0 : k >= 2 ? 0.25 * patchy : clamp((rimWear + keelWear) * patchy),
@@ -401,13 +410,16 @@ function hold(
     // Vary the arc and its cross section independently. The cable
     // still aims at the same opening even where the lip has broken.
     const warp = noise(t * 7, x + y);
-    const R = mix(1.6, 0.5, t ** 0.8) + 0.13 * warp;
+    const R = mix(1.6, 0.5, t ** 0.8) + 0.19 * warp;
+    const flatSpot = ss(0.15, 0.07, Math.abs(t - 0.45));
+    const crack = bell(t - 22 / 36, 0.018);
     const r = mix(0.7, 0.05, t ** 1.0) * (0.7 + 0.3 * ss(0, 0.2, t));
     const lift = mix(-0.6, 0.6, ss(0, 0.4, t)) + 0.3 * Math.sin(t * Math.PI);
     return {
       x: Math.cos(ang) * R * turn * size,
-      y: Math.sin(ang) * R * size * 1.08,
-      r: r * size * (1 + 0.22 * noise(t * 12, y)),
+      y: mix(Math.sin(ang) * R * 1.08, -0.89, flatSpot) * size,
+      r: r * size * (1 + 0.42 * noise(t * 12, y)) * (1 - 0.63 * crack - 0.23 * flatSpot),
+      crack,
       z: lift * size * 0.6 * flat,
     };
   };
@@ -436,14 +448,16 @@ function hold(
         const chip = noise(t * 19, u * 3);
         const broken = ss(0.12, 0.69, noise(t * 16, y + 3));
         const lip = (0.52 + 0.32 * chip - 0.68 * broken) * ridge;
-        const z = c.z + lip + 0.12 * up + Math.min(up, 0) * 1.5;
+        const z = c.z + lip + 0.12 * up + Math.min(up, 0) * 1.5 - c.crack * 1.33;
         return [
           [x - ty * across * w + c.x, y + tx * across * w + c.y, d + z],
           {
             c: "#69472d",
             shell: 1,
             wear: ridge * (0.58 + 0.55 * chip) * (1 - broken),
-            ao: 0.14 + ridge * (0.78 - 0.5 * broken) + Math.abs(across) * 0.12,
+            ao:
+              (0.19 + ridge * (0.78 - 0.5 * broken) + Math.abs(across) * 0.12) *
+              (1 - 0.97 * c.crack),
             ring: ph / 1.6,
             uv: [t * 20, u * 6],
           },
