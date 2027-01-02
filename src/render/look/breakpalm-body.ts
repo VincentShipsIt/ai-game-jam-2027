@@ -12,7 +12,7 @@ import {
 } from "three";
 import type { Box } from "../../sim/boxes";
 import type { Giant, Plate } from "../../sim/giant";
-import { Form } from "./breakpalm-form";
+import { Form, ss } from "./breakpalm-form";
 import { grip, wrist } from "./breakpalm-grip";
 import { head, type Jaw } from "./breakpalm-head";
 import { layDepth, skin } from "./breakpalm-hide";
@@ -86,6 +86,7 @@ export class Breakpalm {
   private readonly bones: [Box, Bone][] = [];
   private readonly streams: ReturnType<typeof falls>[] = [];
   private readonly wrists: (() => void)[] = [];
+  private readonly flexing = [false, false];
   private readonly rills = rills();
   readonly head: ReturnType<typeof head>;
   readonly setHandCurl: ReturnType<typeof grip>;
@@ -192,9 +193,21 @@ export class Breakpalm {
     const g = this.g;
     this.rills.material.uniforms.time.value = time;
     this.rills.mesh.visible = !g.lying;
-    // It roars through the blows it deals while walking on.
+    // Both arms can be up during a handover. The departing arm still
+    // protects the chin until it has pulled clear of the wound.
+    let guard = 0;
+    for (const side of [0, 1] as const) {
+      const arm = g.arms[side];
+      const raised = arm.stroke?.stays ? ss(0.3, 0.95, arm.up) : 0;
+      guard = Math.max(guard, raised);
+      if (!raised && !this.flexing[side]) continue;
+      // Seat the tips as the wipe ends. A full grip would pierce the plate.
+      const curl = raised * ss(10, 0, Math.abs(arm.along));
+      this.setHandCurl(side, 0.04 * curl);
+      this.flexing[side] = curl > 0;
+    }
     const angry = g.shaken !== null || g.slapIn !== null || g.stompIn !== null;
-    this.head.draw(g.mood, dt, time, angry, this.jaw);
+    this.head.draw(g.mood, dt, time, angry, this.jaw, guard);
     this.armour.draw(dt, time);
   }
 }

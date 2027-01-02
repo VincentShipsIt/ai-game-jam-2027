@@ -144,7 +144,7 @@ export function head(half: Vector3) {
    * `angry` opens the jaws whatever the mood, for blows the fight deals without one. `jaw` holds
    * them at the angles the rules give; without it the mood decides.
    */
-  function draw(mood: Mood, dt: number, time: number, angry = false, jaw?: Jaw) {
+  function draw(mood: Mood, dt: number, time: number, angry = false, jaw?: Jaw, guard = 0) {
     fury = Math.max(0, fury - dt);
     let name = OF[mood] ?? "listen";
     if ((name === "listen" || name === "strike" || name === "hurt") && (fury > 0 || angry))
@@ -162,10 +162,12 @@ export function head(half: Vector3) {
     const doze = mood === "asleep" ? 0.05 * Math.sin(time * 0.8) : 0;
     for (const m of [mesh, kelp]) {
       const inf = m.morphTargetInfluences!;
-      inf[0] = Math.max(0, now[0] + breath + doze);
+      // The ear folds against the cheek while the arm passes it.
+      inf[0] = Math.max(guard, now[0] + breath + doze);
       inf[1] = now[1];
     }
-    light.value.x = now[2] * (awake ? 0.92 + 0.08 * Math.sin(time * 3) : 1 + doze * 3);
+    light.value.x =
+      (1 - guard) * now[2] * (awake ? 0.92 + 0.08 * Math.sin(time * 3) : 1 + doze * 3);
 
     // The whole head sinks when asleep or dead and draws back when deaf.
     const nod =
@@ -173,7 +175,7 @@ export function head(half: Vector3) {
       (name === "asleep" ? 0.1 : 0) * now[0] * 1.8 -
       (name === "blind" ? 0.08 : 0) * now[0];
     tilt += (nod - tilt) * k;
-    const { lower, upper } = jaw ?? jawAt(now[3], tilt, name, time, s.gape);
+    const { lower, upper } = jaw ?? jawAt(now[3] * (1 - guard), tilt, name, time, s.gape);
     bones[1].quaternion.setFromAxisAngle(s.axis, upper);
     bones[2].quaternion.setFromAxisAngle(s.axis, lower);
     // Dead, the jaw hangs askew.
