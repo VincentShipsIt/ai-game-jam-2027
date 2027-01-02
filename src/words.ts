@@ -1,12 +1,9 @@
-import { LANDS } from "./sim/round";
 import { BUILDINGS } from "./sim/town";
 
 interface Line {
   text: string;
   /** The same for thumbs, when the line names a mouse button. */
   thumbs?: string;
-  /** The last land has nobody left to help. */
-  notLast?: true;
   /** Only where you cut armour off yourself, or only where the cable still tears it. */
   fight?: "cut" | "tear";
 }
@@ -16,10 +13,6 @@ export const LINES: readonly Line[] = [
   { text: "The sea drowned everything. New land only comes from giants." },
   { text: "Gold light in a giant means the country inside is ready to be born." },
   { text: "All bronze comes from giants. Tear the plates, feed the forge." },
-  {
-    text: "Take the heart for bronze. Spare it for timber, stone, and an ally in the last hunt.",
-    notLast: true,
-  },
   { text: "Nothing comes back to life. Every hunt costs something magnificent." },
   {
     text: "Hold right mouse on stone to swing, on green bronze to tear.",
@@ -48,9 +41,7 @@ export const LINES: readonly Line[] = [
 export function lineFor(land: number, isPhone: boolean, pick: number, cuts = land === 0) {
   // Only the first giant is fought with cuts so far.
   const fight = cuts ? "cut" : "tear";
-  const fit = LINES.filter(
-    (l) => (!l.notLast || land < LANDS.length - 1) && (!l.fight || l.fight === fight),
-  );
+  const fit = LINES.filter((l) => !l.fight || l.fight === fight);
   const line = fit[Math.floor(pick * fit.length)];
   return (isPhone && line.thumbs) || line.text;
 }

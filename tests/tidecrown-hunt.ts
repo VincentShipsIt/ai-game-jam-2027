@@ -2,7 +2,7 @@
 import { Vector3 } from "three";
 import { Box } from "../src/sim/boxes";
 import { GIANTS } from "../src/sim/round";
-import { leanOf } from "../src/sim/route";
+import { hungAt } from "../src/sim/route";
 import { stageOf } from "../src/sim/stages";
 import { Tidecrown } from "../src/sim/tidecrown";
 import { createTidecrownBot } from "../src/sim/tidecrown-bot";
@@ -34,7 +34,7 @@ export function sunkIn(g: Tidecrown, p: Vector3) {
       continue;
     }
     hung.half.copy(q.box.half);
-    leanOf(q, hung.pos, hung.quat);
+    hungAt(q, hung.pos, hung.quat);
     test(hung);
   }
   return most;

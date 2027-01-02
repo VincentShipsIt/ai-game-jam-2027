@@ -329,6 +329,11 @@ export class View {
     this.scraps.burst(at, 18 * stage, 12, 0.12 + 0.08 * stage, 3);
     this.chase.bump(0.35 * stage, 1.2);
   }
+  /** Its hand scraped over its own armour. */
+  wipe(at: Vector3) {
+    this.stones.burst(at, 14, 12, 0.4, 5);
+    return this.kick(at, 20);
+  }
   slap(at: Vector3) {
     this.stones.burst(at, 30, 18, 0.5, 5);
     this.scraps.burst(at, 24, 16, 0.2, 5);

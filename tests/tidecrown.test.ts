@@ -477,29 +477,47 @@ test("a climber caught between two parts lets go into the open", () => {
   expect(sunkIn(g, me.pos)).toBe(0);
 });
 
+/** The plate comes loose in the middle of the next step, as it does under a blow. */
+function loosenDuring(world: World, p: Shell) {
+  const own = world as unknown as {
+    stepPerson(...a: unknown[]): void;
+    tear(p: Shell, n: number): void;
+  };
+  const step = own.stepPerson.bind(world);
+  own.stepPerson = (...a) => {
+    step(...a);
+    own.stepPerson = step;
+    own.tear(p, p.toughness * T.stages[1] + 1);
+  };
+}
+
 test("a plate that springs loose pushes out whoever hangs against it", () => {
-  const { me, g, play } = alone();
+  const { world, me, g, play } = alone();
   const p = plate(g, "left leg");
   const local = new Vector3(p.box.half.x, 6, 0);
   p.box.toWorld(local, me.pos).x += 0.6;
   me.state = "tether";
   me.hook = { flight: 0, box: p.box, plate: p, local, length: 1, hanging: true };
   me.held.hook = true;
-  p.tear = p.toughness * T.stages[1] + 1;
+  play(0.2, () => ({ hook: true }));
+  loosenDuring(world, p);
   play(T.step, () => ({ hook: true }));
+  expect(stageOf(p)).toBe("loose");
   expect(sunkIn(g, me.pos)).toBe(0);
   expect(p.box.toLocal(me.pos, new Vector3()).x).toBeGreaterThan(p.box.half.x);
 });
 
 test("a plate that springs loose takes along whoever clings to it", () => {
-  const { me, g, play } = alone();
+  const { world, me, g, play } = alone();
   const p = plate(g, "left leg");
   const local = new Vector3(p.part.half.x, 6, 0);
   me.on = { box: p.part, face: { axis: 0, sign: 1 }, local };
   me.state = "climb";
+  p.part.toWorld(local, me.pos).x += 3;
   play(0.5);
-  p.tear = p.toughness * T.stages[1] + 1;
+  loosenDuring(world, p);
   play(T.step);
+  expect(stageOf(p)).toBe("loose");
   expect(me.on?.box).toBe(p.part);
   expect(sunkIn(g, me.pos)).toBe(0);
 });

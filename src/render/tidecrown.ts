@@ -17,7 +17,7 @@ import {
 } from "three";
 import { type Box, random } from "../sim/boxes";
 import type { Plate } from "../sim/giant";
-import { faceOf, leanOf } from "../sim/route";
+import { faceOf, hungAt } from "../sim/route";
 import { stageOf, within } from "../sim/stages";
 import type { Tidecrown } from "../sim/tidecrown";
 import { reflect } from "./look/tide";
@@ -236,7 +236,7 @@ export class TidecrownLook {
       const shown =
         stage === "whole" ? within(p) * 0.3 : stage === "cracked" ? 0.4 + within(p) * 0.6 : 1;
       c.cracks.geometry.setDrawRange(0, 6 * Math.floor(shown * 35));
-      if (stage === "loose") leanOf(p, c.mesh.position, c.mesh.quaternion);
+      if (stage === "loose") hungAt(p, c.mesh.position, c.mesh.quaternion);
       else {
         c.mesh.position.copy(p.box.pos);
         c.mesh.quaternion.copy(p.box.quat);

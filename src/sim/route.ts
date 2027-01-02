@@ -7,7 +7,7 @@ import { Quaternion, Vector3 } from "three";
 import type { Box, Face } from "./boxes";
 import type { Solids } from "./collide";
 import type { Plate } from "./giant";
-import { HANG, stageOf } from "./stages";
+import { HANG, leanOf, stageOf } from "./stages";
 
 export interface Mark {
   box: Box;
@@ -238,21 +238,22 @@ export function addArmour(solids: Solids, plate: Plate, wears: boolean) {
   }
   // Hinged at its lower edge, and filled in behind so that nobody slips under it.
   const long = face.axis === 1 ? h.z : h.y;
-  const fill = Math.tan(HANG.lean) * long;
+  const fill = Math.tan(leanOf(plate.pressed)) * long;
   pose.half.copy(h).setComponent(face.axis, h.getComponent(face.axis) + fill / 2);
-  lean(box.pos, box.quat, h, face, fill / 2, pose.pos, pose.quat);
-  lean(box.prevPos, box.prevQuat, h, face, fill / 2, pose.prevPos, pose.prevQuat);
+  lean(box.pos, box.quat, h, face, fill / 2, leanOf(plate.pressed), pose.pos, pose.quat);
+  const before = leanOf(plate.wasPressed);
+  lean(box.prevPos, box.prevQuat, h, face, fill / 2, before, pose.prevPos, pose.prevQuat);
   solids.add(box, plate, undefined, pose);
 }
 
 /** Where a flat plate is drawn once it hangs loose, in the same place the rules give it. */
-export function leanOf(plate: Plate, pos: Vector3, quat: Quaternion) {
+export function hungAt(plate: Plate, pos: Vector3, quat: Quaternion) {
   const face = faceOf(plate);
   if (!face) {
     pos.copy(plate.box.pos);
     return quat.copy(plate.box.quat);
   }
-  lean(plate.box.pos, plate.box.quat, plate.box.half, face, 0, pos, quat);
+  lean(plate.box.pos, plate.box.quat, plate.box.half, face, 0, leanOf(plate.pressed), pos, quat);
   return quat;
 }
 
@@ -262,18 +263,19 @@ function lean(
   h: Vector3,
   face: Face,
   fill: number,
+  angle: number,
   p: Vector3,
   q: Quaternion,
 ) {
   if (face.axis === 1) {
     a.set(0, 0, h.z);
-    turn.setFromAxisAngle(X, HANG.lean);
+    turn.setFromAxisAngle(X, angle);
   } else if (face.axis === 0) {
     a.set(0, -h.y, 0);
-    turn.setFromAxisAngle(Z, -face.sign * HANG.lean);
+    turn.setFromAxisAngle(Z, -face.sign * angle);
   } else {
     a.set(0, -h.y, 0);
-    turn.setFromAxisAngle(X, face.sign * HANG.lean);
+    turn.setFromAxisAngle(X, face.sign * angle);
   }
   q.copy(quat).multiply(turn);
   b.copy(a).applyQuaternion(quat).add(pos);
