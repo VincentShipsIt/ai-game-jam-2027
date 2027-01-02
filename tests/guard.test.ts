@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { Vector3 } from "three";
 import { fightGuide } from "../src/guide";
 import type { Box, Face } from "../src/sim/boxes";
-import type { Solids } from "../src/sim/collide";
+import { contact, type Solids } from "../src/sim/collide";
 import { type Input, idle } from "../src/sim/fighter";
 import type { Giant, Plate } from "../src/sim/giant";
 import { T } from "../src/sim/tuning";
@@ -455,4 +455,100 @@ test("the screen says what to do about the hand, for mouse and thumbs, until it 
   f.until(() => f.g.bareFor > 0);
   f.me.moves.drop();
   expect(hint(chest)).toContain("bare");
+});
+
+/** A loose chest plate with one hunter at its open half, and no hand on it yet. */
+function looseAndBare() {
+  const f = fight();
+  const open = f.g.guarding ? -1 : 1;
+  f.wear(f.g.chest, T.stages[1] + 0.05);
+  const own = f.g as unknown as { unguard(seconds: number): void; guardIn: number };
+  own.unguard(60);
+  f.play(T.wipe.leave + 0.5);
+  expect(f.g.chest.pressed).toBe(0);
+  /** Lets a hand come and go again, and follows how far each step moves the hunter on the chest. */
+  const comeAndGo = (input: Partial<Input> = {}) => {
+    const at = () => f.g.torso.toLocal(f.me.pos, new Vector3());
+    let was = at();
+    let jump = 0;
+    let most = 0;
+    f.seen.deepest = 0;
+    const play = (seconds: number) => {
+      for (let i = 0; i < seconds * 60; i++) {
+        f.play(T.step, input);
+        jump = Math.max(jump, at().distanceTo(was));
+        was = at();
+        most = Math.max(most, f.g.chest.pressed);
+      }
+    };
+    own.guardIn = 0;
+    play(COMES + 1);
+    expect(most).toBe(1);
+    own.unguard(60);
+    play(T.wipe.leave + 0.5);
+    expect(f.g.chest.pressed).toBe(0);
+    return jump;
+  };
+  return { ...f, open, comeAndGo };
+}
+
+test("the hand presses the loose plate shut, and it falls open again when the hand leaves", () => {
+  const f = looseAndBare();
+  const top = () => {
+    const from = f.g.chest.box.toWorld(new Vector3(6 * f.open, 9, 30), new Vector3());
+    const way = f.g.chest.box.toWorld(new Vector3(6 * f.open, 9, 0), new Vector3()).sub(from);
+    const to = from.clone().add(way);
+    const s = (f.world as unknown as { solid: Solids }).solid;
+    const hit = contact();
+    s.move(from, to, way.clone().divideScalar(T.step), T.step, hit);
+    return hit.plate === f.g.chest ? hit.share * 30 : null;
+  };
+  f.fly(new Vector3(0, 1, f.g.body.z + 120));
+  const loose = top()!;
+  Object.assign(f.g, { guardIn: 0 });
+  f.play(COMES + 0.5);
+  expect(f.g.chest.pressed).toBe(1);
+  expect(top()! - loose).toBeGreaterThan(2);
+});
+
+test("whoever clings to the loose plate is carried along gently as the hand comes and goes", () => {
+  for (const y of [-6, 0, 7]) {
+    const f = looseAndBare();
+    f.onChest(7 * f.open);
+    f.me.on!.local.y += y;
+    f.play(0.3);
+    const jump = f.comeAndGo();
+    expect(f.me.state).toBe("climb");
+    expect(f.me.health).toBe(100);
+    expect(f.seen.deepest).toBeLessThan(0.05);
+    // 0.35 m in a step are 21 m a second: seen as a push, never as a jump.
+    expect(jump).toBeLessThan(0.35);
+  }
+});
+
+test("whoever hangs on a hook in the loose plate stays on it as the hand comes and goes", () => {
+  const f = looseAndBare();
+  f.fly(f.g.chest.box.toWorld(new Vector3(7 * f.open, 2, 16), new Vector3()));
+  f.face(f.g.chest.box.toWorld(new Vector3(7 * f.open, 2, 0), new Vector3()));
+  f.until(() => f.me.hook !== null && f.me.hook.flight <= 0, { hook: true }, 2);
+  expect(f.me.hook!.plate).toBe(f.g.chest);
+  const jump = f.comeAndGo({ hook: true });
+  expect(f.me.health).toBe(100);
+  expect(f.seen.deepest).toBeLessThan(0.05);
+  expect(jump).toBeLessThan(0.9);
+});
+
+test("with a hand on its chest it turns its head away from that hand, hardly toward it", () => {
+  for (const toward of [true, false]) {
+    const f = fight();
+    const side = f.g.guarding ? 1 : -1;
+    const x = f.g.body.x + (toward ? side : -side) * 60;
+    for (let i = 0; i < 180; i++) {
+      Object.assign(f.g.heard, { loud: 1 });
+      f.g.heard.at.set(x, 0, f.g.body.z + 20);
+      f.play(T.step);
+    }
+    if (toward) expect(Math.abs(f.g.turn)).toBeLessThan(0.06);
+    else expect(Math.abs(f.g.turn)).toBeGreaterThan(0.8);
+  }
 });
