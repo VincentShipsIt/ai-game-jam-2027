@@ -1,14 +1,8 @@
 import {
-  BoxGeometry,
   CanvasTexture,
-  ConeGeometry,
   DataTexture,
-  InstancedMesh,
   LinearFilter,
   Mesh,
-  MeshBasicMaterial,
-  MeshStandardMaterial,
-  Object3D,
   PlaneGeometry,
   RedFormat,
   type Scene,
@@ -32,7 +26,7 @@ import { breakLight, weather } from "./storm";
 
 export { sky } from "./storm";
 /** Shallow water over dark rock, with ripples that catch the sky. */
-export function water(scene: Scene, detail = true, hunt = false) {
+export function water(scene: Scene, detail = true, hunt = false, isMisty = !hunt) {
   const { material, pool } = tide(SKY);
   const company = hunt
     ? new DataTexture(new Uint8Array(256 * 512), 256, 512, RedFormat)
@@ -57,8 +51,8 @@ export function water(scene: Scene, detail = true, hunt = false) {
   mesh.frustumCulled = false;
   pool(mesh);
   scene.add(mesh);
-  if (!hunt) {
-    // The town and wardrobe show the shore without a battle or spillways.
+  if (isMisty) {
+    // The wardrobe shows the shore without a battle or spillways.
     const haze = mist(random(11), false, material.uniforms.time);
     haze.scale.y = 0.59;
     scene.add(haze);
@@ -101,7 +95,6 @@ export function shelter(sea: ShaderMaterial, world: World, dt: number) {
 
 export function shore(scene: Scene, sea?: ShaderMaterial, detail = !!sea) {
   const reef = random(11);
-  const slate = new MeshStandardMaterial({ color: "#3a464c", flatShading: true, roughness: 0.9 });
   const outlets = headlands(scene, detail ? sea?.uniforms.time : undefined);
   if (sea) quay(scene, detail);
   if (sea) scene.add(spindrift(sea, detail, outlets), whitecaps(sea, detail));
@@ -157,32 +150,6 @@ export function shore(scene: Scene, sea?: ShaderMaterial, detail = !!sea) {
     rocks.castShadow = false;
     scene.add(rocks);
   }
-  // Freeze the town at its original seeds so reef density no longer moves houses.
-  const rand = random(detail ? 0x0b33fdad : 0x143e361b);
-  const house = new MeshStandardMaterial({ color: "#48504f", flatShading: true });
-  const window = new MeshBasicMaterial({ color: "#ffc861", fog: false });
-  const houses = new InstancedMesh(new BoxGeometry(), house, 46);
-  const roofs = new InstancedMesh(new ConeGeometry(9, 7, 4).rotateY(Math.PI / 4), slate, 46);
-  const windows = new InstancedMesh(new BoxGeometry(1.5, 2.2, 0.3), window, 46);
-  const o = new Object3D();
-  for (let i = 0; i < 46; i++) {
-    const h = 7 + rand() * 15;
-    const x = (rand() - 0.5) * 300;
-    // Inland of the hand that the village stands on.
-    const z = T.field.town + 104 + rand() * 90;
-    o.position.set(x, h / 2, z);
-    o.scale.set(9 + rand() * 6, h, 9);
-    o.updateMatrix();
-    houses.setMatrixAt(i, o.matrix);
-    o.scale.setScalar(1);
-    o.position.set(x, h + 3.5, z);
-    o.updateMatrix();
-    roofs.setMatrixAt(i, o.matrix);
-    o.position.set(x + (rand() - 0.5) * 5, h * 0.55, z - 4.7);
-    o.updateMatrix();
-    windows.setMatrixAt(i, o.matrix);
-  }
-  scene.add(houses, roofs, windows);
 }
 
 function foamMask() {

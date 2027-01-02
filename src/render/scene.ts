@@ -359,7 +359,7 @@ export class View {
     const lens = this.menuCamera;
     lens.aspect = innerWidth / innerHeight;
     lens.updateProjectionMatrix();
-    this.town.frame(lens, time, 0.3);
+    TownLook.frame(lens, time, innerWidth > innerHeight ? { left: 0.3 } : { bottom: 0.4 });
     this.giant.draw(0, time);
     this.town.draw(time);
     this.sea.uniforms.time.value = time;

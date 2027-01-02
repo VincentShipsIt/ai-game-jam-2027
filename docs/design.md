@@ -277,21 +277,22 @@ Asked for on January 1, 2027: an online part where you gather and build in a web
 
 #### The village grows with what fell
 
-Chosen on January 2, 2027. The shapes and colours below are stand-ins until the final drawing.
+Chosen on January 2, 2027. The three stages follow an approved drawing.
 
-- The village stands on the back of a giant's fallen hand, with its knuckles toward the sea. The hand is picture only and stays behind the line that the giant must not cross.
+- The village stands on the back of a giant's fallen hand. Four fingers and a thumb lie in the water in front and stay free in every stage. The hand is picture only and stays behind the line that the giant must not cross.
 - It has three stages. Each adds new buildings and a new outline, not only other materials.
 
-| Stage  | Begins when something has fallen that gives | Adds                                                                                |
-| ------ | ------------------------------------------- | ----------------------------------------------------------------------------------- |
-| Wood   | timber                                      | low houses and plank walks                                                          |
-| Stone  | stone                                       | a wall with a gate, a bell tower of stone, a second row of houses on a terrace      |
-| Bronze | bronze                                      | a tall hall, bronze roofs and bands, a large lamp                                   |
+| Stage  | Begins when something has fallen that gives | Adds                                                                                                                     |
+| ------ | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Wood   | timber                                      | low roofs, an open tower frame with a light, one flue, a longer pier, small huts                                         |
+| Stone  | stone                                       | a sea wall with a walk and boats, a stone tower with a light, houses on a terrace                                        |
+| Bronze | bronze                                      | a bell tower with a flared cap, a great forge gate with two flues, a third terrace with towers and bridges, bronze roofs |
 
 - The best that ever fell decides, so a stage can be skipped and never goes back. `villageStage` in `src/sim/town.ts` works it out from the list of what fell, never from amounts: plates pay bronze from the first hunt on.
 - Within a stage the village gets more houses, in nine steps, with the timber, stone and bronze it ever brought home (`villageSize`). Waiting alone never gets to the first step.
 - The six buildings keep their places and five levels, and what a level adds can be counted at every stage.
 - `src/render/village.ts` is the plan: a table that says which part stands where, from which stage on and until which. `src/render/parts.ts` holds the shapes and the one set of materials. A new drawing changes these two and no other code. All still parts of one material are drawn in one call.
+- On the town page and the menu the camera fits the whole outline into the part of the picture that no text covers (`TownLook.frame`). The town page says what it covers with `cover(top, bottom)`.
 - `?stage=0` to `?stage=3` shows a stage in the hunt and on the town page, without touching the saved town.
 - There is one hunter for now, with a name and four coat colours.
 - `src/sim/town.ts` holds the rules. The browser, the tests and the server run the same file.

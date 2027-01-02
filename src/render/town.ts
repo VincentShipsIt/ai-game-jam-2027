@@ -9,6 +9,7 @@ import {
 } from "three";
 import { BUILDING_IDS, type BuildingId, type Town, villageSize, villageStage } from "../sim/town";
 import { T } from "../sim/tuning";
+import { reflect } from "./look/tide";
 import {
   glowMaterial,
   glows,
@@ -57,10 +58,21 @@ function askedStage(): Stage | undefined {
 }
 
 const eye = new Vector3();
+/** How high over the water you look from, in metres. */
+const EYE = 36;
+/** The box around the biggest village and its hand, from the middle of the village and the water. */
+const OUTLINE = { middle: 2, half: 166, foot: -4, top: 100, front: 40 };
+/** The parts of a picture that lie under text, from 0 to 1 of its width or height. */
+export interface Covered {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
 
 /** The village of one town. It stands in the hunt and in the town page alike. */
 export class TownLook {
-  static readonly centre = new Vector3(0, 0, T.field.town + 24);
+  static readonly centre = new Vector3(0, 0, T.field.town + 70);
   /** What is drawn now: the level, and whether builders are at work. */
   readonly shown = new Map<BuildingId, string>();
   stage: Stage = 0;
@@ -90,6 +102,9 @@ export class TownLook {
     this.lights = new Mesh(new BufferGeometry(), glowMaterial());
     this.lights.frustumCulled = false;
     this.lights.visible = false;
+    // The water shows what shines.
+    for (const id of ["light", "ember"] as const) reflect(this.still.get(id)!);
+    reflect(this.lights);
     scene.add(village, this.lights);
   }
 
@@ -179,14 +194,35 @@ export class TownLook {
     this.lights.material.uniforms.time.value = time;
   }
 
-  /** Looks at the town from the sea side. `shift` moves it right of the text beside it. */
-  frame(lens: PerspectiveCamera, time: number, shift: number) {
-    const narrow = Math.max(1, 1.5 / lens.aspect);
-    const turn = Math.sin(time * 0.07) * 0.1 - 0.22;
-    eye.set(Math.sin(turn) * 165 * narrow, HAND + 30 * narrow, -Math.cos(turn) * 165 * narrow);
+  /**
+   * Looks at the town from the sea, so that the whole of it lies in the part of the picture that
+   * nothing covers. The camera stays level: towers stay upright and the sea a straight line.
+   */
+  static frame(lens: PerspectiveCamera, time: number, covered: Partial<Covered> = {}) {
+    const { left = 0, right = 0, top = 0, bottom = 0 } = covered;
+    const tall = Math.tan((lens.fov * Math.PI) / 360);
+    const wide = tall * lens.aspect;
+    const away =
+      OUTLINE.front +
+      Math.max(
+        OUTLINE.half / (wide * (1 - left - right)),
+        (OUTLINE.top - OUTLINE.foot) / 2 / (tall * (1 - top - bottom)),
+      );
+    const turn = Math.sin(time * 0.07) * 0.05 - 0.04;
+    eye.set(OUTLINE.middle - Math.sin(turn) * away, EYE, -Math.cos(turn) * away);
     lens.position.copy(TownLook.centre).add(eye);
-    lens.lookAt(eye.copy(TownLook.centre).setY(HAND + 15));
-    // Facing the land, screen left is +x.
-    lens.translateX(-shift * 70);
+    lens.lookAt(eye.set(OUTLINE.middle, EYE, 0).add(TownLook.centre));
+    // Where the middle of the outline is, and where it should be. Half the picture is 1.
+    const middle = ((OUTLINE.top + OUTLINE.foot) / 2 - EYE) / (away * tall);
+    const { aspect } = lens;
+    lens.setViewOffset(
+      aspect,
+      1,
+      ((right - left) * aspect) / 2,
+      (bottom - top - middle) / 2,
+      aspect,
+      1,
+    );
+    return away;
   }
 }

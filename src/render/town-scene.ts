@@ -1,7 +1,10 @@
 import {
+  Color,
   DirectionalLight,
   FogExp2,
   HemisphereLight,
+  Mesh,
+  MeshStandardMaterial,
   PerspectiveCamera,
   Scene,
   WebGLRenderer,
@@ -12,12 +15,16 @@ import { SKY } from "./shapes";
 import { shore, sky, water } from "./shore";
 import { TownLook } from "./town";
 
+/** What the distance fades into. Dark, so that the lights of the town are the brightest thing. */
+const DUSK = new Color("#33455a");
+
 /** The town page's picture: the same shore and the same buildings as in the hunt. */
 export class TownScene {
   private readonly renderer: WebGLRenderer;
   private readonly scene = new Scene();
-  private readonly lens = new PerspectiveCamera(40, 1, 0.5, 2600);
+  private readonly lens = new PerspectiveCamera(42, 1, 0.5, 2600);
   private readonly town: TownLook;
+  private covered = { top: 0, bottom: 0 };
 
   constructor(canvas: HTMLCanvasElement) {
     const quality = new Quality();
@@ -25,22 +32,30 @@ export class TownScene {
     this.renderer.shadowMap.enabled = true;
     const s = this.scene;
     s.background = SKY;
-    s.fog = new FogExp2(SKY, 0.0023);
-    const sun = new DirectionalLight("#ffe9c4", 2.6);
+    const fog = new FogExp2(DUSK, 0);
+    s.fog = fog;
+    const sun = new DirectionalLight("#e2dfd8", 2.1);
     sun.target.position.copy(TownLook.centre);
     sun.position.copy(TownLook.centre);
     sun.position.x -= 150;
-    sun.position.y += 190;
-    sun.position.z -= 90;
+    sun.position.y += 150;
+    sun.position.z -= 170;
     sun.shadow.mapSize.set(2048, 2048);
     const cam = sun.shadow.camera;
-    cam.left = cam.bottom = -130;
-    cam.right = cam.top = 130;
+    cam.left = cam.bottom = -185;
+    cam.right = cam.top = 185;
     cam.far = 520;
     sun.shadow.normalBias = 0.6;
-    s.add(new HemisphereLight("#c6d8e6", "#35434a", 1.8), sun, sun.target, sky());
-    const sea = water(s);
+    s.add(new HemisphereLight("#a9c0d8", "#2b343c", 1.25), sun, sun.target, sky());
+    // No mist: it would lie over the hand.
+    const sea = water(s, true, false, false);
+    sea.uniforms.fog.value = DUSK;
     shore(s);
+    // The cliffs are pale chalk. Here they only frame the village, so they stand in the dusk.
+    s.traverse((o) => {
+      if (o instanceof Mesh && o.material instanceof MeshStandardMaterial)
+        o.material.color.set(DUSK);
+    });
     this.town = new TownLook(s);
     let last = 0;
     this.renderer.setAnimationLoop((ms) => {
@@ -58,12 +73,22 @@ export class TownScene {
         this.lens.aspect = w / h;
         this.lens.updateProjectionMatrix();
       }
-      this.town.frame(this.lens, time, 0);
+      const away = TownLook.frame(this.lens, time, {
+        top: this.covered.top / h,
+        bottom: this.covered.bottom / h,
+      });
+      // On a narrow screen you stand far off, and should not see any less for it.
+      fog.density = 0.55 / away;
       this.town.draw(time);
       sea.uniforms.time.value = time;
       sea.uniforms.eyeAt.value.copy(this.lens.position);
       this.renderer.render(s, this.lens);
     });
+  }
+
+  /** How many pixels of the picture lie under text. The town is drawn between them. */
+  cover(top: number, bottom: number) {
+    this.covered = { top, bottom };
   }
 
   sync(town: Town) {

@@ -1,11 +1,13 @@
 import { expect, test } from "bun:test";
-import { Box3, BufferGeometry, Vector3 } from "three";
+import { Box3, BufferGeometry, PerspectiveCamera, Vector3 } from "three";
 import { join, type Placed, SHAPES, shape } from "../src/render/parts";
+import { TownLook } from "../src/render/town";
 import {
   BUILDINGS,
   COMMON,
   EMPTY,
   GROUND,
+  HAND,
   LAST_STAGE,
   MOST_LEVEL,
   MOST_SIZE,
@@ -89,27 +91,39 @@ test("every row has a place, a size and a time at which it stands", () => {
   for (const part of Object.keys(SHAPES)) expect(used).toContain(part);
 });
 
-test("the whole village stands on the hand, and the hand stays behind the line", () => {
-  const ground: Placed = { rows: standing(GROUND, { stage: 0 }), at: [0, 0, 0], scale: 1 };
+test("the whole village stands on something, and the hand stays behind the line", () => {
+  // The arm runs inland, to the coast. The fingers and the thumb are what comes close.
+  const rows = standing(GROUND, { stage: 0 }).filter((r) => r.part !== "arm");
   const g = new BufferGeometry();
-  join([shape(ground)], "stone", g);
+  join([shape({ rows, at: [0, 0, 0], scale: 1 })], "stone", g);
   g.computeBoundingBox();
   const hand = g.boundingBox!;
   // The company stops ten metres before the line, and nobody gets further than this to either side.
-  expect(T.field.town + 24 + hand.min.z).toBeGreaterThan(T.field.town - 12);
+  expect(TownLook.centre.z + hand.min.z).toBeGreaterThan(T.field.town - 12);
   expect(Math.max(-hand.min.x, hand.max.x)).toBeLessThan(T.field.halfWidth);
-  // Its flat back, seen from above, is a box with round corners.
-  const [, top] = standing(GROUND, { stage: 0 });
-  const isOnTop = (x: number, z: number) =>
-    Math.abs((x - top.at[0]) / (top.size[0] / 2)) ** 5 +
-      Math.abs((z - top.at[2]) / (top.size[2] / 2)) ** 5 <
-    0.83;
+
   const check = (rows: readonly Row[], stage: Stage, level: number, [x, z] = [0, 0], scale = 1) => {
+    // What reaches down into the water holds what is on it. The hand has round corners.
+    const holds = standing([...GROUND, ...COMMON], { stage, size: MOST_SIZE }).filter(
+      (r) => r.at[1] <= -HAND && ["palm", "pier", "course"].includes(r.part),
+    );
+    const isHeld = (px: number, pz: number) =>
+      holds.some((r) => {
+        const [wide, deep] = r.part === "pier" ? [10.4, 31] : [r.size[0], r.size[2]];
+        const across = Math.abs((px - r.at[0]) / (wide / 2));
+        const along = Math.abs((pz - r.at[2]) / (deep / 2));
+        return r.part === "palm"
+          ? across ** 6 + along ** 6 < 0.65
+          : Math.max(across, along) <= 1.01;
+      });
     for (const r of standing(rows, { stage, level, size: MOST_SIZE })) {
-      if (r.part === "glow" || r.moves) continue;
+      // What is lower hangs on the front of the sea wall or floats.
+      if (r.part === "glow" || r.moves || r.at[1] < -1) continue;
+      const turned = Math.abs(Math.sin(r.turn?.[1] ?? 0)) > 0.9;
+      const wide = turned ? r.size[2] : r.size[0];
       for (const side of [-0.5, 0.5]) {
-        const at = [x + (r.at[0] + side * r.size[0]) * scale, z + r.at[2] * scale] as const;
-        expect(isOnTop(...at), `stage ${stage}, ${at}: ${JSON.stringify(r)}`).toBe(true);
+        const at = [x + (r.at[0] + side * wide) * scale, z + r.at[2] * scale] as const;
+        expect(isHeld(...at), `stage ${stage}, ${at}: ${JSON.stringify(r)}`).toBe(true);
       }
     }
   };
@@ -117,6 +131,49 @@ test("the whole village stands on the hand, and the hand stays behind the line",
     check(COMMON, stage, 0);
     for (const id of BUILDING_IDS)
       check([...PLOT, ...BUILDINGS[id]], stage, MOST_LEVEL, [...PLOTS[id]], PLOT_SCALE);
+  }
+});
+
+test("the whole outline lies in the part of the picture that no text covers", () => {
+  const all = [...GROUND.filter((r) => r.part !== "arm"), ...COMMON];
+  const placed: Placed[] = [
+    { rows: standing(all, { stage: LAST_STAGE, size: MOST_SIZE }), at: [0, 0, 0], scale: 1 },
+    ...BUILDING_IDS.map((id) => ({
+      rows: standing(BUILDINGS[id], { stage: LAST_STAGE, level: MOST_LEVEL }).filter(
+        (r) => !r.moves,
+      ),
+      at: [PLOTS[id][0], 0, PLOTS[id][1]] as const,
+      scale: PLOT_SCALE,
+    })),
+  ];
+  const shaped = placed.map(shape);
+  // Width and height of the window, and what the page covers at the top and at the bottom.
+  for (const [w, h, top, bottom] of [
+    [1440, 900, 56, 150],
+    [844, 390, 34, 96],
+    [390, 844, 90, 190],
+  ]) {
+    const lens = new PerspectiveCamera(42, w / h, 1, 5000);
+    for (const time of [0, 22, 67]) {
+      TownLook.frame(lens, time, { top: top / h, bottom: bottom / h });
+      lens.updateMatrixWorld();
+      const at = new Vector3();
+      const seen = new Box3();
+      for (const one of shaped)
+        for (const { position } of one.values())
+          for (let i = 0; i < position.length; i += 3) {
+            at.fromArray(position, i);
+            // What is under water is not part of the outline.
+            if (at.y < -HAND) continue;
+            at.y += HAND;
+            seen.expandByPoint(at.add(TownLook.centre).project(lens));
+          }
+      const where = `${w}x${h} at ${time}: ${JSON.stringify(seen)}`;
+      expect(seen.min.x, where).toBeGreaterThan(-1);
+      expect(seen.max.x, where).toBeLessThan(1);
+      expect(seen.max.y, where).toBeLessThan(1 - (2 * top) / h);
+      expect(seen.min.y, where).toBeGreaterThan(-1 + (2 * bottom) / h);
+    }
   }
 });
 

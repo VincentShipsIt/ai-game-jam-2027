@@ -6,18 +6,23 @@ import {
   ConeGeometry,
   CylinderGeometry,
   Euler,
+  ExtrudeGeometry,
   InstancedBufferAttribute,
   InstancedBufferGeometry,
+  LatheGeometry,
   Matrix4,
   MeshBasicMaterial,
   MeshStandardMaterial,
   PlaneGeometry,
   Quaternion,
   ShaderMaterial,
+  Shape,
   SphereGeometry,
+  Vector2,
   Vector3,
   Vector4,
 } from "three";
+import { random } from "../sim/boxes";
 import { Sculpt, tau } from "./look/sculpt";
 import { glow } from "./shapes";
 import type { Material, Part, Standing, Vec } from "./village";
@@ -48,13 +53,124 @@ function boulder(rings: readonly (readonly [number, number])[], sides: number, c
   return s.geometry();
 }
 
+/** An outline drawn through the whole depth, with its middle at 0. */
+const through = (points: readonly (readonly [number, number])[]) =>
+  new ExtrudeGeometry(new Shape(points.map(([x, y]) => new Vector2(x, y))), {
+    depth: 1,
+    bevelEnabled: false,
+  }).translate(0, 0, -0.5);
+
+type Bone = readonly [x: number, top: number, z: number, half: number];
+/**
+ * A finger, thumb or arm lying down, along points of [x, height of its back, z, half its width].
+ * Its underside is under water. Each point is a ring of flat faces, like broken rock. `arc` takes
+ * only a part of the way around, and `lift` lays it over the rest, for a nail.
+ */
+function limb(path: readonly Bone[], seed: number, rough = 0.1, arc = [0, 1], lift = 0) {
+  const s = new Sculpt();
+  const rand = random(seed);
+  const sides = arc[0] > 0 ? 3 : 9;
+  const broken = Array.from({ length: path.length * (sides + 1) }, () => rand() - 0.5);
+  s.grid(path.length - 1, sides, (_u, _v, i, j) => {
+    const [x, top, z, half] = path[i];
+    const [ax, , az] = path[Math.max(0, i - 1)];
+    const [bx, , bz] = path[Math.min(path.length - 1, i + 1)];
+    const long = Math.hypot(bx - ax, bz - az);
+    // From one side under water, over the back, to the other side.
+    const a = (arc[0] + (j / sides) * (arc[1] - arc[0])) * Math.PI;
+    const chip = rough * broken[i * (sides + 1) + j];
+    const wide = -Math.cos(a) * half * (1 + chip);
+    const high = lift - 7 + (top + 7) * Math.sin(a) ** 0.62 * (1 + 0.6 * chip);
+    return [[x + (wide * (bz - az)) / long, high, z - (wide * (bx - ax)) / long], "#fff"];
+  });
+  return s.geometry();
+}
+/** The joints are folds: a ring draws in, and a dark fold of skin lies over it. */
+const FINGER: readonly Bone[] = [
+  [0, 15, 16, 11],
+  [0, 17.4, 5, 13],
+  [0, 17.8, -1, 13.4],
+  [0, 14.6, -3, 11.8],
+  [0, 16.4, -4.4, 13.2],
+  [0, 15, -14, 12.6],
+  [0, 13.4, -20, 11.6],
+  [0, 10.9, -22, 10.6],
+  [0, 12.6, -23.4, 12],
+  [0, 9.6, -33, 11.2],
+  [0, 6, -42, 9.8],
+  [0, 2, -47.5, 7.4],
+  [0, -5, -50, 4],
+];
+const THUMB: readonly Bone[] = [
+  [-84, 20, 56, 26],
+  [-106, 26, 42, 25],
+  [-118, 27, 30, 24],
+  [-128, 25.5, 16, 21.5],
+  [-130.5, 21, 13, 19],
+  [-132, 24.6, 10.5, 21.4],
+  [-140, 22.4, -2, 19.6],
+  [-143.5, 19.8, -11, 17.6],
+  [-144, 16, -14, 15.8],
+  [-144.4, 18.6, -16, 18],
+  [-142, 14.6, -30, 17],
+  [-137, 8.6, -42, 14],
+  [-132, 2, -49, 9],
+  [-130, -5, -52, 5],
+];
+
+/** A fold of skin over the joint between two rings. */
+const fold = (path: readonly Bone[], from: number, seed: number): Piece => ({
+  shape: limb(
+    [0, 1, 2, 3].map((i): Bone => {
+      const a = path[from];
+      const b = path[from + 2];
+      const [x, top, z, half] = a.map((n, k) => n + ((b[k] - n) * (i - 0.4)) / 2.2);
+      const out = i % 3 ? 1.1 : -0.8;
+      return [x, top + out, z, half + out];
+    }),
+    seed,
+    0.05,
+  ),
+  tint: "#434c56",
+});
+
+/** From one foot of a gateway over its round top to the other. */
+const bow = (half: number, top: number) => [
+  [-half, 0] as const,
+  ...Array.from({ length: 9 }, (_, i) => {
+    const a = Math.PI * (1 - i / 8);
+    return [Math.cos(a) * half, top * (0.5 + 0.5 * Math.sin(a))] as const;
+  }),
+  [half, 0] as const,
+];
+
+/** Three rows of blocks with joints between them. Each block is one flat face, in one of two greys. */
+const BLOCKS: readonly Piece[] = ["#5a646d", "#4e5861"].map((tint, grey) => {
+  const s = new Sculpt();
+  const rows = [
+    [0, 0.34, 0.7, 1],
+    [0, 0.18, 0.5, 0.84, 1],
+    [0, 0.4, 0.68, 1],
+  ];
+  rows.forEach((edges, y) => {
+    edges.slice(1).forEach((to, i) => {
+      if ((i + y) % 2 !== grey) return;
+      const from = edges[i];
+      s.grid(1, 1, (u, v) => [
+        [0.5 - (from + 0.012 + u * (to - from - 0.024)), (y + 0.05 + v * 0.9) / 3, 0],
+        "#fff",
+      ]);
+    });
+  });
+  return { shape: s.geometry(), tint };
+});
+
 const block: Piece[] = [{ shape: box() }];
 export const SHAPES: Record<Exclude<Part, "glow">, readonly Piece[]> = {
   beam: block,
   wall: block,
   course: block,
   plinth: block,
-  edge: block,
   band: block,
   door: block,
   post: [{ shape: post() }],
@@ -75,43 +191,138 @@ export const SHAPES: Record<Exclude<Part, "glow">, readonly Piece[]> = {
     { shape: box(1.6, 0.2, 0.2, 0.7, 5.7) },
     { shape: box(0.6, 0.9, 0.6, 1.3, 4.5), of: "light" },
   ],
+  pitch: [
+    {
+      shape: through([
+        [-0.5, 0],
+        [-0.5, -0.12],
+        [0, 0.88],
+        [0.5, -0.12],
+        [0.5, 0],
+        [0, 1],
+      ]),
+    },
+  ],
+  gable: [
+    {
+      shape: through([
+        [-0.5, 0],
+        [0.5, 0],
+        [0, 1],
+      ]),
+    },
+  ],
+  cap: [
+    {
+      shape: new LatheGeometry(
+        [
+          [0, 0],
+          [0.5, 0],
+          [0.3, 0.24],
+          [0.17, 0.5],
+          [0.07, 0.8],
+          [0, 1],
+        ].map(([r, y]) => new Vector2(r * Math.SQRT2, y)),
+        4,
+        Math.PI / 4,
+      ),
+    },
+  ],
+  blocks: BLOCKS,
+  arch: [{ shape: through([...bow(0.5, 1), ...bow(0.37, 0.82).reverse()]) }],
+  mouth: [{ shape: through(bow(0.5, 1)) }],
+  stairs: [0, 1, 2, 3, 4].map((i) => ({ shape: box(1, 1 - i / 5, 0.2, 0, 0, 0.4 - i * 0.2) })),
+  boat: [
+    {
+      shape: through([
+        [-0.5, 1],
+        [-0.4, 0.2],
+        [-0.3, 0],
+        [0.3, 0],
+        [0.4, 0.2],
+        [0.5, 1],
+        [0.3, 0.74],
+        [-0.3, 0.74],
+      ]),
+      tint: "#94693f",
+    },
+    { shape: box(0.62, 0.1, 1.08, 0, 0.68), tint: "#b98548" },
+    { shape: box(0.3, 0.42, 0.8, -0.1, 0.74), tint: "#7a5638" },
+  ],
+  lamp: [
+    { shape: post(0.45, 8) },
+    { shape: box(1.7, 2, 1.7, 0, 8), of: "light" },
+    { shape: new ConeGeometry(1.7, 1.3, 4).rotateY(Math.PI / 4).translate(0, 10.6, 0) },
+  ],
+  flue: [
+    {
+      shape: new CylinderGeometry(0.3, Math.SQRT1_2, 1, 4)
+        .rotateY(Math.PI / 4)
+        .translate(0, 0.5, 0),
+    },
+    { shape: box(0.56, 0.06, 0.56, 0, 0.94) },
+  ],
+  flame: [
+    { shape: new ConeGeometry(0.5, 1, 5).translate(0, 0.5, 0) },
+    { shape: new ConeGeometry(0.28, 0.66, 4).translate(0.3, 0.33, 0.1) },
+  ],
+  pier: [
+    { shape: box(10.4, 0.04, 31, 0, 0.96) },
+    ...[-14, 0, 13].map((z): Piece => ({ shape: post(0.75, 0.97).translate(4, 0, z) })),
+    { shape: box(10.4, 0.03, 0.9, 0, 0.72, -14), tint: "#7a5638" },
+    { shape: box(10.6, 0.05, 0.6, 0, 0.94, -15.4), tint: "#7a5638" },
+  ],
   palm: [
     {
       shape: boulder(
         [
           [0, 1],
-          [0.6, 0.98],
-          [0.88, 0.955],
+          [0.5, 0.99],
+          [0.8, 0.965],
           [1, 0.93],
           [1, 0],
         ],
-        36,
-        5,
+        44,
+        6,
       ),
     },
   ],
-  knuckle: [
+  finger: [{ shape: limb(FINGER, 41) }, fold(FINGER, 2, 5), fold(FINGER, 6, 6)],
+  nail: [{ shape: limb(FINGER.slice(9, 12), 1, 0, [0.27, 0.73], 0.9) }],
+  thumb: [
+    { shape: limb(THUMB, 57) },
+    fold(THUMB, 3, 7),
+    fold(THUMB, 7, 8),
+    { shape: limb(THUMB.slice(10, 13), 1, 0, [0.3, 0.75], 0.9), tint: "#7c858e" },
+  ],
+  arm: [
     {
-      shape: boulder(
+      shape: limb(
         [
-          [0, 1],
-          [0.6, 0.97],
-          [0.86, 0.78],
-          [1, 0.45],
-          [1, 0],
+          [-10, 8, 60, 36],
+          [-40, 20, 66, 38],
+          [-62, 30, 72, 40],
+          [-84, 33, 80, 40],
+          [-104, 42, 88, 43],
+          [-126, 44, 97, 44],
+          [-146, 53, 106, 47],
+          [-176, 55, 120, 50],
+          [-206, 64, 136, 54],
+          [-246, 67, 160, 58],
+          [-300, 78, 190, 66],
         ],
-        9,
-        2.6,
+        73,
+        0.34,
       ),
     },
   ],
 };
 
 const COLORS: Record<Material, string> = {
-  wood: "#5e4532",
-  slate: "#3f4f5d",
-  stone: "#737a7d",
-  bronze: "#b06c2c",
+  wood: "#6e5039",
+  slate: "#3a4753",
+  stone: "#59636c",
+  bronze: "#b0752f",
   light: "#ffc861",
   ember: "#ff8a3c",
 };
@@ -130,7 +341,7 @@ export const makeMaterials = () => {
     wood: solid(0.9),
     slate: solid(0.75),
     stone: solid(0.95),
-    bronze: solid(0.45, 0.4),
+    bronze: solid(0.5, 0.15),
     light: bright(),
     ember: bright(),
   } satisfies Record<Material, unknown>;
@@ -158,6 +369,7 @@ const e = new Euler();
 const v = new Vector3();
 const s = new Vector3();
 
+const cornersOf = (g: BufferGeometry) => (g.index ?? g.attributes.position).count;
 /** The corners of some rows, three for each triangle, apart by material. */
 export type Shaped = ReadonlyMap<Material, { position: Float32Array; color: Float32Array }>;
 
@@ -175,7 +387,7 @@ export function shape({ rows, at, scale }: Placed): Shaped {
   }
   const shaped = new Map<Material, { position: Float32Array; color: Float32Array }>();
   for (const [material, list] of found) {
-    const length = list.reduce((sum, { piece }) => sum + piece.shape.index!.count * 3, 0);
+    const length = list.reduce((sum, { piece }) => sum + cornersOf(piece.shape) * 3, 0);
     const position = new Float32Array(length);
     const color = new Float32Array(length);
     let next = 0;
@@ -189,9 +401,9 @@ export function shape({ rows, at, scale }: Placed): Shaped {
         .setPosition(...at)
         .multiply(local);
       const c = colorOf(piece.tint ?? (piece.of ? undefined : row.tint) ?? COLORS[material]);
-      const corners = piece.shape.index!;
-      for (let i = 0; i < corners.count; i++, next += 3) {
-        v.fromBufferAttribute(piece.shape.attributes.position, corners.getX(i))
+      const { index, attributes } = piece.shape;
+      for (let i = 0; i < cornersOf(piece.shape); i++, next += 3) {
+        v.fromBufferAttribute(attributes.position, index ? index.getX(i) : i)
           .applyMatrix4(m)
           .toArray(position, next);
         c.toArray(color, next);
