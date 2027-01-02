@@ -31,6 +31,7 @@ import { HunterLook } from "./hunter";
 import { HushbillLook } from "./hushbill";
 import { KeelShore } from "./keel";
 import { KeelpickerLook } from "./keelpicker";
+import { keepScene } from "./keep";
 import { Breakers } from "./look/breakers";
 import { clash } from "./look/clash";
 import { Cords } from "./look/cord";
@@ -116,7 +117,7 @@ export class View {
     s.fog = new FogExp2("#607a96", 0.00135);
     this.rim.position.set(-1, 0.41, -0.54);
     s.add(this.fill, this.bounce, this.rim, this.sun, this.sun.target);
-    this.sun.castShadow = true;
+    this.sun.castShadow = this.quality.shadows;
     this.sun.shadow.mapSize.set(2048, 2048);
     const cam = this.sun.shadow.camera;
     cam.left = cam.bottom = -150;
@@ -151,7 +152,7 @@ export class View {
     if (world.giant instanceof Keelpicker) this.ground = new KeelShore(s, world.giant);
     if (world.giant instanceof Hushbill) this.ground = new BreathShore(s, world.giant);
     if (g instanceof Giant) this.giant = new GiantLook(s, g, land, true);
-    else if (g instanceof Keelpicker) this.giant = new KeelpickerLook(s, g, land);
+    else if (g instanceof Keelpicker) this.giant = new KeelpickerLook(s, g, land, true);
     else this.giant = new HushbillLook(s, g, land);
     this.friends = new FriendsLook(s, land);
     this.friends.sync(world.friends);
@@ -176,6 +177,22 @@ export class View {
       ring.visible = false;
       this.rings.push(ring);
       s.add(ring);
+    }
+    // One lasts a third of a second, and no hunter lands more than a few blows in that time.
+    const burst = new RingGeometry(0.9, 1, 48);
+    for (let i = 0; i < 8; i++) {
+      const mesh = new Mesh(
+        burst,
+        new MeshBasicMaterial({
+          transparent: true,
+          depthWrite: false,
+          side: DoubleSide,
+          fog: false,
+        }),
+      );
+      mesh.visible = false;
+      s.add(mesh);
+      this.bursts.push({ mesh, age: 1, size: 0 });
     }
     this.resize();
     window.addEventListener("resize", () => this.resize());
@@ -278,21 +295,9 @@ export class View {
     if (hasRing) this.burst(spot, ring, STROKES[move].tint);
   }
   private burst(at: Vector3, size: number, tint: { r: number; g: number; b: number }) {
-    let b = this.bursts.find((x) => x.age >= 1);
-    if (!b) {
-      const mesh = new Mesh(
-        new RingGeometry(0.9, 1, 48),
-        new MeshBasicMaterial({
-          transparent: true,
-          depthWrite: false,
-          side: DoubleSide,
-          fog: false,
-        }),
-      );
-      this.scene.add(mesh);
-      b = { mesh, age: 1, size };
-      this.bursts.push(b);
-    }
+    const b =
+      this.bursts.find((x) => x.age >= 1) ??
+      this.bursts.reduce((old, x) => (x.age > old.age ? x : old));
     b.age = 0;
     b.size = size;
     b.mesh.position.copy(at);
@@ -357,6 +362,16 @@ export class View {
     lens.position.set(giant.body.x + 50, 18, giant.body.z + giant.front + 46);
     lens.lookAt(v.copy(giant.body).setY(26));
     lens.updateMatrixWorld();
+  }
+
+  /** Draws the hunt once and leaves the scene as the menu shows it. */
+  rehearse(world: World, me: Fighter, look: Vector3) {
+    const back = keepScene(this.scene);
+    try {
+      this.draw(world, me, look, 0, 0);
+    } finally {
+      back();
+    }
   }
 
   /** Before the hunt: your town, with the giant far behind it. */
