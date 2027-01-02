@@ -32,7 +32,14 @@ import type { World, WorldEvent } from "../src/sim/world";
 
 /** A first visit without a picture, with everything that is recorded. */
 function visit(seed = 1, isOpened = true) {
-  const hunt = new Bare({ commit: "dev", map: 0, seed, size: T.company.size, friends: [] });
+  const hunt = new Bare({
+    commit: "dev",
+    map: 0,
+    seed,
+    size: T.company.size,
+    friends: [],
+    isFirst: true,
+  });
   const { world, me } = hunt;
   const tape = new Recorder(world, seed);
   if (isOpened) world.playOpening();
