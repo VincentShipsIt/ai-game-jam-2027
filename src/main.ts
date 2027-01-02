@@ -22,6 +22,7 @@ import Forge from "./render/forge.worker?worker&inline";
 import type { InsideView } from "./render/inside";
 import { View } from "./render/scene";
 import { openTape } from "./replay";
+import { claim, goOn, keep, keptFor } from "./resume";
 import { createBot } from "./sim/bot";
 import { calmBot } from "./sim/calm-bot";
 import { CAMP, woodFor } from "./sim/camp";
@@ -72,7 +73,10 @@ const hasOpening = import.meta.env.VITE_OPENING !== "off" || query.has("opening"
 /** `?bot` lets the computer play. Used for checks on other machines and for recordings. */
 const tape = openTape(query);
 const watching = query.has("bot") || tape.isReplay;
-const seed = tape.replay?.seed ?? (Number(query.get("seed")) || (Math.random() * 1e9) | 0);
+/** The giant is down already, and somebody reloaded the page before the heart. */
+const resumed = isTool || watching ? null : keptFor(town.read());
+const seed =
+  tape.replay?.seed ?? resumed?.seed ?? (Number(query.get("seed")) || (Math.random() * 1e9) | 0);
 
 /** Every map has its own giant. `?map=1` opens the second hunt. */
 const mapOf = () => {
@@ -96,7 +100,7 @@ world.invite(
       : town.read().round.friends,
 );
 const outside = world.join()!;
-tape.begin(world, seed);
+tape.begin(world, seed, !resumed);
 /** The hunter you control now. Going inside gives you a fresh one. */
 let me: Fighter = outside;
 let hall: Inside | null = null;
@@ -178,6 +182,8 @@ const learn = (what: keyof Lessons) => {
 let ended = false;
 /** Nobody has hunted for this town before. */
 let isFirstHunt = false;
+/** How many hunts the town had behind it when this one began. */
+let huntsBefore = 0;
 /** Seconds left to watch the giant go down before you are inside it. */
 let falling = 0;
 /** The town is looked at once a second, so a building finished during the hunt appears in it. */
@@ -224,7 +230,10 @@ function visitTown(now: number) {
     world.portalOpen = phase === "portal" && !isFilling;
     view.isWaiting = phase === "gather" || isFilling;
     tape.equip(state.gear);
-    if (!begun && isDone(state.round)) ask("begin again");
+    if (!begun && resumed) {
+      lead(`${LANDS[world.map]} is down. Its heart still beats.`);
+      ask("go back in");
+    } else if (!begun && isDone(state.round)) ask("begin again");
     else if (!begun && state.round.phase !== "hunt") {
       lead(
         state.round.phase === "portal"
@@ -242,13 +251,14 @@ function visitTown(now: number) {
 }
 
 /** The giant of this map lies dead or asleep already, so the title shows the town instead. */
-const mapIsDown = () => !isTool && home.round.phase !== "hunt" && !isDone(home.round);
+const mapIsDown = () =>
+  !!resumed || (!isTool && home.round.phase !== "hunt" && !isDone(home.round));
 
 /** In the menu: the way to give the portal what it needs without leaving the shore. */
 function drawWay() {
   const { round, goods } = town.read();
   $("opening").hidden =
-    !hasOpening || begun || isTool || round.phase !== "hunt" || !world.giant.isDirect;
+    !hasOpening || begun || isTool || !!resumed || round.phase !== "hunt" || !world.giant.isDirect;
   // After the first hunt there is one way on: the village.
   $("give").hidden = onward === meet || !canGive(round, goods);
   // Thumbs need no list of keys, so for them the panel may have nothing in it.
@@ -468,6 +478,7 @@ function react() {
         falling = T.fall.time;
         announce(true);
         world.giant.setMood("dead");
+        remember();
         break;
       case "lost":
         pay("lost");
@@ -492,7 +503,8 @@ function react() {
 function enter() {
   announce(false);
   const standing = world.fighters.filter((f) => f.alive).length;
-  country.company = Math.max(1, standing + world.reserves);
+  if (resumed) goOn(resumed, world, country);
+  else country.company = Math.max(1, standing + world.reserves);
   goInto(country);
   sound.inside();
   $("town").hidden = true;
@@ -926,12 +938,24 @@ $("menu").onclick = (e) => {
 };
 
 let paid: Promise<void> = Promise.resolve();
+const wood = () => resumed?.wood ?? world.opening?.logs.held ?? 0;
+/** From the fall of the giant to the heart, for whoever reloads the page. */
+function remember() {
+  const isOnWay = falling > 0 || (hall === country && country.outcome === "fighting");
+  if (isOnWay && !ended && !isTool && !watching) keep(world, hall, seed, huntsBefore, wood());
+}
+setInterval(remember, 1000);
+window.addEventListener("pagehide", remember);
 /** Sends what was earned to the town. What the computer plays earns nothing. */
 function pay(ending: Ending) {
   if (watching) return;
+  if (!isTool && !claim(seed, huntsBefore)) {
+    paid = bringHome(Promise.resolve({ error: "This hunt was paid already" }));
+    return;
+  }
   const torn = world.giant.plates.filter((p) => p.broken).length;
-  const wood = woodFor(town.read().hunts, world.opening?.logs.held);
-  paid = bringHome(town.finish(torn, ending, wood));
+  const felled = woodFor(town.read().hunts, wood());
+  paid = bringHome(town.finish(torn, ending, felled));
 }
 async function bringHome(sent: ReturnType<typeof town.finish>) {
   const { won, error } = await sent;
@@ -1320,7 +1344,10 @@ function setOut() {
   if (!begun) {
     const { round, hunts } = town.read();
     isFirstHunt = !isTool && hunts === 0;
-    if (round.phase === "hunt") {
+    huntsBefore = hunts;
+    // The town knows of this hunt already. Another message would start its clock again.
+    if (resumed) enter();
+    else if (round.phase === "hunt") {
       // Who knows the hunt sets out from the camp. Links with a tool keep their own start.
       if (!isTool && !world.opening) world.startAtCamp();
       void town.hunt();
@@ -1393,15 +1420,17 @@ function readPad() {
   } else if (!$("play").hidden && performance.now() - shownAt > REST) $("play").click();
 }
 // A first visit begins in the game. Links with a seed or a computer player wait for a click.
-$("menu").hidden = watching || query.has("opening") || (!isTool && town.isNew);
+$("menu").hidden = watching || query.has("opening") || (!isTool && !resumed && town.isNew);
 $("hud").hidden = !watching;
 if (query.has("opening") && !tape.isReplay) watching ? openUp() : start();
-else if (!isTool && town.isNew) start();
+else if (!isTool && !resumed && town.isNew) start();
 else if (!isTool)
   void town.ready.then(() => {
     if (started) return;
     const state = town.read();
-    if (isUntried(state)) start();
+    // It was finished on another device, or in another tab, since this page last saw the town.
+    if (resumed && !keptFor(state)) location.reload();
+    else if (isUntried(state) && !resumed) start();
     // Another device walked through the portal since this page last saw the town.
     else if (mapOf() !== world.map) location.reload();
     else numbers.stay();
