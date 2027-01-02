@@ -1,0 +1,349 @@
+@font-face {
+  font-family: "EB Garamond";
+  src: url(/fonts/eb-garamond-roman.woff2);
+  font-display: swap;
+}
+.world {
+  --line: #ffe9c740;
+  --column: min(1180px, 88vw);
+  font:
+    400 clamp(19px, 1.35vw, 23px) / 1.5 "EB Garamond",
+    serif;
+  color: #e6e3d8;
+}
+.world b {
+  font-weight: 400;
+  color: var(--gold);
+}
+.world header {
+  position: absolute;
+  justify-content: space-between;
+}
+.home {
+  font:
+    400 clamp(18px, 1.6vw, 26px) / 1 Marcellus,
+    serif;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 14px 0;
+  color: #fff9e9;
+  text-shadow: 0 1px 6px #000;
+}
+.home:hover {
+  color: var(--gold);
+}
+.hero {
+  position: relative;
+  isolation: isolate;
+  min-height: 88svh;
+  display: grid;
+  align-items: end;
+  text-align: center;
+  padding: 130px 6vw 9svh;
+}
+.hero picture {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+}
+.hero img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.hero picture::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    #07101977,
+    transparent 26%,
+    transparent 40%,
+    #080f18a6 68%,
+    #0b141f
+  );
+}
+.world h1 {
+  font-size: clamp(38px, min(6vw, 11svh), 108px);
+  color: #fff9e9;
+  text-wrap: balance;
+  text-shadow:
+    0 2px 24px #070d18,
+    0 1px 5px #090f17b0;
+}
+.hero p,
+.lead,
+.end p {
+  font:
+    italic 400 clamp(24px, 2.1vw, 36px) / 1.2 "EB Garamond",
+    serif;
+  color: #fff9e9;
+  text-wrap: balance;
+}
+.hero p {
+  margin-top: 1.6svh;
+  text-shadow: 0 1px 6px #000;
+}
+.world section {
+  min-height: 0;
+  width: var(--column);
+  margin: clamp(80px, 11vw, 170px) auto 0;
+}
+.world .intro {
+  margin-top: clamp(48px, 6vw, 90px);
+  max-width: 34em;
+  font-size: clamp(21px, 1.7vw, 28px);
+}
+.world p + p {
+  margin-top: 0.9em;
+}
+.world h2 {
+  font-size: clamp(34px, 4.2vw, 68px);
+  letter-spacing: -0.02em;
+  color: #fff9e9;
+  text-wrap: balance;
+  margin-bottom: clamp(28px, 3.4vw, 54px);
+}
+.world h3 {
+  font:
+    400 clamp(24px, 1.9vw, 32px) / 1.15 Marcellus,
+    serif;
+  color: var(--accent, #fff9e9);
+  margin-bottom: 0.45em;
+}
+.text {
+  max-width: 34em;
+}
+.hunt .text {
+  max-width: none;
+  columns: 2;
+  column-gap: clamp(32px, 6vw, 96px);
+}
+.hunt .text p {
+  break-inside: avoid;
+}
+.ages {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: clamp(20px, 2.4vw, 40px);
+}
+.ages li {
+  position: relative;
+  padding-top: 40px;
+}
+.ages li::before {
+  content: "";
+  position: absolute;
+  top: 7px;
+  left: 0;
+  right: calc(-1 * clamp(20px, 2.4vw, 40px));
+  height: 1px;
+  background: var(--line);
+}
+.ages li:last-child::before {
+  right: 0;
+}
+.ages li::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 1px;
+  width: 9px;
+  height: 9px;
+  rotate: 45deg;
+  background: #101820;
+  box-shadow: 0 0 0 1px #ffefcdaf;
+}
+.ages .now {
+  --accent: var(--gold);
+}
+.ages .now::after {
+  background: var(--gold);
+  box-shadow:
+    0 0 0 3px #16202c,
+    0 0 0 4px var(--gold),
+    0 0 18px #ffa337;
+}
+.world figure {
+  margin: 0;
+}
+.world figure img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+}
+.world .wide {
+  margin: clamp(40px, 5vw, 80px) 0;
+}
+.world .wide img {
+  aspect-ratio: 21 / 9;
+  object-position: 50% 62%;
+}
+figcaption {
+  margin-top: 0.6em;
+  font-style: italic;
+  font-size: 0.9em;
+  color: #b9bcb8;
+}
+.lead {
+  text-align: center;
+}
+.choice {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin: clamp(32px, 3.6vw, 56px) 0;
+}
+.choice > div {
+  padding: 6px clamp(24px, 4vw, 64px);
+}
+.choice > div:first-child {
+  --accent: #ffb37a;
+  padding-left: 0;
+  text-align: right;
+}
+.choice > div:last-child {
+  --accent: #c2f4dd;
+  padding-right: 0;
+  border-left: 1px solid var(--line);
+}
+article b {
+  white-space: nowrap;
+}
+article {
+  display: grid;
+  grid-template-columns: 7fr 5fr;
+  gap: clamp(28px, 4.4vw, 72px);
+  align-items: center;
+  margin-bottom: clamp(56px, 6.4vw, 104px);
+}
+article:nth-of-type(even) figure {
+  order: 1;
+}
+article:nth-of-type(even) {
+  grid-template-columns: 5fr 7fr;
+}
+.world article h3 {
+  font-size: clamp(32px, 3.2vw, 52px);
+}
+.breakpalm {
+  --accent: #c8e7ff;
+}
+.keelpicker {
+  --accent: #ffc599;
+}
+.beyond {
+  margin: 0 auto;
+  text-align: center;
+  text-wrap: balance;
+}
+.peoples {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: clamp(36px, 4vw, 64px) clamp(32px, 6vw, 96px);
+}
+.peoples > div {
+  border-top: 1px solid var(--line);
+  padding-top: 22px;
+}
+.peoples ul {
+  list-style: none;
+  padding: 0;
+  margin-top: 0.9em;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.35em 1.2em;
+}
+.peoples li::before {
+  content: "";
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  rotate: 45deg;
+  margin: 0 0.75em 0.1em 2px;
+  background: var(--dye);
+}
+.end {
+  text-align: center;
+  margin: clamp(90px, 11vw, 170px) 6vw clamp(70px, 8vw, 120px);
+}
+.end .play {
+  margin: 28px auto 0;
+}
+.world footer {
+  position: static;
+  border-top: 1px solid var(--line);
+  font:
+    600 15px / 1.35 Barlow,
+    sans-serif;
+}
+.world footer p + p {
+  margin-top: 0;
+}
+@media (max-width: 1000px) {
+  .ages {
+    grid-template-columns: 1fr 1fr;
+    row-gap: 44px;
+  }
+  .ages li:nth-child(2)::before {
+    right: 0;
+  }
+  article,
+  article:nth-of-type(even) {
+    grid-template-columns: 1fr;
+  }
+  article:nth-of-type(even) figure {
+    order: 0;
+  }
+}
+@media (max-width: 700px) {
+  .ages,
+  .choice,
+  .peoples {
+    grid-template-columns: 1fr;
+  }
+  .ages {
+    row-gap: 32px;
+  }
+  .ages li {
+    padding: 0 0 0 30px;
+  }
+  .ages li::before,
+  .ages li:nth-child(2)::before {
+    top: 10px;
+    bottom: -42px;
+    left: 5px;
+    right: auto;
+    width: 1px;
+    height: auto;
+  }
+  .ages li:last-child::before {
+    display: none;
+  }
+  .ages li::after {
+    top: 9px;
+  }
+  .hunt .text {
+    columns: 1;
+  }
+  .choice > div,
+  .choice > div:first-child {
+    padding: 0;
+    text-align: left;
+  }
+  .choice > div:last-child {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+    margin-top: 26px;
+    padding-top: 26px;
+  }
+  .world .wide {
+    margin-inline: -6vw;
+  }
+  .world .wide img {
+    aspect-ratio: 4 / 3;
+  }
+}
