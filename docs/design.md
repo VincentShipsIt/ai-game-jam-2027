@@ -91,6 +91,18 @@ Once its chest plate is cracked, the fight turns. The giant roars, lays one hand
 
 With one good hand left, that hand draws back off the wound and wipes across the whole chest before it lies down again. With both hands bare it beats its chest with its head, the bell. Get off in time and it breaks its own armour. Whoever then clings to its back or its arms is left alone: it has nothing to reach them with. Falling to its knees, or the horn, takes the hand off the wound too. A hunt saved before this change still opens, but plays differently from the first wipe or the first cut at the chest on, and the game says which version it was saved with.
 
+### The first hunt of a village
+
+Built on January 2, 2027. Measured with a computer player that plays like somebody new: it reacts after half a second, misses a third of its hooks, mostly taps and learns the heavy blow and the wrench late (`tests/first-hunt.ts`). Under the usual rules it hardly ever wins. It loses to the clock and not to the blows, with cuts all over the giant that lead nowhere. So the very first hunt has milder rules, and only that one (`T.first`):
+
+- Cuts anywhere on its legs count together. Once they have lost as much armour as two plates hold, the giant goes down.
+- Each plate that cracks, comes loose or falls off makes it stand still for a moment.
+- It puts up with whoever clings to it for 5 seconds and not 2.5.
+- A heavy blow cuts 1.5 times as deep into cracked armour and 3 times as deep into loose armour.
+- 110 metres before the town it roars, and walks slower from there on.
+
+Standing still still loses, and so does one button. A saved hunt remembers which rules it had.
+
 ### How Breakpalm hears
 
 Built on January 1, 2027, on the body of the first giant.
