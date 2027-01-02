@@ -1,401 +1,259 @@
-import { Vector3 } from "three";
+import { type Color, Vector3 } from "three";
 import { random } from "../../sim/boxes";
 import { T } from "../../sim/tuning";
 import type { Strand } from "./keelpicker-hang";
 import {
-  clamp,
+  curve,
   type Dot,
   ease,
   Hide,
   mix,
   noise,
-  SHELL,
+  rgb,
   SLATE,
   sq,
   tau,
+  WOOD,
   withShadow,
 } from "./keelpicker-mesh";
 import { bedAt, layer, tones } from "./keelpicker-scute";
-import { barnacles, timber, woods } from "./keelpicker-timber";
+import { barnacles, type Timber, timber, woods } from "./keelpicker-timber";
 
 const R = T.keelpicker.radius;
+/** The eight boxes of the rim, as the rules have them. */
 const MID = R - 8.5;
+const BOX = { x: 13, y: 8, z: 18.5 };
+const QUARTER = Math.PI / 2;
+/** Metres along the rim from one plate to the next. */
+const SPAN = QUARTER * MID;
 
-const P = (x: number, r: number, a: number) => [x, r * Math.cos(a), r * Math.sin(a)];
-const V = (x: number, r: number, a: number) => new Vector3(x, r * Math.cos(a), r * Math.sin(a));
-const radial = (a: number) => new Vector3(0, Math.cos(a), Math.sin(a));
-const tangent = (a: number) => new Vector3(0, -Math.sin(a), Math.cos(a));
+/** A place on the wheel: across it, out from its middle, and along the rim in metres. */
+const P = (x: number, r: number, s: number) => [x, r * Math.cos(s / MID), r * Math.sin(s / MID)];
+const V = (x: number, r: number, s: number) => new Vector3().fromArray(P(x, r, s));
+const radial = (s: number) => new Vector3(0, Math.cos(s / MID), Math.sin(s / MID));
+const tangent = (s: number) => new Vector3(0, -Math.sin(s / MID), Math.cos(s / MID));
+const X = new Vector3(1, 0, 0);
 
-/** How far an angle is from the nearest plate, in metres along the rim. */
-const fromPlate = (a: number) => {
-  const q = Math.PI / 2;
-  const m = ((a % q) + q) % q;
-  return Math.min(m, q - m) * MID;
-};
+/** Signed distance from a point to the nearest box of the rim. */
+function outside(x: number, y: number, z: number) {
+  let best = Infinity;
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * tau,
+      c = Math.cos(a),
+      s = Math.sin(a);
+    const dy = Math.abs(y * c + z * s - MID) - BOX.y,
+      dz = Math.abs(z * c - y * s) - BOX.z,
+      dx = Math.abs(x) - BOX.x;
+    const d =
+      Math.hypot(Math.max(dx, 0), Math.max(dy, 0), Math.max(dz, 0)) +
+      Math.min(Math.max(dx, dy, dz), 0);
+    if (d < best) best = d;
+  }
+  return best;
+}
 
-/** The wheel of wreckage, held together by the animal's own horn and shell. */
+/** How far out the wheel may reach at `x` across it: round, with rounded shoulders. */
+const reach = (x: number) => R + 0.3 - 5 * ease(6, 13.5, Math.abs(x)) ** 1.6;
+
+/** Draw every corner that strays out of the boxes of the rim back toward the heart of the wheel. */
+function contain(h: Hide, room: number) {
+  for (let i = 0; i < h.pos.length; i += 3) {
+    const x = h.pos[i];
+    let y = h.pos[i + 1],
+      z = h.pos[i + 2];
+    const r = Math.hypot(y, z);
+    const most = reach(x) + 1.2;
+    if (r > most - 1.5) {
+      const k = (most - 1.5 + 1.5 * (1 - Math.exp((most - 1.5 - r) / 1.5))) / r;
+      y *= k;
+      z *= k;
+      h.pos[i + 1] = y;
+      h.pos[i + 2] = z;
+    }
+    if (outside(x, y, z) <= room) continue;
+    const r1 = Math.hypot(y, z);
+    const cy = (y / r1) * MID,
+      cz = (z / r1) * MID;
+    let lo = 0,
+      hi = 1;
+    for (let k = 0; k < 14; k++) {
+      const m = (lo + hi) / 2;
+      if (outside(x * m, mix(cy, y, m), mix(cz, z, m)) <= room) lo = m;
+      else hi = m;
+    }
+    h.pos[i] = x * lo;
+    h.pos[i + 1] = mix(cy, y, lo);
+    h.pos[i + 2] = mix(cz, z, lo);
+  }
+}
+
+const pitch = rgb("#17120f");
+
+type Rand = () => number;
+interface Yard {
+  h: Hide;
+  rand: Rand;
+  rr: (a: number, b: number) => number;
+  pick: <E>(l: E[]) => E;
+  /** A piece of timber through places [x, r, s] on the wheel. */
+  beam: (pts: number[][], o: Partial<Timber> & { w: number; t: number }) => void;
+  rope: (pts: number[][], g?: number) => void;
+  hang: (at: number[], len: number, count: number, rope?: boolean) => void;
+}
+
+/**
+ * The wheel of wreckage: a few whole pieces of ships and piers, packed around a dark heart and
+ * held together by the animal's own horn.
+ */
 export function wreckage(strands: Strand[] = [], holder = 0) {
   const h = new Hide();
-  let tuft = 0;
-  const weed = (at: Vector3, out: Vector3, len: number, count: number) => {
-    for (let i = 0; i < count; i++) {
-      tuft++;
-      const L = len * (0.5 + rand() * 0.7),
-        off = (rand() - 0.5) * 3,
-        wide = 0.45 + rand() * 0.5;
-      strands.push({
-        on: holder,
-        at: at.clone().add(new Vector3(0, off, off * 0.7)),
-        out: out.clone(),
-        len: L,
-        wide,
-        seed: 100 + tuft,
-      });
-    }
-  };
-  const rand = random(1534);
+  const rand = random(2718);
   const rr = (a: number, b: number) => a + (b - a) * rand();
   const pick = <E>(l: E[]) => l[Math.floor(rand() * l.length)];
-  const wood = () => (rand() < 0.72 ? pick(woods.grey) : pick(woods.brown));
-  const tarry = () => (rand() < 0.3 ? rr(0.5, 0.8) : rr(0, 0.3));
+  let tuft = 0;
 
-  // The packed, tarred heart of the wheel.
-  h.sheet(
-    14,
-    96,
-    (u, v, d) => {
-      const a = v * tau,
-        b = u * tau;
-      const lump = noise(Math.cos(a) * 5 + Math.cos(b), Math.sin(a) * 5, Math.sin(b) * 1.5);
-      const x = sq(Math.sin(b), 0.5) * (10.6 + lump);
-      const r = MID + 0.3 + sq(Math.cos(b), 0.5) * (6.9 + lump * 0.6);
-      d.p.set(x, r * Math.cos(a), r * Math.sin(a));
-      d.kind = 3;
-      d.tint("#57504a");
-      d.wear = 0.45;
-      d.open = 0.6;
-      d.uv(u * 60, v * 230);
+  const yard: Yard = {
+    h,
+    rand,
+    rr,
+    pick,
+    beam(pts, o) {
+      const mid = pts[pts.length >> 1][2];
+      const len = Math.hypot(
+        pts[0][0] - pts[pts.length - 1][0],
+        pts[0][1] - pts[pts.length - 1][1],
+        pts[0][2] - pts[pts.length - 1][2],
+      );
+      // Only some breaks are fresh enough to show pale wood.
+      const fresh = () => (rand() < 0.2 ? rr(0.45, 0.7) : rr(0.03, 0.12));
+      timber(h, {
+        pts: pts.map(([x, r, s]) => P(x, r, s)),
+        up: radial(mid),
+        color: pick(woods.wet),
+        rand,
+        tar: rr(0, 0.3),
+        steps: Math.max(1, Math.min(10, Math.round(len / 4))),
+        ends: [rr(0.5, 2), rr(0.5, 2.5)],
+        breaks: [fresh(), fresh()],
+        ...o,
+      });
     },
-    (p, o) => {
-      const r = Math.hypot(p.y, p.z);
-      return o.set(p.x, (p.y / r) * (r - MID), (p.z / r) * (r - MID));
+    rope(pts, g = 0.55) {
+      let len = 0;
+      for (let i = 1; i < pts.length; i++)
+        len += Math.hypot(
+          pts[i][0] - pts[i - 1][0],
+          pts[i][1] - pts[i - 1][1],
+          pts[i][2] - pts[i - 1][2],
+        );
+      h.tube(
+        pts.map(([x, r, s]) => [...P(x, r, s), g]),
+        5,
+        Math.max(4, Math.round(len / 1.6)),
+        (d, t, a) => {
+          d.kind = WOOD;
+          const tw = 0.5 + 0.5 * Math.sin(a * 2 + t * len * 2.2);
+          d.c.copy(woods.rope).multiplyScalar(0.6 + 0.5 * tw);
+          d.open = 0.7 + 0.3 * tw;
+        },
+      );
     },
-    true,
+    hang([x, r, s], len, count, rope = false) {
+      for (let i = 0; i < count; i++) {
+        tuft++;
+        strands.push({
+          on: holder,
+          at: V(x, r + rr(-1, 1), s + rr(-1.5, 1.5)),
+          out: new Vector3(Math.sign(x) || 1, 0, 0),
+          len: len * rr(0.6, 1.2),
+          wide: rope ? 0.5 : rr(0.5, 1),
+          rope,
+          seed: 100 + tuft,
+        });
+      }
+    },
+  };
+
+  heart(h);
+  lining(yard);
+
+  // Each stretch between two plates holds its own wreck. `at` is the middle of a stretch.
+  const at = (q: number) => (q + 0.5) * SPAN;
+  // The stretch that faces the hunters first: the bare ribs of a hull, heeled over.
+  hull(yard, {
+    c: at(0) + 3,
+    len: 42,
+    beam: 11,
+    deep: 14,
+    r: MID + 0.3,
+    roll: Math.PI + 0.6,
+    yaw: -0.2,
+    bow: -1,
+    ribs: [0.06, 0.24, 0.37, 0.56],
+    skin: [0.4, 0.3],
+  });
+  // A spar lies across its broken ribs.
+  yard.beam(
+    [
+      [-10, R - 6, at(0) - 22],
+      [-1, R - 2.8, at(0) - 6],
+      [10, R - 6, at(0) + 12],
+    ],
+    {
+      w: 2,
+      t: 2,
+      round: true,
+      sides: 8,
+      taper: 0.7,
+      color: woods.oak[0],
+      steps: 6,
+      ends: [3, 3],
+      breaks: [0.6, 0.2],
+    },
   );
+  // The bow of a larger boat, keel up.
+  hull(yard, {
+    c: at(1) + 1,
+    len: 44,
+    beam: 11.5,
+    deep: 13,
+    r: MID + 0.5,
+    roll: Math.PI - 0.55,
+    yaw: 0.16,
+    bow: 1,
+    ribs: [0.02, 0.14, 0.3, 0.5],
+    skin: [0.85, 0.7],
+    sprit: true,
+  });
+  pier(yard, at(2));
+  // A smaller hull on its side, and the mast across it.
+  hull(yard, {
+    c: at(3) + 2,
+    len: 40,
+    beam: 8,
+    deep: 14,
+    r: MID - 1.5,
+    x: -3.5,
+    roll: 1.25,
+    yaw: -0.2,
+    bow: 1,
+    ribs: [0.08, 0.24, 0.38, 0.55],
+    skin: [0.6, 0.5],
+  });
+  mast(yard, at(3));
+  for (let q = 0; q < 4; q++) flotsam(yard, at(q));
+  growth(yard);
 
-  // ---- The running surface: strakes and beams rolled flat in overlapping drifts.
-  for (let c = 0; c < 84; c++) {
-    const a = (c / 84) * tau + rr(-0.05, 0.05);
-    const x = ((c * 0.618) % 1) * 22 - 11;
-    const dir = rand() < 0.75 ? rr(-0.45, 0.45) : rr(-1.1, 1.1);
-    const count = 1 + Math.floor(rand() * 3);
-    const col = wood(),
-      tar = tarry();
-    const layer = rr(-0.5, 0.35);
-    for (let k = 0; k < count; k++) {
-      const w = rr(1.3, 2.4),
-        t = rr(0.5, 0.85);
-      const len = rr(9, 22) * (1 - 0.4 * Math.abs(Math.sin(dir)));
-      const off = (k - (count - 1) / 2) * w * 2.05;
-      const sh = rr(-3, 3);
-      const r = R - 0.8 - t + layer + rr(-0.15, 0.15);
-      const cd = Math.cos(dir),
-        sd = Math.sin(dir);
-      const pts = [-0.5, 0, 0.5].map((q) => {
-        const s = q * len + sh;
-        return P(clamp(x + s * sd + off * cd, -12.3, 12.3), r, a + (s * cd - off * sd) / R);
-      });
-      timber(h, {
-        pts,
-        w,
-        t,
-        up: radial(a),
-        color: rand() < 0.6 ? col : wood(),
-        rand,
-        tar,
-        steps: 2,
-        ends: [rr(0.5, 2.5), rr(0.5, 3)],
-        twist: rr(-0.15, 0.15),
-        buried: true,
-      });
-    }
+  // What lies deep between the pieces gets little light.
+  for (let i = 0; i < h.count; i++) {
+    const x = Math.abs(h.pos[i * 3]),
+      y = h.pos[i * 3 + 1],
+      z = h.pos[i * 3 + 2];
+    const r = Math.hypot(y, z) - MID;
+    const edge = Math.max(ease(6, 10.5, x), ease(-4, 4, r), 0.85 * ease(-3, -7, r));
+    h.surf[i * 4 + 2] *= mix(0.45, 1, edge);
   }
-  // Odd pieces pressed in across the strakes.
-  for (let i = 0; i < 18; i++) {
-    const b = rand() * tau;
-    const x0 = rr(-12.5, -2),
-      x1 = Math.min(12.5, x0 + rr(9, 22));
-    const tilt = rr(-9, 9) / R;
-    const round = rand() < 0.35;
-    const t = round ? rr(1, 1.4) : rr(0.5, 0.9);
-    const r = R - 0.5 - t;
-    timber(h, {
-      pts: [P(x0, r - 0.5, b), P((x0 + x1) / 2, r, b + tilt / 2), P(x1, r - 0.4, b + tilt)],
-      w: round ? t : rr(1.2, 2),
-      t,
-      up: radial(b),
-      color: wood(),
-      rand,
-      round,
-      tar: tarry(),
-      steps: 2,
-    });
-  }
-  // Inner face.
-  for (let i = 0; i < 44; i++) {
-    const b = rand() * tau,
-      x = (rand() < 0.5 ? -1 : 1) * rr(5, 11),
-      len = rr(8, 18),
-      skew = rr(-0.5, 0.5);
-    const r = R - 15.6 + rr(-0.4, 0.6);
-    const pts = [0, 0.5, 1].map((k) => {
-      const s = (k - 0.5) * len;
-      return P(clamp(x + Math.sin(skew) * s, -12, 12), r, b + (Math.cos(skew) * s) / r);
-    });
-    timber(h, {
-      pts,
-      w: rr(1.4, 2.2),
-      t: 0.5,
-      up: radial(b).negate(),
-      color: wood(),
-      rand,
-      tar: 0.45,
-      steps: 2,
-      open: 0.75,
-      buried: true,
-    });
-  }
-
-  for (const side of [-1, 1]) {
-    const out = new Vector3(side, 0, 0);
-    // Keep timber under the plates a little deeper.
-    const depth = (a: number, x: number) =>
-      side * mix(Math.min(x, 11.2), x, ease(9, 14, fromPlate(a)));
-
-    // ---- Loose planking over the flanks, in drifts that share a rough direction.
-    for (let c = 0; c < 30; c++) {
-      const a0 = ((c + rand()) / 30) * tau,
-        r0 = rr(R - 13.5, R - 3.5);
-      const dir = rr(-1.2, 1.2);
-      const layer = rr(10.9, 12.2);
-      const col = wood(),
-        tar = tarry();
-      const count = 1 + Math.floor(rand() * 3.5);
-      for (let k = 0; k < count; k++) {
-        const w = rr(1.2, 2.2);
-        const off = (k - count / 2) * w * 2.1;
-        const len = rr(8, 20);
-        const dd = dir + rr(-0.12, 0.12);
-        const ca = Math.cos(dd),
-          sa = Math.sin(dd);
-        const shift = rr(-3, 3);
-        const pt = (s: number, lift = 0) => {
-          const along = s * ca - off * sa,
-            across = s * sa + off * ca;
-          const r = clamp(r0 + across, R - 16, R - 0.8);
-          const a = a0 + along / MID;
-          return P(depth(a, layer + lift), r, a);
-        };
-        const lift = rr(-0.3, 0.9);
-        timber(h, {
-          pts: [pt(shift - len / 2), pt(shift, lift * 0.5), pt(shift + len / 2, lift)],
-          w,
-          t: rr(0.4, 0.65),
-          up: out,
-          color: rand() < 0.7 ? col : wood(),
-          rand,
-          tar,
-          steps: 2,
-          ends: [rr(0.3, 3), rr(0.3, 3)],
-          twist: rr(-0.25, 0.25),
-          buried: true,
-        });
-      }
-    }
-
-    // ---- Torn sections of hull: curved ribs that still carry some of their strakes.
-    for (let c = 0; c < 4; c++) {
-      const a0 = (c + 0.5) * (Math.PI / 2) + rr(-0.12, 0.12) + (side > 0 ? 0 : 0.1);
-      const flip = rand() < 0.5 ? 1 : -1;
-      const lean = rr(-0.5, 0.5);
-      const ribs = 3 + Math.floor(rand() * 2);
-      const span = rr(12, 16);
-      const col = pick(woods.brown);
-      // A point on the hull: s along the keel, b around the bilge.
-      const hull = (s: number, b: number, lift = 0) => {
-        const bend = b * 1.7;
-        const across = flip * (Math.sin(bend) * 10 - 6);
-        const bulge = (1 - Math.cos(bend)) * -3.2 + 1.6;
-        // Ribs curve in the plane of the flank too.
-        const al = (s + 7 * (1 - Math.cos(bend))) * Math.cos(lean) - across * Math.sin(lean),
-          ac = s * Math.sin(lean) + across * Math.cos(lean);
-        const r = clamp(MID + ac, R - 16.5, R + 0.5);
-        return P(side * (11.2 + bulge * 0.8 + lift), r, a0 + al / MID);
-      };
-      for (let k = 0; k < ribs; k++) {
-        const s = (k / (ribs - 1) - 0.5) * span + rr(-1.5, 1.5) - 3;
-        const end = rr(0.55, 1.1),
-          skew = rr(-3, 3);
-        timber(h, {
-          pts: [0, 0.25, 0.5, 0.75, 1].map((b) => hull(s + skew * b, b * end, 0.9)),
-          w: 1.2,
-          t: 1.1,
-          up: out,
-          color: col,
-          rand,
-          tar: 0.35,
-          steps: 6,
-          ends: [0.3, rr(1, 2.5)],
-        });
-      }
-      for (let k = 0; k < 4; k++) {
-        if (rand() < 0.3) continue;
-        const b = 0.08 + k * 0.17 + rr(-0.03, 0.03);
-        const s0 = -span / 2 - rr(0, 4),
-          s1 = span / 2 + rr(-9, 3);
-        timber(h, {
-          pts: [hull(s0, b), hull((s0 + s1) / 2, b), hull(s1, b + rr(-0.03, 0.03), rr(0, 0.6))],
-          w: 1.4,
-          t: 0.4,
-          up: out,
-          color: k < 2 ? pick(woods.brown) : pick(woods.grey),
-          rand,
-          tar: k < 3 ? 0.75 : 0.2,
-          steps: 2,
-          ends: [rr(1, 3), rr(1, 3)],
-        });
-      }
-      const [bx, by, bz] = hull(0, 0.2, 1.6);
-      barnacles(h, new Vector3(bx, by, bz), out, 3.5, 14, rand);
-    }
-
-    // ---- Broken masts lie as long chords across the flank.
-    for (let c = 0; c < 5; c++) {
-      const a0 = (c / 5) * tau + rr(0, 0.8) + side;
-      const half = rr(0.3, 0.48);
-      const r0 = rr(R - 13, R - 4),
-        r1 = rr(R - 13, R - 3);
-      const A = V(side * 12.3, r0, a0 - half),
-        Bp = V(side * 12.6, r1, a0 + half);
-      const M = A.clone().lerp(Bp, 0.5);
-      const mr = Math.hypot(M.y, M.z);
-      if (mr < R - 14) M.multiply(new Vector3(1, (R - 14) / mr, (R - 14) / mr));
-      const rad = rr(1.7, 2.3);
-      const fix = (p: Vector3) => {
-        const a = Math.atan2(p.z, p.y);
-        p.x = depth(a, Math.abs(p.x));
-        return p.toArray();
-      };
-      timber(h, {
-        pts: [fix(A), fix(M), fix(Bp)],
-        w: rad,
-        t: rad,
-        up: out,
-        color: pick(rand() < 0.5 ? woods.grey : woods.brown),
-        rand,
-        round: true,
-        taper: 0.7,
-        tar: rr(0.1, 0.5),
-        steps: 4,
-        ends: [rr(0.2, 1), rr(2, 4)],
-      });
-      // A stump of a yard still hangs on some.
-      if (rand() < 0.6) {
-        const dir = tangent(a0).multiplyScalar(0.3).add(radial(a0)).normalize();
-        const s0 = M.clone().addScaledVector(dir, -rr(3, 6)),
-          s1 = M.clone().addScaledVector(dir, rr(4, 7));
-        for (const p of [s0, s1]) {
-          const r = Math.hypot(p.y, p.z),
-            k = clamp(r, R - 17, R + 1) / r;
-          p.y *= k;
-          p.z *= k;
-          p.x += side * 0.6;
-        }
-        timber(h, {
-          pts: [fix(s0), fix(s1)],
-          w: 0.8,
-          t: 0.8,
-          up: out,
-          color: wood(),
-          rand,
-          round: true,
-          taper: 0.7,
-          steps: 1,
-        });
-      }
-    }
-
-    // ---- Pier posts, driven through at odd angles, their feet furred with weed.
-    for (let c = 0; c < 9; c++) {
-      const a = rand() * tau;
-      const lean = rr(-0.25, 0.25);
-      const rad = rr(1.5, 2.1);
-      const inner = rr(R - 17, R - 14),
-        outer = rr(R - 5, R);
-      const xo = rr(11.5, 13);
-      const A = V(depth(a, 10.5), inner, a),
-        Bp = V(depth(a + lean, xo), outer, a + lean);
-      if (rand() < 0.5) [A.x, Bp.x] = [depth(a, xo), depth(a + lean, 11)];
-      timber(h, {
-        pts: [A.toArray(), Bp.toArray()],
-        w: rad,
-        t: rad,
-        up: out,
-        color: pick(woods.grey),
-        rand,
-        round: true,
-        tar: rr(0.3, 0.7),
-        steps: 2,
-        ends: [rr(0.2, 2), rr(0.5, 3)],
-      });
-      const foot = A.clone().lerp(Bp, 0.25);
-      foot.x += side * rad;
-      if (fromPlate(a) > 12) {
-        barnacles(h, foot, out, 1.6, 7, rand);
-        weed(foot, out, rr(5, 9), 4);
-      }
-    }
-
-    // ---- Splintered ends that break the outline between the plates.
-    for (let c = 0; c < 10; c++) {
-      const a = rand() * tau;
-      if (fromPlate(a) < 13) continue;
-      const x = side * rr(7, 12.5);
-      const back = rr(0.1, 0.25) * (rand() < 0.7 ? 1 : -1);
-      timber(h, {
-        pts: [P(x * 0.9, R - 6, a + back), P(x, R + rr(-0.5, 0.8), a)],
-        w: rr(1, 1.7),
-        t: rr(0.45, 0.9),
-        up: out,
-        color: wood(),
-        rand,
-        tar: tarry(),
-        steps: 1,
-        ends: [0.2, rr(1.5, 3)],
-      });
-    }
-    // Weed caught along the flanks.
-    for (let c = 0; c < 16; c++) {
-      const a = rand() * tau;
-      if (fromPlate(a) < 12) continue;
-      const at = V(side * 12.8, rr(R - 15, R - 5), a);
-      weed(at, out, rr(5, 10), 5);
-    }
-  }
-
-  growth(h, rand);
-  // Nothing reaches far past the boxes of the rim.
-  for (let i = 0; i < h.pos.length; i += 3) {
-    const y = h.pos[i + 1],
-      z = h.pos[i + 2],
-      r = Math.hypot(y, z);
-    const soft = (v: number, lim: number) =>
-      v > lim ? lim + 1.5 * (1 - Math.exp((lim - v) / 1.5)) : v;
-    const r2 = r > R ? soft(r, R + 0.3) : R - soft(R - r, 17.5);
-    h.pos[i + 1] = (y / r) * r2;
-    h.pos[i + 2] = (z / r) * r2;
-    h.pos[i] = Math.sign(h.pos[i]) * soft(Math.abs(h.pos[i]), 13.8);
-  }
+  contain(h, 0.4);
 
   const shade = new Hide();
   shade.sheet(
@@ -403,116 +261,592 @@ export function wreckage(strands: Strand[] = [], holder = 0) {
     48,
     (u, v, d) => {
       const b = u * tau,
-        a = v * tau;
-      const r = MID + sq(Math.cos(b), 0.5) * 7.4;
-      d.p.set(sq(Math.sin(b), 0.5) * 11.5, r * Math.cos(a), r * Math.sin(a));
+        s = v * 4 * SPAN;
+      const [cx, cr, hx, hr] = heartAt(s);
+      d.p.fromArray(P(cx + Math.sin(b) * (hx + 1), cr + Math.cos(b) * (hr + 1), s));
     },
-    (p, o) => {
-      const r = Math.hypot(p.y, p.z);
-      return o.set(p.x, (p.y / r) * (r - MID), (p.z / r) * (r - MID));
-    },
+    fromHeart,
     true,
   );
   return withShadow(h, shade);
 }
 
+/**
+ * The packed heart of the wheel along each stretch: across, out, half width, half depth.
+ * Under the plates it fills the rim. Between them it winds from side to side, and gaps open
+ * beside it. Halfway along each stretch it swells across the wheel and binds both edges.
+ */
+const FULL = [0, 0, 0.8, 11.5, 7];
+const hearts = [
+  [
+    FULL,
+    [0.2, -1, 0.2, 10.5, 6.4],
+    [0.28, -6, -4, 5.5, 3.5],
+    [0.4, -5, -4, 6, 3.5],
+    [0.5, 0, -2.4, 11, 4.2],
+    [0.6, 5, -4, 6, 3.5],
+    [0.71, 6, -4, 5.5, 3.5],
+    [0.8, 1, 0.2, 10.5, 6.4],
+  ],
+  [
+    FULL,
+    [0.2, 1, 0.2, 10.5, 6.4],
+    [0.34, 5, -2, 6.5, 5],
+    [0.5, 0.5, -1.2, 11, 5.2],
+    [0.67, -5, -2, 6.5, 5],
+    [0.8, -1, 0.2, 10.5, 6.4],
+  ],
+  [
+    FULL,
+    [0.2, 0, 0.2, 10.5, 6.4],
+    [0.35, -5, -2.5, 6.5, 4.8],
+    [0.5, -0.5, -1.4, 11, 5],
+    [0.66, 5, -2.5, 6.5, 4.8],
+    [0.8, 1, 0.2, 10.5, 6.4],
+  ],
+  [
+    FULL,
+    [0.2, 1, 0.2, 10.5, 6.4],
+    [0.33, 5, -2.5, 6.5, 4.6],
+    [0.5, 0, -1.4, 11, 4.8],
+    [0.67, -5, -2.5, 6, 4.6],
+    [0.8, -1, 0.2, 10.5, 6.4],
+  ],
+];
+const heartRows = curve([
+  ...hearts.flatMap((rows, q) =>
+    [rows[0], [0.14, ...FULL.slice(1)], ...rows.slice(1), [0.86, ...FULL.slice(1)]].map(
+      ([f, ...v]) => [q + f, ...v],
+    ),
+  ),
+  [4, ...FULL.slice(1)],
+]);
+const hr4 = [0, 0, 0, 0, 0];
+function heartAt(s: number) {
+  heartRows((((s / SPAN) % 4) + 4) % 4, hr4);
+  return [hr4[1], MID + hr4[2], hr4[3], hr4[4]];
+}
+function fromHeart(p: Vector3, o: Vector3) {
+  const r = Math.hypot(p.y, p.z);
+  return o.set(p.x, (p.y / r) * (r - MID + 1), (p.z / r) * (r - MID + 1));
+}
+function heart(h: Hide) {
+  h.sheet(
+    14,
+    120,
+    (u, v, d) => {
+      const s = v * 4 * SPAN,
+        b = u * tau;
+      const [cx, cr, hx, hr] = heartAt(s);
+      const a = s / MID;
+      const lump =
+        1 + 0.12 * noise(Math.cos(a) * 7 + Math.cos(b), Math.sin(a) * 7, Math.sin(b) * 1.5);
+      const k = (q: number) => Math.sign(q) * Math.abs(q) ** 0.75;
+      d.p.fromArray(P(cx + k(Math.sin(b)) * hx * lump, cr + k(Math.cos(b)) * hr * lump, s));
+      d.kind = WOOD;
+      d.c.copy(pitch);
+      d.wear = 0.7;
+      d.open = 0.5;
+      d.uv(u * 50, s);
+    },
+    fromHeart,
+    true,
+  );
+}
+
+type Place = [number, number, number];
+
+/** Places on a wreck that lies along the rim, turned by `yaw` and shifted across by `off`. */
+function lying(c: number, yaw = 0, off = 0) {
+  const cs = Math.cos(yaw),
+    sn = Math.sin(yaw);
+  return (l: number, w: number, r: number): Place => [
+    off + w * cs + l * sn,
+    r,
+    c + l * cs - w * sn,
+  ];
+}
+
+/** Which way a direction given across, out and along the rim points at `s`. */
+const way = (x: number, r: number, along: number, s: number) =>
+  new Vector3(x, 0, 0).addScaledVector(radial(s), r).addScaledVector(tangent(s), along).normalize();
+
+interface Hull {
+  c: number;
+  len: number;
+  /** Half breadth and depth from keel to gunwale. */
+  beam: number;
+  deep: number;
+  r: number;
+  x?: number;
+  /** 0 lies open to the sky, a quarter turn on its side, half a turn keel up. */
+  roll: number;
+  yaw: number;
+  /** Which way the bow points. */
+  bow: number;
+  /** Where along the hull ribs are left. */
+  ribs: number[];
+  /** How much planking each side keeps. */
+  skin: [number, number];
+  sprit?: boolean;
+}
+
+/** The fore part of a hull, broken off amidships: keel, stem, ribs, gunwales and torn strakes. */
+function hull(y: Yard, o: Hull) {
+  const { rr, beam, pick, h, rand } = y;
+  const at = lying(o.c, o.yaw, o.x ?? 0);
+  const cr = Math.cos(o.roll),
+    sr = Math.sin(o.roll);
+  const oak = pick(woods.oak),
+    skin = pick(woods.wet);
+  const L0 = -o.len / 2,
+    L1 = o.len / 2;
+  // `f` runs from the break (0) to the stem (1).
+  const breadth = (f: number) =>
+    o.beam * Math.max(0, 1 - Math.max(0, (f - 0.35) / 0.65) ** 1.8) ** 0.75;
+  const place = (l: number, w: number, d: number) => {
+    const dd = d - o.deep / 2;
+    return at(l * o.bow, w * cr - dd * sr, o.r + w * sr + dd * cr);
+  };
+  // k runs from the keel (0) around the bilge to the gunwale (1).
+  const on = (f: number, side: number, k: number, lift = 0) => {
+    const b = k * Math.PI * 0.5;
+    const rise = ease(0.5, 1, f);
+    const keel = o.deep * 0.45 * rise;
+    const sheer = o.deep * (1 + 0.1 * rise);
+    const w = breadth(f) * Math.sin(b) ** 0.8 + lift * Math.sin(b);
+    const d = mix(keel, sheer, 1 - Math.cos(b)) - lift * Math.cos(b);
+    // The stem rakes forward.
+    return place(mix(L0, L1, f) + 5 * rise * k, side * w, d);
+  };
+  const along = way(Math.sin(o.yaw), 0, Math.cos(o.yaw), o.c);
+
+  beam(
+    [-0.05, 0.2, 0.45, 0.7, 0.88, 1].map((f) => on(f, 1, 0, 0.8)).concat([on(1, 1, 1.08, 0.5)]),
+    { w: 1.2, t: 1.4, color: oak, steps: 12, ends: [3.5, 1.5], breaks: [0.6, 0.2] },
+  );
+  for (const side of [-1, 1]) {
+    const keep = o.skin[side > 0 ? 1 : 0];
+    const bare = keep < 0.5;
+    // Gunwale.
+    const g0 = bare ? rr(0, 0.2) : rr(-0.04, 0.05);
+    beam(
+      [0, 0.25, 0.5, 0.75, 0.98].map((q) => on(mix(g0, 1, q), side, 1, 0.3)),
+      { w: 1.4, t: 1.5, color: oak, steps: 10, ends: [3, 0.5], breaks: [0.55, 0.1] },
+    );
+    // Ribs, unevenly kept.
+    for (const f of o.ribs) {
+      const snapped = rand() < (bare ? 0.35 : 0.15);
+      const end = snapped ? rr(0.45, 0.8) : 1.04;
+      const skew = rr(-0.08, 0.08);
+      beam(
+        [0, 0.2, 0.4, 0.6, 0.8, 1].map((k) => on(f + skew * k, side, k * end, -0.5)),
+        {
+          w: bare ? 1.6 : 1.2,
+          t: bare ? 1.6 : 1.2,
+          up: along,
+          color: oak,
+          steps: 7,
+          ends: [0.2, snapped ? 2.5 : 0.6],
+          breaks: [0, snapped ? 0.7 : 0.1],
+        },
+      );
+    }
+    // Strakes lap over one another, each torn off at its own length.
+    const n = 5;
+    for (let i = 0; i < n; i++) {
+      if (bare && i === 4) continue;
+      const k0 = 0.03 + (i / n) * 0.95,
+        k1 = k0 + 0.95 / n;
+      const from = (1 - keep) * rr(0.4, 0.85) + rr(-0.05, 0.1) + (i % 2) * 0.05;
+      const to = rr(0.93, 0.98);
+      if (to - from < 0.15) continue;
+      const km = (k0 + k1) / 2,
+        fm = (from + to) / 2;
+      const out = V(...on(fm, side, km, 1))
+        .sub(V(...on(fm, side, km, -1)))
+        .normalize();
+      const girth = V(...on(Math.min(fm, 0.4), side, k0)).distanceTo(
+        V(...on(Math.min(fm, 0.4), side, k1)),
+      );
+      beam(
+        [0, 0.25, 0.5, 0.75, 1].map((q) => on(mix(from, to, q), side, km, 0.8 + 0.35 * (i % 2))),
+        {
+          w: Math.max(1.2, girth * 0.58),
+          t: 0.45,
+          up: out,
+          color: skin,
+          tar: i < 2 ? 0.45 : 0.1,
+          taper: 0.7,
+          steps: 8,
+          ends: [rr(1.5, 3.5), 0.5],
+        },
+      );
+    }
+    const [bx, br, bs] = on(0.45, side, 0.4, 1.6);
+    if (!bare)
+      barnacles(
+        h,
+        V(bx, br, bs),
+        V(bx, br, bs)
+          .sub(V(...place(0, 0, o.deep)))
+          .normalize(),
+        3,
+        9,
+        rand,
+      );
+    const edge = on(rr(0.2, 0.5), side, 0.8, 2);
+    if (Math.abs(edge[0]) > 6) y.hang(edge, 9, 4);
+  }
+  if (o.sprit)
+    beam(
+      [place(L1 - 14, 0, o.deep), place(L1 + 2, 0, o.deep + 1), place(L1 + 10, 1, o.deep + 1.5)],
+      {
+        w: 1.4,
+        t: 1.4,
+        round: true,
+        taper: 0.55,
+        color: oak,
+        steps: 3,
+      },
+    );
+  // A hawser caught over the hull.
+  const f0 = rr(0.25, 0.4);
+  y.rope(
+    [
+      on(f0, -1, 1, 1.8),
+      on(f0 + 0.05, -1, 0.5, 2.4),
+      on(f0 + 0.1, 1, 0, 2.8),
+      on(f0 + 0.15, 1, 0.5, 2.4),
+      on(f0 + 0.2, 1, 1, 1.8),
+    ],
+    0.65,
+  );
+  const end = on(f0 + 0.2, 1, 1, 1.8);
+  if (Math.abs(end[0]) > 6) y.hang(end, 13, 1, true);
+}
+
+/** A length of pier torn out whole: deck, stringers, posts and braces, lying askew. */
+function pier(y: Yard, c: number) {
+  const { rr, beam, pick, rand } = y;
+  const at = lying(c, -0.25, 0);
+  // The deck tilts across and along.
+  const deck = (l: number, w: number) => R - 4.2 + w * 0.25 - l * 0.1;
+  const on = (l: number, w: number, d = 0) => at(l, w, deck(l, w) + d);
+  const oak = pick(woods.oak);
+  for (const w of [-8, 0.5, 8])
+    beam([on(-23 + rr(0, 4), w, -2.4), on(0, w, -2.4), on(22 - rr(0, 5), w, -2.4)], {
+      w: 1.5,
+      t: 1.8,
+      color: oak,
+      steps: 6,
+      ends: [3, 3],
+    });
+  // Broad deck boards with gaps where some are missing.
+  for (let l = -18; l < 18; l += rr(4.4, 5.4)) {
+    if (rand() < 0.2) continue;
+    const w0 = -10.5 + (rand() < 0.45 ? rr(2, 8) : 0),
+      w1 = 10.5 - (rand() < 0.45 ? rr(2, 8) : 0);
+    const sk = rr(-1.5, 1.5);
+    beam([on(l, w0, rr(-0.4, 0.3)), on(l + sk, w1, rr(-0.3, 0.6))], {
+      w: 2.1,
+      t: 0.7,
+      steps: 2,
+      ends: [rr(0.3, 2.5), rr(0.3, 2.5)],
+    });
+  }
+  // Posts, some standing proud of the deck and some snapped.
+  for (const [l, w, up] of [
+    [-13, -9, 5],
+    [-11, 9, 2],
+    [3, -9, 6],
+    [6, 9, 1],
+    [16, -8.5, 2.5],
+    [14, 9, 3],
+  ]) {
+    const lean = rr(-3, 3);
+    beam([on(l + lean, w * 1.1, -12), on(l, w, up)], {
+      w: 2.3,
+      t: 2.3,
+      round: true,
+      sides: 8,
+      up: tangent(c),
+      color: pick(woods.wet),
+      tar: 0.3,
+      steps: 2,
+      ends: [1, up > 4 ? 1.2 : 3],
+      breaks: [0.05, up > 4 ? 0.05 : 0.3],
+    });
+    if (up > 4) {
+      const turns: number[][] = [];
+      for (let i = 0; i <= 16; i++) {
+        const b = (i / 16) * tau * 2.5;
+        turns.push(on(l + Math.cos(b) * 2.8, w + Math.sin(b) * 2.8, 1.4 + i * 0.14));
+      }
+      y.rope(turns, 0.55);
+    }
+    if (rand() < 0.6) y.hang(on(l, w * 1.3, -6), 8, 3);
+  }
+  for (const w of [-11, 11]) {
+    beam([on(-13, w, -10), on(4, w, -3)], { w: 1.5, t: 0.7, up: X, steps: 3 });
+    beam([on(4, w, -10), on(16, w, -4)], { w: 1.5, t: 0.7, up: X, steps: 2 });
+  }
+  y.rope([on(3, -9, 3.5), on(8, -3, 1), on(11, 4, 0.8), on(14, 9, 2)], 0.65);
+  y.hang(on(3, -12, 2), 13, 1, true);
+}
+
+/** A great broken mast across the rim, with its yard and the rigging still on it. */
+function mast(y: Yard, c: number) {
+  const { rr, beam, pick } = y;
+  const oak = pick(woods.oak);
+  const m = (k: number, lift = 0) => [
+    mix(-9.5, 9.5, k),
+    mix(R - 7, R - 3.4, Math.sin(Math.PI * k)) + lift,
+    c + mix(-24, 22, k),
+  ];
+  beam(
+    [0, 0.25, 0.5, 0.75, 1].map((k) => m(k)),
+    {
+      w: 3.3,
+      t: 3.3,
+      round: true,
+      sides: 10,
+      taper: 0.6,
+      color: oak,
+      steps: 10,
+      ends: [4, 3],
+      breaks: [0.6, 0.3],
+    },
+  );
+  const [, mr, ms] = m(0.66);
+  const yardAt = (k: number) => [
+    mix(11.5, -11.5, k),
+    mr - 0.5 - 10 * (k - 0.5) ** 2,
+    ms + mix(-10, 12, k),
+  ];
+  beam([0, 0.5, 1].map(yardAt), {
+    w: 1.9,
+    t: 1.9,
+    round: true,
+    sides: 8,
+    taper: 0.7,
+    color: oak,
+    steps: 6,
+    ends: [2, 3],
+  });
+  // Shrouds from high on the mast down to its foot, with ratlines between them.
+  for (const side of [-1, 1]) {
+    const lines = [0, 1, 2].map((i) => {
+      const a = m(0.7, 1.5);
+      const b = [side * 12, MID - 4 + i * 3.5, c - 14 + i * 5];
+      return (k: number) => [
+        mix(a[0], b[0], k),
+        mix(a[1], b[1], k) + 2.5 * Math.sin(Math.PI * k),
+        mix(a[2], b[2], k),
+      ];
+    });
+    for (const f of lines) y.rope([0, 0.33, 0.66, 1].map(f), 0.5);
+    for (let k = 0.4; k < 0.95; k += 0.13)
+      y.rope([lines[0](k), lines[1](k + 0.02), lines[2](k)], 0.32);
+  }
+  for (const k of [0.22, 0.45]) {
+    const [x, r, s] = m(k);
+    const g = mix(3.3, 2, k) + 0.35;
+    const turns: number[][] = [];
+    for (let i = 0; i <= 14; i++) {
+      const b = (i / 14) * tau * 2;
+      turns.push([x + Math.cos(b) * g, r + Math.sin(b) * g, s + i * 0.2 - Math.cos(b) * 1.2]);
+    }
+    y.rope(turns, 0.55);
+  }
+  y.hang(yardAt(0.95), 12, 1, true);
+  y.hang(yardAt(0.05), 10 + rr(0, 3), 1, true);
+}
+
+/** Long torn strakes pressed into the heart, so that it reads as wood too. */
+function lining({ rr, beam, pick, rand }: Yard) {
+  const n = 48;
+  for (let i = 0; i < n; i++) {
+    const s = (i / n) * 4 * SPAN + rr(-3, 3),
+      len = rr(12, 22),
+      b = rr(0, tau),
+      twist = rr(-0.8, 0.8);
+    const at = (k: number): number[] => {
+      const q = s + (k - 0.5) * len;
+      const [cx, cr, wx, wr] = heartAt(q);
+      const a = b + twist * k;
+      return [cx + sq(Math.sin(a), 0.75) * wx * 1.04, cr + sq(Math.cos(a), 0.75) * wr * 1.04, q];
+    };
+    const mid = b + twist / 2;
+    const out = radial(s)
+      .multiplyScalar(Math.cos(mid))
+      .add(new Vector3(Math.sin(mid), 0, 0));
+    beam([at(0), at(0.25), at(0.5), at(0.75), at(1)], {
+      w: rr(1.3, 2),
+      t: 0.4,
+      up: out,
+      color: pick(woods.wet),
+      tar: 0.3,
+      open: 0.75,
+      steps: 5,
+      ends: [2, 2.5],
+      breaks: [0.05, rand() < 0.15 ? 0.5 : 0.1],
+    });
+  }
+}
+
+/** Heavy timbers on the flanks that bind one wreck to the next. */
+function flotsam(y: Yard, c: number) {
+  const { rr, beam, pick, rand } = y;
+  for (const side of [-1, 1]) {
+    const out = new Vector3(side, 0, 0);
+    // A long spar along the inner edge of the flank.
+    const s0 = c - rr(16, 28),
+      s1 = c + rr(12, 28),
+      r0 = MID - rr(4, 6),
+      r1 = MID - rr(1, 6);
+    beam(
+      [0, 0.33, 0.66, 1].map((k) => [
+        side * (9.5 + 1.8 * Math.sin(Math.PI * k)),
+        mix(r0, r1, k),
+        mix(s0, s1, k),
+      ]),
+      { w: 2, t: 2, round: true, sides: 8, taper: 0.8, steps: 7, ends: [2.5, 3] },
+    );
+    // One great spar crosses the flank from edge to edge.
+    const cs = c + rr(-10, 10),
+      tilt = rr(9, 15) * (rand() < 0.5 ? 1 : -1);
+    beam(
+      [
+        [side * 9.5, MID - 6.5, cs - tilt],
+        [side * 11.3, MID - 0.5, cs],
+        [side * 9.6, MID + 5, cs + tilt],
+      ],
+      {
+        w: 2,
+        t: 2,
+        round: true,
+        sides: 8,
+        taper: 0.75,
+        color: pick(woods.oak),
+        steps: 5,
+        ends: [2.5, 3],
+        breaks: [0.1, 0.5],
+      },
+    );
+    // A torn panel of planking, still in one piece, lies over part of the flank.
+    const ps = c + (cs > c ? -1 : 1) * rr(6, 13),
+      pr = MID + rr(-1.5, 1.5),
+      dir = rr(-0.6, 0.6),
+      px = rr(10.6, 11.6);
+    const col = pick(woods.wet);
+    const count = 3 + Math.floor(rand() * 2);
+    for (let k = 0; k < count; k++) {
+      const off = (k - (count - 1) / 2) * 3.1;
+      const a = -rr(6, 12),
+        b = rr(5, 12);
+      const pt = (q: number, lift: number) => [
+        side * (px + lift),
+        Math.min(MID + 5.5, Math.max(MID - 6, pr + q * Math.sin(dir) + off * Math.cos(dir))),
+        ps + q * Math.cos(dir) - off * Math.sin(dir),
+      ];
+      beam([pt(a, -0.6), pt((a + b) / 2, 0.3), pt(b, rr(-0.5, 0.6))], {
+        w: 1.5,
+        t: 0.5,
+        up: out,
+        color: col,
+        steps: 3,
+        ends: [rr(1, 3), rr(1, 3)],
+      });
+    }
+    // A bent frame timber near each plate.
+    for (const e of [-1, 1]) {
+      const s = c + e * rr(13, 19);
+      const lean = rr(-8, 8);
+      const x = rr(10.5, 11.5);
+      const round = rand() < 0.5;
+      const g = rr(1.6, 2.1);
+      beam(
+        [
+          [side * (x - 2), MID - 7, s - lean],
+          [side * x, MID - 1.5, s],
+          [side * (x - rr(1, 2.5)), MID + rr(3.5, 5.5), s + lean],
+        ],
+        {
+          w: g,
+          t: round ? g : 1.1,
+          round,
+          up: out,
+          steps: 4,
+          ends: [rr(1, 2.5), rr(1, 3)],
+          tar: rr(0.1, 0.5),
+        },
+      );
+    }
+  }
+  // A beam driven right through the wheel.
+  const s = c + rr(-14, 14),
+    r = MID + rr(-3, 0),
+    dr = rr(-2, 2),
+    ds = rr(-7, 7);
+  beam(
+    [
+      [-11.5, r - dr, s - ds],
+      [11.5, r + dr, s + ds],
+    ],
+    { w: 1.8, t: 1.8, steps: 2, ends: [0.8, 1], color: pick(woods.oak) },
+  );
+}
+
 function hornPaint(d: Dot, t: number, a: number) {
   d.kind = SLATE;
-  d.c.copy(tones.slate).multiplyScalar(0.9 + 0.2 * Math.sin(t * 7));
-  d.c.lerp(tones.slateEdge, ease(0.6, 1, t) * 0.4);
-  d.wear = ease(0.55, 1, t) * 0.7 + 0.35 * ease(0.8, 1, Math.cos(a));
+  d.c.copy(tones.slate).multiplyScalar(0.75 + 0.15 * Math.sin(t * 7));
+  d.c.lerp(tones.slateEdge, ease(0.7, 1, t) * 0.25);
+  d.wear = ease(0.7, 1, t) * 0.5 + 0.2 * ease(0.8, 1, Math.cos(a));
   d.open = mix(0.45, 1, ease(0, 0.35, t)) * mix(0.6, 1, 0.5 + 0.5 * Math.cos(a));
 }
 /** Flat, keeled and notched, like a rib of horn. */
 const blade = (t: number, b: number) =>
   (0.5 + 0.7 * Math.abs(Math.sin(b)) ** 1.2 + 0.3 * Math.max(0, Math.cos(b)) ** 10) *
-  (1 + 0.1 * ((t * 9) % 1));
+  (1 + 0.08 * Math.sin(t * 40));
 
-/** The animal grows through its wheel: a spine inside the rim and ribs of horn through the wood. */
-function growth(h: Hide, rand: () => number) {
-  const rr = (a: number, b: number) => a + (b - a) * rand();
-  // Overlapping slabs line the inside of the rim.
-  const knots = 26;
+/** The animal grows through its wheel: a spine inside the rim and claws of horn over the wood. */
+function growth({ h, rr }: Yard) {
+  const slate: Color = tones.slate.clone().multiplyScalar(0.8);
+  const knots = 22;
   for (let i = 0; i < knots; i++) {
-    const a = ((i + rr(-0.2, 0.2)) / knots) * tau;
-    const o = V(rr(-1.5, 1.5), R - 15.2, a);
-    const dir = tangent(a).addScaledVector(new Vector3(1, 0, 0), rr(-0.25, 0.25));
-    layer(h, bedAt(o, dir, radial(a).negate(), 0.02), {
-      len: rr(11, 14),
-      wide: rr(6, 8),
+    const s = ((i + rr(-0.2, 0.2)) / knots) * 4 * SPAN;
+    const o = V(rr(-1.5, 1.5), MID - 5.6, s);
+    const dir = tangent(s).addScaledVector(X, rr(-0.25, 0.25));
+    layer(h, bedAt(o, dir, radial(s).negate(), 0.02), {
+      len: rr(12, 15),
+      wide: rr(6.5, 8.5),
       thick: 2,
-      lift: 1.6,
-      keel: 1.4,
+      lift: 1,
+      keel: 1,
       point: rr(0.2, 0.5),
       seed: 900 + i,
-      wear: 0.7,
+      wear: 0.45,
+      color: slate,
+      cols: 6,
     });
   }
-  // Ribs of horn leave the spine, dive under the timber and come out again.
-  for (let i = 0; i < 14; i++) {
-    const side = i % 2 ? 1 : -1;
-    const a = ((i + rr(-0.35, 0.35)) / 14) * tau;
-    const sweep = rr(0.15, 0.4) * (rand() < 0.7 ? -1 : 1);
-    const reach = rr(R - 8, R - 2);
-    const girth = rr(2.2, 3);
-    const under = fromPlate(a) < 13 || fromPlate(a + sweep) < 13 || fromPlate(a + sweep / 2) < 13;
-    const X = (k: number) => side * (under ? Math.min(k, 10.6) : Math.min(k, 13.3));
-    const dive = rand() < 0.5 ? 11.2 : 13.2;
-    const pts = [
-      [...P(side * 4, R - 15.8, a), girth * 1.1],
-      [...P(X(10.5), R - 16.6, a + sweep * 0.1), girth * 1.1],
-      [...P(X(13.2), R - 14.5, a + sweep * 0.3), girth],
-      [...P(X(dive), mix(R - 14.5, reach, 0.5), a + sweep * 0.6), girth * 0.8],
-      [...P(X(13.2), reach, a + sweep), girth * 0.5],
-      [...P(X(12), reach + 1.5, a + sweep * 1.25), 0.1],
-    ];
-    const nrm = new Vector3(side, 0, 0);
-    h.tube(pts, 8, 18, hornPaint, blade, nrm);
-    const f = pts[2];
-    h.tube(
-      [
-        [f[0] * 0.97, f[1], f[2], girth * 0.7],
-        [...P(X(13.2), R - 12, a - sweep * 0.05), girth * 0.55],
-        [...P(X(12.2), R - 9.5, a - sweep * 0.45), 0.1],
-      ],
-      6,
-      8,
-      (d, t, b) => hornPaint(d, 0.3 + t * 0.7, b),
-      blade,
-      nrm,
-    );
-  }
-  // Crusts of shell spread over the wood between the plates.
-  for (let i = 0; i < 12; i++) {
-    const side = i % 2 ? 1 : -1;
-    const a = (((i >> 1) % 4) + 0.5) * (Math.PI / 2) + rr(-0.3, 0.3);
-    const r = rr(R - 14, R - 6);
-    const size = rr(3, 5.5);
-    const ph = rand() * 9;
-    for (let l = 0; l < 2; l++) {
-      const S = size * (1 - l * 0.4);
-      h.sheet(
-        14,
-        4,
-        (u, v, d, _k, j) => {
-          const b = u * tau;
-          const rad =
-            S *
-            [1, 1, 0.75, 0.4, 0][j] *
-            (1 + 0.3 * noise(Math.cos(b) * 1.5 + ph, Math.sin(b) * 1.5, l));
-          const lift = [-1.5, 0.3, 0.9, 1.4, 1.6][j] + l * 0.9;
-          const q = r + Math.cos(b) * rad * 0.8 + l;
-          const aa = a + (Math.sin(b) * rad * 1.3) / MID;
-          d.p.set(side * (12 + lift * 0.8), q * Math.cos(aa), q * Math.sin(aa));
-          d.kind = SHELL;
-          d.tint("#3a4038", 0.8);
-          d.wear = j === 1 ? 0.3 : 0;
-          d.open = j === 0 ? 0.4 : 0.9;
-          d.uv(u * S * 5, v * S);
-        },
-        (_p, o) => o.set(side, 0, 0),
-        true,
-      );
-    }
-  }
+  // Claws of horn grip the wood on either side of each plate.
+  for (let q = 0; q < 4; q++)
+    for (const side of [-1, 1])
+      for (const way of [-1, 1]) {
+        const s = q * SPAN + way * rr(11, 15);
+        const sweep = way * rr(7, 14);
+        const reach = MID + rr(0, 6);
+        const g = rr(2.2, 2.9);
+        const pts = [
+          [...P(side * 4, MID - 6.5, s), g * 1.1],
+          [...P(side * 10, MID - 6.8, s + sweep * 0.1), g * 1.1],
+          [...P(side * 12, MID - 4, s + sweep * 0.3), g],
+          [...P(side * 11.6, mix(MID - 4, reach, 0.55), s + sweep * 0.6), g * 0.8],
+          [...P(side * 12, reach, s + sweep), g * 0.5],
+          [...P(side * 10.5, reach + 1.5, s + sweep * 1.25), 0.1],
+        ];
+        h.tube(pts, 7, 14, hornPaint, blade, new Vector3(side, 0, 0));
+      }
 }

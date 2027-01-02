@@ -17,9 +17,51 @@ import {
 import { tones } from "./keelpicker-scute";
 import { timber, woods } from "./keelpicker-timber";
 
-const bronze = rgb("#5e5a46"),
-  deep = rgb("#2a2922"),
-  young = rgb("#6e6652");
+const bronze = rgb("#6c5636"),
+  deep = rgb("#2a251c"),
+  young = rgb("#7c6a4a");
+
+/** How far a plate may reach out of its box. */
+const ROOM = 0.25;
+
+/**
+ * Presses whatever was grown into the box of its plate. Along each axis the outer part is drawn
+ * in evenly, so that relief keeps its order and nothing is cut flat.
+ */
+function fit(h: Hide, half: Vector3, below = 0, round = 0) {
+  const lim = [half.x + ROOM, half.y + ROOM, half.z + ROOM];
+  const most = [0, 0, 0, 0, 0, 0];
+  for (let i = 0; i < h.pos.length; i++) {
+    const v = h.pos[i],
+      k = (i % 3) * 2 + (v < 0 ? 1 : 0);
+    most[k] = Math.max(most[k], Math.abs(v));
+  }
+  for (let i = 0; i < h.pos.length; i++) {
+    const a = i % 3,
+      v = h.pos[i],
+      neg = v < 0;
+    const top = lim[a] + (a === 1 && neg ? below : 0),
+      m = most[a * 2 + (neg ? 1 : 0)];
+    if (m <= top) continue;
+    const knee = top - Math.max(3, (m - top) * 1.5);
+    const d = Math.abs(v);
+    if (d > knee) h.pos[i] = Math.sign(v) * (knee + ((d - knee) * (top - knee)) / (m - knee));
+  }
+  // Round off the shoulders, so that the wheel has an arched crown seen from ahead.
+  if (round)
+    for (let i = 0; i < h.pos.length; i += 3) {
+      const u = Math.abs(h.pos[i]) / half.x,
+        v = h.pos[i + 1] / half.y;
+      if (v <= 0) continue;
+      const k = Math.hypot(u, v);
+      if (k > 1) {
+        const f = mix(1, 1 / k, round);
+        h.pos[i] *= f;
+        h.pos[i + 1] *= f;
+      }
+    }
+  return h.geometry();
+}
 
 type Bend = (z: number) => number;
 
@@ -179,7 +221,7 @@ function hold(
     (t, a) => {
       const c = Math.cos(a);
       // Pressed to the plate, keeled on top and ringed like horn.
-      const body = c > 0 ? 0.7 + 0.3 * c ** 8 : 1.1;
+      const body = c > 0 ? 0.55 + 0.25 * c ** 8 : 1.1;
       const flare = 1 + (0.05 + 0.8 * (1 - ease(0, 0.55, t))) * Math.abs(Math.sin(a));
       const ring = (t * 11) % 1;
       return body * flare * (0.95 + 0.08 * Math.sin(Math.PI * ring));
@@ -198,13 +240,14 @@ function saddle(
   bend: (z: number) => number,
   seed: number,
   under = false,
+  crown = 0.8,
 ) {
   const n = under ? 2 : 3;
   const sg = under ? -1 : 1;
   const rand = random(seed * 17 + 5);
   for (let i = 0; i < n; i++) {
-    const z0 = mix(-half, half, i / n) - 2,
-      z1 = mix(-half, half, (i + 1) / n) + 1.5;
+    const z0 = mix(-half, half, i / n) - (i ? 2 : 0),
+      z1 = mix(-half, half, (i + 1) / n) - (i === n - 1 ? 1.5 : -1);
     const skew = (rand() - 0.5) * 5,
       off = (rand() - 0.5) * 0.6,
       ph = rand() * 20;
@@ -212,18 +255,17 @@ function saddle(
       // Across: up one flank, over the top, down the other.
       const c = u * 2 - 1;
       const ac = Math.abs(c);
-      const over = clamp((ac - 0.72) / 0.28);
+      const over = clamp((ac - 0.7) / 0.3);
       const x =
         Math.sign(c) *
-        (ac < 0.72
-          ? (ac / 0.72) * (w - 1.5)
-          : w - 1.5 + 1.5 * Math.sin(over * 1.57) + extra * over);
+        (ac < 0.7 ? (ac / 0.7) * (w - 3.5) : w - 3.5 + 3.5 * Math.sin(over * 1.57) + extra * over);
       const point =
-        3 * Math.max(0, 1 - Math.abs(c - off) * 1.3) + 1.2 * noise(c * 3, ph) + skew * c * 0.5;
+        2.4 * Math.max(0, 1 - Math.abs(c - off) * 1.3) + 0.8 * noise(c * 3, ph) + skew * c * 0.3;
       const z = mix(z0, z1 + point, v);
-      const keel = 0.7 * Math.exp(-(((c - off) * 5) ** 2)) * v;
-      const lift = mix(-0.7, 0.6, ease(0, 0.8, v)) + keel + extra * (1 - over);
-      const y = top + lift - over * over * (4 + 2 * noise(i, ph)) - 0.8 * ac * ac;
+      const keel = 0.6 * Math.exp(-(((c - off) * 4) ** 2)) * v;
+      const lift = mix(-0.9, 0.4, ease(0, 0.8, v)) + keel + extra * (1 - over);
+      // The crown arches over the tread, so that the wheel looks round from ahead.
+      const y = top + lift - (1 - Math.cos(over * 1.57)) * (4.5 + noise(i, ph)) - crown * ac ** 2.2;
       return out.set(x, sg * y + bend(z), z);
     };
     h.sheet(
@@ -232,9 +274,12 @@ function saddle(
       (u, v, d) => {
         prof(u, v < 1 ? v * 0.96 : 1, 0, d.p);
         d.kind = SHELL;
-        d.c.copy(color).lerp(deep, 0.6 * (1 - v));
+        d.c
+          .copy(color)
+          .multiplyScalar(0.8)
+          .lerp(deep, 0.7 * (1 - v));
         d.wear = v === 1 ? 0.9 : 0;
-        d.open = mix(0.45, 1, ease(0, 0.5, v));
+        d.open = mix(0.35, 1, ease(0, 0.6, v)) * mix(1, 0.7, ease(0.3, 0.5, Math.abs(u - 0.5)));
         d.uv(u * 30 + i * 5, v * 8 - Math.abs(u - 0.5) * 6);
       },
       (p, out) => out.set(p.x, p.y * 2, 0),
@@ -268,10 +313,10 @@ function roots(
 ) {
   for (let i = 0; i < 6; i++) {
     const dir = i % 2 ? 1 : -1;
-    const y = mix(-ry * 0.8, ry * 0.7, (i + rand()) / 6);
+    const y = mix(-ry * 0.6, ry * 0.6, (i + rand()) / 6);
     const z0 = dir * rz * 0.7,
-      z1 = dir * (rz + 2 + rand() * 2);
-    const dy = (rand() - 0.5) * 4;
+      z1 = dir * (rz + 1 + rand() * 0.8);
+    const dy = (rand() - 0.5) * 2;
     const g = 1 + rand() * 0.8;
     h.tube(
       [
@@ -309,10 +354,10 @@ function fans(
     ky = half.y / 8.8;
   // z, y, direction, length, fan, width, rise, dome, lip, wear
   const spec = [
-    [-9.5, -3, 0.25, 21, 1.25, 0.62, -0.6, 1.0, 1.1, 1],
-    [6, -7.5, 2.1, 17, 1.2, 0.95, -0.9, 0.8, 1.0, 0.9],
-    [-9, -4.5, 0.5, 16.5, 1.2, 0.68, 0.2, 0.9, 1.0, 0.9],
-    [-9, -5, 0.3, 11.5, 1.25, 0.72, 0.9, 0.7, 0.9, 0.8],
+    [-9.5, -2.5, 0.22, 20, 1.25, 0.55, -0.6, 1.0, 1.1, 1],
+    [5, -6.5, 2.2, 14.5, 1.2, 0.95, -0.9, 0.8, 1.0, 0.9],
+    [-9, -3.5, 0.42, 15.5, 1.2, 0.6, 0.2, 0.9, 1.0, 0.9],
+    [-9, -4, 0.3, 11, 1.25, 0.66, 0.8, 0.7, 0.9, 0.8],
   ];
   for (let i = 0; i < count; i++) {
     const [z, y, dir, len, fan, wide, up, dome, lip, wear] = spec[i];
@@ -343,17 +388,17 @@ function fans(
 export function shield(half: Vector3, variant = 0) {
   const h = new Hide();
   const rand = random(122 + variant * 31);
-  const bend = (z: number) => -(z * z) / 74;
-  const w = half.x - 2;
+  const bend = (z: number) => -(z * z) / 110;
+  const w = half.x - 2.6;
   const f = variant % 2 ? -1 : 1;
-  saddle(h, w + 1.2, half.y - 0.9, half.z - 1, bronze, bend, variant);
-  saddle(h, w + 1, half.y - 1.2, half.z - 2, deep, bend, variant + 3, true);
+  saddle(h, w + 2.2, half.y - 0.5, half.z - 0.5, bronze, bend, variant, false, 4);
+  saddle(h, w + 1.6, half.y - 2.2, half.z - 2, deep, bend, variant + 3, true);
   for (const side of [-1, 1]) {
-    roots(h, side, w, half.z - 1.5, half.y, bronze, rand, bend);
+    roots(h, side, w, half.z - 1.8, half.y, bronze, rand, bend);
     fans(h, side, w, half, bronze, bend, variant * 5 + side * 1.3, f);
-    hold(h, side, w + 1.2, 1.12, bronze, variant ? -0.2 : 0.12, f);
+    hold(h, side, w + 0.4, 1.08, bronze, variant ? -0.2 : 0.12, f);
   }
-  return h.geometry();
+  return fit(h, half, 0, 1);
 }
 
 /** A plate made again from freshly eaten pier: pale split timber in young shell. */
@@ -361,17 +406,17 @@ export function patch(half: Vector3) {
   const h = new Hide();
   const rand = random(907);
   const rr = (a: number, b: number) => a + (b - a) * rand();
-  const bend = (z: number) => -(z * z) / 74;
-  const w = half.x - 2.6;
+  const bend = (z: number) => -(z * z) / 110;
+  const w = half.x - 3;
   const pick = () => woods.fresh[Math.floor(rand() * 4)];
   for (let i = 0; i < 11; i++) {
     const z = mix(-half.z + 2, half.z - 2, (i * 0.618) % 1);
-    const y = half.y - 2 + bend(z) + rr(-0.2, 0.6);
+    const y = half.y - 2.2 + bend(z) + rr(-0.4, 0.4);
     const sk = rr(-6, 6),
       x0 = -w + rr(-0.5, 8),
       x1 = w - rr(-0.5, 8);
-    const z0 = clamp(z - sk, -half.z, half.z),
-      z1 = clamp(z + sk, -half.z, half.z);
+    const z0 = clamp(z - sk, -half.z + 2.5, half.z - 2.5),
+      z1 = clamp(z + sk, -half.z + 2.5, half.z - 2.5);
     timber(h, {
       pts: [
         [x0, y + bend(z0) - bend(z), z0],
@@ -402,8 +447,8 @@ export function patch(half: Vector3) {
       const x = side * (w + 1.2 + (i / 14) * 1.1);
       const tilt = rr(-0.5, 0.5);
       const pt = (s: number) => {
-        const z = clamp(cz + ca * s, -half.z - 0.5, half.z + 0.5),
-          y = clamp(cy + sa * s, -half.y + 0.5, half.y - 0.5);
+        const z = clamp(cz + ca * s, -half.z + 2, half.z - 2),
+          y = clamp(cy + sa * s, -half.y + 3, half.y - 2.5);
         return [x + side * tilt * (s / L), y + bend(z), z];
       };
       const round = i % 4 === 1;
@@ -418,7 +463,7 @@ export function patch(half: Vector3) {
         tar: rand() < 0.2 ? 0.4 : 0,
         round,
         steps: 2,
-        ends: [rr(1, 2.5), rr(1, 2.5)],
+        ends: [rr(0.5, 1.2), rr(0.5, 1.2)],
       });
     }
     // Young shell creeps in from the rim and binds the wood.
@@ -432,10 +477,10 @@ export function patch(half: Vector3) {
       };
       h.tube(
         [
-          at(1.05, -0.6, 2.2),
-          at(0.92, 2.4, 1.8, 0.3),
-          at(mix(0.92, reachK, 0.5), 3.1, 1.2, 0.7),
-          at(reachK, 3, 0.1, 1),
+          at(0.9, -0.6, 2),
+          at(0.82, 2, 1.7, 0.3),
+          at(mix(0.82, reachK, 0.5), 2.6, 1.2, 0.7),
+          at(reachK, 2.6, 0.1, 1),
         ],
         7,
         8,
@@ -448,18 +493,18 @@ export function patch(half: Vector3) {
         out,
       );
     }
-    hold(h, side, w + 2.3, 0.85, young, 0.1);
+    hold(h, side, w + 1.6, 0.85, young, 0.1);
   }
-  return h.geometry();
+  return fit(h, half, 0, 0.8);
 }
 
 /** The plate over the hub. Gold shows through the cleft between its two lids. */
 export function seal(half: Vector3) {
   const h = new Hide();
   const flat = () => 0;
-  const w = half.x - 1.6;
-  saddle(h, w + 0.8, half.y - 1, half.z - 2, bronze, flat, 7);
-  saddle(h, w + 0.8, half.y - 1, half.z - 2, bronze, flat, 8, true);
+  const w = half.x - 2.8;
+  saddle(h, w + 2, half.y - 0.8, half.z - 1.5, bronze, flat, 7);
+  saddle(h, w + 2, half.y - 0.8, half.z - 1.5, bronze, flat, 8, true);
   const tilt = 0.45,
     ct = Math.cos(tilt),
     st = Math.sin(tilt);
@@ -471,7 +516,7 @@ export function seal(half: Vector3) {
       return out.set(side * (w + lift), y * half.y, z * half.z);
     };
     const seam = (a: number) => 0.07 * noise(a * 4 + side, 3.3) + 0.05 * Math.sin(a * 3);
-    const gap = (a: number) => 0.24 * Math.max(0, 1 - (a / 0.72) ** 2) ** 0.8;
+    const gap = (a: number) => 0.13 * Math.max(0, 1 - (a / 0.72) ** 2) ** 0.8;
     // The light behind the cleft.
     h.sheet(
       24,
@@ -483,7 +528,7 @@ export function seal(half: Vector3) {
         d.kind = GLOW;
         const core = (1 - Math.abs(c)) * (1 - ease(0.3, 0.8, Math.abs(a)));
         d.c.set("#ff8a1e").lerp(rgb("#fff0c0"), ease(0.3, 1, core));
-        d.glow = mix(0.8, 2.4, core);
+        d.glow = mix(0.6, 1.5, core);
       },
       (_p, o) => o.set(side, 0, 0),
     );
@@ -492,7 +537,7 @@ export function seal(half: Vector3) {
       for (let l = 2; l >= 0; l--) {
         const ph = l * 3.1 + lid + side * 5;
         const inner = [0, 0.3, 0.58][l],
-          span = [1.0, 1.03, 1.05][l];
+          span = [0.98, 1.0, 1.02][l];
         const at = (u: number, v: number, extra: number, out: Vector3) => {
           const c = u * 2 - 1;
           // Outer boundary on the ellipse.
@@ -526,7 +571,7 @@ export function seal(half: Vector3) {
             at(u, q, 0, d.p);
             paint(d, u, q);
             d.wear = v === 0 ? 1 : 0;
-            if (!l) d.glow = 0.35 * (1 - ease(0, 0.25, q)) * gap(u * 2 - 1) * 5;
+            if (!l) d.glow = 0.12 * (1 - ease(0, 0.12, q)) * gap(u * 2 - 1) * 8;
           },
           (_p, o) => o.set(side, 0, 0),
         );
@@ -537,7 +582,7 @@ export function seal(half: Vector3) {
             at(u, 0, -v * 2.2, d.p);
             paint(d, u, 0);
             d.wear = 0.8 - v * 0.4;
-            if (!l) d.glow = 0.9 * gap(u * 2 - 1) * 5;
+            if (!l) d.glow = 0.4 * gap(u * 2 - 1) * 8;
           },
           (_p, o) => o.set(side, -ct * lid, st * lid),
         );
@@ -575,7 +620,7 @@ export function seal(half: Vector3) {
       }
     }
   }
-  return h.geometry();
+  return fit(h, half);
 }
 
 /** The wound stays still in the eye of the wheel while the wreckage turns past it. */
@@ -624,7 +669,7 @@ export function wound(half: Vector3) {
         );
         d.kind = HIDE;
         d.c.copy(tones.hide).lerp(rgb("#6a2c22"), ease(0.3, 0.9, v));
-        d.glow = ease(0.6, 1, v) * 0.5;
+        d.glow = ease(0.7, 1, v) * 0.25;
         d.open = 0.9;
       },
       (_p, o) => o.set(side, 0, 0),
@@ -652,11 +697,12 @@ export function wound(half: Vector3) {
           .lerp(rgb("#ffae2e"), ease(0.2, 0.6, v))
           .lerp(rgb("#e3541a"), ease(0.65, 1, v));
         d.glow =
-          mix(1.5, 0.6, v) * (0.85 + 0.35 * noise(Math.cos(b) * 6, Math.sin(b) * 6, v * 1.5));
+          mix(1.2, 0.45, v) * (0.85 + 0.35 * noise(Math.cos(b) * 6, Math.sin(b) * 6, v * 1.5));
       },
       (_p, o) => o.set(side, 0, 0),
       true,
     );
   }
-  return h.geometry();
+  // Below, its box reaches on down into the rim.
+  return fit(h, half, 4);
 }

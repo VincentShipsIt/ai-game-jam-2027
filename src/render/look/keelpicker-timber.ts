@@ -2,12 +2,15 @@ import { type Color, Vector3 } from "three";
 import { type Dot, type Hide, mix, path, rgb, tau, WOOD } from "./keelpicker-mesh";
 
 export const woods = {
-  grey: ["#807c76", "#6f6b66", "#8c877f", "#66625d", "#7b7166"].map(rgb),
-  brown: ["#6e5a48", "#5e4c3e", "#7a6650"].map(rgb),
+  /** Soaked, tarred and long in the sea. */
+  wet: ["#3e322a", "#342b25", "#4a3d32", "#2e2722", "#433a33"].map(rgb),
+  /** Old oak, a little warmer, for keels, ribs and masts. */
+  oak: ["#5a4636", "#503e31", "#624d3b"].map(rgb),
   fresh: ["#9c8262", "#8a7054", "#a88e6c", "#7c644c"].map(rgb),
-  raw: rgb("#b9a488"),
+  raw: rgb("#b09a7c"),
+  rope: rgb("#5e5244"),
   weed: ["#34402a", "#3e442c", "#2c3a2a", "#474a32"].map(rgb),
-  shell: rgb("#a39c8e"),
+  shell: rgb("#6f6a60"),
 };
 
 export interface Timber {
@@ -31,6 +34,10 @@ export interface Timber {
   open?: number;
   /** Its underside lies against something and is never seen. */
   buried?: boolean;
+  /** How fresh each break is, from 0 (as dark as the rest) to 1. */
+  breaks?: [number, number];
+  /** Sides of a round piece. */
+  sides?: number;
 }
 
 /** One broken piece of timber with hard corners and splintered ends. */
@@ -46,7 +53,7 @@ export function timber(h: Hide, o: Timber) {
     );
   const steps = o.steps ?? Math.max(1, Math.min(8, Math.round(len / 6)));
   const [e0, e1] = o.ends ?? [w * 1.5, w * 1.5];
-  const sides = o.round ? 7 : 4;
+  const sides = o.round ? (o.sides ?? 7) : 4;
   // Corners of the section. Planks get a middle point on each wide face for a split.
   const sec: [number, number][] = o.round
     ? Array.from({ length: sides }, (_, i) => [
@@ -156,8 +163,9 @@ export function timber(h: Hide, o: Timber) {
       else d.p.copy(mid);
       paint(d, i * 0.7, j);
       d.v += v * 2;
-      d.c.lerp(o.raw ?? woods.raw, 0.55);
-      d.wear = tar * 0.4;
+      const fresh = o.breaks ? o.breaks[j ? 1 : 0] : 0.55;
+      d.c.lerp(o.raw ?? woods.raw, fresh);
+      d.wear = tar * (1 - fresh);
     });
   }
 }

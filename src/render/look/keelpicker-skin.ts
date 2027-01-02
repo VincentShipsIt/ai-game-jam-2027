@@ -281,32 +281,32 @@ if(kind<1.5){
   vec2 fs=vec2(16.,40.);
   vec4 fib=kpGrain(fs,vec2(0.));
   vec4 sb=kpB(vec2(21.),vec2(0.)), sa=kpA(fs,vec2(0.));
-  float r=q.y*.42+mid.b*.9;
-  vec2 lay=kpLayer(r,.18,layerW*.42);
+  float r=q.y*.32+mid.b*.5;
+  vec2 lay=kpLayer(r,.22,layerW*.32);
   float stp=lay.x;
-  tilt=lay.y*.15*(vec2(0.,.42)+sb.xy*.9)+sa.zw*.025+sb.xy*.15;
-  float patina=smoothstep(.3,.75,mid.b*.8+big.b*.4+(1.-stp)*.25-.15);
-  albedo=mix(albedo*vec3(1.25,1.05,.82),albedo*vec3(.9,1.04,.96),patina);
-  albedo*=(.65+.6*stp)*(.9+.2*fib.g)*(.92+.16*fine.b);
-  float w=smoothstep(.5,.9,wear+(mid.b-.5)*.6+(fine.b-.5)*.3);
-  albedo=mix(albedo,vec3(.46,.3,.14),w*.9);
-  metal=mix(.15,.35,w);
+  tilt=lay.y*.14*(vec2(0.,.32)+sb.xy*.5)+sa.zw*.02+sb.xy*.12;
+  float patina=smoothstep(.3,.75,mid.b*.8+big.b*.4+(1.-stp)*.3-.2);
+  albedo=mix(albedo*vec3(1.1,1.,.88),albedo*vec3(.6,.82,.78),patina*.85);
+  albedo*=(.6+.6*stp)*(.92+.16*fib.g)*(.94+.12*fine.b);
+  float w=smoothstep(.45,.9,wear+(mid.b-.5)*.5+(fine.b-.5)*.25);
+  albedo=mix(albedo,vec3(.42,.27,.11),w*.85);
+  metal=mix(.15,.3,w);
   rough=mix(mix(.5,.65,patina),.45,w);
   shine=w;
   emit=vec3(1.,.42,.07)*glow*mood.x;
 }else if(kind<3.5){
-  // Wood. q.y runs along the grain.
+  // Wet wood. q.y runs along the grain.
   vec2 s1=vec2(16.,70.), s2=vec2(40.,110.), s3=vec2(20.,40.);
   float fib=kpGrain(s1,vec2(0.)).g;
   float fib2=kpGrain(s2,vec2(.3)).g;
   vec4 mid=kpGrain(s3,vec2(0.));
   float split=smoothstep(.2,.1,fib2)*smoothstep(.4,.65,mid.b);
   tilt=kpA(s1,vec2(0.)).zw*.06+kpA(s2,vec2(.3)).zw*.16+kpB(s3,vec2(0.)).xy*.15;
-  albedo*=(.85+.3*fib)*(.75+.5*fib2)*(.75+.5*mid.b)*(1.-.6*split)*.75;
+  albedo*=(.8+.4*fib)*(.7+.6*fib2)*(.7+.6*mid.b)*(1.-.6*split)*.68;
   float tar=smoothstep(.45,.62,wear+(mid.b-.5)*.8+(fib2-.5)*.3);
-  albedo=mix(albedo,vec3(.03,.027,.025)*(.7+.6*fib),tar*.88);
-  rough=mix(.85,.45,tar);
-  albedo+=vec3(.025)*smoothstep(.55,.9,fib2*mid.b*1.7)*(1.-tar);
+  albedo=mix(albedo,vec3(.014,.012,.011)*(.7+.6*fib),tar*.85);
+  rough=mix(.6,.4,tar);
+  gloss=.25+.25*tar;
   emit=vec3(1.,.4,.06)*glow*mood.x;
 }else if(kind<4.5){
   float r=length(q);
@@ -364,8 +364,10 @@ if(kind<1.5){
   gloss=1.6;
   fleshK=1.;
 }
+// Close by, where the hunter cuts, the plate holds back its light.
+float close=1.-smoothstep(14.,45.,far);
 if(mood.y>.001){
-  // Cracks creep out from under the hold as the plate is torn.
+  // Thin, hot cracks creep out from under the hold as the plate is torn.
   vec2 c=vHome.zy+vec2(1.5,-1.);
   float rad=length(c*vec2(.8,1.));
   float T=mood.y;
@@ -373,16 +375,22 @@ if(mood.y>.001){
   vec4 n2=texture2D(grain,c/13.+.63);
   float reach=(4.+T*16.)*(.6+.8*n1.b);
   float inside=smoothstep(reach,reach*.55,rad);
-  float e=n1.a+(n2.g-.5)*.06+(n2.b-.5)*.05;
-  float wd=(.025+.07*T)*inside;
-  float split=smoothstep(wd,wd*.3,e)*step(.01,inside);
-  float e2=texture2D(grain,c/27.+.8).a+(n2.g-.5)*.05;
-  split=max(split,smoothstep(wd*.8,wd*.2,e2)*smoothstep(.45,.9,T)*inside);
-  float halo=smoothstep(wd*3.+.02,0.,e)*inside;
-  float heat=smoothstep(.15,1.,T);
-  emit+=vec3(1.,.34,.04)*(split*(.5+3.*heat*heat)+halo*.2*heat);
-  albedo*=1.-max(split,halo*.4)*.9;
+  float e=n1.a+(n2.g-.5)*.05+(n2.b-.5)*.04;
+  float wd=(.016+.03*T)*inside;
+  float aa=max(fwidth(e),.002);
+  float split=(1.-smoothstep(wd-aa,wd+aa,e))*step(.02,inside);
+  float core=(1.-smoothstep(wd*.3-aa,wd*.4+aa,e))*step(.02,inside);
+  float e2=texture2D(grain,c/27.+.8).a+(n2.g-.5)*.04;
+  float aa2=max(fwidth(e2),.002);
+  float more=(1.-smoothstep(wd*.7-aa2,wd*.7+aa2,e2))*smoothstep(.45,.9,T)*step(.02,inside);
+  split=max(split,more);
+  float halo=smoothstep(wd*2.5+.01,0.,e)*inside;
+  float heat=smoothstep(.1,1.,T);
+  vec3 hot=mix(vec3(1.,.3,.04),vec3(1.,.72,.3),core*heat);
+  emit+=hot*(split*(1.1+2.*heat)+halo*.05*heat)*mix(1.,.7,close);
+  albedo*=1.-max(split,halo*.5)*.9;
 }
+emit*=mix(1.,.55,close*step(1.5,kind)*max(step(kind,3.5),step(4.5,kind)*step(kind,5.5)));
 diffuseColor.rgb=albedo;
 `;
 
@@ -443,6 +451,14 @@ if(gloss>0.){
   totalSpecular+=tint*sp*gloss*.3*wet*mix(.4,1.,occ);
   totalSpecular+=vec3(.3,.42,.5)*smoothstep(.2,.9,rfUp)*.05*gloss*occ;
 }
+if(kind>2.5&&kind<3.5){
+  // Wet wood against the sun: the sky models its faces and catches its edges.
+  float face=max(dot(normal,normalize(backD+upV*.3)),0.);
+  totalDiffuse*=.95+.5*face;
+  totalDiffuse+=diffuseColor.rgb*vec3(.9,.92,1.)*(1.3*face*face)*occ*dot(sunC,vec3(.33));
+  totalDiffuse/=1.+max(totalDiffuse.r,max(totalDiffuse.g,totalDiffuse.b))*3.;
+  totalSpecular+=vec3(.5,.6,.7)*pow(1.-facing,4.)*.03*occ*(.4+.6*sky);
+}
 if(fleshK>0.) totalDiffuse+=diffuseColor.rgb*vec3(.4,.33,.33)*occ;
 if(kind>1.5&&kind<2.5){
   // Worn bronze gives back only the light that falls on it.
@@ -450,7 +466,13 @@ if(kind>1.5&&kind<2.5){
   env+=sunC*pow(max(dot(rf,kpSunD),0.),12.)*sunSeen;
   env+=sideC*pow(max(dot(rf,kpSideD),0.),12.);
   env+=vec3(.5,.6,.65)*dot(sunC,vec3(.33))*pow(max(dot(rf,backD),0.),10.)*.6;
-  totalSpecular+=env*diffuseColor.rgb*(.4+.9*shine)*occ*mix(.4,1.,mood.w);
+  totalSpecular+=env*diffuseColor.rgb*(.4+.8*shine)*occ*mix(.4,1.,mood.w)*mix(1.,.5,close);
+  // From afar the bronze keeps its colour against the dark wood. Near the hunter it calms down.
+  float carry=smoothstep(50.,160.,far)*mood.w;
+  totalDiffuse+=diffuseColor.rgb*vec3(.6,.5,.38)*carry*occ;
+  totalDiffuse*=mix(1.,.72,close);
+  // Bronze in full sun stays bronze.
+  totalDiffuse/=1.+max(totalDiffuse.r,max(totalDiffuse.g,totalDiffuse.b))*2.;
 }
 `;
 
@@ -473,9 +495,9 @@ const lights =
     begin.slice(dirEnd)
   ).replace(
     "getPointLightInfo( pointLight, geometryPosition, directLight );",
-    // The fire that hangs before the snout would paint the horn orange. Let hide and horn take less of it.
+    // The fire before the snout and at a torn plate would wash out horn, wood and bronze.
     `getPointLightInfo( pointLight, geometryPosition, directLight );
-  if((kind<1.5||kind>6.5)&&directLight.color.r>directLight.color.b*2.){
+  if((kind<3.5||kind>6.5)&&directLight.color.r>directLight.color.b*2.){
     float pl=directLight.color.r;
     directLight.color=mix(directLight.color,vec3(pl)*vec3(.75,.75,.75),.7)*(.3/(1.+pl*.3));
   }`,

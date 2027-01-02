@@ -159,8 +159,8 @@ export class KeelpickerLook {
       piece.quaternion.copy(p.box.quat);
       piece.visible = !p.broken;
       const lift = tear * tear * (1 + 0.11 * Math.sin(time * 13));
-      piece.scale.x = 1 + 0.04 * lift;
-      piece.rotateZ(0.04 * lift);
+      // It shudders in place, and never leaves its box.
+      piece.rotateX(0.004 * lift * Math.sin(time * 17));
       mood.y = tear < 0.08 ? 0 : tear;
       mood.x = dead ? 0 : p === g.chest ? 1 + 0.12 * Math.sin(time * 2.7) : 1;
       mood.w = dead ? 0.2 : 1;
