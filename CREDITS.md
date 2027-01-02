@@ -7,7 +7,7 @@ Made by Vincent for Asmongold's AI Game Jam 2027. All work on this game started 
 | Tool                                     | Used for                                                          |
 | ---------------------------------------- | ----------------------------------------------------------------- |
 | Claude (Opus 5.6)                        | Design, code, sound code, tests, documentation                    |
-| GPT-6.3 Astra and Codex image generation | Concept art in `concept/`                                         |
+| GPT-6.3 Astra and Codex image generation | Concept art listed in `assets.json`                               |
 | GPT-6.3 Astra in Codex                   | Concept trailer: storyboard, recording, editing and sound effects |
 | Grok                                     | Research on the jam and other entries, with ideas for the trailer |
 | Grok 5                                   | Code                                                              |

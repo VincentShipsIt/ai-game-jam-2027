@@ -3,9 +3,9 @@ const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 const saving = matchMedia("(prefers-reduced-data: reduce)");
 const phone = matchMedia("(max-width: 700px), (max-height: 500px)");
 const portrait = matchMedia("(max-width: 700px) and (orientation: portrait)");
-function filmSuffix() {
-  if (portrait.matches) return "-portrait";
-  return phone.matches ? "-side" : "";
+function filmShape() {
+  if (portrait.matches) return "portrait";
+  return phone.matches ? "side" : "wide";
 }
 const scenes = [...document.querySelectorAll("main section")].map((section) => ({
   section,
@@ -64,23 +64,23 @@ step.video.addEventListener("timeupdate", () => {
   if (step.video.currentTime >= 4.38) finishStep();
 });
 step.video.addEventListener("ended", finishStep);
-function load(scene, suffix) {
+function load(scene, shape) {
   const { video } = scene;
-  scene.suffix = suffix;
+  scene.shape = shape;
   video.muted = true;
-  const url = `/art/${video.dataset.clip}${suffix}.mp4`;
+  const url = video.dataset[shape];
   if (video === approach || video === step.video) {
     // A local blob supports precise seeking even on hosts without Range requests.
     fetch(url, { priority: video === step.video ? "high" : "auto" })
       .then((response) => response.blob())
       .then((file) => {
-        if (scene.suffix !== suffix) return;
+        if (scene.shape !== shape) return;
         video.src = URL.createObjectURL(file);
         video.load();
         if (video === step.video && step.playing) play(video);
       })
       .catch(() => {
-        if (scene.suffix === suffix && video === step.video) finishStep();
+        if (scene.shape === shape && video === step.video) finishStep();
       });
   } else {
     video.src = url;
@@ -96,8 +96,8 @@ function showVideo(scene, visible) {
   const video = scene.video;
   if (!video) return;
   const run = visible && !paused && !document.hidden;
-  const suffix = filmSuffix();
-  const changed = run && scene.suffix !== suffix;
+  const shape = filmShape();
+  const changed = run && scene.shape !== shape;
   if (scene.playing === run && !changed) return;
   scene.playing = run;
   if (!run) {
@@ -124,7 +124,7 @@ function showVideo(scene, visible) {
       video.removeAttribute("src");
       video.load();
     }
-    load(scene, suffix);
+    load(scene, shape);
   }
   if (video !== approach && video.src) {
     if (video === step.video && video.ended) video.currentTime = 2.54;
