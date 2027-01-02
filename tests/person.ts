@@ -63,7 +63,9 @@ export class Person {
     const { torso } = world.giant;
     const target = plate
       ? world.giant.plates
-          .filter((p) => !p.broken && p !== world.giant.chest)
+          // You hang beside a plate on your own side. One on a top is only flown to.
+          .filter((p) => !p.broken && p !== world.giant.chest && p.kind !== "crest")
+          .filter((p) => map !== 0 || (p.box.pos.x - torso.pos.x) * side > 0)
           .sort((p, q) => q.box.pos.y - p.box.pos.y)[0].box.pos
       : torso.pos;
     me.pos.set(

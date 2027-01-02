@@ -16,7 +16,7 @@ const FRONT: Face = { axis: 2, sign: 1 };
 const BACK_OF_HAND: Face = { axis: 1, sign: 1 };
 
 /** One hunter and Breakpalm, which only answers when `answers` is set. */
-function fight(cracked = true, answers = false) {
+function fight(cracked = true, answers = false, isOpen = true) {
   const world = new World(1, 0, 1);
   const me = world.join()!;
   const g = world.giant as Giant;
@@ -64,7 +64,7 @@ function fight(cracked = true, answers = false) {
   const onHand = () => {
     const hand = g.resting!;
     cling(hand, new Vector3(0, 0, 2), BACK_OF_HAND);
-    face(g.plateAt("hand", g.guarding!).box.pos);
+    face(g.backOf(g.guarding!).box.pos);
   };
   const tap = () => {
     play(0.05, { strike: true });
@@ -86,6 +86,13 @@ function fight(cracked = true, answers = false) {
   const wear = (p: Plate, share: number) => {
     p.tear = p.toughness * share;
   };
+  // The fight over its heart comes last, when every other plate is gone.
+  if (isOpen) {
+    for (const p of g.plates) if (p !== g.chest) p.broken = true;
+    g.kneels = 2;
+  }
+  play(T.step);
+  events.length = 0;
   if (cracked) {
     wear(g.chest, CRACKS + 0.02);
     until(() => !!g.resting);
@@ -159,7 +166,7 @@ test("the hand covers one half of the plate, and the other half can be cut as be
     return f.world.aimAt(from, to.sub(from).normalize(), T.hook.range, 0);
   };
   for (const x of [3, 6, 10]) {
-    expect(ahead(x * side)?.box.name).toMatch(/^hand/);
+    expect(ahead(x * side)?.box.name).toMatch(/^(hand|palm)/);
     expect(ahead(-x * side)?.plate).toBe(chest);
   }
   // A blow from the covered half lands on the hand.
@@ -167,7 +174,7 @@ test("the hand covers one half of the plate, and the other half can be cut as be
   const was = chest.tear;
   f.tap();
   expect(chest.tear).toBe(was);
-  expect(f.g.plateAt("hand", f.g.guarding!).tear).toBeGreaterThan(0);
+  expect(f.g.backOf(f.g.guarding!).tear).toBeGreaterThan(0);
   f.onChest(-6 * side);
   f.tap();
   expect(chest.tear).toBeGreaterThan(was);
@@ -176,7 +183,7 @@ test("the hand covers one half of the plate, and the other half can be cut as be
 test("its plate cut off, the hand drops for good and the chest gives fully for a while", () => {
   const f = fight();
   const side = f.g.guarding!;
-  const plate = f.g.plateAt("hand", side);
+  const plate = f.g.backOf(side);
   f.onHand();
   f.wear(plate, 0.999);
   for (let i = 0; i < 5 && !plate.broken; i++) f.tap();
@@ -192,11 +199,11 @@ test("its plate cut off, the hand drops for good and the chest gives fully for a
   // Only the other hand is left for it.
   f.until(() => f.g.guarding !== null);
   expect(f.g.guarding).toBe(side ? 0 : 1);
-  f.g.plateAt("hand", 0).broken = f.g.plateAt("hand", 1).broken = true;
+  f.g.backOf(0).broken = f.g.backOf(1).broken = true;
   f.play(T.guard.sore + T.guard.reel + 3);
   expect(f.g.guarding).toBe(null);
   // With its plate whole again a hand can guard again.
-  f.g.plateAt("hand", 0).broken = false;
+  f.g.backOf(0).broken = false;
   f.play(0.1);
   expect(f.g.guarding).toBe(0);
 });
@@ -257,7 +264,7 @@ test("working at the open half draws the other hand over, and the first half com
 
 /** Somebody clings where the hand will wipe, and it has been announced. */
 function beforeWipe(where: "chest" | "front" | "back" | "outside") {
-  const f = fight(where === "chest");
+  const f = fight(where === "chest", false, where === "chest");
   if (where === "chest") {
     const open = f.g.guarding ? -1 : 1;
     f.onChest(7 * open);
@@ -368,7 +375,7 @@ test("a hunter in the air in the way of the hand is pushed along by it", () => {
 test("a bare hand never wipes: the last good one wipes across the whole chest and uncovers it", () => {
   const f = fight();
   const side = f.g.guarding!;
-  f.g.plateAt("hand", side ? 0 : 1).broken = true;
+  f.g.backOf(side ? 0 : 1).broken = true;
   f.onChest(side ? -6 : 6);
   f.until(() => f.g.wipeIn !== null, {}, T.guard.patience + 1);
   expect(f.g.guarding).toBe(side);
@@ -389,7 +396,7 @@ test("with both hands bare it beats its chest with its head, and breaks its own 
     [true, 4],
   ] as const) {
     const f = fight();
-    f.g.plateAt("hand", 0).broken = f.g.plateAt("hand", 1).broken = true;
+    f.g.backOf(0).broken = f.g.backOf(1).broken = true;
     f.play(wait);
     f.onChest(3);
     expect(f.g.answerRiders([f.me], T.slap.patience)).toBe(true);
@@ -425,17 +432,15 @@ test("cracked while it is down, its chest stays open until it stands again", () 
   f.until(() => f.g.isGuarded, {}, COMES + 1);
 });
 
-test("the horn still draws down the hand that guards, and that arm still gives way", () => {
+test("with its heart open, no hand comes down on the ground any more, not even for the horn", () => {
   const f = fight();
   const side = f.g.guarding!;
-  f.g.plateAt("shoulder", side).broken = true;
   const at = new Vector3(f.g.body.x + (side ? 30 : -30), 0, f.g.body.z + 50);
   Object.assign(f.g.heard, { call: true, loud: 2, who: 0 });
   f.g.heard.at.copy(at);
-  f.g.answer(at, () => 0);
-  expect(f.g.mood).toBe("slam");
-  expect(f.g.guarding).toBe(null);
-  f.until(() => f.g.mood === "rest");
+  for (const sure of [0, 0.9]) f.g.answer(at, () => sure);
+  expect(f.g.mood).toBe("walk");
+  expect(f.g.guarding).toBe(side);
 });
 
 test("the screen says what to do about the hand, for mouse and thumbs, until it is known", () => {
@@ -445,7 +450,7 @@ test("the screen says what to do about the hand, for mouse and thumbs, until it 
   expect(hint(chest)).toContain("open half");
   expect(hint(chest, { hand: 99, heavy: 99, dive: 99 })).toBe("");
   f.onHand();
-  const plate = f.g.plateAt("hand", f.g.guarding!);
+  const plate = f.g.backOf(f.g.guarding!);
   expect(hint(plate)).toContain("Cut this hand");
   f.g.answerRiders([f.me], T.slap.patience);
   f.until(() => f.g.isSet);

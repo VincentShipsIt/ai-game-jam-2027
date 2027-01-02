@@ -217,6 +217,7 @@ test("a hook that bites in fast flight does not let the hunter through the head"
 
 test("hooked from behind a thigh, the pull goes round the leg to the chest", () => {
   const h = hunt(2);
+  open(h.g);
   h.cling(h.g.thigh[0], new Vector3(0, -6, 0), { axis: 2, sign: -1 });
   const chest = h.g.chest;
   const look = lookAt(h.me, chest.box.pos);
@@ -231,6 +232,7 @@ test("hooked from behind a thigh, the pull goes round the leg to the chest", () 
 test("a pull to a point behind a limb finds its way round", () => {
   const h = hunt();
   const plate = h.g.plateAt("thigh");
+  open(h.g);
   const { pos } = plate.box;
   h.fly(new Vector3(pos.x, pos.y, pos.z - 30), new Vector3());
   h.me.hook = {
@@ -252,7 +254,7 @@ test("armour is solid for whoever flies at it or hangs beside it", () => {
   for (const place of ["thigh", "shin", "shoulder", "chest"] as const) {
     const h = hunt();
     const plate = h.g.plateAt(place);
-    const out = place === "shoulder" ? new Vector3(-1, 0, 0) : new Vector3(0, 0, 1);
+    const out = place === "shoulder" || place === "thigh" ? new Vector3(-1, 0, 0) : new Vector3(0, 0, 1);
     out.applyQuaternion(plate.box.quat);
     const from = plate.box.pos.clone().addScaledVector(out, 16);
     h.fly(from, out.clone().multiplyScalar(-40));
@@ -277,6 +279,11 @@ test("armour is solid for whoever flies at it or hangs beside it", () => {
     expect(k.seen.deepest).toBe(0);
   }
 });
+
+/** Takes every other plate off, so that the heart lies open. */
+function open(g: Giant) {
+  for (const p of g.plates) if (p !== g.chest) p.broken = true;
+}
 
 /** Leaps off a plate, flees, and strikes back. */
 function counter(h: ReturnType<typeof hunt>, plate: Plate, from: Vector3) {
@@ -332,6 +339,7 @@ test("the push off at the top of a rising cut is flown, not jumped", () => {
 
 test("running up over the top of a thigh stays outside the stone", () => {
   const h = hunt(2);
+  open(h.g);
   h.cling(h.g.thigh[0], new Vector3(1.5, 6, 0), { axis: 2, sign: -1 });
   const look = new Vector3(0.44, 0.5, 0.74).applyQuaternion(h.g.thigh[0].quat).normalize();
   h.me.vel.set(0, 30, 0);

@@ -146,7 +146,7 @@ test("the cable comes home when the giant falls", () => {
     world.step();
     line.step(me, me.pos, T.step);
   };
-  while (world.outcome === "fighting" && world.time < 200) {
+  while (world.outcome === "fighting" && world.time < 300) {
     world.send(me.id, bot(world, me));
     step();
   }

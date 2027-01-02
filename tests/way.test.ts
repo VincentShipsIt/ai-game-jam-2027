@@ -204,6 +204,8 @@ test("the computer reaches the portal, also when it opens in the middle of a cli
     for (let open = 30; open <= 300; open += 15) {
       const world = new World(5, land);
       const me = world.join()!;
+      // A giant only lies there once its heart lay open, and for that every plate had to go.
+      for (const p of world.giant.plates) p.broken = true;
       world.rest(open % 2 === 0);
       let isThrough = false;
       for (let i = 0; i < 60 * 60 && !isThrough; i++) {

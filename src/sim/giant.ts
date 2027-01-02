@@ -1,5 +1,5 @@
 import { Euler, Quaternion, Vector3 } from "three";
-import { Box, faceNormal, joint } from "./boxes";
+import { Box, type Face, faceNormal, joint } from "./boxes";
 import { Colossus } from "./colossus";
 import type { Fighter } from "./fighter";
 import { faceOf } from "./route";
@@ -204,8 +204,8 @@ const TURN = 1.1;
 /** Half the length and half the thickness of a hand. */
 const LONG = 16.5;
 const THICK = 5;
-/** Armour and a clinging body just fit under a hand that wipes over a leg. */
-const ARMOUR = 1.5;
+/** How far above the armour, or above bare stone, a hand wipes over a leg. */
+const ABOVE = 0.5;
 /** How far its head swings out before it beats its chest, and how far in. */
 const BELL = [1.9, -0.55] as const;
 /** How far it leans onto its hands. */
@@ -563,10 +563,18 @@ export class Giant extends Colossus {
     const way = face.axis === 2 ? new Vector3(-sx, 0, 0) : new Vector3(0, 0, -1);
     const wide = face.axis === 2 ? box.half.x : box.half.z;
     const end = new Vector3()
-      .setComponent(face.axis, face.sign * (box.half.getComponent(face.axis) + ARMOUR + THICK))
+      .setComponent(face.axis, face.sign * (this.thickOf(box, face) + ABOVE + THICK))
       .addScaledVector(way, wide + 3 - LONG);
     end.y = Math.max(-5, Math.min(5, on.local.y));
     return strokeOf(box, face, way, end, { from: 2 * wide + 8 });
+  }
+  /** From the middle of a limb to its outside on this face, with the armour it wears there. */
+  private thickOf(box: Box, { axis, sign }: Face) {
+    let thick = box.half.getComponent(axis);
+    for (const p of this.plates)
+      if (p.part === box && !p.broken)
+        thick = Math.max(thick, sign * p.local.getComponent(axis) + p.box.half.getComponent(axis));
+    return thick;
   }
   /** The hand comes over its half of the wound and stays there. */
   private cover(side: 0 | 1, isAcross = false) {
@@ -740,9 +748,9 @@ export class Giant extends Colossus {
     if (this.stompIn === null) return false;
     return f.on ? this.legOf(f.on.box) === this.stomping : this.doing("stomp")?.rider === f;
   }
-  /** An arm without its shoulder plate moves slowly. */
+  /** An arm without its shoulder plate moves slowly, until it has an open heart to fight for. */
   private slowOf(side: 0 | 1) {
-    return this.plateAt("shoulder", side).broken ? 1.45 : 1;
+    return this.plateAt("shoulder", side).broken && !this.isOpen ? 1.45 : 1;
   }
   /** It feels you cut. The hand comes for you, or the leg you hold on to comes down hard. */
   override answerRiders(people: Fighter[], patience: number) {
