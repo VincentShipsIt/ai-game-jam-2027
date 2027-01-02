@@ -11,6 +11,7 @@ import {
 } from "three";
 import { random } from "../../sim/boxes";
 import type { Deposit, Good } from "../../sim/hollow";
+import { comesOn } from "../prepare";
 import { glow } from "../shapes";
 import { halo } from "./coast";
 import { paint, Sculpt, tau } from "./sculpt";
@@ -135,5 +136,6 @@ export function mouth() {
   const fire = halo(glow(), 13, "#ff9a2e");
   fire.position.y = 1;
   group.add(s.mesh(paint()), fire);
+  comesOn(group, 2);
   return { group, material };
 }

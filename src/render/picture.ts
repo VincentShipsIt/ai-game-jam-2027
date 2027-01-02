@@ -12,6 +12,7 @@ import {
   WebGLRenderTarget,
 } from "three";
 import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";
+import { drawAll } from "./prepare";
 import type { Quality } from "./quality";
 import { breakLight } from "./storm";
 
@@ -171,6 +172,7 @@ class Picture {
   private readonly quad = new FullScreenQuad();
   private readonly supported: boolean;
   private readonly samples: number;
+  private readonly prepared = new WeakSet<Scene>();
   constructor(
     private readonly renderer: WebGLRenderer,
     private readonly quality: Quality,
@@ -202,10 +204,26 @@ class Picture {
     this.quad.render(this.renderer);
   }
 
+  /** Builds every shader this scene can need, so that none stops the game later. */
+  prepare(scene: Scene, camera: PerspectiveCamera) {
+    if (this.prepared.has(scene)) return;
+    this.prepared.add(scene);
+    const { info } = this.renderer;
+    const reset = info.autoReset;
+    try {
+      drawAll(this.renderer, scene, camera, this.quality.hdr);
+    } finally {
+      info.autoReset = reset;
+      info.reset();
+    }
+  }
+
   render(scene: Scene, camera: PerspectiveCamera, mood: keyof typeof grades) {
     const { renderer, quality } = this;
-    if (!this.supported || !quality.hdr || (quality.smooth && !this.samples))
+    if (!this.supported || !quality.hdr || (quality.smooth && !this.samples)) {
+      this.prepare(scene, camera);
       return renderer.render(scene, camera);
+    }
     if (this.size.x !== renderer.domElement.width || this.size.y !== renderer.domElement.height)
       this.resize();
     const reset = renderer.info.autoReset;
@@ -215,6 +233,7 @@ class Picture {
       // All scene shaders (including their colorspace chunks) output linear light here.
       // Only the last pass maps to the display. Direct draws keep the renderer defaults.
       renderer.setRenderTarget(this.frame);
+      this.prepare(scene, camera);
       renderer.render(scene, camera);
       const grade = grades[mood],
         u = this.finish.uniforms;
