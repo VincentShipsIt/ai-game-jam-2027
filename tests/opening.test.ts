@@ -301,7 +301,7 @@ test("each small one that falls leaves a log, and running past it picks it up", 
 });
 
 test("five logs brought to the place build the camp in three seconds, and four do not", () => {
-  for (const held of [CAMP.needs - 1, CAMP.needs]) {
+  for (const held of [4, 5]) {
     const { world, me, until, first } = visit();
     until(7);
     world.opening!.logs.held = held;
@@ -311,7 +311,7 @@ test("five logs brought to the place build the camp in three seconds, and four d
     expect(first("camp")).toBeUndefined();
     me.pos.z = CAMP.at.z + CAMP.near - 1;
     until(8.5);
-    if (held < CAMP.needs) {
+    if (held < 5) {
       expect(first("camp")).toBeUndefined();
       continue;
     }
@@ -347,7 +347,7 @@ test("the giant and the company stay away from the camp until the bell rings", (
 });
 
 test("skipping gives the finished camp and the wood at any moment", () => {
-  for (const at of [0, 0.5, 2, 8, 11, 13]) {
+  for (const at of [0, 0.5, 2, 8, 11, 12]) {
     const { world, me, until, first } = visit();
     const bot = createOpeningBot();
     until(at, (i) => world.time > 4 && Object.assign(i, bot(world, me)));
@@ -411,6 +411,8 @@ test("who knows the hunt starts at the camp, and nothing else about it changes",
   two.until(1);
   const { x, z } = two.me.pos;
   two.world.startAtCamp();
+  two.world.playOpening();
+  expect(two.world.opening).toBeNull();
   expect([two.me.pos.x, two.me.pos.z]).toEqual([x, z]);
 });
 
