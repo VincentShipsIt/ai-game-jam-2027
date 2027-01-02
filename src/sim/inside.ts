@@ -1,5 +1,6 @@
 import { Vector3 } from "three";
 import { Box, type Face, random, rayBox } from "./boxes";
+import { Brawl, Brawler, type Build, haul, type Mood, type Move, reel, taken } from "./brawl";
 import { haste, ride } from "./cable";
 import { Fighter, type Input, idle } from "./fighter";
 import { Plate } from "./giant";
@@ -36,51 +37,49 @@ export interface Shot {
 }
 
 export type Kind = "dancer" | "singer" | "guardian";
-export type SpiritMood =
-  | "asleep"
-  | "rise"
-  | "wait"
-  | "drift"
-  | "windup"
-  | "attack"
-  | "recover"
-  | "stagger"
-  | "kneel"
-  | "gone";
-export type Move = "lunge" | "shot" | "sweep" | "leap";
+export type SpiritMood = Mood;
+export type { Move };
+
+const I = T.inside;
+const LIGHT = {
+  wake: 22,
+  dash: I.dancer.dash,
+  rush: 0.36,
+  reach: 2.2,
+  stagger: I.stagger,
+  rest: 1.2,
+};
+const BUILDS: Record<Kind, Build> = {
+  dancer: { ...I.dancer, ...LIGHT },
+  singer: { ...I.singer, ...LIGHT },
+  guardian: {
+    ...I.guardian,
+    wake: 30,
+    dash: I.dancer.dash * 1.15,
+    rush: 0.5,
+    reach: 3.4,
+    stagger: I.stagger * 1.7,
+    rest: 0.5,
+  },
+};
 
 /** A defender. Driftwood, shell and bronze, and it only wants you to leave. */
-export class Spirit {
+export class Spirit extends Brawler {
   readonly box: Box;
-  readonly pos = new Vector3();
-  readonly vel = new Vector3();
-  facing = 0;
-  health: number;
-  readonly full: number;
-  mood: SpiritMood = "wait";
-  move: Move = "lunge";
-  clock = 0;
-  readonly aim = new Vector3();
-  readonly from = new Vector3();
   plates: Plate[] = [];
-  hasHit = false;
-  /** Seconds until it wants to attack again. */
-  patience = 0;
-  combo = 0;
   constructor(
-    readonly id: number,
+    id: number,
     readonly kind: Kind,
-    readonly area: number,
+    area: number,
     at: Vector3,
-    readonly turn: 1 | -1,
+    turn: 1 | -1,
     readonly wave = 0,
   ) {
+    super(id, area, at, turn, BUILDS[kind]);
     // Later waves lie under the water until the ones before them are gone.
     if (wave > 0) this.mood = "asleep";
     const big = kind === "guardian";
     this.box = new Box(kind, big ? new Vector3(1.3, 2.9, 1.3) : new Vector3(0.75, 1.15, 0.75));
-    this.pos.copy(at);
-    this.full = this.health = T.inside[kind].health;
     if (big)
       this.plates = ([0, 1] as const).map(
         (i) =>
@@ -96,9 +95,6 @@ export class Spirit {
     this.follow();
     this.box.remember();
   }
-  get alive() {
-    return this.mood !== "gone" && this.mood !== "kneel" && this.mood !== "asleep";
-  }
   get bare() {
     return this.plates.every((p) => p.broken);
   }
@@ -110,11 +106,6 @@ export class Spirit {
       p.box.remember();
       p.follow();
     }
-  }
-  set(mood: SpiritMood) {
-    this.mood = mood;
-    this.clock = 0;
-    this.hasHit = false;
   }
 }
 
@@ -212,6 +203,44 @@ export class Inside {
   protected readonly rand: () => number;
   protected readonly inputs = new Map<number, Input>();
   private readonly chain = new Map<number, { count: number; left: number }>();
+  private readonly brawl: Brawl<Spirit> = new Defence({
+    spirits: this.spirits,
+    hunters: () => this.fighters,
+    rand: () => this.rand(),
+    floorAt: (x, z, y) => this.floorAt(x, z, y),
+    footing: (p, dt) => this.footing(p, dt),
+    warn: (spirit) => this.events.push({ type: "warn", spirit }),
+    hurt: (f, damage, from) => this.hurt(f, damage, from),
+    shoot: (s, target) => {
+      const from = s.box.pos.clone().setY(s.pos.y + 1.9);
+      const vel = eye(target, new Vector3()).sub(from).normalize();
+      this.shots.push({
+        id: this.ids++,
+        pos: from,
+        vel: vel.multiplyScalar(T.inside.singer.shot),
+        life: 3.5,
+      });
+    },
+    quake: (s) => {
+      this.rings.push({
+        id: this.ids++,
+        at: s.pos.clone(),
+        radius: 3,
+        max: T.inside.guardian.ring,
+        damage: s.build.damage * 0.7,
+      });
+      this.events.push({ type: "land", at: s.pos.clone(), size: 26 });
+    },
+    landed: (s, ground) => {
+      // Defenders are light on their feet. Thrown, they land as hard as anyone.
+      if (ground === this.salt?.top) this.salt.press(s.pos.x, s.pos.z, T.inside.salt.thrown, true);
+    },
+    moved: (s, ground) => {
+      // A hook can drag it clear across the gap. What comes down there guards nothing any more.
+      const isAway = s.pos.y <= ground && this.stretchAt(s.pos.z) !== s.area;
+      if (s.pos.y < -9 || isAway) this.lose(s);
+    },
+  });
 
   constructor(
     seed: number,
@@ -415,7 +444,7 @@ export class Inside {
     if (this.lung && this.area === 1) this.breathe(this.lung, dt);
     for (const f of this.fighters) this.person(f, this.inputs.get(f.id) ?? idle(), dt);
     for (const s of this.spirits) {
-      if (s.area === this.area) this.think(s, dt);
+      if (s.area === this.area) this.brawl.think(s, dt);
       s.follow();
     }
     for (const { x, z } of this.salt?.dropped ?? [])
@@ -686,16 +715,7 @@ export class Inside {
       return;
     }
     const s = this.spirits.find((x) => x.box === h.box);
-    if (s?.alive && s.kind !== "guardian") {
-      // Light enough to pull off its feet and into reach of the blade.
-      a.copy(f.pos).sub(s.pos).setY(0);
-      const d = a.length();
-      s.set("stagger");
-      s.vel
-        .copy(a.divideScalar(d || 1))
-        .multiplyScalar(Math.max(0, d - 2.4) * 3.4)
-        .setY(0);
-    }
+    if (s?.alive && s.kind !== "guardian") haul(s, f.pos);
     f.release();
   }
 
@@ -810,7 +830,7 @@ export class Inside {
   private wound(s: Spirit, damage: number, heavy: boolean) {
     const big = s.kind === "guardian";
     if (big && !s.bare) s.health -= damage * T.inside.guardian.armour;
-    else s.health -= damage * (s.mood === "stagger" ? 1.5 : 1);
+    else s.health -= taken(s, damage);
     // Its armour has to come off before it gives in.
     if (big && !s.bare) s.health = Math.max(s.full * 0.55, s.health);
     if (s.health <= 0) {
@@ -822,13 +842,7 @@ export class Inside {
       } else this.lose(s);
       return;
     }
-    if (big) return;
-    if (s.mood !== "attack" || heavy) {
-      if (s.mood !== "stagger") s.set("stagger");
-      s.clock = Math.max(s.clock, T.inside.stagger - (heavy ? 1.1 : 0.55));
-      s.vel.copy(a).multiplyScalar(heavy ? T.inside.strike.throw : 3);
-      if (heavy) s.vel.y = 5;
-    }
+    if (!big) reel(s, a, heavy);
   }
   private lose(s: Spirit) {
     s.set("gone");
@@ -903,232 +917,6 @@ export class Inside {
     f.airTime = 0;
   }
 
-  // ---------------------------------------------------------------- defenders
-
-  private think(s: Spirit, dt: number) {
-    if (!s.alive) return;
-    const K = T.inside[s.kind];
-    s.clock += dt;
-    if (s.mood === "rise") {
-      if (s.clock > 1.2) s.set("drift");
-      return;
-    }
-    let target: Fighter | null = null;
-    let d = Number.POSITIVE_INFINITY;
-    for (const f of this.fighters) {
-      if (!f.alive) continue;
-      const far = flat(f.pos, s.pos);
-      if (far < d) {
-        d = far;
-        target = f;
-      }
-    }
-    if (s.mood === "wait") {
-      // It lets you come close before it moves. It was here first.
-      if (d < (s.kind === "guardian" ? 30 : 22)) s.set("drift");
-      else return;
-    }
-    a.set(0, 0, 0);
-    if (target) a.copy(target.pos).sub(s.pos).setY(0).normalize();
-    const turnTo = (rate: number) => {
-      const want = Math.atan2(a.x, a.z) - s.facing;
-      s.facing += Math.atan2(Math.sin(want), Math.cos(want)) * (1 - Math.exp(-rate * dt));
-    };
-    switch (s.mood) {
-      case "drift": {
-        turnTo(8);
-        s.patience -= dt;
-        // Circle like a dancer, keeping its own distance.
-        const gap = d - K.near;
-        b.copy(a).multiplyScalar(Math.max(-1, Math.min(1, gap * 0.5)));
-        b.addScaledVector(c.set(a.z, 0, -a.x), s.turn * (Math.abs(gap) < 4 ? 0.75 : 0.25));
-        // Do not crowd each other.
-        for (const o of this.spirits)
-          if (o !== s && o.alive && o.area === s.area) {
-            const e = flat(o.pos, s.pos);
-            if (e < 3.5 && e > 0.01)
-              b.addScaledVector(c.copy(s.pos).sub(o.pos).setY(0).divideScalar(e), 0.9);
-          }
-        if (b.lengthSq() > 1) b.normalize();
-        s.vel.lerp(b.multiplyScalar(K.speed), 1 - Math.exp(-6 * dt));
-        const busy = this.spirits.filter(
-          (o) => o.area === s.area && (o.mood === "windup" || o.mood === "attack"),
-        ).length;
-        if (target && s.patience <= 0 && busy < T.inside.attackers && d < K.near + 7) {
-          s.move =
-            s.kind === "singer"
-              ? "shot"
-              : s.kind === "dancer"
-                ? "lunge"
-                : d > 11 || this.rand() < 0.35
-                  ? "leap"
-                  : this.rand() < 0.5
-                    ? "lunge"
-                    : "sweep";
-          s.combo = s.kind === "guardian" && s.bare ? 2 : s.kind === "guardian" ? 1 : 0;
-          s.set("windup");
-          this.events.push({ type: "warn", spirit: s });
-        }
-        break;
-      }
-      case "windup": {
-        s.vel.multiplyScalar(Math.exp(-7 * dt));
-        turnTo(s.clock < K.windup * 0.75 ? 9 : 1);
-        if (s.clock < K.windup * (s.kind === "guardian" && s.bare ? 0.75 : 1)) break;
-        s.from.copy(s.pos);
-        if (target) s.aim.copy(target.pos);
-        s.set("attack");
-        if (s.move === "shot" && target) {
-          const from = s.box.pos.clone().setY(s.pos.y + 1.9);
-          const vel = eye(target, new Vector3()).sub(from).normalize();
-          this.shots.push({
-            id: this.ids++,
-            pos: from,
-            vel: vel.multiplyScalar(T.inside.singer.shot),
-            life: 3.5,
-          });
-        }
-        break;
-      }
-      case "attack":
-        this.attack(s, K.damage, dt);
-        break;
-      case "recover":
-        s.vel.multiplyScalar(Math.exp(-6 * dt));
-        if (s.clock > K.recover) {
-          s.patience = (s.kind === "guardian" ? 0.5 : 1.2) + this.rand() * 1.4;
-          s.set("drift");
-        }
-        break;
-      case "stagger":
-        if (s.pos.y <= this.floorAt(s.pos.x, s.pos.z, s.pos.y) + 0.01)
-          s.vel.multiplyScalar(Math.exp(-4 * dt));
-        if (s.clock > T.inside.stagger * (s.kind === "guardian" ? 1.7 : 1)) {
-          s.patience = 0.5 + this.rand();
-          s.set("drift");
-        }
-        break;
-    }
-    this.moveSpirit(s, dt);
-  }
-
-  private attack(s: Spirit, damage: number, dt: number) {
-    const G = T.inside.guardian;
-    const big = s.kind === "guardian";
-    const strike = (reach: number, front: number) => {
-      if (s.hasHit) return;
-      for (const f of this.fighters) {
-        if (!f.alive || f.safe || Math.abs(f.pos.y - s.pos.y) > 3) continue;
-        b.copy(f.pos).sub(s.pos).setY(0);
-        if (b.length() > reach) continue;
-        b.normalize();
-        if (b.x * Math.sin(s.facing) + b.z * Math.cos(s.facing) < front) continue;
-        s.hasHit = true;
-        this.hurt(f, damage, s.pos);
-      }
-    };
-    const next = () => {
-      if (s.combo > 0 && s.move !== "leap") {
-        s.combo--;
-        s.move = s.move === "lunge" ? "sweep" : "lunge";
-        s.set("windup");
-        s.clock = T.inside.guardian.windup * 0.45;
-      } else s.set("recover");
-    };
-    switch (s.move) {
-      case "shot":
-        if (s.clock > 0.3) s.set("recover");
-        break;
-      case "lunge": {
-        const time = big ? 0.5 : 0.36;
-        s.vel
-          .set(Math.sin(s.facing), 0, Math.cos(s.facing))
-          .multiplyScalar(T.inside.dancer.dash * (big ? 1.15 : 1));
-        strike(big ? 3.4 : 2.2, -0.2);
-        if (s.clock > time) {
-          s.vel.multiplyScalar(0.25);
-          next();
-        }
-        break;
-      }
-      case "sweep":
-        // A full turn: the blade passes everything around it.
-        s.facing += dt * 15 * s.turn;
-        s.vel.multiplyScalar(Math.exp(-3 * dt));
-        if (s.clock > 0.08) strike(G.reach, -1);
-        if (s.clock > 0.42) next();
-        break;
-      case "leap": {
-        const k = Math.min(1, s.clock / G.leap);
-        a.lerpVectors(s.from, s.aim, k);
-        s.pos.x = a.x;
-        s.pos.z = a.z;
-        s.pos.y = CHAMBER.top + Math.sin(k * Math.PI) * 9;
-        s.vel.set(0, 0, 0);
-        if (k < 1) break;
-        strike(4, -1);
-        this.rings.push({
-          id: this.ids++,
-          at: s.pos.clone(),
-          radius: 3,
-          max: G.ring,
-          damage: damage * 0.7,
-        });
-        this.events.push({ type: "land", at: s.pos.clone(), size: 26 });
-        s.set("recover");
-        break;
-      }
-    }
-  }
-
-  private moveSpirit(s: Spirit, dt: number) {
-    if (s.move === "leap" && s.mood === "attack") return;
-    // Nothing under its feet any more: it drops, whatever it was doing.
-    if (s.kind !== "guardian" && this.floorAt(s.pos.x, s.pos.z, s.pos.y) < s.pos.y - 1.6)
-      if (s.mood !== "stagger") s.set("stagger");
-    const free = s.mood === "stagger";
-    a.copy(s.pos).addScaledVector(s.vel, dt);
-    const ground = this.floorAt(a.x, a.z, s.pos.y);
-    if (s.kind === "guardian") {
-      const r = Math.hypot(a.x - CHAMBER.x, a.z - CHAMBER.z);
-      const max = CHAMBER.radius - 3;
-      if (r > max) {
-        a.x = CHAMBER.x + ((a.x - CHAMBER.x) * max) / r;
-        a.z = CHAMBER.z + ((a.z - CHAMBER.z) * max) / r;
-      }
-      s.pos.copy(a).setY(CHAMBER.top);
-      return;
-    }
-    // On its feet it never steps off the edge. Knocked off balance, it can fall.
-    if (!free && ground < s.pos.y - 1.6) {
-      s.vel.multiplyScalar(0.2);
-      return;
-    }
-    s.pos.x = a.x;
-    s.pos.z = a.z;
-    // Off balance they go where they are thrown, so only those on their feet step up.
-    const up = free ? ground : this.footing(s.pos, dt);
-    if (up > s.pos.y && s.vel.y <= 0) {
-      s.pos.y = up;
-      s.vel.y = 0;
-    } else if (s.pos.y > ground + 0.01 || s.vel.y > 0) {
-      s.vel.y -= T.fighter.gravity * dt;
-      s.pos.y = Math.max(ground, s.pos.y + s.vel.y * dt);
-      if (s.pos.y <= ground) {
-        s.vel.y = 0;
-        // Defenders are light on their feet. Thrown, they land as hard as anyone.
-        if (ground === this.salt?.top)
-          this.salt.press(s.pos.x, s.pos.z, T.inside.salt.thrown, true);
-      }
-    } else {
-      s.pos.y = ground;
-      s.vel.y = 0;
-    }
-    // A hook can drag it clear across the gap. What comes down there guards nothing any more.
-    const isAway = s.pos.y <= ground && this.stretchAt(s.pos.z) !== s.area;
-    if (s.pos.y < -9 || isAway) this.lose(s);
-  }
-
   private stepShots(dt: number) {
     for (const shot of this.shots) {
       shot.life -= dt;
@@ -1157,6 +945,119 @@ export class Inside {
       }
     }
     this.rings = this.rings.filter((r) => r.radius < r.max);
+  }
+}
+
+/** What the defenders need from the hall. */
+interface Hall {
+  spirits: readonly Spirit[];
+  hunters(): readonly Fighter[];
+  rand(): number;
+  floorAt(x: number, z: number, y: number): number;
+  footing(p: Vector3, dt: number): number;
+  warn(s: Spirit): void;
+  hurt(f: Fighter, damage: number, from: Vector3): void;
+  shoot(s: Spirit, target: Fighter): void;
+  quake(s: Spirit): void;
+  landed(s: Spirit, ground: number): void;
+  moved(s: Spirit, ground: number): void;
+}
+
+/** The defenders fight as all creatures do. The guardian has moves of its own on top. */
+class Defence extends Brawl<Spirit> {
+  constructor(private readonly hall: Hall) {
+    super();
+  }
+  protected get all() {
+    return this.hall.spirits;
+  }
+  protected get hunters() {
+    return this.hall.hunters();
+  }
+  protected rand() {
+    return this.hall.rand();
+  }
+  protected warn(s: Spirit) {
+    this.hall.warn(s);
+  }
+  protected hurt(f: Fighter, damage: number, from: Vector3) {
+    this.hall.hurt(f, damage, from);
+  }
+  protected floorAt(x: number, z: number, y: number) {
+    return this.hall.floorAt(x, z, y);
+  }
+  protected override footing(p: Vector3, dt: number) {
+    return this.hall.footing(p, dt);
+  }
+  protected override landed(s: Spirit, ground: number) {
+    this.hall.landed(s, ground);
+  }
+  protected override moved(s: Spirit, ground: number) {
+    this.hall.moved(s, ground);
+  }
+  protected override choose(s: Spirit, d: number) {
+    const big = s.kind === "guardian";
+    s.move =
+      s.kind === "singer"
+        ? "shot"
+        : !big
+          ? "lunge"
+          : d > 11 || this.rand() < 0.35
+            ? "leap"
+            : this.rand() < 0.5
+              ? "lunge"
+              : "sweep";
+    s.combo = big && s.bare ? 2 : big ? 1 : 0;
+  }
+  protected override haste(s: Spirit) {
+    return s.kind === "guardian" && s.bare ? 0.75 : 1;
+  }
+  protected override loose(s: Spirit, target: Fighter | null) {
+    if (s.move === "shot" && target) this.hall.shoot(s, target);
+  }
+  protected override next(s: Spirit) {
+    if (s.combo > 0 && s.move !== "leap") {
+      s.combo--;
+      s.move = s.move === "lunge" ? "sweep" : "lunge";
+      s.set("windup");
+      s.clock = T.inside.guardian.windup * 0.45;
+    } else super.next(s);
+  }
+  protected override attack(s: Spirit, dt: number) {
+    const G = T.inside.guardian;
+    if (s.move === "sweep") {
+      // A full turn: the blade passes everything around it.
+      s.facing += dt * 15 * s.turn;
+      s.vel.multiplyScalar(Math.exp(-3 * dt));
+      if (s.clock > 0.08) this.strike(s, G.reach, -1);
+      if (s.clock > 0.42) this.next(s);
+    } else if (s.move === "leap") {
+      const k = Math.min(1, s.clock / G.leap);
+      a.lerpVectors(s.from, s.aim, k);
+      s.pos.x = a.x;
+      s.pos.z = a.z;
+      s.pos.y = CHAMBER.top + Math.sin(k * Math.PI) * 9;
+      s.vel.set(0, 0, 0);
+      if (k < 1) return;
+      this.strike(s, 4, -1);
+      this.hall.quake(s);
+      s.set("recover");
+    } else super.attack(s, dt);
+  }
+  protected override walk(s: Spirit, dt: number) {
+    if (s.move === "leap" && s.mood === "attack") return;
+    if (s.kind !== "guardian") {
+      super.walk(s, dt);
+      return;
+    }
+    a.copy(s.pos).addScaledVector(s.vel, dt);
+    const r = Math.hypot(a.x - CHAMBER.x, a.z - CHAMBER.z);
+    const max = CHAMBER.radius - 3;
+    if (r > max) {
+      a.x = CHAMBER.x + ((a.x - CHAMBER.x) * max) / r;
+      a.z = CHAMBER.z + ((a.z - CHAMBER.z) * max) / r;
+    }
+    s.pos.copy(a).setY(CHAMBER.top);
   }
 }
 
