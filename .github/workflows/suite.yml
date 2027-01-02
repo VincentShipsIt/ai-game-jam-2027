@@ -49,6 +49,7 @@ jobs:
       - run: bun run build
       - run: bunx playwright install chromium
       - run: bun run e2e ${{ matrix.tests }}
+        shell: bash # PowerShell reads a word that starts with @ as something else
   zip:
     name: The ZIP plays on Windows in ${{ matrix.browser }}
     runs-on: windows-latest
