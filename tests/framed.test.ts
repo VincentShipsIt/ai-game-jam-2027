@@ -10,7 +10,8 @@ import { T } from "../src/sim/tuning";
 import { World } from "../src/sim/world";
 
 const SHAPES = [1440 / 900, 390 / 844];
-const SEEDS = [2, 5, 6, 7];
+/** In 7, 26 and 57 the giant's head pushes the lens away while the view is turned to the hook. */
+const SEEDS = [2, 5, 6, 7, 26, 57];
 
 /**
  * Plays a hunt to its end, with the camera of a film of it, and measures where the middle of the
