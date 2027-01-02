@@ -16,6 +16,14 @@ export abstract class Colossus {
   abstract readonly holds: Plate[];
   /** What stops people who walk on the ground. */
   abstract readonly solids: Box[];
+  /** True when every one of its parts keeps everybody out, on the ground too (`clearance.ts`). */
+  get keepsClear() {
+    return false;
+  }
+  /** Can anybody hold on to this part? */
+  bears(_part: Box) {
+    return true;
+  }
   /** The part with the way into the body on its top. */
   abstract readonly ridge: Box;
   /** The middle of the split on its back, which is the way into the body. */
@@ -24,6 +32,10 @@ export abstract class Colossus {
   }
   /** How far in front of its body you stand when it lies on the shore. */
   abstract readonly front: number;
+  /** Where you stand when you come out of it. */
+  exit(out: Vector3) {
+    return out.set(this.body.x, 0, this.body.z + this.front);
+  }
 
   readonly body = new Vector3(0, 0, T.field.giantStart);
   mood: Mood = "walk";

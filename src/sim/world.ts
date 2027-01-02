@@ -1,6 +1,7 @@
 import { Quaternion, Vector3 } from "three";
 import { type Axis, type Box, type Face, faceNormal, nearestFace, random, rayBox } from "./boxes";
 import { hang, haste, link, tame } from "./cable";
+import { Clearance } from "./clearance";
 import { type Contact, contact, Solids } from "./collide";
 import type { Colossus } from "./colossus";
 import { Fighter, type Input, idle } from "./fighter";
@@ -139,15 +140,18 @@ export class World {
   /** The same with the wider room a body needs in free flight. */
   private readonly wide: Solids;
   private isStale = true;
+  private readonly clearance: Clearance | null;
 
-  /** `map` picks the giant: 0 is Breakpalm, 1 is Keelpicker, 2 is Hushbill. */
+  /** `map` picks the giant: 0 is Breakpalm, 1 is Keelpicker, 2 is Hushbill. `other` stands in for it. */
   constructor(
     seed = 1,
     readonly map = 0,
     size: number = T.company.size,
+    other?: Colossus,
   ) {
     this.side = seed % 2 ? 1 : -1;
-    this.giant = map === 2 ? new Hushbill() : map === 1 ? new Keelpicker() : new Giant();
+    this.giant = other ?? (map === 2 ? new Hushbill() : map === 1 ? new Keelpicker() : new Giant());
+    this.clearance = this.giant.keepsClear ? new Clearance(this.giant) : null;
     this.rand = random(seed);
     // In a fight built around cutting the whole body stays in the open, where the camera finds it.
     const { off, tall } = this.giant.isDirect ? T.cut : T.fighter.hug;
@@ -394,7 +398,7 @@ export class World {
   }
   /** Stand in front of the open chest, looking up at what you brought down. */
   stepOut(f: Fighter) {
-    f.pos.set(this.giant.body.x, 0, this.giant.body.z + this.giant.front);
+    this.giant.exit(f.pos);
     f.vel.set(0, 0, 0);
     f.state = "ground";
     f.on = null;
@@ -409,7 +413,7 @@ export class World {
   fillPortal() {
     const C = T.carry;
     const gate = this.portal(new Vector3());
-    const way = b.set(this.giant.body.x, 0, this.giant.body.z + this.giant.front).sub(gate);
+    const way = this.giant.exit(b).sub(gate);
     const far = way.setY(0).length() - C.ahead - C.near;
     way.normalize();
     const crew = this.fighters.filter((f) => f.driver === "computer").slice(0, C.people);
@@ -485,6 +489,7 @@ export class World {
       else if (f.driver === "person") this.stepPerson(f, this.inputs.get(f.id) ?? idle(), dt);
       else this.stepComputer(f, dt);
     }
+    this.clearance?.all(this.fighters, dt);
     if (this.giant.spills)
       for (const f of this.fighters) if (f.driver === "person" && f.onGiant) this.throwOff(f, 15);
     this.blow(dt);
@@ -2161,6 +2166,7 @@ export class World {
 
   /** Can a body cling here, with nothing else in the way? */
   private isOpen(hold: Hold, at = tried) {
+    if (!this.giant.bears(hold.box)) return false;
     this.perch(hold, hold.local, at);
     return at.y > 0.3 && this.solid.space(at, 1) > -0.05;
   }

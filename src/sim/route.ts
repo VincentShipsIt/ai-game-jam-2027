@@ -245,6 +245,17 @@ export function addArmour(solids: Solids, plate: Plate, wears: boolean) {
   solids.add(box, plate, undefined, pose);
 }
 
+/** Where a flat plate is drawn once it hangs loose, in the same place the rules give it. */
+export function leanOf(plate: Plate, pos: Vector3, quat: Quaternion) {
+  const face = faceOf(plate);
+  if (!face) {
+    pos.copy(plate.box.pos);
+    return quat.copy(plate.box.quat);
+  }
+  lean(plate.box.pos, plate.box.quat, plate.box.half, face, 0, pos, quat);
+  return quat;
+}
+
 function lean(
   pos: Vector3,
   quat: Quaternion,

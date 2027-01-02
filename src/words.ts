@@ -45,9 +45,9 @@ export const LINES: readonly Line[] = [
 ];
 
 /** One line for the land you are about to hunt in. `pick` goes from 0 up to 1. */
-export function lineFor(land: number, isPhone: boolean, pick: number) {
+export function lineFor(land: number, isPhone: boolean, pick: number, cuts = land === 0) {
   // Only the first giant is fought with cuts so far.
-  const fight = land === 0 ? "cut" : "tear";
+  const fight = cuts ? "cut" : "tear";
   const fit = LINES.filter(
     (l) => (!l.notLast || land < LANDS.length - 1) && (!l.fight || l.fight === fight),
   );

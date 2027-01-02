@@ -13,6 +13,7 @@ export interface Job {
   commit?: string;
   kinds?: Kind[];
   look?: string;
+  giant?: string;
   standard?: number;
 }
 

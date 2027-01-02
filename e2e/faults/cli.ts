@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { readReplay } from "../../src/replay";
+import { trialOf } from "../../src/sim/trials";
 import { World } from "../../src/sim/world";
 import { drawCustom, loadLook } from "./custom";
 import { Drawn, makeLook, NAMES } from "./drawn";
@@ -34,6 +35,7 @@ const { values: o } = parseArgs({
   args,
   options: {
     map: { type: "string" },
+    giant: { type: "string" },
     seeds: { type: "string" },
     minutes: { type: "string" },
     players: { type: "string" },
@@ -66,14 +68,18 @@ const save = (name: string, data: unknown) => {
   return path;
 };
 const custom = o.look ? await loadLook(o.look) : null;
+const trial = trialOf(o.giant);
+if (o.giant && !trial) throw new Error(`No giant on trial is called ${o.giant}`);
 
 function compare(map: number) {
-  const g = new World(1, map).giant;
+  const g = new World(1, map, undefined, trial?.make()).giant;
   const { frame, drawn } = custom
     ? drawCustom(custom, g)
-    : { frame: g, drawn: new Drawn(g, (s) => makeLook(s, g), `map${map}`) };
+    : { frame: g, drawn: new Drawn(g, (s) => makeLook(s, g), trial?.id ?? `map${map}`) };
   const fits = fit(drawn, frame.parts, frame.plates ?? []);
-  console.log(`\n== ${custom?.name ?? NAMES[map]}: drawn surface against the boxes, metres ==`);
+  console.log(
+    `\n== ${custom?.name ?? trial?.name ?? NAMES[map]}: drawn surface against the boxes, metres ==`,
+  );
   console.log(table(FIT_HEAD, fitRows(fits)));
   return { fits, meshes: drawn.listed };
 }
@@ -85,8 +91,13 @@ function pick(hunts: Hunt[], n: number) {
   return (main.length ? main : all).slice(0, n);
 }
 
-const maps =
-  o.map === undefined ? (custom ? [0] : NAMES.map((_, i) => i)) : o.map.split(",").map(Number);
+const maps = trial
+  ? [trial.map]
+  : o.map === undefined
+    ? custom
+      ? [0]
+      : NAMES.map((_, i) => i)
+    : o.map.split(",").map(Number);
 
 if (o.replay) {
   const text = readFileSync(o.replay, "utf8");
@@ -109,7 +120,7 @@ if (o.replay) {
         player: more.player ?? "person",
       })
     : again(text, { ...more, make: custom?.make });
-  console.log(show(summarize(hunt.map, [hunt]), [hunt]));
+  console.log(show(summarize(hunt.map, [hunt], trialOf(replay.giant)?.name), [hunt]));
   console.log(`\nAll faults:\n${faultTable(hunt.faults)}`);
   if (o.meshes) console.log(showMeshes(meshes));
   console.log(`\nJSON: ${save("replay-faults.json", { commit, hunt, meshes })}`);
@@ -134,7 +145,9 @@ if (o.replay) {
   const jobs: Job[] = [];
   for (const map of maps)
     for (const fps of rates)
-      for (const player of fixed?.players[map] ?? o.players?.split(",") ?? playersFor(map))
+      for (const player of (trial ? undefined : fixed?.players[map]) ??
+        o.players?.split(",") ??
+        playersFor(map, trial?.id))
         for (let seed = 1; seed <= seeds; seed++)
           jobs.push({
             map,
@@ -144,13 +157,14 @@ if (o.replay) {
             fps,
             commit,
             look: o.look,
+            giant: trial?.id,
             standard: fixed ? Number(o.standard) : undefined,
           });
   const everything = await playAll(jobs, o.workers ? Number(o.workers) : undefined);
   for (const map of maps) {
     const played = everything.filter((p) => p.hunt.map === map);
     const hunts = played.map((p) => p.hunt);
-    const summary = summarize(map, hunts, custom?.name);
+    const summary = summarize(map, hunts, custom?.name ?? trial?.name);
     const meshes = played[0].meshes;
     console.log(`\n${show(summary, hunts)}\n`);
     if (o.meshes) console.log(showMeshes(meshes));

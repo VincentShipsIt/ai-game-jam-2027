@@ -8,6 +8,7 @@ bun run faults --standard            # fixed seeds, players, minutes and limits,
 bun run faults --boxes [--map 0]     # how far the drawn surface lies from each box
 bun run faults --replay file.json [--film folder] [--worst 5] [--at 1234,5678]
 bun run faults --look path/to/look.ts [--map 0]
+bun run faults --giant tidecrown     # a giant on trial, from src/sim/trials.ts
 bun run faults:guard [--strict] [--write]
 ```
 

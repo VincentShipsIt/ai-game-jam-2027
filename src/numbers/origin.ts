@@ -5,6 +5,7 @@ export const TOOLS = [
   "bot",
   "seed",
   "map",
+  "giant",
   "inside",
   "hollow",
   "body",

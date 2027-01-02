@@ -238,6 +238,32 @@ export const T = {
     fallen: 15,
     rest: 9,
   },
+  /** The horned beast on four legs. Metres, seconds, radians. */
+  tidecrown: {
+    /** How far in front of it the company sets out. */
+    start: 88,
+    /** Metres a second on its way, and how quickly it gets going and stops. */
+    pace: 3.2,
+    gather: 1.2,
+    /** One foot in the air, all four down after it, and how high the foot goes. */
+    swing: 1.2,
+    settle: 0.2,
+    lift: 8,
+    /** How fast it turns, and how far its winding way leads off the straight line to the town. */
+    turn: 0.07,
+    weave: 0.4,
+    /** Seconds of one whole bend of that way, to one side and back. */
+    wind: 70,
+    /** Seconds to go down, to stay down, and to get up again. */
+    fall: 1.6,
+    fallen: 13,
+    rest: 10,
+    rise: 2.2,
+    /** Once it has fallen, it goes down again by itself after walking this long. */
+    tire: 40,
+    /** How tough each kind of its plates is. */
+    plates: { breast: 660, leg: 300, hip: 300, hump: 240, collar: 240 },
+  },
   /** The giants you spared, in the last hunt. */
   friend: {
     /** Seconds from the horn until it is there. */

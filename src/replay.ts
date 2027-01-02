@@ -3,7 +3,7 @@
  * K saves them as a file. `?replay` opens such a file. Nothing leaves the computer by itself.
  *
  * The file is JSON, format 2: { format, commit, map, seed, size, friends, width, height, notes,
- * inputs }. `width` and `height` are the size of the picture in CSS pixels when the key was pressed.
+ * inputs }. `giant` names a giant on trial (`sim/trials.ts`) and is left out otherwise. `width` and `height` are the size of the picture in CSS pixels when the key was pressed.
  * `inputs` is base64 of 20 bytes for every step of the rules, all little-endian:
  *   0  x, int8, divided by 127
  *   1  y, int8, divided by 127
@@ -39,6 +39,7 @@ import { Hollow } from "./sim/hollow";
 import { Inside, WAYS } from "./sim/inside";
 import { bodyGood, LANDS } from "./sim/round";
 import { NO_PERKS, type Perks } from "./sim/town";
+import { trialIn, trialOf } from "./sim/trials";
 import { T } from "./sim/tuning";
 import { CUTTERS } from "./sim/weapons";
 import { World } from "./sim/world";
@@ -75,6 +76,7 @@ export interface Start {
   seed: number;
   size: number;
   friends: number[];
+  giant?: string;
 }
 /** Where the camera looks, in radians. */
 export interface Turn {
@@ -216,6 +218,8 @@ export class Recorder {
       size: world.fighters.length,
       friends: world.friends.map((f) => f.map),
     };
+    const trial = trialIn(world.giant);
+    if (trial) this.start.giant = trial.id;
     this.grow();
     const supply = world.supply.bind(world);
     world.supply = (perks) => {
@@ -308,6 +312,7 @@ export class Recorder {
       seed,
       size,
       friends,
+      giant: this.start.giant,
       width: this.frame.width,
       height: this.frame.height,
       notes,
@@ -341,7 +346,7 @@ export function readReplay(text: string): Replay {
   } catch {
     throw new Error("This is not a saved hunt.");
   }
-  const { format, commit, map, seed, size, friends, width, height, notes, inputs } = file;
+  const { format, commit, map, seed, size, friends, giant, width, height, notes, inputs } = file;
   if (format === undefined) throw new Error("This is not a saved hunt.");
   if (format !== 2) throw new Error("This hunt was saved in another format.");
   const broken = new Error("This saved hunt is damaged, or comes from another version.");
@@ -358,7 +363,8 @@ export function readReplay(text: string): Replay {
     !isCount(width) ||
     !isCount(height) ||
     !Array.isArray(notes) ||
-    typeof inputs !== "string"
+    typeof inputs !== "string" ||
+    (giant !== undefined && (typeof giant !== "string" || trialOf(giant)?.map !== map))
   )
     throw broken;
   let bytes: Uint8Array;
@@ -382,6 +388,7 @@ export function readReplay(text: string): Replay {
     seed,
     size,
     friends: friends as number[],
+    ...(giant === undefined ? {} : { giant }),
     width,
     height,
     notes: notes as Note[],
@@ -416,7 +423,7 @@ export class Bare implements Stage {
   private visits = 0;
 
   constructor(private readonly start: Start) {
-    this.world = new World(start.seed, start.map, start.size);
+    this.world = new World(start.seed, start.map, start.size, trialOf(start.giant)?.make());
     this.world.invite(start.friends);
     this.me = this.outside = this.world.join()!;
   }
@@ -641,7 +648,7 @@ export class Tape {
       recorder.frame = { width: Math.round(innerWidth), height: Math.round(innerHeight) };
       const link = document.createElement("a");
       link.href = URL.createObjectURL(new Blob([recorder.save()], { type: "application/json" }));
-      link.download = `goliath-falls-${LANDS[world.map]?.toLowerCase() ?? "hunt"}-${seed}-${Math.round(recorder.steps * T.step)}s.json`;
+      link.download = `goliath-falls-${trialIn(world.giant)?.id ?? LANDS[world.map]?.toLowerCase() ?? "hunt"}-${seed}-${Math.round(recorder.steps * T.step)}s.json`;
       document.body.append(link);
       link.click();
       link.remove();

@@ -24,17 +24,18 @@ export function play(
   seed: number,
   who: string,
   minutes: number,
-  more: Partial<Setup> & { commit?: string } = {},
+  more: Partial<Setup> & { commit?: string; giant?: string } = {},
 ): Played {
   return seeded(seed, () => {
     const commit = more.commit || "dev";
-    const { world, me } = new Bare({ commit, map, seed, size: T.company.size, friends: [] });
+    const { giant } = more;
+    const { world, me } = new Bare({ commit, map, seed, size: T.company.size, friends: [], giant });
     const fps = more.fps ?? 60;
     const rec = new Recorder(world, seed, commit);
     rec.frame = { ...FRAME };
     const d = new Detector(world, me, { ...more, player: who, seed, fps });
     rec.turn = d.turn;
-    const brain = player(who, map, seed);
+    const brain = player(who, map, seed, giant);
     const most = Math.round((minutes * 60) / T.step);
     for (let i = 0; i < most && world.outcome === "fighting"; i++) {
       d.advance(brain(world, me));

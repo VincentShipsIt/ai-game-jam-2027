@@ -470,7 +470,7 @@ export class HunterLook {
     if (!("giant" in world) && this.wasSwinging && me.state === "air")
       this.flow("release", me.vel.length());
     this.wasSwinging = me.state === "swing";
-    const isDirect = "giant" in world && world.giant instanceof Giant && world.giant.isDirect;
+    const isDirect = "giant" in world && !!world.giant?.isDirect;
     this.cable.follow(me, dt);
     // The wide view of the fall belongs to the giant.
     if ("outcome" in world && world.outcome === "won") this.cable.line.stow();

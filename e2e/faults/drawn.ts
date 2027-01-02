@@ -15,12 +15,14 @@ import { FriendsLook } from "../../src/render/friends";
 import { GiantLook } from "../../src/render/giant";
 import { HushbillLook } from "../../src/render/hushbill";
 import { KeelpickerLook } from "../../src/render/keelpicker";
+import { TidecrownLook } from "../../src/render/tidecrown";
 import type { Box } from "../../src/sim/boxes";
 import type { Colossus } from "../../src/sim/colossus";
 import type { Friend } from "../../src/sim/friend";
 import { Giant, type Plate } from "../../src/sim/giant";
 import { Hushbill } from "../../src/sim/hushbill";
 import { Keelpicker } from "../../src/sim/keelpicker";
+import { Tidecrown } from "../../src/sim/tidecrown";
 import { type Near, near, Solid } from "./solid";
 
 /** What every look of a giant offers. */
@@ -44,6 +46,7 @@ export const makeLook: MakeLook = (scene, g) => {
   if (g instanceof Giant) return new GiantLook(scene, g, land, true);
   if (g instanceof Keelpicker) return new KeelpickerLook(scene, g, land);
   if (g instanceof Hushbill) return new HushbillLook(scene, g, land);
+  if (g instanceof Tidecrown) return new TidecrownLook(scene, g, land);
   throw new Error("No look is known for this giant");
 };
 

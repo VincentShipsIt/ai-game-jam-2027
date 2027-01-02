@@ -4,26 +4,40 @@ import { View } from "./render/scene";
 import { createBot } from "./sim/bot";
 import { createHushbillBot } from "./sim/hushbill-bot";
 import { createKeelpickerBot } from "./sim/keelpicker-bot";
+import { TRIALS, trialOf } from "./sim/trials";
 import { World } from "./sim/world";
 
 /** Look around a giant in the real game. Drag to turn, scroll to come closer. */
 const query = new URLSearchParams(location.search);
-const map = Number(query.get("map")) || 0;
+const trial = trialOf(query.get("giant"));
+const map = trial?.map ?? (Number(query.get("map")) || 0);
 const nav = document.getElementById("nav")!;
 ["Breakpalm", "Keelpicker", "Hushbill"].forEach((name, i) => {
   const a = document.createElement("a");
   a.href = `?map=${i}`;
   a.textContent = name;
-  if (i === map) a.setAttribute("aria-current", "page");
+  if (i === map && !trial) a.setAttribute("aria-current", "page");
   nav.append(a);
 });
+for (const t of TRIALS) {
+  const a = document.createElement("a");
+  a.href = `?giant=${t.id}`;
+  a.textContent = t.name;
+  if (t === trial) a.setAttribute("aria-current", "page");
+  nav.append(a);
+}
 const canvas = document.getElementById("view") as HTMLCanvasElement;
-const world = new World(1, map);
+const world = new World(1, map, undefined, trial?.make());
 world.invite([]);
 const me = world.join()!;
 const view = new View(canvas, world);
-const bot =
-  map === 2 ? createHushbillBot() : map === 1 ? createKeelpickerBot(false) : createBot(false);
+const bot = trial
+  ? trial.bot()
+  : map === 2
+    ? createHushbillBot()
+    : map === 1
+      ? createKeelpickerBot(false)
+      : createBot(false);
 const lens = view.camera;
 const orbit = new OrbitControls(lens, canvas);
 orbit.enableDamping = true;

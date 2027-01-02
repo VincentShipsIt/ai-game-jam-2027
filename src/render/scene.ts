@@ -19,6 +19,7 @@ import { Giant, type Plate } from "../sim/giant";
 import { Hushbill } from "../sim/hushbill";
 import { Keelpicker } from "../sim/keelpicker";
 import type { Feel } from "../sim/stages";
+import { Tidecrown } from "../sim/tidecrown";
 import type { Move } from "../sim/weapons";
 import { eye, type Flow, type World } from "../sim/world";
 import { BreathShore } from "./breath";
@@ -48,6 +49,7 @@ import { Quality } from "./quality";
 import { SKY, STONE } from "./shapes";
 import { shelter, shore, sky, water } from "./shore";
 import { breakLight } from "./storm";
+import { TidecrownLook } from "./tidecrown";
 import { TownLook } from "./town";
 
 const v = new Vector3();
@@ -68,7 +70,7 @@ export class View {
   // inside the fight, so distant silhouettes keep their storm lighting.
   private readonly bounce = new PointLight("#a3cdf8", 2.45, 86, 0.16);
   private readonly fill = new HemisphereLight("#c0d3ec", "#606d83", 1.24);
-  private readonly giant: GiantLook | KeelpickerLook | HushbillLook;
+  private readonly giant: GiantLook | KeelpickerLook | HushbillLook | TidecrownLook;
   private readonly friends: FriendsLook;
   private readonly hunters: HunterLook;
   private readonly cables: Cords;
@@ -129,7 +131,14 @@ export class View {
     this.sea = water(s, this.quality.hdr, true);
     shore(s, this.sea, this.quality.hdr);
     const g = world.giant;
-    if (!(g instanceof Giant || g instanceof Hushbill || g instanceof Keelpicker))
+    if (
+      !(
+        g instanceof Giant ||
+        g instanceof Hushbill ||
+        g instanceof Keelpicker ||
+        g instanceof Tidecrown
+      )
+    )
       throw new Error("Missing giant model");
     if (g instanceof Giant) this.runoff = new Runoff(s, g);
     this.contacts =
@@ -152,6 +161,7 @@ export class View {
     if (world.giant instanceof Hushbill) this.ground = new BreathShore(s, world.giant);
     if (g instanceof Giant) this.giant = new GiantLook(s, g, land, true);
     else if (g instanceof Keelpicker) this.giant = new KeelpickerLook(s, g, land);
+    else if (g instanceof Tidecrown) this.giant = new TidecrownLook(s, g, land);
     else this.giant = new HushbillLook(s, g, land);
     this.friends = new FriendsLook(s, land);
     this.friends.sync(world.friends);

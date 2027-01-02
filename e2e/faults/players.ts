@@ -5,20 +5,23 @@ import { type Fighter, type Input, idle } from "../../src/sim/fighter";
 import { createHushbillBot } from "../../src/sim/hushbill-bot";
 import { createKeelpickerBot } from "../../src/sim/keelpicker-bot";
 import { createSwingBot } from "../../src/sim/swing-bot";
+import { trialOf } from "../../src/sim/trials";
 import { eye, type World } from "../../src/sim/world";
 
 export type Player = (world: World, me: Fighter) => Input;
 
 /** Who plays against each giant. */
-export function playersFor(map: number): string[] {
-  return map === 2 ? ["bot", "swing", "wild"] : ["bot", "bot2", "swing", "wild"];
+export function playersFor(map: number, giant?: string): string[] {
+  return map === 2 && !giant ? ["bot", "swing", "wild"] : ["bot", "bot2", "swing", "wild"];
 }
 
-export function player(name: string, map: number, seed: number): Player {
+export function player(name: string, map: number, seed: number, giant?: string): Player {
   if (name === "wild") return wild(seed * 7919 + map);
   if (name === "swing") return createSwingBot(seed % 2 ? 1 : -1);
   if (name !== "bot" && name !== "bot2") throw new Error(`Unknown player ${name}`);
   const other = name === "bot2";
+  const trial = trialOf(giant);
+  if (trial) return trial.bot(other);
   if (map === 2) return createHushbillBot();
   if (map === 1) return createKeelpickerBot(other);
   return createBot(other);

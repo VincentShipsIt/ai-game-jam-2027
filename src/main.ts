@@ -37,13 +37,15 @@ import { bodyGood, isDone, LANDS } from "./sim/round";
 import { stageOf, WORN, worn } from "./sim/stages";
 import { createSwingBot } from "./sim/swing-bot";
 import { DYES, type Ending, perks } from "./sim/town";
+import { trialOf } from "./sim/trials";
 import { T } from "./sim/tuning";
 import { CUTTERS } from "./sim/weapons";
 import { eye, World } from "./sim/world";
 import { bulkText, canGive, DONE, goodsText, needText, WAY } from "./town/goods";
 import { openTown } from "./town/store";
+import { introOf, lostTo, nameOf, renamed, trialGuide, trialTown } from "./trial";
 import { choices, hollowStep, insideStep, type Mark, type Step, shoreStep } from "./way";
-import { forThumbs, INTRO_TIME, INTROS, lineFor } from "./words";
+import { forThumbs, INTRO_TIME, lineFor } from "./words";
 
 const $ = <E extends HTMLElement>(id: string) => document.getElementById(id) as E;
 /** Only the online version is built with the address of its website. The ZIP has no outside links. */
@@ -58,11 +60,13 @@ if (website) {
   about.rel = "noopener";
   document.querySelector(".actions")!.append(about);
 }
-const town = openTown();
+/** `?giant=<id>` hunts a giant on trial. */
+const town = trialTown(new URLSearchParams(location.search).get("giant")) ?? openTown();
 const numbers = openNumbers(town);
 const query = new URLSearchParams(location.search);
 /** `?bot` lets the computer play. Used for checks on other machines and for recordings. */
 const tape = openTape(query);
+const trial = trialOf(tape.isReplay ? tape.replay?.giant : query.get("giant"));
 const watching = query.has("bot") || tape.isReplay;
 const seed = tape.replay?.seed ?? (Number(query.get("seed")) || (Math.random() * 1e9) | 0);
 
@@ -73,8 +77,9 @@ const mapOf = () => {
 };
 const world = new World(
   seed,
-  tape.replay?.map ?? (query.has("map") ? Number(query.get("map")) || 0 : mapOf()),
+  tape.replay?.map ?? trial?.map ?? (query.has("map") ? Number(query.get("map")) || 0 : mapOf()),
   tape.replay?.size ?? (Number(query.get("company")) || T.company.size),
+  trial?.make(),
 );
 /** The giants you spared come to help in the last hunt. `?friends=0,1` brings them for a look. */
 world.invite(
@@ -102,11 +107,13 @@ const sound = new Sound();
 const bot =
   query.get("bot") === "swing"
     ? createSwingBot()
-    : world.map === 2
-      ? createHushbillBot()
-      : world.map === 1
-        ? createKeelpickerBot(query.get("bot") === "jam")
-        : createBot(query.get("bot") === "bait");
+    : trial
+      ? trial.bot(query.get("bot") === "2")
+      : world.map === 2
+        ? createHushbillBot()
+        : world.map === 1
+          ? createKeelpickerBot(query.get("bot") === "jam")
+          : createBot(query.get("bot") === "bait");
 const insideBot = createInsideBot(query.get("bot") === "spare" ? "spare" : "take");
 const hollowBot = createHollowBot();
 
@@ -211,7 +218,7 @@ $("give").onclick = async () => {
 /** A line to read where the game waits anyway. */
 function tell(land: number) {
   const isPhone = document.body.classList.contains("touched");
-  $("line").textContent = lineFor(land, isPhone, Math.random());
+  $("line").textContent = lineFor(land, isPhone, Math.random(), world.giant.isDirect);
   $("line").hidden = false;
 }
 if (!watching) tell(world.map);
@@ -222,8 +229,8 @@ for (const row of document.querySelectorAll<HTMLElement>("[data-fight]"))
   row.hidden = (row.dataset.fight === "cut") !== world.giant.isDirect;
 $("cable").style.setProperty("--cracks", `${T.stages[0] * 100}%`);
 $("cable").style.setProperty("--span", `${(T.stages[1] - T.stages[0]) * 100}%`);
-$("intro").querySelector("strong")!.textContent = LANDS[world.map];
-$("intro").querySelector("p")!.textContent = INTROS[world.map];
+$("intro").querySelector("strong")!.textContent = nameOf(world);
+$("intro").querySelector("p")!.textContent = introOf(world);
 
 const scale = (id: string, k: number) => {
   $(id).style.transform = `scaleX(${Math.min(1, Math.max(0, k))})`;
@@ -395,11 +402,12 @@ function react() {
         end(
           e.why === "town" ? "It reached the town" : "The company is gone",
           e.why === "town"
-            ? world.map === 2
-              ? "Be beside it when it whistles. A shutter only tears while it breathes in."
-              : world.map === 1
-                ? "Hook the wheel each time it digs its claws in. Lead its rolls out to sea."
-                : "Cut both plates off one leg first. It cannot walk on its knees."
+            ? (lostTo(world.giant) ??
+                (world.map === 2
+                  ? "Be beside it when it whistles. A shutter only tears while it breathes in."
+                  : world.map === 1
+                    ? "Hook the wheel each time it digs its claws in. Lead its rolls out to sea."
+                    : "Cut both plates off one leg first. It cannot walk on its knees."))
             : "Nobody is left to take your place. Dodge through the rings on the ground.",
         );
         break;
@@ -422,7 +430,7 @@ function enter() {
 function announce(isFalling: boolean) {
   document.body.classList.toggle("falling", isFalling);
   $("banner").hidden = true;
-  $("banner").querySelector("strong")!.textContent = `${LANDS[world.map]} is down`;
+  $("banner").querySelector("strong")!.textContent = `${nameOf(world)} is down`;
   $("banner").querySelector("p")!.textContent =
     "You go in through the wound. Find its heart, past the guards inside.";
 }
@@ -719,7 +727,7 @@ function hudInside(hall: Inside, view: InsideView) {
 
 /** Puts a step on the screen: where you are, what to do, and a pointer to it. */
 function show(step: Step, camera: Camera) {
-  $("where").textContent = step.where;
+  $("where").textContent = renamed(world, step.where);
   $("goal").textContent = step.goal;
   $("hint").textContent = step.hint;
   point(step.marks, camera);
@@ -821,7 +829,8 @@ function pay(ending: Ending) {
   if (watching) return;
   const { map } = town.read().round;
   const torn = world.giant.plates.filter((p) => p.broken).length;
-  const bulk = ending === "lost" ? "" : ` ${LANDS[map]} itself gave ${bulkText(map)}.`;
+  const bulk =
+    ending === "lost" ? "" : ` ${trial?.name ?? LANDS[map]} itself gave ${bulkText(map)}.`;
   void bringHome(town.finish(torn, ending), bulk);
 }
 async function bringHome(sent: ReturnType<typeof town.finish>, bulk = "") {
@@ -897,6 +906,18 @@ function hud() {
     $("hint").textContent = swing || words.hint;
     return;
   }
+  if (trial) {
+    const near = world.plateNear(me, sight(from));
+    plateBar(g, near);
+    const { goal, hint, target } = trialGuide(g, me, near, lessons, !!aim?.plate);
+    if (target && !near) point([{ at: target.box.pos, label: "Plate" }], view.camera);
+    if (near && me.state === "climb" && !wasThere) learn("stick");
+    wasThere = !!near && me.state === "climb";
+    const words = hint || swing;
+    $("goal").textContent = goal;
+    $("hint").textContent = document.body.classList.contains("touched") ? forThumbs(words) : words;
+    return;
+  }
   if (!(g instanceof Giant)) return;
   const near = world.plateNear(me, sight(from));
   const isNear = !!near;
@@ -950,7 +971,7 @@ let wasThere = false;
 let wasBraced = false;
 
 /** How far the plate in reach is, the one on the cable, or the one cut last. */
-function plateBar(g: Giant, near: Plate | null) {
+function plateBar(g: Colossus, near: Plate | null) {
   const last = me.cut && world.time - me.cut.time < 2 ? me.cut.plate : null;
   const held = me.state === "tether" ? me.hook?.plate : null;
   const plate = near ?? held ?? last;

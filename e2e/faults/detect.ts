@@ -4,6 +4,7 @@ import { ChaseCamera, watchLook } from "../../src/render/camera";
 import type { Turn } from "../../src/replay";
 import { type Box, random } from "../../src/sim/boxes";
 import type { Fighter, Input } from "../../src/sim/fighter";
+import { trialIn } from "../../src/sim/trials";
 import { T } from "../../src/sim/tuning";
 import type { World } from "../../src/sim/world";
 import { BODY, Body } from "./body";
@@ -144,7 +145,7 @@ export class Detector {
     this.drawn = new Drawn(
       g,
       (s) => make(s, g),
-      setup.make ? "" : `map${world.map}`,
+      setup.make ? "" : (trialIn(g)?.id ?? `map${world.map}`),
       world.friends,
     );
     this.body = new Body(world);
