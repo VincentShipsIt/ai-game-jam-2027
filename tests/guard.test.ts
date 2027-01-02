@@ -562,8 +562,9 @@ test("a hand that is held looks as flat as the rules have it, and bends once it 
   const mesh = palm(hand.half, new MeshBasicMaterial(), side ? 1 : -1);
   const grip = new Grip(f.g, side, mesh, f.world.fighters);
   const position = mesh.geometry.getAttribute("position") as BufferAttribute;
-  const flat = position.array.slice();
-  const bent = () => position.array.reduce((m, n, i) => Math.max(m, Math.abs(n - flat[i])), 0);
+  const flat = Float32Array.from(position.array);
+  const bent = () =>
+    flat.reduce((most, n, i) => Math.max(most, Math.abs(n - position.array[i])), 0);
   const see = (seconds: number) => {
     for (let i = 0; i < seconds * 60; i++) {
       f.play(T.step);
