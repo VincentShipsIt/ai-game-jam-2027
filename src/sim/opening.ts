@@ -201,7 +201,7 @@ export class Opening {
     if (this.time < OPENING.runts) return;
     this.runts.step(this.me, this.look, dt);
     if (this.phase !== "over") this.meet();
-    if (this.isPrelude && this.done.struck >= 3 && this.isAttacked) this.done.taught += dt;
+    if (!this.isOver && this.done.struck >= 3 && this.isAttacked) this.done.taught += dt;
     if (this.logs.step(this.me, dt)) events.push({ type: "wood", at: this.me.pos.clone() });
     if (this.phase === "run") this.carry();
     else if (this.phase === "camp") this.raise(dt);

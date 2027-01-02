@@ -763,14 +763,14 @@ test("the heavy blow is explained for a few seconds only, and nothing waits for 
   const { world, me, until, first } = visit();
   const opening = world.opening!;
   let shown = 0;
-  while (world.time < 30) {
+  while (world.time < 40) {
     until(world.time + T.step, (i) => {
       if (world.time < 4.5) return;
       i.y = 1;
       // Only ever a short click.
       i.strike = world.time % 0.35 < 0.06;
     });
-    if (openingGuide(opening, me, null, null, {} as Lessons) === "Hold left mouse") shown += T.step;
+    if (openingGuide(opening, me, null, null) === "Hold left mouse") shown += T.step;
   }
   expect(opening.done.heavy).toBe(0);
   expect(shown).toBeGreaterThan(2);
