@@ -6,8 +6,9 @@ import { coastRadius, halo } from "./coast";
 import { tackle } from "./foundry";
 import { type Point, Sculpt, tau } from "./sculpt";
 
-const brass = "#ffd07a",
-  edge = "#ffe3a2",
+// Worn metal. It catches the sun, and leaves the shining to the cracks.
+const brass = "#a98350",
+  edge = "#bd9f70",
   bronze = "#88643d",
   patina = "#ffffff";
 const ember = new MeshBasicMaterial({ vertexColors: true, side: DoubleSide, fog: false });
