@@ -16,8 +16,8 @@ import { Controls } from "./input";
 import { openNumbers } from "./numbers/open";
 import { hasTools } from "./numbers/origin";
 import { Ahead } from "./render/ahead";
-import { Sound } from "./render/audio";
 import { bestLook, watchLook } from "./render/camera";
+import { PageSound } from "./render/ears";
 import Forge from "./render/forge.worker?worker&inline";
 import type { InsideView } from "./render/inside";
 import { View } from "./render/scene";
@@ -114,7 +114,7 @@ const country = new Inside(seed, 1, 1, WAYS[world.map]);
 let den: Hollow | null = null;
 const controls = new Controls($("view"));
 numbers.watch(world, view, controls, () => hall);
-const sound = new Sound();
+const sound = new PageSound(world.map);
 const bot =
   query.get("bot") === "swing"
     ? createSwingBot()
@@ -1172,6 +1172,7 @@ function advance(computer: boolean) {
     controls.keepsTaps = false;
     hall.send(me.id, numbers.hold(computer ? own() : aimed(controls.read(T.step))));
     hall.step();
+    sound.step(world, hall, me, hallView.camera.position);
     numbers.step(hall, me);
     reactInside(hall, hallView);
     return;
@@ -1180,6 +1181,7 @@ function advance(computer: boolean) {
   controls.keepsTaps = world.giant.isDirect;
   world.send(me.id, numbers.hold(computer ? own() : aimed(controls.read(T.step))));
   world.step();
+  sound.step(world, null, me, view.camera.position);
   numbers.step(world, me);
   react();
   if (world.outcome !== "calm" || hall) return;
@@ -1270,6 +1272,8 @@ function frame(now: number) {
           ? "hunt"
           : "calm",
   );
+  const seen = hallView ?? view;
+  sound.picture(world, hall, me, seen.camera.position, live ? seen.footfall : 0, time);
   numbers.end(live);
 }
 
@@ -1427,6 +1431,7 @@ Object.assign(window, {
     hold,
     onward: () => $("play").click(),
     spoils,
+    sound,
     skip,
     draw: (ms: number) => frame(last + ms),
     get me() {

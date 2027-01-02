@@ -151,6 +151,8 @@ export class InsideView {
     for (const way of hollow?.shafts ?? []) {
       const light = shaft(4, 46);
       light.group.position.copy(way.at);
+      // One shaft shines at a time. The shaders made ahead count the lights that shine.
+      light.group.visible = way.area === hall.area;
       s.add(light.group);
       this.shafts.push(light);
     }
@@ -227,6 +229,10 @@ export class InsideView {
     const mirror = this.water.uniforms.image.value as Texture;
     mirror.renderTarget?.dispose();
     this.sun.shadow.dispose();
+  }
+  /** How hard your foot comes down in this picture. */
+  get footfall() {
+    return this.hunters.footfall;
   }
 
   private readonly resize = () => {
