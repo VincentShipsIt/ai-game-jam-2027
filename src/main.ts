@@ -8,6 +8,7 @@ import {
   keelGuide,
   knows,
   type Lessons,
+  openingGuide,
   STAGE_NAMES,
 } from "./guide";
 import { Controls } from "./input";
@@ -393,6 +394,11 @@ function react() {
       case "surf":
         view.surf(e.at);
         sound.impact(0.85);
+        break;
+      case "swat":
+        view.swat(e.at, e.move, e.weight, e.fell, me);
+        sound.blow(e.move, true, e.weight, "deep");
+        if (e.fell) sound.crack(1);
         break;
       case "bell":
         sound.heard(4);
@@ -956,7 +962,8 @@ function hud() {
             (p, q) =>
               q.tear - p.tear || p.box.pos.distanceTo(me.pos) - q.box.pos.distanceTo(me.pos),
           )[0];
-  if (target && !isNear) point([{ at: target.box.pos, label: "Plate" }], view.camera);
+  const first = world.opening && !world.opening.isOver ? world.opening : null;
+  if (target && !isNear && !first) point([{ at: target.box.pos, label: "Plate" }], view.camera);
   const hasArrived = isNear && me.state === "climb";
   if (hasArrived && !wasThere) learn("stick");
   wasThere = hasArrived;
@@ -975,7 +982,7 @@ function hud() {
   }
   const pace = Math.hypot(me.vel.x, me.vel.z);
   if (me.state === "ground" && pace > 2 && pace < T.fighter.quiet + 1) crept++;
-  const words = hint || swing || hearing(g, me, crept > 90);
+  const words = first ? openingGuide(first, me) : hint || swing || hearing(g, me, crept > 90);
   $("hint").textContent = document.body.classList.contains("touched") ? forThumbs(words) : words;
 }
 let wasThere = false;
@@ -1139,6 +1146,7 @@ function frame(now: number) {
   $("intro").hidden =
     !!hall || !!world.opening || world.outcome !== "fighting" || world.time > INTRO_TIME;
   document.body.classList.toggle("opening", !hall && view.isAway);
+  document.body.classList.toggle("learning", !hall && !!world.opening && !world.opening.isOver);
   light = Math.max(0, light - dt * 0.55);
   $("light").style.opacity = String(light);
   flash = Math.max(0, flash - dt * 1.4);

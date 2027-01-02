@@ -178,6 +178,10 @@ body {
   font-size: 16px;
   line-height: 1.4;
 }
+/* One line at a time until the hunt begins. What it is about comes with the hunt. */
+.learning :is(#goal, #town, #call, #company) {
+  visibility: hidden;
+}
 /* The first seconds of the opening have no words. Touch buttons stay, because they work. */
 .opening #hud > :not(#touch),
 .falling #hud > :not(#banner) {

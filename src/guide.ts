@@ -4,6 +4,7 @@ import type { Friend } from "./sim/friend";
 import type { Giant, Plate } from "./sim/giant";
 import type { Hushbill } from "./sim/hushbill";
 import type { Keelpicker } from "./sim/keelpicker";
+import type { Opening } from "./sim/opening";
 import { LANDS } from "./sim/round";
 import { bite, canWrench, feelOf, type Stage, stageOf } from "./sim/stages";
 import { T } from "./sim/tuning";
@@ -34,6 +35,14 @@ export const STAGE_NAMES: Record<Stage, string> = {
   loose: "Loose",
   gone: "",
 };
+
+/** The one thing to learn now, in the first minute of a first visit. Empty once it is done. */
+export function openingGuide({ runts, done }: Opening, me: Fighter) {
+  const isNear = runts.standing.some((r) => r.pos.distanceTo(me.pos) < 18);
+  if (!isNear) return done.ran ? "" : "Run to the giant. W to move";
+  if (done.struck < 3) return "Left mouse to strike";
+  return done.heavy < 1 ? "Hold left mouse, then let go" : "";
+}
 
 /** What to do against Breakpalm right now: the move that fits this moment, until it is known. */
 export function fightGuide(g: Giant, me: Fighter, near: Plate | null, done: Lessons) {

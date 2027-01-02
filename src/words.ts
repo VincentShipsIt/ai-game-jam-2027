@@ -62,7 +62,7 @@ export const forThumbs = (hint: string) =>
     .replace(/[Rr]ight mouse/g, "Hook")
     .replace(/\bSpace\b/g, "Leap")
     .replace(/\bShift\b/g, "Hold on")
-    .replace("W to move", "push the left side to move");
+    .replace("W to move", "Push the left side to move");
 
 /** Who walks toward you, in the first seconds of a hunt. In the order of `LANDS`. */
 export const INTROS = [

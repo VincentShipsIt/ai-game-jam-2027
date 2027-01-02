@@ -5,6 +5,8 @@ import { Spray } from "../src/render/effects";
 import { OpeningLook } from "../src/render/opening";
 import { Bare, Recorder, readReplay, replayBare } from "../src/replay";
 import { idle } from "../src/sim/fighter";
+import { createOpeningBot } from "../src/sim/opening-bot";
+import { RUNTS } from "../src/sim/runts";
 import { T } from "../src/sim/tuning";
 import type { World, WorldEvent } from "../src/sim/world";
 
@@ -137,5 +139,73 @@ test("a saved hunt plays again step by step, with the opening and without", () =
       player.step();
     }
     expect(now).toEqual(was);
+  }
+});
+
+test("something can be struck by second 10, wherever the hunter runs", () => {
+  const ways: [string, (i: ReturnType<typeof idle>) => void][] = [
+    ["nothing", () => {}],
+    ["ahead", (i) => (i.y = 1)],
+    ["back", (i) => (i.y = -1)],
+    ["aside", (i) => (i.x = 1)],
+  ];
+  for (const [name, play] of ways) {
+    const { world, me, until } = visit();
+    let at = 99;
+    while (world.time < 15) {
+      until(world.time + T.step, play);
+      const isNear = world.opening!.runts.standing.some((r) => r.pos.distanceTo(me.pos) < 5);
+      if (isNear) at = Math.min(at, world.time);
+    }
+    expect({ name, isSoon: at < 10 }).toEqual({ name, isSoon: true });
+    // They do not hurt yet.
+    expect(me.health).toBe(100);
+  }
+});
+
+test("the small ones fall after two or three light blows, and after one heavy one", () => {
+  const { world, me, until } = visit();
+  until(9);
+  const { runts } = world.opening!;
+  const hits = (move: "quick" | "heavy") => {
+    const r = runts.standing[0];
+    let n = 0;
+    while (r.health > 0) {
+      me.pos.copy(r.pos).setY(0);
+      me.pos.z += 1;
+      const met = runts.struck(me, move, new Vector3(0, 0, -1));
+      if (met.includes(r)) n++;
+      if (n > 9) break;
+    }
+    return n;
+  };
+  for (let i = 0; i < 3; i++) {
+    const n = hits("quick");
+    expect(n).toBeGreaterThanOrEqual(2);
+    expect(n).toBeLessThanOrEqual(3);
+  }
+  expect(hits("heavy")).toBe(1);
+});
+
+test("the computer player clears the small ones, and then the hunt goes on", () => {
+  for (const seed of [1, 2, 3]) {
+    const { world, me, until, first, heard } = visit(seed);
+    const bot = createOpeningBot();
+    until(60, (i) => world.time > 4 && Object.assign(i, bot(world, me)));
+    expect(first("swat")!.time).toBeLessThan(10);
+    const fell = heard.filter((h) => h.event.type === "swat" && h.event.fell).length;
+    expect(fell).toBeGreaterThan(RUNTS.count / 2);
+    expect(world.opening!.isOver).toBe(true);
+    expect(first("hook")!.time).toBeLessThan(40);
+  }
+});
+
+test("doing nothing and running away both end in the normal hunt", () => {
+  for (const y of [0, -1]) {
+    const { world, until } = visit();
+    until(80, (i) => (i.y = y));
+    const { opening } = world;
+    expect(opening!.isOver).toBe(true);
+    expect(opening!.runts.standing).toHaveLength(0);
   }
 });

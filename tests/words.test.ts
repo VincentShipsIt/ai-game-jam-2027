@@ -19,7 +19,7 @@ test("a phone is never told to use a mouse", () => {
     expect(all(land, true).join()).not.toContain("mouse");
   }
   expect(forThumbs("Hold left mouse, right mouse, Space, Shift. W to move")).toBe(
-    "Hold Strike, Hook, Leap, Hold on. push the left side to move",
+    "Hold Strike, Hook, Leap, Hold on. Push the left side to move",
   );
 });
 

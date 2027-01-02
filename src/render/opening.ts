@@ -15,6 +15,7 @@ import type { World } from "../sim/world";
 import type { Spray } from "./effects";
 import { halo } from "./look/coast";
 import { paint, Sculpt } from "./look/sculpt";
+import { RuntsLook } from "./runts";
 import { glow } from "./shapes";
 
 /** Seconds. The lens stays at the quay until `stay`, and is behind the hunter at `home`. */
@@ -105,6 +106,7 @@ function lantern() {
 export class OpeningLook {
   private readonly quay = new Group();
   private readonly lanterns: Group[] = [];
+  private readonly runts: RuntsLook;
   private readonly isCalm =
     globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
   /** How much of the way down to the hunter the lens has gone, 0 to 1. */
@@ -142,6 +144,9 @@ export class OpeningLook {
       }
     this.quay.add(posts.mesh(paint()));
     scene.add(this.quay);
+    this.runts = new RuntsLook(scene, (at, isBig) =>
+      this.spray.burst(at, isBig ? 54 : 9, isBig ? 11 : 6, isBig ? 1.1 : 0.4),
+    );
   }
 
   /** The lens has not reached the hunter yet. */
@@ -154,6 +159,7 @@ export class OpeningLook {
 
   draw(world: World, opening: Opening, lens: PerspectiveCamera, time: number) {
     const t = opening.time;
+    this.runts.draw(opening.runts.all);
     const fog = this.scene.fog as FogExp2 & { color: Color };
     fog.density = this.clear + 0.0062 * (1 - smooth(t / 3.3));
     // The water draws back from the posts, and the blow of the hand sends it in again.

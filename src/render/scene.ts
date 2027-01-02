@@ -210,6 +210,11 @@ export class View {
     this.spray.burst(at, this.quality.hdr ? 370 : 74, 38, 12);
     this.chase.bump(0.9);
   }
+  /** A blow met one of the small monsters. */
+  swat(at: Vector3, move: Move, weight: number, fell: boolean, me: Fighter) {
+    this.blow(at, move, weight, "deep", me);
+    if (fell) this.stones.burst(at, 14, 9, 0.22, 1);
+  }
   /** The lens is on its way to the hunter, so the middle of the picture is not their aim. */
   get isAway() {
     return !!this.opening?.isAway;
