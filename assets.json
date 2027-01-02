@@ -96,7 +96,7 @@
     "licence": "Our own work, MIT like the code"
   },
   "game/hunter.glb": {
-    "sha256": "a0d9ae6112f2cce7161929b5f1f4fe0a77814e600cc08bc383494b3b9b8fc6ab",
+    "sha256": "72d393c61d2c10d3ab9f13e85f2abe4f5a4b1df9cfdbda462c0b5800e001214d",
     "size": 572640,
     "source": "Original hunter mesh, clothing and combat poses made in Blender with Codex. Rig, locomotion and hit reactions adapted from Quaternius Universal Animation Library Standard 1 and 2 on OpenGameArt.",
     "licence": "Original work under MIT. Quaternius rig and animation tracks under CC0 1.0 Universal."

@@ -151,7 +151,7 @@ export class Player {
     flame.position.y = -0.184;
     flame.scale.y = 1.27;
     shine.position.set(0, -0.183, -0.09);
-    light.position.set(0.03, -0.21, -0.105);
+    light.position.set(-0.03, -0.21, -0.105);
     j.lamp.add(flame, shine, light);
     this.lantern = { flame, shine, light };
     this.gear = new Gear(scene, body, j.belt, [j["grip-right"], j["grip-left"]], owner, sheathed);
@@ -201,6 +201,16 @@ export class Player {
     const chest = lead ? smooth((this.elapsed - lead) / (blend - lead)) : weight;
     for (const { node, raw, from } of this.bones) {
       raw.copy(node.quaternion);
+      // The hinge and both coat panels are posed entirely after sampling.
+      // Blending their previous swing in here would apply it twice.
+      if (
+        node === j.lamp ||
+        node === j.coat_l ||
+        node === j.coat_r ||
+        node === j.hem_l ||
+        node === j.hem_r
+      )
+        continue;
       const lower =
         node === j.pelvis ||
         node === j.thigh_l ||
@@ -737,7 +747,7 @@ export class Player {
     // Keep the drop clear of the drum even during a shoulder roll.
     const vertical = up.clone().applyQuaternion(rotation(j.belt));
     const tilt = Math.hypot(vertical.x, vertical.z);
-    j.lamp.rotateZ(0.39 + 0.8 * tilt + 0.08 * Math.sin(t * 6));
+    j.lamp.rotateZ(-0.39 - 0.8 * tilt - 0.08 * Math.sin(t * 6));
     if (name === "Roll") this.body.position.y += 0.116 * Math.sin(p * Math.PI) ** 4;
     // The boots are longer than the source feet. Resolve their toe and heel
     // contacts in the new bind frame. Check the hanging cage during a tumble.
