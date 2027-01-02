@@ -19,6 +19,7 @@ import { paint, Sculpt } from "../sculpt";
 import { coat as armour } from "./coats";
 import { kinds } from "./kinds";
 import { knives } from "./knives";
+import { lance } from "./lance";
 import { sword } from "./sword";
 import { trophy } from "./trophies";
 
@@ -32,7 +33,8 @@ const outline = query.has("outline")
   : undefined;
 const dressed = query.get("piece") === "coat";
 const raised = dressed && view === "raised";
-const showSword = !dressed || query.has("sword");
+const showWeapon = !dressed || query.has("sword");
+const pole = query.get("piece") === "lance";
 const paired = query.get("piece") === "knives";
 const level = Number(query.get("level") ?? 5);
 const phase = Number(query.get("phase") ?? 0);
@@ -71,13 +73,18 @@ function hunter(item: Equipment, kit?: ReturnType<typeof armour>) {
   hair.position.y = 1.432;
   hair.rotation.y = Math.PI;
   body.add(hair);
-  if (showSword && "root" in item) {
+  if (showWeapon && "root" in item) {
     const held = item.root;
     held.rotation.set(0, Math.PI / 2, -0.49, "ZXY");
     held.position.set(0.447, 1.08, -0.13);
     if (view === "swing") {
-      held.rotation.set(0.36 - 2.14 * phase, Math.PI, -0.32, "ZXY");
-      held.position.set(0.18 - 0.26 * phase, 1.64 - 0.48 * phase, -0.42 - 0.2 * phase);
+      if (pole) {
+        held.rotation.set(-0.31 - 1.42 * phase, Math.PI, 0.41, "ZXY");
+        held.position.set(0.2, 1.16, -0.32 - 0.21 * phase);
+      } else {
+        held.rotation.set(0.36 - 2.14 * phase, Math.PI, -0.32, "ZXY");
+        held.position.set(0.18 - 0.26 * phase, 1.64 - 0.48 * phase, -0.42 - 0.2 * phase);
+      }
     }
     body.add(held);
   }
@@ -122,7 +129,7 @@ function hunter(item: Equipment, kit?: ReturnType<typeof armour>) {
       );
       body.add(blade);
     } else if (raised) hand.position.set(0.426 * sign, 1.959, -0.264);
-    else if (!showSword) hand.position.set(0.41 * sign, 0.832, -0.061);
+    else if (!showWeapon) hand.position.set(0.41 * sign, 0.832, -0.061);
     else if (sign === 1) hand.position.copy(item.root.position);
     else if (view === "swing") item.root.localToWorld(hand.position.copy(item.grip2.position));
     else hand.position.set(-0.347, 0.844, -0.061);
@@ -131,7 +138,7 @@ function hunter(item: Equipment, kit?: ReturnType<typeof armour>) {
     elbow.x += sign * 0.097;
     elbow.y -= view === "swing" ? 0.156 : sign === 1 ? 0.193 : 0.038;
     elbow.z += 0.105;
-    if (!showSword) elbow.set(0.407 * sign, 1.116, 0.044);
+    if (!showWeapon) elbow.set(0.407 * sign, 1.116, 0.044);
     if (raised) elbow.set(0.484 * sign, 1.604, -0.19);
     if (plates) {
       plates.shoulder.position.copy(shoulder);
@@ -159,14 +166,14 @@ for (const [i, kind] of selected.entries()) {
     scene.add(piece);
     continue;
   }
-  const item = paired ? knives(kind.id, level, material) : sword(kind.id, level, material);
+  const item = (paired ? knives : pole ? lance : sword)(kind.id, level, material);
   if (view === "side" && !dressed) {
     const models = "left" in item ? [item.left, item.right] : [item];
     for (const [j, model] of models.entries()) {
       model.root.rotation.set(0, Math.PI / 2, -Math.PI / 2, "ZXY");
       model.root.position.set(
-        paired ? -0.49 : -0.87,
-        (paired ? 0.087 - j * 0.343 : -0.08) - offset * 0.76,
+        paired ? -0.49 : pole ? -0.58 : -0.87,
+        (paired ? 0.087 - j * 0.343 : pole ? 0.02 : -0.08) - offset * 0.76,
         0,
       );
       scene.add(model.root);
@@ -176,7 +183,7 @@ for (const [i, kind] of selected.entries()) {
     figure.position.x = paired
       ? offset * (view === "swing" ? 3.06 : 2.78)
       : offset * 1.94 - (view === "swing" ? 0 : 0.49);
-    if (!showSword) {
+    if (!showWeapon) {
       figure.position.x = offset * 1.52;
       if (view === "side") figure.rotation.y = Math.PI / 2;
     }
@@ -190,10 +197,10 @@ function render() {
   renderer.setSize(w, h, false);
   const b = raw
       ? Math.max(0.51, (0.49 * selected.length * h) / w) * (query.has("phone") ? 4 : 1)
-      : Math.max(0.38 * selected.length, ((paired ? 0.685 : 1.34) * h) / w),
+      : Math.max(0.38 * selected.length, ((paired ? 0.685 : pole ? 1.54 : 1.34) * h) / w),
     a = (b * w) / h;
   const swinging = view === "swing";
-  const [fov, height] = !showSword
+  const [fov, height] = !showWeapon
     ? [17, 1.04]
     : paired
       ? swinging

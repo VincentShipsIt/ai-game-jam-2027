@@ -11,17 +11,17 @@ const dark = "#263949";
 // from the exposed bronze underneath to the salt on top.
 function shell(s: Sculpt, kind: Kind) {
   const stations = [
-    [-0.328, -0.39, -0.005],
-    [-0.283, -0.311, 0.073],
-    [-0.201, -0.32, 0.216],
-    [-0.124, -0.233, 0.285],
-    [-0.072, -0.213, 0.302],
-    [0.012, -0.24, 0.269],
-    [0.067, -0.178, 0.3],
-    [0.152, -0.116, 0.282],
-    [0.202, -0.124, 0.298],
-    [0.262, -0.082, 0.27],
-    [0.319, 0.032, 0.311],
+    [-0.321, -0.283, 0.072],
+    [-0.271, -0.349, 0.132],
+    [-0.19, -0.316, 0.206],
+    [-0.121, -0.247, 0.257],
+    [-0.05, -0.229, 0.257],
+    [0.018, -0.249, 0.257],
+    [0.04, -0.195, 0.318],
+    [0.154, -0.148, 0.318],
+    [0.202, -0.153, 0.318],
+    [0.267, -0.092, 0.296],
+    [0.309, -0.035, 0.285],
   ];
   const section: [number, number, string][] = [
     [0, -0.065, torn],
@@ -41,60 +41,68 @@ function shell(s: Sculpt, kind: Kind) {
     [0.26, -0.127, kind.face],
     [0, -0.065, torn],
   ];
-  s.grid(stations.length - 1, section.length - 1, (_u, _v, i, j) => {
+  // Cut both cheeks from the same thick block, keeping the top terraces flat.
+  function sample(i: number, j: number): [number, number, number] {
     const [x, base, top] = stations[i];
-    const [f, z, color] = section[j];
-    const middle = i > 0 && i < stations.length - 1;
-    const crack = middle ? 0.018 * Math.sin(17 * i + 5 * (j % 15)) : 0;
-    const depth = middle ? 1 : 0.13;
+    const [f, z] = section[j];
+    const crack = f > 0.89 ? 0 : 0.016 * Math.sin(17 * i + 5 * (j % (section.length - 1)));
+    const depth = i === 0 || i === stations.length - 1 ? 1.31 : 1.75;
     return [
-      [x + 0.069 * (f - 0.5) + crack, base + (top - base) * f + crack, z * depth + crack],
-      color,
-      0.88 + 0.28 * Math.sin(i * 21 + j * 6),
+      x + 0.088 * (f - 0.5) + crack,
+      base + (top - base) * f + crack - z * 0.38,
+      z * depth + crack,
     ];
-  });
-  for (const end of [0, stations.length - 1]) {
-    const [x, base, top] = stations[end];
-    s.grid(1, section.length - 1, (u, _v, _i, j) => {
-      const [f, z, c] = section[j];
-      return [[x + 0.069 * (f - 0.5), base + (top - base) * f, z * 0.13 * u], c, 0.7];
-    });
+  }
+  s.grid(stations.length - 1, section.length - 1, (_u, _v, i, j) => [
+    sample(i, j),
+    section[j][2],
+    0.93 + 0.26 * Math.sin(i * 21 + j * 6),
+  ]);
+  for (const i of [0, stations.length - 1]) {
+    const [x, base, top] = stations[i];
+    s.grid(1, section.length - 1, (u, _v, _i, j) => [
+      u ? sample(i, j) : [x, (base + top) / 2, 0],
+      section[j][2],
+      0.72,
+    ]);
   }
 }
 
 function ring(s: Sculpt, kind: Kind) {
-  // Two torn ends leave a through-gap below the timber. Neither end is capped flat.
-  function arc(from: number, to: number, steps: number) {
-    s.grid(steps, 10, (t, u, i, j) => {
-      const a = from + (to - from) * t,
-        b = u * tau;
-      const tear = Math.min(1, Math.min(t, 1 - t) * steps * 0.62);
-      const noise = Math.sin(i * 132.2 + (j % 10) * 17) * 0.013;
-      const r =
-        0.293 +
-        0.014 * Math.sin(a * 5) +
-        (0.118 + 0.009 * Math.sin(a * 9)) * Math.cos(b) * tear +
-        noise * tear;
-      const z = (0.126 * Math.sin(b) + noise) * tear;
-      return [
-        [-0.046 + r * Math.cos(a), r * Math.sin(a) * 1.06, z],
-        j < 2 || j > 8 ? copper : j === 2 ? "#ec9746" : j < 5 ? "#ad572b" : torn,
-        0.91 + 0.33 * Math.sin(3 * i + 5 * j),
-      ];
-    });
+  // Both ends follow the same slant across the section. The offset leaves
+  // a narrow crack through the metal even where the broken edges interlock.
+  const sides = 12,
+    steps = 40;
+  function rim(t: number, i: number, j: number): [number, number, number] {
+    const b = (j / sides) * tau;
+    const cut = -0.294 * Math.cos(b) + 0.03 * Math.sin(5 * b);
+    const a = 4.94 + 0.033 + t * (tau - 0.066) + cut * Math.max(0, 1 - Math.min(t, 1 - t) * 4);
+    const noise = 0.011 * Math.sin((i % steps) * 132.2 + (j % sides) * 17);
+    const r =
+      0.293 + 0.014 * Math.sin(a * 5) + (0.118 + 0.009 * Math.sin(a * 9)) * Math.cos(b) + noise;
+    return [-0.046 + r * Math.cos(a), r * Math.sin(a) * 1.06, 0.126 * Math.sin(b) + noise];
   }
-  arc(-0.11, 4.73, 31);
-  arc(4.99, 6.62, 12);
+  s.grid(steps, sides, (t, _u, i, j) => [
+    rim(t, i, j),
+    j < 2 || j > 9 ? copper : j === 2 ? "#ec9746" : j < 6 ? "#ad572b" : torn,
+    0.91 + 0.33 * Math.sin(3 * i + 5 * j),
+  ]);
+  for (const end of [0, 1]) {
+    s.grid(1, sides, (u, _v, _i, j) => [
+      u ? rim(end, end * steps, j) : [0.02 + (end ? -0.014 : 0.014), -0.298, 0],
+      torn,
+    ]);
+  }
   // A split pier beam with three jagged ends wedged into the fracture.
   for (let n = 0; n < 3; n++) {
-    const x = 0.127 + 0.048 * n;
+    const x = 0.139 + 0.047 * n;
     s.grid(6, 4, (u, _v, i, j) => {
       const angle = u * tau;
-      const r = [0, 0.029, 0.046, 0.039, 0][j];
-      const y = [-0.274 + 0.048 * n, -0.16, 0.078, 0.294 - 0.019 * n, 0.334 - 0.023 * n][j];
+      const r = [0, 0.029, 0.046, 0.029, 0][j];
+      const y = [-0.274 + 0.048 * n, -0.16, 0.078, 0.234 - 0.012 * n, [0.333, 0.392, 0.298][n]][j];
       return [
         [
-          x + 0.384 * y + r * Math.cos(angle),
+          x + 0.384 * y + r * Math.cos(angle) + (j === 4 ? (n - 1) * 0.025 : 0),
           y + (0.012 * Math.sin(2 * (i % 6)) * r) / 0.04,
           0.089 + 0.019 * n + r * Math.sin(angle),
         ],
@@ -106,6 +114,7 @@ function ring(s: Sculpt, kind: Kind) {
 }
 
 function shutter(s: Sculpt, kind: Kind) {
+  const normalZ = Math.sqrt(1 - 0.721 ** 2);
   // Fold three tapered ribs around a shared root. The bronze is exposed along
   // each broken lip and the three ribs meet at a single drawn-out tip.
   for (let n = 0; n < 3; n++) {
@@ -132,26 +141,51 @@ function shutter(s: Sculpt, kind: Kind) {
         kind.face,
         bronze,
       ][j];
+      // Seat the ribs behind the socket floor so none protrude into the bore.
+      const z = (i === 0 ? 0 : depth + 0.032 * n) * spread;
+      const inset = Math.max(
+        0,
+        0.091 - 0.51 * (x + 0.248) - 0.51 * (y + wear + 0.199) + normalZ * (z - 0.051),
+      );
       return [
-        [x, y + wear, (i === 0 ? 0 : depth + 0.032 * n) * spread],
+        [x + 0.51 * inset, y + wear + 0.51 * inset, z - normalZ * inset],
         i < 2 ? copper : tint,
         0.89 + 0.18 * Math.sin(i * 7.9 + j),
       ];
     });
   }
-  for (let n = 0; n < 3; n++) {
-    s.sweep(
-      n === 1 ? brass : copper,
+  // A single torn socket, with the mouth pitched toward the viewer.
+  const lip = [
+    0.018, -0.009, 0.026, 0.004, 0.012, -0.018, 0.027, 0.006, -0.009, 0.021, -0.014, 0.016, 0.005,
+    -0.011,
+  ];
+  const wall: [number, number, string][] = [
+    [-0.12, 0, bronze],
+    [-0.12, 0.08, bronze],
+    [-0.063, 0.138, copper],
+    [0.045, 0.144, copper],
+    [0.091, 0.168, brass],
+    [0.096, 0.125, copper],
+    [0.063, 0.107, torn],
+    [-0.043, 0.093, "#352722"],
+    [-0.079, 0, "#261b1a"],
+  ];
+  s.grid(lip.length, wall.length - 1, (u, _v, i, j) => {
+    const [d, r, c] = wall[j];
+    const tear = lip[i % lip.length] * (j === 4 || j === 5 ? 1 : 0.14);
+    const x = (r + tear * 0.46) * Math.cos(u * tau),
+      y = r * Math.sin(u * tau);
+    const z = d + (r === 0 ? 0 : tear);
+    return [
       [
-        [-0.16, -0.089 - 0.04 * n, 0.02, 0],
-        [-0.196, -0.118 - 0.04 * n, 0.023, 0.069],
-        [-0.326 + 0.055 * n, -0.178 - 0.062 * n, 0.01, 0.067],
-        [-0.404 + 0.099 * n, -0.238 - 0.063 * n, 0.04, 0.038],
-        [-0.443 + 0.171 * n, -0.348 - 0.051 * (n % 2), 0.032, 0],
+        -0.248 + Math.SQRT1_2 * x + 0.49 * y - 0.51 * z,
+        -0.199 - Math.SQRT1_2 * x + 0.49 * y - 0.51 * z,
+        0.051 + 0.721 * y + normalZ * z,
       ],
-      6,
-    );
-  }
+      c,
+      0.92 + 0.23 * Math.cos(23 * u),
+    ];
+  });
 }
 
 const shapes: Record<Kind["id"], (s: Sculpt, k: Kind) => void> = {
