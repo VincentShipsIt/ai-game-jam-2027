@@ -52,6 +52,7 @@ No game design document, prompts, art, music, story, levels, code or prototype f
 - `src/sim/town.ts` holds the town's rules, shared by the pages (`town.html`, `hunter.html`), the hunt and the optional server (`server/town.ts`). Pages change the town only through `src/town/store.ts`.
 - `giants.html` shows each giant in the real game: `bun run dev`, then open `/giants.html`. Drag to turn, scroll to come closer. It is a tool for us and is not part of the build. `bun e2e/giants.ts <folder>` takes pictures of it.
 - To check two copies at once on one computer, set `GAME_PORT` and `TOWN_PORT` for `bun run e2e`.
+- `bun run perf [old] [new]` measures what one frame of a built game costs. `bun run perf:guard` checks draw calls, triangles, memory and the growth of a rule step against `e2e/perf/limits.json`.
 - `src/sim/tuning.ts` holds the numbers that decide how the fight feels.
 - `site/` is the website, goliathfalls.com. `site/public/` is served as it is, without a build step, and Vercel publishes it from `main`. When `share.jpg` changes, give it a new name, because X keeps the old one for days.
 - Pictures, models, textures, videos and sounds never go into this repository. `assets.json` says which files belong to a commit, and `assets/` holds them on your computer, ignored by Git.
