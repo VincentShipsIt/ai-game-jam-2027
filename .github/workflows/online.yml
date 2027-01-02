@@ -8,7 +8,7 @@ on:
     branches: [main]
   workflow_dispatch:
   pull_request:
-    paths: [deploy/**, .github/workflows/online.yml]
+    paths: [deploy/**, cdn/**, assets.json, .github/workflows/online.yml]
 permissions:
   contents: read
 env:
@@ -22,12 +22,26 @@ jobs:
       (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && vars.TOWN_ONLINE == 'yes')
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write # the short-lived login that reads the sounds
+    env:
+      # GitHub gives a fork no login. Its rehearsal runs with the sounds made by code.
+      IS_OURS: ${{ github.event.pull_request.head.repo.fork != true }}
     steps:
       - uses: actions/checkout@v7
         with: { ref: "${{ env.SHA }}", persist-credentials: false }
       - uses: oven-sh/setup-bun@v2
         with: { bun-version: 1.4.5 }
       - run: bun install --frozen-lockfile
+      - uses: aws-actions/configure-aws-credentials@v6
+        if: env.IS_OURS == 'true'
+        with:
+          role-to-assume: ${{ secrets.SOUNDS_ROLE }}
+          aws-region: us-east-1
+          mask-aws-account-id: true
+      - run: bun run assets --release
+        if: env.IS_OURS == 'true'
       - run: bun run build
         env: { VITE_WEBSITE: "https://goliathfalls.com/" }
       - run: |

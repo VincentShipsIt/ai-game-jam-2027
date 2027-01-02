@@ -28,7 +28,7 @@ Each giant carries a country inside that is not born yet. The gold light is that
 
 ## The three giants
 
-Chosen on January 1, 2027. The pictures in `concept/beasts/` are out of date: they show cities and shackles on living giants, and abandoned works afterwards. They do not guide the bodies any more. The giants are being made anew as animals that could have evolved: one body plan each, and every part has a use. Changes to their look are shown in the game, in `giants.html`, and not as paintings.
+Chosen on January 1, 2027. The pictures in `assets/concept/beasts/` are out of date: they show cities and shackles on living giants, and abandoned works afterwards. They do not guide the bodies any more. The giants are being made anew as animals that could have evolved: one body plan each, and every part has a use. Changes to their look are shown in the game, in `giants.html`, and not as paintings.
 
 Each giant uses the same controls and adds one rule of its own. The rules below are the plan. Each has to prove itself in plain shapes before it gets final art.
 
