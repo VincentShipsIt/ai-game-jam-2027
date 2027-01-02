@@ -1,4 +1,5 @@
 import type { Object3D, Scene } from "three";
+import { noOutline } from "../src/render/look/outfit";
 import { paint, Sculpt } from "../src/render/look/sculpt";
 import { type Pose, smooth } from "./sequence";
 
@@ -33,7 +34,7 @@ export function plate(scene: Scene, hook: Object3D) {
     [0, 0.31, -0.07, 0.009],
   ]);
   for (const x of [-0.18, 0.18]) s.oval("#d5aa62", [x, 0.12, -0.131], 0.027, 0.03, 0.022);
-  const scute = s.mesh(paint());
+  const scute = s.mesh(noOutline(paint().clone()));
   const barb = hook.clone();
   barb.position.set(0, 0.08, -0.16);
   scute.add(barb);

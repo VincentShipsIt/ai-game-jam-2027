@@ -110,8 +110,8 @@ export function frame(camera: PerspectiveCamera, m: Pose, far: boolean, silhouet
   camera.fov = far ? 62 : 38;
   camera.aspect = silhouette ? 16 / 9 : 640 / 720;
   camera.updateProjectionMatrix();
-  const side = Math.max(0, Math.min(1, m.t - 12, 25.8 - m.t));
-  const yaw = far || silhouette ? 0 : 0.27 * Math.cos(m.t * 0.56) + 0.18 + 0.59 * side;
+  const side = Math.max(0, Math.min(1, m.t - 12.9, 25.8 - m.t));
+  const yaw = far || silhouette ? 0 : -0.1 * Math.cos(m.t * 0.56) - 0.13 - 0.47 * side;
   const y = 1.03 + m.height;
   const pitch = far ? 0.155 : 0.103;
   camera.position.set(

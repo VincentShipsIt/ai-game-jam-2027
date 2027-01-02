@@ -1,19 +1,16 @@
 import {
   AnimationMixer,
-  BatchedMesh,
   Color,
-  DoubleSide,
   Float32BufferAttribute,
   LoopOnce,
   Matrix4,
   Mesh,
   MeshBasicMaterial,
-  MeshStandardMaterial,
   Object3D,
   PointLight,
   Quaternion,
   type Scene,
-  SkinnedMesh,
+  type SkinnedMesh,
   SphereGeometry,
   Vector3,
 } from "three";
@@ -21,12 +18,16 @@ import type { GLTF } from "three/addons/loaders/GLTFLoader.js";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
 import { HunterLook } from "../src/render/hunter";
 import { halo } from "../src/render/look/coast";
-import { noOutline } from "../src/render/look/outfit";
-import { paint } from "../src/render/look/sculpt";
+import { dyeCloth } from "../src/render/look/dye";
+import { noOutline, oilskin } from "../src/render/look/outfit";
+import { paint, Sculpt } from "../src/render/look/sculpt";
 import { glow } from "../src/render/shapes";
 import { Box, joint } from "../src/sim/boxes";
 import { Fighter } from "../src/sim/fighter";
+import { DYES } from "../src/sim/town";
+import { T } from "../src/sim/tuning";
 import { Gear } from "./gear";
+import { currentEdge, skinnedOutline } from "./outline";
 import { type Pose, type Sample, smooth } from "./sequence";
 
 const v = (x = 0, y = 0, z = 0) => new Vector3(x, y, z);
@@ -43,18 +44,23 @@ function knifeFrame(sign: number, axis: Vector3) {
   return q.multiply(new Quaternion().setFromAxisAngle(forward, sign * 0.15));
 }
 const bladeRotation = new Quaternion().setFromAxisAngle(v(1, 0, 0), Math.PI / 2);
-export const dye = { value: new Color(1, 1, 1) };
-const skin = new MeshStandardMaterial({
-  side: DoubleSide,
-  flatShading: true,
-  vertexColors: true,
-  roughness: 0.78,
-});
 // Sample garment paint in bind space. Only vertices weighted to coat joints
 // need the leg clearance pass, even during a spin or an inverted roll.
 function finish(mesh: SkinnedMesh) {
   const g = mesh.geometry;
-  if (g.hasAttribute("hem")) return;
+  if (!g.hasAttribute("normal")) g.computeVertexNormals();
+  const position = g.getAttribute("position");
+  const uv = new Float32Array(position.count * 2);
+  for (let i = 0; i < position.count; i++) {
+    uv[i * 2] = (position.getX(i) + 0.48 * position.getZ(i)) * 1.35;
+    uv[i * 2 + 1] = (position.getY(i) - 0.61 * position.getZ(i)) * 1.35;
+  }
+  g.setAttribute("uv", new Float32BufferAttribute(uv, 2));
+  const skin = oilskin();
+  mesh.material = skin;
+  mesh.renderOrder = 4;
+  mesh.frustumCulled = false;
+  dyeCloth(mesh, DYES.storm);
   const id = (name: string) => mesh.skeleton.bones.findIndex((b) => b.name === name);
   const panels = ["coat_l", "coat_r", "hem_l", "hem_r"].map(id);
   const indices = g.getAttribute("skinIndex"),
@@ -74,25 +80,15 @@ function finish(mesh: SkinnedMesh) {
       .map((x) => x.toFixed(5))
       .join(",")},1.)).xyz`;
   };
-  noOutline(skin);
-  skin.onBeforeCompile = (shader) => {
-    shader.uniforms.dye = dye;
-    shader.uniforms.pigment = { value: paint().map };
-    shader.vertexShader =
-      `
- attribute float hem; attribute float _dye; uniform vec3 dye;
- varying vec3 dyeAt;
+  const helpers = `
+ attribute float hem;
  vec3 clearLeg(vec3 p,vec3 a,vec3 b,float radius){
    vec3 link=b-a;
    vec3 diff=p-a-link*clamp(dot(p-a,link)/dot(link,link),0.,1.);
    return p+normalize(diff+vec3(.00001))*max(0.,radius-length(diff));
  }
- ` +
-      shader.vertexShader.replace(
-        "#include <skinning_vertex>",
-        `
- #include <skinning_vertex>
- dyeAt=position; vColor.rgb*=mix(vec3(1.),dye,_dye);
+ `;
+  const cloth = `
  if(hem>0.){
    vec3 cloth=transformed;
    ${["l", "r"]
@@ -106,32 +102,22 @@ function finish(mesh: SkinnedMesh) {
    float below=min(0.,(modelMatrix*vec4(cloth,1.)).y-.018);
    cloth-=transpose(mat3(modelMatrix))*vec3(0.,below,0.);
    transformed=mix(transformed,cloth,hem);
- }`,
+ }`;
+  const oil = skin.onBeforeCompile.bind(skin);
+  skin.onBeforeCompile = (shader, renderer) => {
+    oil(shader, renderer);
+    shader.vertexShader =
+      helpers +
+      shader.vertexShader.replace(
+        "#include <skinning_vertex>",
+        `#include <skinning_vertex>\n${cloth}`,
       );
-    shader.fragmentShader =
-      "varying vec3 dyeAt; uniform sampler2D pigment;\n" +
-      shader.fragmentShader
-        .replace(
-          "#include <color_fragment>",
-          `
- #include <color_fragment>
- vec2 grain=dyeAt.xy+vec2(.48,-.61)*dyeAt.z;
- vec3 brush=texture2D(pigment,grain*1.35).rgb;
- diffuseColor.rgb*=max(vec3(.48),brush*1.9-.48);
- `,
-        )
-        .replace(
-          "#include <opaque_fragment>",
-          `
- float rim=1.-abs(dot(normal,normalize(vViewPosition)));
- outgoingLight+=vec3(.18,.26,.38)*pow(rim,5.)*smoothstep(-.4,.85,normal.y);
- #include <opaque_fragment>`,
-        );
   };
+  return skinnedOutline(mesh, helpers, cloth);
 }
 const fire = new Mesh(
   new SphereGeometry(0.071, 8, 6),
-  new MeshBasicMaterial({ color: new Color("#ffdf81").multiplyScalar(3.2) }),
+  noOutline(new MeshBasicMaterial({ color: new Color("#ffdf81").multiplyScalar(3.2) })),
 );
 const shine = halo(glow(), 0.43, "#ff921c");
 const world = (node: Object3D) => node.getWorldPosition(v());
@@ -171,6 +157,8 @@ export class Current {
   readonly fighters = [this.me];
   readonly look: HunterLook;
   readonly gear?: Gear;
+  private edge: ReturnType<typeof currentEdge>;
+  readonly lamp: Object3D;
   private last = -1;
   private right = new Object3D();
   private left = new Object3D();
@@ -179,11 +167,26 @@ export class Current {
   constructor(scene: Scene, comparison = true) {
     this.me.facing = 0;
     this.look = new HunterLook(scene, this);
+    this.look.dye(DYES.storm);
+    this.lamp = this.look.lance.parent!.getObjectByProperty("type", "PointLight")!.parent!;
+    const solid: Mesh[] = [];
+    if (comparison) this.look.lance.visible = false;
+    this.look.lance.parent!.traverseVisible((n) => {
+      if (n instanceof Mesh && n.renderOrder === 4) solid.push(n);
+    });
+    this.edge = currentEdge(scene, solid);
     if (comparison) {
-      this.look.lance.visible = false;
-      scene.traverse((n) => {
-        if (n instanceof BatchedMesh) n.layers.disableAll();
-      });
+      const strap = new Sculpt();
+      strap.sweep(
+        "#684735",
+        [
+          [0.233, 0, 0.053, 0.02],
+          [0.315, -0.037, 0.024, 0.017],
+          [0.346, -0.089, 0.013, 0.014],
+        ],
+        6,
+      );
+      this.belt.add(strap.mesh(noOutline(paint().clone())));
       scene.add(this.right, this.left, this.belt);
       this.gear = new Gear(scene, this.right, this.left, this.belt);
     }
@@ -214,10 +217,18 @@ export class Current {
     if (hits.some((h) => this.last < h && p >= h)) this.look.strike();
     this.last = p;
     this.look.draw(this, me, forward, camera, dt, t);
-    if (!this.gear) return;
+    if (!this.gear) {
+      this.edge.follow(true);
+      return;
+    }
     const hero = this.look.lance.parent!;
     this.belt.position.copy(hero.localToWorld(v(0, 0.078, -0.17)));
     this.belt.quaternion.copy(rotation(hero));
+    // Both actors use the side drop, outside the reel's housing.
+    const pin = this.belt.localToWorld(v(0.346, -0.089, 0.013));
+    this.lamp.position.copy(this.lamp.parent!.worldToLocal(pin));
+    this.lamp.updateMatrixWorld(true);
+    this.edge.follow(true);
     for (const [sign, hand, grip] of [
       [-1, hero.children[2], this.right],
       [1, hero.children[8], this.left],
@@ -234,6 +245,7 @@ export class Rigged {
   readonly body: Object3D;
   readonly gear: Gear;
   readonly joints: Record<string, Object3D> = {};
+  readonly outlines: SkinnedMesh[];
   private mixer: AnimationMixer;
   private actions;
   private unposed: [Object3D, Quaternion][] = [];
@@ -243,13 +255,10 @@ export class Rigged {
     scene.add(body);
     body.traverse((n) => {
       this.joints[n.name] = n;
-      if (n instanceof SkinnedMesh) {
-        finish(n);
-        n.material = skin;
-        n.frustumCulled = false;
-      } else if ("isBone" in n) this.unposed.push([n, n.quaternion.clone()]);
+      if ("isBone" in n) this.unposed.push([n, n.quaternion.clone()]);
     });
     const j = this.joints;
+    this.outlines = finish(j.Oilskin as SkinnedMesh);
     const flame = fire.clone(),
       glow = shine.clone(),
       light = new PointLight("#ffab41", 0.46, 6, 1.15);
@@ -341,6 +350,9 @@ export class Rigged {
     const { height, t, name, anchor, turn, speed, progress: p } = m,
       j = this.joints;
     this.sample(m);
+    const rush = (Math.abs(speed) - T.swing.flow) / (T.swing.fast - T.swing.flow);
+    const skin = (j.Oilskin as SkinnedMesh).material as ReturnType<typeof oilskin>;
+    skin.userData.rush.value = height > 0 ? Math.min(1, Math.max(0, rush)) : 0;
     this.body.position.set(0, height, 0);
     this.body.quaternion.identity();
     const wind = Math.min(
@@ -407,7 +419,11 @@ export class Rigged {
     j.curls.rotateX(-0.11 * wind + 0.085 * Math.sin(13 * t) + 0.12 * wind * Math.sin(19 * t));
     j.curls.rotateY(0.11 * Math.sin(8 * t) + 0.14 * turn);
     j.lamp.rotateX(0.42 + 0.12 * Math.sin(5 * t) + wind * (0.26 + 0.18 * Math.sin(t * 9.425)));
-    j.lamp.rotateZ(0.21 + 0.08 * Math.sin(t * 6));
+    // The cage swings out on its side hinge as the belt pitches over.
+    // Keep the drop clear of the drum even during a shoulder roll.
+    const vertical = up.clone().applyQuaternion(rotation(j.belt));
+    const tilt = Math.hypot(vertical.x, vertical.z);
+    j.lamp.rotateZ(0.39 + 0.8 * tilt + 0.08 * Math.sin(t * 6));
     if (name === "Roll") this.body.position.y += 0.116 * Math.sin(p * Math.PI) ** 4;
     // The boots are longer than the source feet. Resolve their toe and heel
     // contacts in the new bind frame. Check the hanging cage during a tumble.

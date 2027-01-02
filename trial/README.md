@@ -8,7 +8,7 @@ bun trial/build.ts
 
 Open [the resulting page](dist/hunter.html) directly from a folder. Keep its one plain script alongside it. Vite embeds the GLB and the loader parses a byte array in memory. There is no model request, server or network dependency during playback. For development, `bun trial/build.ts --dev` serves the source page at `/trial/hunter.html`.
 
-The menu, scrubber, distance, sky, rock and silhouette controls share one timeline. The left side uses the existing HunterLook with a trial adapter for the new equipment. It keeps the old strike and grounded dodge and uses the closest existing movement for each new action. The right side uses a single skinned body. The study omits the outline pass on both sides. The reference benchmark uses the unchanged player, equipment and outline.
+The menu, scrubber, distance, sky, rock and silhouette controls share one timeline. The left side uses the existing HunterLook with a trial adapter for the new equipment. It keeps the old strike and grounded dodge and uses the closest existing movement for each new action. The right side uses a single skinned body. Both sides use the game’s Storm dye and oilskin material. The base outfit has wool sleeves, leather boots and gloves. Both actors have the same thin exterior rim in addition to the ghost that reveals the body behind rock. The current benchmark uses the original lance with both outlines.
 
 ## Posing
 
@@ -21,9 +21,9 @@ The menu, scrubber, distance, sky, rock and silhouette controls share one timeli
 | Original travel and recovery                | Slide, Hang, Swing, Reel, Zip, Climb, Ceiling, Shake, Down                           |
 | Original attacks                            | Quick, Heavy, Flight, Dive, Rising, Counter, Wrench, Sword, Lance                    |
 
-The rope poses rotate about the waist. The legs, shoulders, head, hair and two joints per coat panel react to speed, turn and phase. A vertex pass resolves the skirt against leg capsules and the ground. The `_DYE` vertex attribute isolates cloth for recolouring. The skin writes the existing outline stencil. A skinned outline draw still needs integration.
+The rope poses rotate about the waist. The legs, shoulders, head, hair and two joints per coat panel react to speed, turn and phase. A vertex pass resolves the skirt against leg capsules and the ground. The exported cloth retains its `_DYE` mask and uses the game’s cloth colour ranges. Both [skinned outline passes](outline.ts) use the body skeleton and the same skirt correction. The body and equipment mask their visible pixels in the stencil so neither pass washes out the clothes or winch.
 
-The hand bones carry `grip-right` and `grip-left`. Weapon +Y follows the blade and +Z faces the edge. For both two-handed grips the wrist solver reads the weapon's actual `grip2` offset. The pelvis carries `belt` at the rear seam and `lamp` at the left hinge. The deployed line begins at the moving winch `ring`. The stage's loose plate demonstrates the wrench without requiring a giant or a simulation.
+The hand bones carry `grip-right` and `grip-left`. Weapon +Y follows the blade and +Z faces the edge. For both two-handed grips the wrist solver reads the weapon's actual `grip2` offset. The pelvis carries `belt` at the rear seam and `lamp` on a separate leather drop below and outboard of the left drum. The hinge swings outward as the belt pitches over. The deployed line begins at the moving winch `ring`. The stage's loose plate demonstrates the wrench without requiring a giant or a simulation.
 
 ## Rebuild and verify
 

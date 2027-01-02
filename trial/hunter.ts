@@ -51,6 +51,7 @@ async function start() {
     }
     right.draw(m);
     if (glow) glow.visible = !silhouette;
+    for (const pass of right.outlines) pass.visible = !silhouette;
     for (let i = silhouette ? 1 : 0; i < 2; i++) {
       plates[i](m);
       const stage = stages[i],

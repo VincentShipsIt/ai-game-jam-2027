@@ -36,7 +36,10 @@ def pivot(name, parent, x, y, z):
     bone.tail = (x, y, z + 0.1)
 
 
-pivot("lamp", "pelvis", 0.22, 0.195, 0.991)
+# The left hip drum occupies the rear of the belt. Hang the lamp from
+# the side seam on a separate leather drop below the channel.
+lamp_x, lamp_y, lamp_z = 0.346, 0.157, 0.902
+pivot("lamp", "pelvis", lamp_x, lamp_y, lamp_z)
 pivot("belt", "pelvis", 0, 0.17, 0.991)
 for sign, side in [(1, "l"), (-1, "r")]:
     # The middle of a closed glove. Local Y follows the blade, Z the cutting edge.
@@ -69,22 +72,24 @@ for bone in rig.pose.bones:
 rig.data.pose_position = "REST"
 
 navy = "213552"
-wax = "304862"
+wax = "304865"
 dark = "161d2b"
-leather = "503830"
-hide = "785038"
+leather = "352d2b"
+hide = "684735"
 brass = "ae814a"
 gold = "d6ad70"
-teal = "37645e"
-edge = "263f45"
 dyes = []
 verts, faces, weights, colors = [], [], [], []
 
 
 def vertex(p, b, c, f=1):
-    verts.append((p[0], p[1], height(p[2])))
+    z = p[2] + (lamp_z - 0.991 if b == "lamp" else 0)
+    verts.append((p[0], p[1], height(z)))
     weights.append({b: 1} if isinstance(b, str) else b)
-    rgb = tuple(min(1, (v / 255) ** 2.2 * f) for v in bytes.fromhex(c))
+    rgb = tuple(
+        min(1, (v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4) * f)
+        for v in (x / 255 for x in bytes.fromhex(c))
+    )
     colors.append((*rgb, 1))
     dyes.append(float(c in (navy, wax, "455570", "26384e")))
     return len(verts) - 1
@@ -310,52 +315,6 @@ for i in range(42):
     )
 
 
-# Overlapping patinated plates with a folded chevron at each lower edge.
-def plate(b, center, length, radius, axis, s=1, dome=False):
-    x, y, z = center
-    profile = (
-        [(-0.86, 0.48, edge), (-0.64, 0.72, teal), (-0.32, 0.93, teal), (0, 1, teal)]
-        if dome
-        else [(-0.42, 0.84, edge), (-0.34, 0.9, teal), (0, 0.96, teal)]
-    )
-    profile += [
-        (0.71, 1, teal),
-        (0.77, 1.005, brass),
-        (0.89, 1.025, gold),
-        (0.95, 1.03, brass),
-        (1, 0.99, edge),
-        (1, 0.84, edge),
-    ]
-    rows = []
-    for h, r, c in profile:
-        row = []
-        for i in range(16):
-            a = tau * i / 16
-            tip = (1 - abs(sin(a))) ** 3
-            along = length * (h + 0.46 * tip * max(0, h))
-            u = radius * r * cos(a)
-            v = radius * r * sin(a)
-            p = (
-                (x + s * along, y + u, z + v)
-                if axis == "arm"
-                else (x + v, y + u, z - along)
-            )
-            tone = random.uniform(0.7, 1.26) if c == teal else random.uniform(0.87, 1.1)
-            row.append(
-                vertex(
-                    p,
-                    b,
-                    random.choice(["447376", "458481", "356568", "436b67", "597f75"])
-                    if c == teal
-                    else c,
-                    tone,
-                )
-            )
-        rows.append(row)
-    surface(rows)
-    faces.append(tuple(reversed(rows[0])))
-
-
 for s, suffix in [(1, "_l"), (-1, "_r")]:
     arm, fore, hand, thigh, calf, foot, tail = [
         name + suffix
@@ -367,11 +326,11 @@ for s, suffix in [(1, "_l"), (-1, "_r")]:
 
     sleeve(
         arm,
-        navy,
+        wax,
         [
-            (0.114, 0.061),
-            (0.19, 0.099),
-            (0.26, 0.098),
+            (0.114, 0.062),
+            (0.19, 0.122),
+            (0.26, 0.11),
             (0.34, 0.085),
             (0.36, 0.097),
             (0.39, 0.081),
@@ -397,21 +356,10 @@ for s, suffix in [(1, "_l"), (-1, "_r")]:
     sleeve(
         fore, leather, [(0.532, 0.083), (0.548, 0.084), (0.706, 0.056), (0.761, 0.053)]
     )
-    sleeve(fore, brass, [(0.712, 0.061), (0.727, 0.059)])
-    for i in reversed(range(3)):
-        plate(
-            fore,
-            (s * (0.542 + i * 0.062), 0.065, 1.441),
-            0.061,
-            0.093 - i * 0.012,
-            "arm",
-            s,
-        )
-    # Pauldrons and articulated lames.
-    plate(arm, (s * 0.279, 0.065, 1.443), 0.084, 0.116, "arm", s)
-    plate(arm, (s * 0.188, 0.065, 1.455), 0.098, 0.132, "arm", s, True)
-    oval(arm, brass, s * 0.207, 0.195, 1.451, 0.016, 0.009, 0.016, 7)
-    oval(hand, "32282a", s * 0.788, 0.065, 1.44, 0.076, 0.064, 0.057)
+    # The base outfit has wool sleeves and a leather gauntlet.
+    sleeve(fore, hide, [(0.552, 0.086), (0.57, 0.084)])
+    sleeve(fore, hide, [(0.678, 0.065), (0.697, 0.064)])
+    oval(hand, leather, s * 0.788, 0.065, 1.44, 0.076, 0.064, 0.057)
     for i in range(4):
         y = 0.024 + i * 0.028
         cord(
@@ -438,7 +386,7 @@ for s, suffix in [(1, "_l"), (-1, "_r")]:
     x = s * 0.089
     loft(
         thigh,
-        "2d303d",
+        "343441",
         [
             (0.484, 0.072, 0.077),
             (0.53, 0.086, 0.084),
@@ -465,17 +413,13 @@ for s, suffix in [(1, "_l"), (-1, "_r")]:
         ],
         10,
     )
-    for i in reversed(range(4)):
-        plate(
-            calf,
-            (x, 0.006 + i * 0.007, 0.464 - i * 0.082),
-            0.088,
-            0.093 - i * 0.008,
-            "shin",
+    for z, r, y in [(0.206, 0.074, 0.024), (0.339, 0.088, 0.016), (0.46, 0.09, 0.003)]:
+        loft(
+            calf, hide, [(z, r, r + 0.006), (z + 0.026, r + 0.001, r + 0.006)], 10, x, y
         )
     loft(
         foot,
-        "392e2b",
+        leather,
         [
             (0.015, 0.082, 0.144, x, -0.036),
             (0.06, 0.081, 0.146, x, -0.038),
@@ -516,15 +460,21 @@ for s, suffix in [(1, "_l"), (-1, "_r")]:
                 vertex(
                     (x, y, z),
                     blend,
-                    "455570" if j == 13 else navy if j < 13 else "26384e",
-                    random.uniform(0.81, 1.12) * (1 + fold * 2),
+                    "455570" if j == 14 else navy,
+                    0.88 + fold * 2,
                 )
             )
         rows.append(row)
     surface(rows, False)
 
 # Hinged oil lamp. The flame and aura use the game's live light.
-x, y = 0.22, 0.195
+x, y = lamp_x, lamp_y
+cord(
+    "pelvis",
+    hide,
+    [(0.233, 0.117, 0.992, 0.02), (0.315, 0.146, 0.954, 0.017), (x, y, lamp_z, 0.014)],
+    6,
+)
 cord(
     "lamp",
     brass,

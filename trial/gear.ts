@@ -4,15 +4,20 @@ import { sword } from "arms/sword";
 import { winch } from "arms/winch";
 import { CylinderGeometry, Mesh, MeshStandardMaterial, type Object3D, Vector3 } from "three";
 
+import { noOutline } from "../src/render/look/outfit";
+import { paint } from "../src/render/look/sculpt";
+
+// Equipment is part of the player. Its visible pixels also mask the ghost.
+const equipment = noOutline(paint().clone());
 const up = new Vector3(0, 1, 0);
 export class Gear {
-  readonly pair = knives(2);
-  readonly sword = sword(1);
-  readonly lance = lance(1);
-  readonly reel = winch({ winch: 2, cable: 2, reel: 2 });
+  readonly pair = knives(2, equipment);
+  readonly sword = sword(1, equipment);
+  readonly lance = lance(1, equipment);
+  readonly reel = winch({ winch: 2, cable: 2, reel: 2 }, equipment);
   readonly rope = new Mesh(
     new CylinderGeometry(0.014, 0.014, 1, 8).translate(0, 0.5, 0),
-    new MeshStandardMaterial({ color: "#bd8650" }),
+    noOutline(new MeshStandardMaterial({ color: "#bd8650" })),
   );
   constructor(scene: Object3D, right: Object3D, left: Object3D, belt: Object3D) {
     right.add(this.pair.right.root, this.sword.root, this.lance.root);
