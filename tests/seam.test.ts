@@ -131,8 +131,8 @@ test("the seam of every plate lies on the grown shell while it closes", () => {
     }
     // It spans the gaps between the scutes, so it hangs free beside the highest of them.
     off.sort((one, other) => one - other);
-    expect(off[off.length >> 1], plate.name).toBeLessThan(1.3);
-    expect(off[off.length - 1], plate.name).toBeLessThan(2.6);
+    expect(off[off.length >> 1], plate.name).toBeLessThan(0.8);
+    expect(off[off.length - 1], plate.name).toBeLessThan(1.9);
     plate.seam = false;
   }
 });
