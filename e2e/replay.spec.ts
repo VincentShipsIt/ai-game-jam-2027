@@ -53,6 +53,10 @@ async function save(page: Page) {
   return readFileSync(await download.path(), "utf8");
 }
 
+/** A new page shows its text before its program has run. Only after that is there a hunt. */
+const ready = (page: Page) =>
+  page.waitForFunction(() => "hunt" in window, undefined, { timeout: 40_000 });
+
 async function open(page: Page, text: string) {
   await page.goto("/?replay");
   await expect(page.locator("#title")).toHaveText("Watch a saved hunt");
@@ -60,6 +64,7 @@ async function open(page: Page, text: string) {
     .getByLabel("Saved hunt")
     .setInputFiles({ name: "hunt.json", mimeType: "application/json", buffer: Buffer.from(text) });
   await expect(page.locator("#title")).not.toHaveText("Watch a saved hunt", { timeout: 40_000 });
+  await ready(page);
 }
 
 /** Plays what is left without waiting for the clock. */
@@ -131,6 +136,7 @@ test("K saves the hunt, and ?replay plays its last 20 seconds again", async ({ p
   expect(sent).toEqual([]);
   await page.getByRole("button", { name: "Watch again" }).click();
   await expect(page.locator("#saved")).toHaveCount(0, { timeout: 40_000 });
+  await ready(page);
   await expect.poll(time, { timeout: 40_000 }).toBeLessThan(end);
 });
 
