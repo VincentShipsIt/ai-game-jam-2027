@@ -334,7 +334,7 @@ export class Synth implements Voices {
     this.throwing();
   }
   windup() {}
-  walk() {}
+  step() {}
   flood() {
     this.roar();
   }

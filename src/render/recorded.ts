@@ -14,8 +14,10 @@ const FAR = 230;
 const SPEED = 343;
 /** The game tells all the time that a giant hears you. The bell rings when it begins to, after this. */
 const QUIET = 6;
-/** One step of a walking hunter, in metres. */
-const STRIDE = 2.1;
+/** Your own steps are always there, so they stay far below the blows. */
+const STEP = 0.32;
+/** A browser's compressor makes everything this much louder by itself. Measured: 3 dB. */
+const BOOST = 1.413;
 
 const PIECES: Record<Mood, Piece | null> = {
   approach: "approach",
@@ -60,7 +62,6 @@ export class Recorded implements Voices {
   private was: Mood | null = null;
   private isIndoors = false;
   private isAlive = false;
-  private way = 0;
   private lastHeard = -QUIET - 1;
 
   constructor(
@@ -87,7 +88,9 @@ export class Recorded implements Voices {
     top.ratio.value = 8;
     top.attack.value = 0.002;
     top.release.value = 0.18;
-    out.connect(top).connect(ctx.destination);
+    const back = ctx.createGain();
+    back.gain.value = 1 / BOOST;
+    out.connect(top).connect(back).connect(ctx.destination);
     this.samples = new Samples(ctx, out);
     this.samples.loud(this.style === "off" ? 0 : MUSIC);
     for (const { name, address } of this.packs) {
@@ -232,11 +235,8 @@ export class Recorded implements Voices {
     const air = Math.max(0, Math.min(1, (speed - 15) / 45));
     this.samples?.loop("flight-wind-loop", 1.4 * air * air, 0.09);
   }
-  walk(way: number, ground: Ground) {
-    this.way += way;
-    if (this.way < STRIDE) return;
-    this.way %= STRIDE;
-    this.samples?.play(`foot-${ground}`, { bend: 0.08 });
+  step(hard: number, ground: Ground) {
+    this.samples?.play(`foot-${ground}`, { gain: STEP * hard, bend: 0.08 });
   }
 
   inside(isAlive: boolean) {

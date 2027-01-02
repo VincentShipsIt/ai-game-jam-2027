@@ -57,8 +57,8 @@ export interface Voices {
   horn(): void;
   leap(): void;
   rush(speed: number): void;
-  /** Call it with every picture: how far you went on foot, and on what. */
-  walk(way: number, ground: Ground): void;
+  /** Your foot comes down. `hard` is 1 at a run. */
+  step(hard: number, ground: Ground): void;
 
   // Inside a giant.
   inside(isAlive: boolean): void;

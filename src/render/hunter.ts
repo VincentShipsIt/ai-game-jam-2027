@@ -190,6 +190,8 @@ export class HunterLook {
     hand: new Vector3(side * 0.35, 0.1, 0.2),
   }));
   private stride = 0;
+  /** How hard your foot comes down in this picture: 1 at a run, more after a fall, 0 for no foot. */
+  footfall = 0;
   private swing = 0;
   private pace = 0;
   private readonly cable: Cable;
@@ -373,6 +375,7 @@ export class HunterLook {
   }
 
   draw(world: Company, me: Fighter, look: Vector3, camera: Vector3, dt: number, time: number) {
+    this.footfall = 0;
     const lights = this.lanterns.geometry.getAttribute("position") as BufferAttribute;
     let count = 0;
     for (const f of world.fighters) {
@@ -847,15 +850,15 @@ export class HunterLook {
       if (climb && speed > T.fighter.climbTop && lastLift * side > 0 && lift === 0)
         this.cable.scrape(delta.copy(foot).applyQuaternion(h.quaternion).add(h.position), me.vel);
       if (
-        this.splash &&
-        me.pos.y < 0.15 &&
         me.state === "ground" &&
         (this.airborne || (run > 0.4 && lastLift * side > 0 && lift === 0))
       ) {
-        this.splash(
-          delta.copy(end).applyQuaternion(h.quaternion).add(h.position),
-          this.airborne ? 5.4 : 4.5 * run,
-        );
+        this.footfall = this.airborne ? 1.6 : run;
+        if (me.pos.y < 0.15)
+          this.splash?.(
+            delta.copy(end).applyQuaternion(h.quaternion).add(h.position),
+            this.airborne ? 5.4 : 4.5 * run,
+          );
       }
 
       start.set(side * 0.239, 0.485, 0).applyQuaternion(body.quaternion);

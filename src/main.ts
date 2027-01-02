@@ -1037,8 +1037,8 @@ function advance(computer: boolean) {
 
 /** What you walk on inside each giant. */
 const GROUNDS: Ground[] = ["salt", "stone", "stone"];
-/** The fight music begins this near to the giant, and ends only farther away. */
-const NEAR = { in: 75, out: 110 };
+/** The fight music begins this near to the giant. It goes on when Keelpicker rolls away, up to 160 m. */
+const NEAR = { in: 75, out: 190 };
 let isClose = false;
 function moodNow(): Mood {
   if (hall) {
@@ -1111,8 +1111,8 @@ function frame(now: number) {
   sound.rush(live ? me.vel.length() : 0);
   sound.strain(me.state === "tether" ? me.strain : 0);
   sound.mood(moodNow());
-  if (live && me.state === "ground")
-    sound.walk(Math.hypot(me.vel.x, me.vel.z) * dt, hall ? GROUNDS[world.map] : "water");
+  const hard = live ? (hallView ?? view).footfall : 0;
+  if (hard) sound.step(hard, hall ? GROUNDS[world.map] : me.pos.y < 0.15 ? "water" : "stone");
 }
 
 $("play").onclick = () => {
