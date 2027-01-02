@@ -83,11 +83,24 @@ spoil "DELETE FROM towns WHERE secret = 'spoiled'"
 
 # The backup, restored into an empty server.
 kept="$(mktemp -d)"
+count() { docker exec goliath-falls-town bun -e "new (require('bun:sqlite').Database)('/data/numbers.sqlite').run(\"$1\")"; }
 bash backup.sh "$kept" env
-for day in $(seq 10 27); do echo old >"$kept/towns-2026-12-$day.sqlite.gz"; done
+count "INSERT INTO totals (day, kind, version, json) VALUES (1, 0, 'rehearsal', '{}'), (2, 0, 'rehearsal', '{}')"
+for day in $(seq 10 27); do
+  echo old >"$kept/towns-2026-12-$day.sqlite.gz"
+  echo old >"$kept/numbers-2026-12-$day.jsonl.gz"
+done
 bash backup.sh "$kept" env
-must "fourteen copies stay" "$(ls "$kept" | wc -l | tr -d ' ')" 14
-must "the oldest go first" "$(ls "$kept" | head -n 1)" towns-2026-12-15
+for what in towns numbers; do
+  must "fourteen copies of the $what stay" "$(ls "$kept" | grep -c "^$what-")" 14
+  must "the oldest of the $what go first" "$(ls "$kept" | grep -m 1 "^$what-")" "$what-2026-12-15"
+done
+must "the numbers are in the backup" "$(gunzip -c "$(ls "$kept"/numbers-* | tail -n 1)")" '"day":"1970-01-03"'
+count "UPDATE totals SET json = 'broken' WHERE day = 2"
+rm "$(ls "$kept"/towns-* | tail -n 1)"
+if bash backup.sh "$kept" env; then echo "FAILED: broken numbers looked fine" >&2; exit 1; fi
+must "broken numbers do not cost the towns" "$(ls "$kept"/towns-* | tail -n 1)" "towns-$(date +%F)"
+count "DELETE FROM totals"
 mkdir "$kept/restored"
 gunzip -c "$(ls "$kept"/towns-*.gz | tail -n 1)" >"$kept/restored/towns.sqlite"
 chmod -R a+rwX "$kept"
