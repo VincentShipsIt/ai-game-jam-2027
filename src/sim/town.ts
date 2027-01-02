@@ -3,9 +3,12 @@
  * current time in milliseconds. The browser and the server run this same file.
  */
 import { fromLance, type Gear, isGear, MAX_PART, newGear, type PartId, partPrice } from "./gear";
-import { GOODS, type Good, type Goods } from "./goods";
+import { addGoods, COST_GOODS, type Cost, GOODS, type Good, type Goods, noGoods } from "./goods";
+import { type Felled, sourceOf } from "./monsters";
 import {
+  bulkOf,
   fillUp,
+  GIANTS,
   giantFell,
   give,
   isDone,
@@ -34,7 +37,7 @@ interface Building {
   about: string;
   /** What one level gives, in the words the player reads. */
   gives: (level: number) => string;
-  cost: Goods;
+  cost: Cost;
   seconds: number;
 }
 
@@ -75,14 +78,14 @@ export const BUILDINGS: Record<BuildingId, Building> = {
   sawmill: {
     name: "Sawmill",
     about: "Cuts the pines that fell when the giants stood up.",
-    gives: (l) => `${rate("timber", l).toFixed(1)} timber a second`,
+    gives: (l) => `${rate(l).toFixed(1)} timber a second`,
     cost: { timber: 40, stone: 30, bronze: 0 },
     seconds: 15,
   },
   quarry: {
     name: "Quarry",
     about: "Breaks slate out of the shore at low tide.",
-    gives: (l) => `${rate("stone", l).toFixed(1)} stone a second`,
+    gives: (l) => `${rate(l).toFixed(1)} stone a second`,
     cost: { timber: 50, stone: 20, bronze: 0 },
     seconds: 15,
   },
@@ -137,13 +140,39 @@ export interface Town {
   /** How far this town is on its way to the next map. */
   round: Round;
   gear: Gear;
+  /** How often each giant has fallen for this town, by id. It may hold ids this version does not know. */
+  fallen: Record<string, number>;
+  /** All that ever came in, with what the town began with. Spending takes nothing off it. */
+  ever: Goods;
 }
 
+/** From how much of each good on, ever brought home, the village has come one step further. */
+const STEPS: Record<Good, readonly [number, number, number]> = {
+  // A store without an upgrade fills to 400 by itself, so waiting alone never gets to the first step.
+  timber: [500, 1500, 4000],
+  stone: [500, 1500, 4000],
+  bronze: [300, 1200, 3000],
+  hide: [100, 400, 1200],
+  oil: [50, 400, 1200],
+};
+/** How far the village has come in each good, from 0 to 3. */
+export const progressOf = ({ ever }: Town): Goods => {
+  const steps = noGoods();
+  for (const g of GOODS) steps[g] = STEPS[g].filter((from) => ever[g] >= from).length;
+  return steps;
+};
+/** Goods come in. Everything that does passes here, so nothing is missing from `ever`. */
+function bringIn(t: Town, more: Partial<Goods>) {
+  addGoods(t.goods, more);
+  addGoods(t.ever, more);
+}
+
+const START: Goods = { ...noGoods(), timber: 120, stone: 90 };
 export function newTown(now: number): Town {
   return {
     version: 1,
     hunter: null,
-    goods: { timber: 120, stone: 90, bronze: 0 },
+    goods: { ...START },
     levels: { sawmill: 0, quarry: 0, store: 0, longhouse: 0, forge: 0, bell: 0 },
     queue: [],
     at: now,
@@ -152,19 +181,19 @@ export function newTown(now: number): Town {
     spared: 0,
     round: newRound(),
     gear: newGear(),
+    fallen: {},
+    ever: { ...START },
   };
 }
 
-function rate(good: Good, level: number) {
-  return good === "bronze" ? 0 : RULES.byHand + level * RULES.perLevel;
-}
+const rate = (level: number) => RULES.byHand + level * RULES.perLevel;
 const room = (level: number) => RULES.store + level * RULES.storePerLevel;
 
 /** Goods the town makes by itself, every second. */
 export const income = (t: Town): Goods => ({
-  timber: rate("timber", t.levels.sawmill),
-  stone: rate("stone", t.levels.quarry),
-  bronze: 0,
+  ...noGoods(),
+  timber: rate(t.levels.sawmill),
+  stone: rate(t.levels.quarry),
 });
 export const capacity = (t: Town) => room(t.levels.store);
 
@@ -174,7 +203,8 @@ function gather(t: Town, until: number) {
   const cap = capacity(t);
   // A reward may go over the limit. The town then just stops adding.
   for (const g of GOODS) {
-    if (t.goods[g] < cap) t.goods[g] = Math.min(cap, t.goods[g] + more[g] * seconds);
+    const space = cap - t.goods[g];
+    if (space > 0 && more[g] > 0) bringIn(t, { [g]: Math.min(space, more[g] * seconds) });
   }
   t.at = Math.max(t.at, until);
 }
@@ -194,7 +224,7 @@ export function settle(t: Town, now: number) {
 export const planned = (t: Town, id: BuildingId) =>
   t.levels[id] + t.queue.filter((j) => j.id === id).length;
 
-export function price(id: BuildingId, level: number): Goods {
+export function price(id: BuildingId, level: number): Cost {
   const k = RULES.costGrowth ** level;
   const c = BUILDINGS[id].cost;
   const round = (n: number) => Math.round((n * k) / 5) * 5;
@@ -210,8 +240,8 @@ export function refusal(t: Town, id: BuildingId): string {
   if (t.queue.length >= RULES.queue) return "The builders are busy";
   return missing(t, price(id, level));
 }
-function missing(t: Town, cost: Goods) {
-  const short = GOODS.filter((g) => t.goods[g] < cost[g]);
+function missing(t: Town, cost: Cost) {
+  const short = COST_GOODS.filter((g) => t.goods[g] < cost[g]);
   const last = short.pop();
   return last ? `Needs more ${short.length ? `${short.join(", ")} and ${last}` : last}` : "";
 }
@@ -231,7 +261,7 @@ export function improve(t: Town, id: PartId, now: number): string {
   if (why) return why;
   const { hook } = t.gear;
   const cost = partPrice(hook[id]);
-  for (const g of GOODS) t.goods[g] -= cost[g];
+  for (const g of COST_GOODS) t.goods[g] -= cost[g];
   hook[id]++;
   return "";
 }
@@ -242,7 +272,7 @@ export function build(t: Town, id: BuildingId, now: number): string {
   if (why) return why;
   const level = planned(t, id);
   const cost = price(id, level);
-  for (const g of GOODS) t.goods[g] -= cost[g];
+  for (const g of COST_GOODS) t.goods[g] -= cost[g];
   const starts = t.queue.at(-1)?.ends ?? now;
   t.queue.push({ id, starts, ends: starts + buildSeconds(id, level) * 1000 });
   return "";
@@ -266,18 +296,32 @@ export function setHunter(t: Town, name: string, dye: string): string {
   return "";
 }
 
-/** What a finished hunt brings home. Plates count even when the hunt is lost. */
+/** What plates and the heart bring home. Plates count even when the hunt is lost. */
 export function reward(plates: number, ending: Ending): Goods {
-  const bronze = Math.max(0, Math.min(MOST_PLATES, Math.floor(plates))) * RULES.plate;
-  if (ending === "take") return { timber: 0, stone: 0, bronze: bronze + RULES.take };
-  if (ending === "spare") return { timber: RULES.spare, stone: RULES.spare, bronze };
-  return { timber: 0, stone: 0, bronze };
+  const won = noGoods();
+  won.bronze = Math.max(0, Math.min(MOST_PLATES, Math.floor(plates))) * RULES.plate;
+  if (ending === "take") won.bronze += RULES.take;
+  if (ending === "spare") addGoods(won, { timber: RULES.spare, stone: RULES.spare });
+  return won;
 }
 
-export function finishHunt(t: Town, plates: number, ending: Ending, now: number): Goods {
+/** Small monsters count like plates: also when the hunt is lost. */
+export function finishHunt(
+  t: Town,
+  plates: number,
+  ending: Ending,
+  now: number,
+  felled: Felled = {},
+): Goods {
   settle(t, now);
   const won = reward(plates, ending);
-  for (const g of GOODS) t.goods[g] += won[g];
+  for (const [id, n] of Object.entries(felled)) addGoods(won, sourceOf(id)?.gives ?? {}, n);
+  const giant = GIANTS[t.round.map];
+  if (ending !== "lost" && giant) {
+    addGoods(won, bulkOf(t.round.map));
+    t.fallen[giant] = (t.fallen[giant] ?? 0) + 1;
+  }
+  bringIn(t, won);
   t.hunts++;
   if (ending === "take") t.taken++;
   if (ending === "spare") t.spared++;
@@ -292,11 +336,9 @@ export const HAUL_SPEED = 3;
 /** What people carry out of the giant's body after the hunt. It is theirs, and the first trip also opens the portal. */
 export function bringHaul(t: Town, haul: Goods, now: number): Goods {
   settle(t, now);
-  const won = { ...haul };
-  for (const g of GOODS) {
-    won[g] = Math.max(0, Math.min(MOST_HAUL, Math.floor(haul[g]) || 0));
-    t.goods[g] += won[g];
-  }
+  const won = noGoods();
+  for (const g of GOODS) won[g] = Math.max(0, Math.min(MOST_HAUL, Math.floor(haul[g]) || 0));
+  bringIn(t, won);
   fillUp(t.round);
   return won;
 }
@@ -330,11 +372,80 @@ export const perks = (t: Town): Perks => ({
 });
 
 const count = (n: unknown) => typeof n === "number" && Number.isFinite(n) && n >= 0;
+/** Numbers by name, whatever the names are. */
+const isTally = (t: unknown) =>
+  typeof t === "object" && !!t && !Array.isArray(t) && Object.values(t).every(count);
+const isCostGood = (g: Good) => (COST_GOODS as readonly Good[]).includes(g);
+
+/** The giants there were when towns did not write down yet which ones had fallen. This list is history. */
+const FIRST_GIANTS = ["breakpalm", "keelpicker", "hushbill"];
+/**
+ * Writes down the giants that fell while nobody kept a list: in a town from before `fallen`, or one
+ * that an older version has played on with since. The won hunts say how many are missing, and the
+ * map says which: the last ones on the way here first. Before those came an earlier way through all
+ * lands, if there were enough hunts for one. Otherwise they were hunts on the first map, from
+ * before there was a second.
+ */
+function recall(t: Town) {
+  const isOld = t.fallen === undefined;
+  const giants = isOld ? FIRST_GIANTS : GIANTS;
+  t.fallen ??= {};
+  const won = Math.floor(t.taken + t.spared);
+  const here = Math.min(giants.length, t.round.map) + (t.round.phase === "hunt" ? 0 : 1);
+  const hasBeenThrough = won - here >= giants.length;
+  // The way here proves a fallen giant too, should a town have lost count of its hunts.
+  let missing =
+    (isOld ? Math.max(won, here) : won) - Object.values(t.fallen).reduce((sum, n) => sum + n, 0);
+  const add = (id: string, n = 1) => {
+    t.fallen[id] = (t.fallen[id] ?? 0) + n;
+    missing -= n;
+  };
+  for (let place = here - 1; missing > 0 && place >= 0; place--) add(giants[place]);
+  if (hasBeenThrough) for (let i = giants.length - 1; missing > 0 && i >= 0; i--) add(giants[i]);
+  if (missing > 0) add(giants[0], missing);
+}
+
+/** All that is in the town now: its stock, what it built and orders, and the hook. */
+function worth(t: Town): Goods {
+  const sum = { ...t.goods };
+  for (const id of BUILDING_IDS)
+    for (let l = Math.min(MAX_LEVEL, planned(t, id)) - 1; l >= 0; l--) addGoods(sum, price(id, l));
+  for (const level of Object.values(t.gear.hook))
+    for (let l = level - 1; l >= 0; l--) addGoods(sum, partPrice(l));
+  return sum;
+}
+/**
+ * A town from before `ever` gets more than it can have had: all that is in it, and its won hunts
+ * once more with every plate and the giant's bulk. Later reads only make up for what an older
+ * version brought in meanwhile, so the town never counts for less than what stands in it.
+ */
+function remember(t: Town) {
+  const there = worth(t);
+  const before = t.ever as Partial<Goods> | undefined;
+  const most = { ...there };
+  if (GOODS.some((g) => before?.[g] === undefined)) {
+    addGoods(most, reward(MOST_PLATES, "take"), t.taken);
+    addGoods(most, reward(MOST_PLATES, "spare"), t.spared);
+    for (const [id, n] of Object.entries(t.fallen)) addGoods(most, sourceOf(id)?.gives ?? {}, n);
+  }
+  // A good of a later version stays as it is.
+  t.ever = { ...before } as Goods;
+  for (const g of GOODS) t.ever[g] = Math.max(before?.[g] ?? most[g], Math.floor(there[g]));
+}
 
 /** Reads a saved town. Returns null for anything that is not one. */
 export function readTown(text: string | null): Town | null {
   try {
-    const t = JSON.parse(text ?? "null") as Town | null;
+    return mendTown(JSON.parse(text ?? "null"));
+  } catch {
+    return null;
+  }
+}
+/** The same for a town that is not text any more, such as one in an answer of an older server. */
+export function mendTown(saved: unknown): Town | null {
+  try {
+    const t = saved as Town | null;
+    if (t?.goods) for (const g of GOODS) if (!isCostGood(g)) t.goods[g] ??= 0;
     if (t && t.round === undefined) t.round = newRound();
     if (t?.round && t.round.friends === undefined) t.round.friends = [];
     if (t) t.gear = t.gear === undefined ? newGear() : (fromLance(t.gear) as Gear);
@@ -347,8 +458,13 @@ export function readTown(text: string | null): Town | null {
       isGear(t.gear) &&
       Array.isArray(t.queue) &&
       t.queue.every((j) => Object.hasOwn(BUILDINGS, j.id) && count(j.starts) && count(j.ends)) &&
-      (t.hunter === null || setHunter({ ...t }, t.hunter.name, t.hunter.dye) === "");
-    return whole ? t : null;
+      (t.hunter === null || setHunter({ ...t }, t.hunter.name, t.hunter.dye) === "") &&
+      (t.fallen === undefined || isTally(t.fallen)) &&
+      (t.ever === undefined || isTally(t.ever));
+    if (!whole) return null;
+    recall(t);
+    remember(t);
+    return t;
   } catch {
     return null;
   }
