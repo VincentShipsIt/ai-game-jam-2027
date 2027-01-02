@@ -20,6 +20,8 @@ export const FRAME = {
   tall: 2.8,
   /** Height of the hunter. */
   hunter: 1.9,
+  /** Share of the half height within which the tilt always holds both. */
+  keep: 0.85,
   /** Metres further back while the hunter rolls. */
   roll: 1.2,
   /** Share of the half picture that is used. */
@@ -136,9 +138,10 @@ export class DuelCamera {
         this.pivot.x = me.pos.x + (lx / lag) * 0.5;
         this.pivot.z = me.pos.z + (lz / lag) * 0.5;
       }
-      // While it may not turn it goes up and down with the hunter, as in a dive.
-      if (isStill) this.pivot.y += me.pos.y - this.high;
-      else this.pivot.y += (me.pos.y * 0.7 - this.pivot.y) * ease(6, dt);
+      // Up and down with the hunter at once, however fast a dive falls. Only the share it keeps
+      // below the hunter eases.
+      this.pivot.y += me.pos.y - this.high;
+      this.pivot.y += (me.pos.y * 0.7 - this.pivot.y) * ease(6, dt);
     }
 
     this.high = me.pos.y;
@@ -211,7 +214,7 @@ export class DuelCamera {
         const near = Math.hypot(this.back, aside);
         const feet = Math.atan2(-eye.y + me.pos.y, near);
         const top = Math.max(
-          Math.atan2(F.tall - eye.y, deep),
+          Math.atan2(this.other.y + F.tall - eye.y, deep),
           Math.atan2(me.pos.y + F.hunter - eye.y, near),
         );
         // The feet near the lower edge, so that there is ground to see ahead. Upright, the thumbs
@@ -234,6 +237,23 @@ export class DuelCamera {
     this.isFresh = false;
 
     const face = yaw + this.pan;
+    if (target && Math.abs(this.off) < 0.05) {
+      // The tilt stays free, also in a blow, as far as it takes to keep both in the picture.
+      const cx = Math.sin(face);
+      const cz = Math.cos(face);
+      const angle = (p: Vector3, h: number) =>
+        Math.atan2(p.y + h - eye.y, Math.max(0.5, (p.x - eye.x) * cx + (p.z - eye.z) * cz));
+      const room = Math.atan(tv * F.keep);
+      let lo = angle(me.pos, 0);
+      let hi = angle(me.pos, F.hunter);
+      const olo = Math.min(lo, angle(this.other, 0));
+      const ohi = Math.max(hi, angle(this.other, 1.6));
+      if (ohi - olo < 2 * room) {
+        lo = olo;
+        hi = ohi;
+      }
+      this.pitch = hi - lo > 2 * room ? (lo + hi) / 2 : clamp(this.pitch, hi - room, lo + room);
+    }
     this.look.set(Math.sin(face), 0, Math.cos(face));
     this.shake *= Math.exp(-12 * dt);
     if (this.shake > 0.004) {

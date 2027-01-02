@@ -133,20 +133,46 @@ test("the player turns the view, and held on it comes back", () => {
   expect(Math.atan2(Math.sin(turned), Math.cos(turned))).toBeCloseTo(1, 1);
 });
 
-test("the hunter stays in the picture through a dive", () => {
-  const { d, cam, play, move } = seen(1.6, 3);
-  move();
-  for (let i = 0; i < 2; i++) {
-    play(0.05, { strike: true });
-    play(0.3);
-  }
-  play(T.step, { up: true });
-  play(T.step, { strike: true });
-  play(0.6);
-  expect(d.aloft).toBeGreaterThan(0);
-  for (let i = 0; i < 50; i++) {
-    play(T.step, { strike: i < 20 });
-    expect(inside(points(cam, d)[0])).toBe(true);
-  }
-  expect(d.me.state).toBe("ground");
+test("head and feet stay in the picture from the rise through the dive to the landing", () => {
+  for (const aspect of [16 / 9, 390 / 844])
+    for (const every of [1, 2])
+      for (const cuts of [0, 2]) {
+        const { d, cam, play, move } = seen(aspect, 3);
+        move();
+        for (let i = 0; i < 2; i++) {
+          play(0.05, { strike: true });
+          play(0.3);
+        }
+        const script: [number, Partial<Input>][] = [
+          [1, { up: true }],
+          [1, { strike: true }],
+          [24, {}],
+        ];
+        for (let i = 0; i < cuts; i++) script.push([3, { strike: true }], [15, {}]);
+        script.push([20, { strike: true }], [50, {}]);
+        let n = 0;
+        let dived = false;
+        for (const [steps, input] of script)
+          for (let i = 0; i < steps; i++) {
+            d.send(0, { ...idle(), look: cam.look.clone(), ...input });
+            d.step();
+            if (d.events.some((e) => e.type === "blow" && e.move === "dive")) dived = true;
+            if (++n % every) continue;
+            cam.follow(d, T.step * every);
+            const m = d.me.pos;
+            const b = d.beast.pos;
+            const where = [aspect.toFixed(2), every, cuts, n].join(" ");
+            for (const [x, y, z] of [
+              [m.x, m.y, m.z],
+              [m.x, m.y + 1.9, m.z],
+              [b.x, b.y, b.z],
+              [b.x, b.y + 1.5, b.z],
+            ]) {
+              const p = on(cam, x, y, z);
+              expect([where, Math.abs(p.y) < 0.95 && Math.abs(p.x) < 1]).toEqual([where, true]);
+            }
+          }
+        expect(dived).toBe(true);
+        expect(d.me.state).toBe("ground");
+      }
 });
