@@ -98,10 +98,6 @@ export class Firelight {
     this.light.intensity = 0;
     if (g.mood !== "dead") {
       const head = g.head;
-      if (g instanceof Giant) {
-        head.toWorld(p.set(0, 0, head.half.z * 1.11), p);
-        this.glow(p, 10, g.mood === "blind" ? 0.033 : 0.325, 0.43);
-      }
       if (!target) {
         // The long bill would bury a light placed directly in front of the head.
         p.set(0, g instanceof Hushbill ? head.half.y + 4 : 0, head.half.z * 1.11 + 5);
