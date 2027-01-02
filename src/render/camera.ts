@@ -294,9 +294,10 @@ export class ChaseCamera {
 
   /**
    * Turns the lens toward the hook when it would leave the middle of the picture, never so far
-   * that the hunter does. While the player turns the view it gives way.
+   * that the hunter does. While the player turns the view it gives way. For the hunter it gives way
+   * as fast as the view may turn for them: `most` is what is left of that in this step.
    */
-  private frame(me: Fighter, look: Vector3, dt: number) {
+  private frame(me: Fighter, look: Vector3, dt: number, most: Vector2) {
     const { lens, lean } = this;
     let at = this.tether;
     if (at === undefined)
@@ -339,8 +340,8 @@ export class ChaseCamera {
       const time = !isFree || holds || isOut ? EASE : LET_GO;
       glide(lean.x, x, time, dt, SWIFTEST);
       glide(lean.y, y, time, dt, SWIFTEST);
-      yieldTo(lean.x, hx, mx, SWIFTEST * dt);
-      yieldTo(lean.y, hy, my, SWIFTEST * dt);
+      yieldTo(lean.x, hx, mx, most.x);
+      yieldTo(lean.y, hy, my, most.y);
     }
     if (Math.abs(lean.x.x) + Math.abs(lean.y.x) < 1e-4) return look;
     framed.copy(look).applyAxisAngle(UP, -lean.x.x);
@@ -355,6 +356,8 @@ export class ChaseCamera {
   /** How far the view is turned away from the look to keep the hunter in the picture. */
   private readonly fix = { x: { x: 0, v: 0 }, y: { x: 0, v: 0 } };
   private readonly held = new Vector2();
+  /** How far the view may still turn for the hunter in this step: sideways, and up or down. */
+  private readonly rest = new Vector2();
   /** Heading and tilt of the look in the last step. */
   private readonly faced = new Vector2();
 
@@ -435,6 +438,11 @@ export class ChaseCamera {
     within(v, ly, lp, ox, rx, ry, goalFix, fix.x.x, fix.y.x);
     fix.x.x = Math.max(fromX - mostX, Math.min(fromX + mostX, goalFix.x));
     fix.y.x = Math.max(fromY - mostY, Math.min(fromY + mostY, goalFix.y));
+    const slow = SWIFTEST * dt;
+    this.rest.set(
+      Math.max(slow, mostX - Math.abs(fix.x.x - fromX)),
+      Math.max(slow, mostY - Math.abs(fix.y.x - fromY)),
+    );
     if (Math.abs(fix.x.x) > Math.PI) fix.x.x -= Math.sign(fix.x.x) * Math.PI * 2;
     const isFixed = Math.abs(fix.x.x) + Math.abs(fix.y.x) > 1e-3;
     const ny = ly + fix.x.x,
@@ -446,7 +454,7 @@ export class ChaseCamera {
     // Beside a wall the aim follows the view. Elsewhere the crosshair shows where the aim lies.
     this.ahead(this.isSwung ? look : asked, aimAt);
     right.copy(look).cross(UP).normalize();
-    const turnedTo = this.frame(me, look, dt);
+    const turnedTo = this.frame(me, look, dt, this.rest);
     const isTurned = turnedTo !== look || (isFixed && !this.isSwung);
     this.shake = Math.max(0, this.shake - dt * 1.9);
     const s = this.shake * this.shake;

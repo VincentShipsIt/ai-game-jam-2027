@@ -1,11 +1,9 @@
 import {
   CircleGeometry,
   Color,
-  DoubleSide,
   Mesh,
   PlaneGeometry,
   type Scene,
-  ShaderMaterial,
   Vector3,
   Vector4,
 } from "three";
@@ -16,6 +14,7 @@ import { LANDING } from "../../sim/salt";
 import { TUBE } from "../../sim/street";
 import type { Made } from "../steps";
 import { mist, mistShape } from "./banks";
+import { cascade } from "./falls";
 import { Sculpt, solid, tau } from "./sculpt";
 import { type Island, island, islandShape, rock, terraceShapes } from "./terraces";
 import { noise, reflect, tide } from "./tide";
@@ -263,25 +262,7 @@ export function* country(
     shapes.lilies,
     joined(ferns),
   );
-  const stream = solid(
-    shapes.falls,
-    new ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
-      side: DoubleSide,
-      forceSinglePass: true,
-      uniforms: { time },
-      vertexShader: `varying vec2 q;void main(){q=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-      fragmentShader: `varying vec2 q; uniform float time;${noise}
-    void main(){float a=n(vec2(q.x*34.,sqrt(q.y)*10.-time*2.3));
-      a*=.47+.83*n(vec2(q.x*17.,q.y-time*.43));
-      float fringe=.092*n(vec2(31.*q.x,sqrt(q.y)*6.-time*1.3));
-      float edge=smoothstep(.0,.19,min(q.x,1.-q.x)-fringe)*(1.-smoothstep(.61,1.,q.y));
-      gl_FragColor=vec4(vec3(.67,.74,.85),edge*(.12+1.01*a));
-      #include <colorspace_fragment>
-    }`,
-    }),
-  );
+  const stream = solid(shapes.falls, cascade(time));
   stream.castShadow = false;
   scene.add(stream);
   return {

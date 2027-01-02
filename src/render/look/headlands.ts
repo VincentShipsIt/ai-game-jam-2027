@@ -3,6 +3,7 @@ import { random } from "../../sim/boxes";
 import { T } from "../../sim/tuning";
 import { SKY } from "../shapes";
 import { breakLight, weather } from "../storm";
+import { cascade } from "./falls";
 import { paint, Sculpt, tau } from "./sculpt";
 
 /** Offset tiers of slate. Each ledge shares its broken outline with the turf and
@@ -196,26 +197,7 @@ export function headlands(scene: Scene, clock?: { value: number }) {
   reflection.layers.set(1);
   reflection.castShadow = false;
   scene.add(reflection);
-  const falls = streams.mesh(
-    new ShaderMaterial({
-      side: DoubleSide,
-      transparent: true,
-      forceSinglePass: true,
-      depthWrite: false,
-      uniforms: { grain: { value: weather }, time: clock },
-      vertexShader: `varying vec2 q; varying float d;
-    void main(){q=uv;d=distance(cameraPosition,position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-      fragmentShader: `varying vec2 q; varying float d;uniform sampler2D grain;uniform float time;
-    void main(){
-      vec2 p=vec2(q.x*9.,q.y*4.-time*1.6);
-      float flow=texture2D(grain,p/256.).r*.7+texture2D(grain,p/91.).g*.3;
-      float edge=1.-smoothstep(.15,.55,abs(q.x-.5)+.22*(.5-flow));
-      float a=edge*(.23+.82*flow)*(1.-smoothstep(.46,1.,q.y))*(1.-smoothstep(250.,650.,d));
-      gl_FragColor=vec4(.34,.44,.55,a);
-      #include <colorspace_fragment>
-    }`,
-    }),
-  );
+  const falls = streams.mesh(cascade(clock, undefined, true));
   falls.castShadow = false;
   scene.add(falls);
   return outlets;
