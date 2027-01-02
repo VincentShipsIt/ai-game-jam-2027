@@ -66,6 +66,8 @@ const numbers = openNumbers(town);
 const query = new URLSearchParams(location.search);
 /** Opened with a tool parameter: nobody is greeted, and nothing starts by itself. */
 const isTool = hasTools(query);
+/** A first visit begins with the opening. Built with `VITE_OPENING=off`, it begins at the camp. */
+const hasOpening = import.meta.env.VITE_OPENING !== "off" || query.has("opening");
 /** `?bot` lets the computer play. Used for checks on other machines and for recordings. */
 const tape = openTape(query);
 const watching = query.has("bot") || tape.isReplay;
@@ -220,7 +222,8 @@ const mapIsDown = () => !isTool && home.round.phase !== "hunt" && !isDone(home.r
 /** In the menu: the way to give the portal what it needs without leaving the shore. */
 function drawWay() {
   const { round, goods } = town.read();
-  $("opening").hidden = begun || isTool || round.phase !== "hunt" || !world.giant.isDirect;
+  $("opening").hidden =
+    !hasOpening || begun || isTool || round.phase !== "hunt" || !world.giant.isDirect;
   $("give").hidden = !canGive(round, goods);
   // Thumbs need no list of keys, so for them the panel may have nothing in it.
   const isPhone = document.body.classList.contains("touched");
@@ -1285,7 +1288,7 @@ function wake(e: Event) {
 }
 const HANDS = ["keydown", "mousedown", "pointerup"];
 function start() {
-  openUp();
+  if (hasOpening) openUp();
   setOut();
   // Somebody who came from another page of the game has clicked already.
   if (navigator.userActivation?.hasBeenActive) sound.start();
