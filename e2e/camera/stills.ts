@@ -113,10 +113,5 @@ await withBrowser(async (browser, url) => {
     }
     await page.close();
   };
-  const todo = [...new Set(list.map((s) => s.hunt))];
-  await Promise.all(
-    [0, 1].map(async () => {
-      for (let hunt = todo.shift(); hunt; hunt = todo.shift()) await take(hunt);
-    }),
-  );
+  for (const hunt of new Set(list.map((s) => s.hunt))) await take(hunt);
 });

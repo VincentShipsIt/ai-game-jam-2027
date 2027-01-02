@@ -13,7 +13,10 @@ export const LIMITS = { turn: 60, against: 5, after: 0.3, cutTurn: 6, cutPlace: 
 
 export interface Moment {
   kind: string;
-  /** Seconds of the hunt, as the rules count them, and the step. */
+  /**
+   * Seconds of the hunt where it begins, as the rules count them, and the step where it is worst.
+   * What is counted in seconds is worst at its end.
+   */
   from: number;
   step: number;
   seconds: number;
