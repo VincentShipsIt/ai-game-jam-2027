@@ -70,6 +70,8 @@ test("a hook pulls a light defender into reach and off balance", () => {
 test("a defender dragged across the gap is gone, and its bud still opens", () => {
   for (const way of [null, ...WAYS]) {
     const hall = new Inside(1, 1, 10, way);
+    // The walls of the salt shaft keep its guards in.
+    if (hall.salt) continue;
     hall.area = 1;
     for (const x of hall.spirits) if (x.area === 1) x.set("gone");
     const s = hall.spirits.find((x) => x.area === 1 && x.kind === "dancer")!;
@@ -104,64 +106,7 @@ test("the guardian cannot be beaten while it wears its plates", () => {
   expect(g.health).toBeGreaterThan(g.full * 0.5);
 });
 
-/** One hunter alone on the salt. */
-function onSalt() {
-  const hall = new Inside(3, 1, 10, "salt");
-  for (const s of hall.spirits) s.set("gone");
-  hall.area = 1;
-  const me = hall.fighters[0];
-  me.pos.set(-15, 6, -106);
-  return { hall, me, salt: hall.salt! };
-}
-/** Back and forth along one row of tiles. */
-function pace(brace: boolean) {
-  const { hall, me, salt } = onSalt();
-  let holes = 0;
-  for (let i = 0; i < 360; i++) {
-    const look = new Vector3(Math.floor(i / 120) % 2 ? -1 : 1, 0, 0);
-    hall.send(0, { ...idle(), y: 1, brace, look });
-    hall.step();
-    holes += salt.dropped.length;
-  }
-  return { holes, height: me.pos.y };
-}
-
-test("running back over the salt breaks it, and walking softly does not", () => {
-  expect(pace(false).holes).toBeGreaterThan(0);
-  expect(pace(true)).toEqual({ holes: 0, height: 6 });
-});
-
-test("salt that gives way leaves time to get off, and grows back", () => {
-  const { hall, me, salt } = onSalt();
-  const tile = salt.at(me.pos.x, me.pos.z)!;
-  salt.press(me.pos.x, me.pos.z, 1);
-  for (let i = 0; i < T.inside.salt.give * 60 - 3; i++) hall.step();
-  expect(me.state).toBe("ground");
-  for (let i = 0; i < 12; i++) hall.step();
-  expect(tile.gone).toBeGreaterThan(0);
-  expect(me.state).toBe("air");
-  for (let i = 0; i < 120; i++) hall.step();
-  // The fall costs health and leads back to the start of the stretch.
-  expect(me.pos.z).toBe(hall.starts[1].z);
-  for (let i = 0; i < T.inside.salt.back * 60; i++) hall.step();
-  expect(tile.gone).toBe(0);
-});
-
-test("a defender thrown on cracked salt goes through, and on whole salt it does not", () => {
-  const thrown = (crack: number) => {
-    const { hall, me, salt } = onSalt();
-    const s = hall.spirits.find((x) => x.area === 1 && x.kind === "dancer")!;
-    for (const tile of salt.tiles) if (tile) tile.crack = crack;
-    s.pos.set(0, 6, -112);
-    s.set("stagger");
-    s.vel.set(0, 5, 0);
-    me.pos.set(0, 6, -99);
-    for (let i = 0; i < 150; i++) hall.step();
-    return s.mood;
-  };
-  expect(thrown(0.6)).toBe("gone");
-  expect(thrown(0)).not.toBe("gone");
-});
+// The rules of the salt itself are in `shaft.test.ts`.
 
 test("an average player crosses the salt, and the other giants have none", () => {
   for (const seed of [1, 2, 3]) expect(play(seed, "take", 900, "salt").hall.outcome).toBe("take");

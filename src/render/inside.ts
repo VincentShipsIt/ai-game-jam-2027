@@ -26,9 +26,12 @@ import {
 } from "three";
 import { random } from "../sim/boxes";
 import type { Fighter } from "../sim/fighter";
+import { Giant } from "../sim/giant";
 import { Hollow } from "../sim/hollow";
 import { HEART, type Inside } from "../sim/inside";
-import { ChaseCamera } from "./camera";
+import type { Feel } from "../sim/stages";
+import type { Flow } from "../sim/world";
+import { ChaseCamera, type Solid } from "./camera";
 import { Debris } from "./effects";
 import { HunterLook } from "./hunter";
 import { clash } from "./look/clash";
@@ -40,7 +43,8 @@ import { SpiritLook } from "./look/spirits";
 import { LungLook } from "./lung";
 import { picture } from "./picture";
 import type { Quality } from "./quality";
-import { SaltFloor } from "./salt";
+import { ShaftLook } from "./shaft";
+import { shaftSolid } from "./shaft-camera";
 import { GOLD, glow } from "./shapes";
 import { StreetLook } from "./street";
 
@@ -71,7 +75,11 @@ export class InsideView {
   private readonly ripple: ReturnType<typeof country>["ripple"];
   private readonly wood = new Debris(140, "#8c6453", 15, 1, true);
   private readonly splash = new Debris(160, "#c9c3c9", 22, 0.6);
-  private readonly salt: SaltFloor | null;
+  private readonly salt: ShaftLook | null;
+  private readonly solid: Solid | null;
+  private viewer: Fighter | null = null;
+  /** The hunter's figure follows the moves only beside a giant that is fought with them. */
+  private readonly cutter: { fighters: Fighter[]; giant: Giant } | null;
   private readonly street: StreetLook | null;
   private readonly lung: LungLook | null;
   private readonly sun = new DirectionalLight("#ffdbb0", 3.65);
@@ -110,13 +118,20 @@ export class InsideView {
     this.ripple = land.ripple;
     this.deep = land.deep;
     this.breathe = land.breathe;
-    this.salt =
-      hall.salt &&
-      new SaltFloor(s, hall.salt, quality.shadows, this.deep.position.y, hall.floors, this.water);
+    this.salt = hall.salt && new ShaftLook(s, hall.salt, quality.shadows);
+    this.solid = hall.salt && shaftSolid(hall.salt, () => this.viewer ?? hall.fighters[0]);
+    this.cutter = hall.salt && {
+      fighters: hall.fighters,
+      giant: new Giant(),
+    };
     this.street = hall.street && new StreetLook(s, hall.street);
     this.lung = hall.lung && new LungLook(s, hall.lung);
+    const before = s.children.length;
     this.buds = hall.buds.map((b) => flower(s, b));
+    const own = s.children[s.children.length - 1];
+    this.salt?.adopt(own);
     this.pulse = hollow ? null : heart(s);
+    if (this.salt) for (const o of s.children.slice(before)) if (o !== own) this.salt.elsewhere(o);
     for (const d of hollow?.deposits ?? []) this.deposits.push(deposit(s, d));
     for (const way of hollow?.shafts ?? []) {
       const light = shaft(4, 46);
@@ -140,11 +155,15 @@ export class InsideView {
       }),
     );
     s.add(this.pollen);
+    this.salt?.elsewhere(this.pollen);
 
-    this.spirits = hall.spirits.map((x) => new SpiritLook(x));
+    this.spirits = hall.spirits
+      .filter((x) => !(hall.salt && x.area === 1))
+      .map((x) => new SpiritLook(x));
     for (const x of this.spirits) {
       s.add(x.root);
       if (x.warning) s.add(x.warning);
+      this.salt?.elsewhere(x.root);
     }
     this.hunters = new HunterLook(s, hall);
     this.shots = new InstancedMesh(
@@ -169,6 +188,10 @@ export class InsideView {
       s.add(ring);
     }
     this.resize();
+    if (this.salt) {
+      this.sun.castShadow = quality.shadows;
+      this.salt.warm(s, () => picture(renderer, quality).render(s, this.camera, "inside"));
+    }
     window.addEventListener("resize", this.resize);
   }
 
@@ -209,6 +232,36 @@ export class InsideView {
     this.wood.burst(contact, heavy ? 16 : 9, heavy ? 11 : 7, 0.11, 0.15);
     this.chase.bump(heavy ? 0.5 : 0.26, 0.7);
   }
+  /** A blow of one of the moves in the shaft. */
+  blow(at: Vector3, weight: number, feel: Feel) {
+    const tip = this.hunters.tip(v);
+    const contact = w.copy(at).lerp(tip, Math.min(0.5, 1.2 / Math.max(0.01, tip.distanceTo(at))));
+    this.sparks.strike(contact, feel !== "dull" && weight > 0.4);
+    if (feel === "dull") {
+      this.chase.bump(0.08, 0.5);
+      return;
+    }
+    const k = feel === "deep" ? 1 : 0.6;
+    this.salt?.burst(
+      contact,
+      Math.round((6 + 16 * weight) * k),
+      6 + 8 * weight,
+      0.08 + 0.08 * weight,
+    );
+    this.chase.bump((0.12 + 0.6 * weight) * k, 1);
+  }
+  chips(at: Vector3, count: number, speed?: number, size?: number) {
+    this.salt?.burst(at, count, speed, size);
+  }
+  arrive() {
+    this.hunters.arrive();
+  }
+  flow(part: Flow, speed: number) {
+    this.hunters.flow(part, speed);
+  }
+  get swung() {
+    return this.chase.isSwung ? this.chase.seen : null;
+  }
   haul(at: Vector3, caught: boolean) {
     this.hunters.strike();
     this.wood.burst(at, caught ? 12 : 4, 9, 0.11, 0.4);
@@ -227,7 +280,16 @@ export class InsideView {
   }
 
   draw(hall: Inside, me: Fighter, look: Vector3, dt: number, time: number) {
-    this.hunters.draw(hall, me, look, this.camera.position, dt, time);
+    const inShaft = !!hall.salt?.owns(me);
+    this.viewer = me;
+    this.hunters.draw(
+      inShaft && this.cutter ? this.cutter : hall,
+      me,
+      look,
+      this.camera.position,
+      dt,
+      time,
+    );
     const beat =
       Math.max(0, Math.sin(time * 2.4)) ** 6 + 0.5 * Math.max(0, Math.sin(time * 2.4 - 0.9)) ** 8;
     this.heartLight.intensity = this.pulse ? (365 + beat * 395) * (1 - hall.cuts / 3) : 0;
@@ -266,13 +328,13 @@ export class InsideView {
       mesh.scale.set(r.radius, 1, r.radius);
       (mesh.material as MeshBasicMaterial).opacity = 1 - (r.radius / r.max) ** 3;
     }
-    this.chase.follow(hall, me, look, dt);
+    this.chase.follow(inShaft && this.solid ? this.solid : hall, me, look, dt);
     // Looking up at the heart can put the chase camera below a raised pool.
     // Keep the entire sight line above each terrace the camera crosses.
     const eye = this.camera.position;
     const floor = hall.floorAt(me.pos.x, me.pos.z, me.pos.y);
-    this.salt?.draw(time, me, me.state === "air" && !Number.isFinite(floor));
-    if (Number.isFinite(floor) || me.state === "zip") {
+    this.salt?.draw(hall, me, eye, dt, time);
+    if (!inShaft && (Number.isFinite(floor) || me.state === "zip")) {
       const base = me.pos.y + 1.6;
       for (let i = 1; i <= 16; i++) {
         const t = i / 16;
@@ -288,15 +350,17 @@ export class InsideView {
     }
     for (const bud of this.buds) bud(dt, time, eye, me.pos);
     this.pulse?.(beat, hall.cuts, time, hall.outcome === "spare", eye);
-    this.breathe(
-      this.quality.shadows,
-      eye,
-      me.state === "air" && !Number.isFinite(floor) ? me.pos : undefined,
-    );
+    const closed = !!this.salt?.isClosed;
+    if (!closed)
+      this.breathe(
+        this.quality.shadows,
+        eye,
+        me.state === "air" && !Number.isFinite(floor) ? me.pos : undefined,
+      );
     this.sparks.update(dt);
     this.wood.update(dt, eye);
     this.splash.update(dt, eye);
-    for (const s of this.spirits) s.draw(dt, time, eye, me.pos);
+    if (!closed) for (const s of this.spirits) s.draw(dt, time, eye, me.pos);
     this.water.uniforms.eyeAt.value.copy(this.camera.position);
     this.sun.target.position.copy(me.pos);
     this.sun.position.copy(me.pos).add(w.set(-41, 54, -24));
