@@ -123,6 +123,7 @@ export type InsideEvent =
   | { type: "breath"; isIn: boolean }
   | { type: "strike"; who: number; at: Vector3; hit: boolean; heavy: boolean }
   | { type: "haul"; who: number; at: Vector3; caught: boolean }
+  | { type: "throw"; who: number }
   | { type: "hook"; who: number; at: Vector3; plate: boolean }
   | { type: "miss"; who: number }
   | { type: "warn"; spirit: Spirit }
@@ -646,6 +647,7 @@ export class Inside {
 
   private throwHook(f: Fighter, input: Input) {
     const from = eye(f, b).clone();
+    this.events.push({ type: "throw", who: f.id });
     const aim = this.aimAt(from, input.look, f.rig.range);
     if (!aim) {
       this.events.push({ type: "miss", who: f.id });

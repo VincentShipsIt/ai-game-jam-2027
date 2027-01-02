@@ -1,6 +1,7 @@
-import { Vector3 } from "three";
-import { type Box, type Face, faceNormal, nearestFace, random, rayBox } from "./boxes";
+import { Quaternion, Vector3 } from "three";
+import { type Axis, type Box, type Face, faceNormal, nearestFace, random, rayBox } from "./boxes";
 import { hang, haste, link, tame } from "./cable";
+import { type Contact, contact, Solids } from "./collide";
 import type { Colossus } from "./colossus";
 import { Fighter, type Input, idle } from "./fighter";
 import { type Friend, type FriendEvent, friendOf } from "./friend";
@@ -9,6 +10,7 @@ import { Giant, type GiantEvent, type Plate } from "./giant";
 import { Hushbill } from "./hushbill";
 import { Keelpicker } from "./keelpicker";
 import type { Act, Footing } from "./moves";
+import { addArmour, faceOf, findWay, type Hold, type Route, routeOf, sideOf } from "./route";
 import { bite, canWrench, type Feel, feelOf, hangOff, mark, type Stage, stageOf } from "./stages";
 import { NO_PERKS, type Perks } from "./town";
 import { T } from "./tuning";
@@ -24,6 +26,8 @@ export interface Ring {
 
 export type WorldEvent =
   | { type: "impact"; at: Vector3; size: number }
+  /** The hook leaves the belt. */
+  | { type: "throw"; who: number }
   | { type: "hook"; at: Vector3; plate: boolean }
   | { type: "miss" }
   | { type: "rip"; plate: Plate; at: Vector3 }
@@ -130,6 +134,11 @@ export class World {
   /** Seconds the company has been bringing goods to the portal. */
   private carried = 0;
   private readonly side: number;
+  /** Stone and armour as every movement meets them. */
+  private readonly solids: Solids;
+  /** The same with the wider room a body needs in free flight. */
+  private readonly wide: Solids;
+  private isStale = true;
 
   /** `map` picks the giant: 0 is Breakpalm, 1 is Keelpicker, 2 is Hushbill. */
   constructor(
@@ -140,6 +149,10 @@ export class World {
     this.side = seed % 2 ? 1 : -1;
     this.giant = map === 2 ? new Hushbill() : map === 1 ? new Keelpicker() : new Giant();
     this.rand = random(seed);
+    // In a fight built around cutting the whole body stays in the open, where the camera finds it.
+    const { off, tall } = this.giant.isDirect ? T.cut : T.fighter.hug;
+    this.solids = new Solids(off, tall);
+    this.wide = new Solids(T.fighter.room, tall);
     for (let i = 0; i < size; i++) {
       const f = new Fighter(i);
       this.place(f, true);
@@ -180,6 +193,25 @@ export class World {
     for (const f of this.friends) yield* f.parts;
   }
 
+  /** The solids where they are now. */
+  private get solid() {
+    if (this.isStale) this.refresh();
+    return this.solids;
+  }
+  private refresh() {
+    this.isStale = false;
+    const g = this.giant;
+    for (const s of [this.solids, this.wide]) {
+      s.clear();
+      for (const box of this.stones()) if (!g.strikes(box)) s.add(box);
+      for (const p of g.plates) if (!p.broken && !g.strikes(p.part)) addArmour(s, p, g.isDirect);
+    }
+  }
+  private get air() {
+    if (this.isStale) this.refresh();
+    return this.wide;
+  }
+
   /** A person takes over a computer fighter. Returns null when every slot has a person. */
   join(): Fighter | null {
     const f =
@@ -217,6 +249,7 @@ export class World {
     f.state = "ground";
     f.health = 100;
     f.on = null;
+    f.route = f.left = null;
     f.facing = Math.PI;
     f.sinceHurt = 99;
     f.release();
@@ -291,6 +324,7 @@ export class World {
     // Plates further on, close to the line of the throw and with an open way to them, come first.
     let best: Aim | null = null;
     let least: number = T.cut.along;
+    const feet = from.clone().setY(from.y - 1.7);
     for (const p of this.giant.plates) {
       if (p.broken || p.part === own || this.giant.strikes(p.part)) continue;
       const at = this.seat(p, from, new Vector3());
@@ -301,6 +335,8 @@ export class World {
       // Of two plates in one line, the nearer one.
       const score = angle + d / 200;
       if (angle >= T.cut.along || score >= least || !this.isClear(from, at, p, own)) continue;
+      // Behind the limb held: only when there is a way round it.
+      if (!this.plan(feet, p.part, p, at, 1)) continue;
       least = score;
       best = {
         box: p.box,
@@ -313,6 +349,7 @@ export class World {
     if (best) return best;
     if (this.met(start, 0)) return null;
     const far = this.aimAt(start, dir, range - T.cut.past);
+    if (far && !this.plan(feet, far.plate?.part ?? far.box, far.plate, far.point, 1)) return null;
     if (far) far.distance += T.cut.past;
     return far;
   }
@@ -346,6 +383,7 @@ export class World {
     this.rings = [];
     this.callLeft = 0;
     this.giant.lieDown(spared ? "asleep" : "dead");
+    this.isStale = true;
     for (const f of this.fighters) {
       this.place(f);
       f.brain.plate = null;
@@ -410,6 +448,7 @@ export class World {
   step() {
     const dt = T.step;
     this.events = [];
+    this.isStale = true;
     if (this.outcome === "calm") {
       this.time += dt;
       if (this.giant.mood === "asleep") this.giant.step(dt);
@@ -451,6 +490,7 @@ export class World {
     this.decide(dt);
     // Again, for what the hunters and its own decision made the giant do.
     this.hearGiant();
+    this.isStale = true;
     if (this.giant.mood === "arrived") this.finish("lost", "town");
   }
 
@@ -553,7 +593,10 @@ export class World {
       const planted =
         f.driver === "person" ? !!this.inputs.get(f.id)?.brace : f.brain.nerve < T.company.brave;
       if ((planted && f.state === "ground") || f.safe || !this.giant.wind(f.pos, a)) continue;
-      f.pos.addScaledVector(a, dt);
+      gone.copy(f.pos).addScaledVector(a, dt);
+      // The limbs have moved already in this step: only where they are now counts.
+      const share = f.state === "air" && f.driver === "person" ? this.solid.cast(f.pos, gone) : 1;
+      f.pos.lerp(gone, share);
       if (f.sinceHurt > 0.8 && f.pos.y < 12 && flat(f.pos, gullet.at) < gullet.radius)
         this.hurt(f, gullet.damage, gullet.at, 30);
     }
@@ -653,11 +696,13 @@ export class World {
   }
 
   private hurt(f: Fighter, damage: number, from: Vector3, push: number) {
+    const held = f.on;
     f.health -= damage;
     f.sinceHurt = 0;
     f.loose = 99;
     f.moves.drop();
     f.course = null;
+    f.route = null;
     f.release();
     f.on = null;
     this.events.push({ type: "hurt", who: f.id, damage });
@@ -674,21 +719,74 @@ export class World {
       .setY(push * 0.42);
     f.state = "air";
     f.airTime = 0;
+    if (held) this.kickOff(f, held);
   }
 
   private throwOff(f: Fighter, damage: number) {
+    const held = f.on;
     const face = f.on ? faceNormal(f.on.face, f.on.box, n) : n.set(0, 0, 1);
     f.on = null;
     f.release();
     f.moves.drop();
     f.course = null;
     f.vel.copy(face).multiplyScalar(13).addScaledVector(UP, 7);
-    f.pos.addScaledVector(face, 1);
     f.state = "air";
     f.airTime = 0;
+    this.kickOff(f, held);
     f.health = Math.max(5, f.health - damage);
     f.sinceHurt = 0;
     this.events.push({ type: "thrown", who: f.id });
+  }
+
+  /**
+   * Off the limb `held` into the air. The way leads away from it, and where stone is close ahead
+   * it bends toward the open.
+   */
+  private kickOff(f: Fighter, held: Fighter["on"]) {
+    f.route = null;
+    if (!held) return;
+    f.left = held.box;
+    const speed = f.vel.length();
+    if (speed < 1e-3) return;
+    const away = faceNormal(held.face, held.box, new Vector3());
+    // Never back into what was just left.
+    const least = Math.min(speed * 0.4, 5);
+    const outward = f.vel.dot(away);
+    if (outward < least) f.vel.addScaledVector(away, least - outward).setLength(speed);
+    this.open(f, f.vel, away);
+  }
+
+  /** Bends the velocity `vel` of a take-off toward open air when stone stands right ahead. */
+  private open(f: Fighter, vel: Vector3, away: Vector3) {
+    const s = this.air;
+    const speed = vel.length();
+    const want = vel.clone().divideScalar(speed);
+    const reach = 6;
+    const room = (way: Vector3) =>
+      s.cast(f.pos, gone.copy(f.pos).addScaledVector(way, reach)) * reach;
+    let most = room(want);
+    if (most >= reach / 2) return;
+    let best = want;
+    const side = new Vector3().crossVectors(away, UP);
+    if (side.lengthSq() < 0.05) side.set(1, 0, 0);
+    side.normalize();
+    const up = new Vector3().crossVectors(side, away).normalize();
+    for (const tilt of [0.5, 1, 1.6])
+      for (let i = 0; i < 8; i++) {
+        const turn = (i / 8) * Math.PI * 2;
+        const way = away
+          .clone()
+          .addScaledVector(side, Math.cos(turn) * tilt)
+          .addScaledVector(up, Math.sin(turn) * tilt)
+          .normalize();
+        // The nearest open way to the one wanted.
+        const score = room(way) + 3 * way.dot(want) - 3;
+        if (score > most) {
+          most = score;
+          best = way;
+        }
+      }
+    vel.copy(best).multiplyScalar(speed);
   }
 
   private stepDown(f: Fighter, dt: number) {
@@ -852,6 +950,7 @@ export class World {
       this.edge(held, f.pos, b).distanceTo(f.pos) > w.reach
     ) {
       f.vel.set(0, 0, 0);
+      this.takeOff(f);
       f.state = "zip";
       f.on = null;
       f.strain = 0;
@@ -870,6 +969,7 @@ export class World {
     const isFar = isLoose && this.edge(held!, f.pos, b).distanceTo(f.pos) > w.reach;
     // From far off, the leap first draws you in. The kick that takes the plate comes there.
     if (leap && isFar && f.state !== "zip") {
+      this.takeOff(f);
       f.state = "zip";
       f.on = null;
       f.strain = f.taut = 0;
@@ -929,6 +1029,7 @@ export class World {
     const w = f.cutter;
     const from = eye(f, new Vector3());
     f.course = null;
+    f.route = null;
     const toward = (plate: Plate, to = from) => {
       const at = this.seat(plate, to, new Vector3());
       f.course = {
@@ -959,6 +1060,7 @@ export class World {
         };
       }
       this.free(f);
+      if (plate) this.aimFor(f, plate, f.course!);
     } else if (act.move === "pass") {
       const plate = this.sweepAt(f, input.look);
       if (!plate) {
@@ -978,6 +1080,7 @@ export class World {
       }
       toward(plate);
       this.free(f);
+      this.aimFor(f, plate, f.course!);
     } else if (act.move === "rise") {
       const plate = this.inReach(f, input.look, w.reach + 8)?.plate ?? null;
       const box = plate?.part ?? this.wallNear(f, 14);
@@ -1016,12 +1119,13 @@ export class World {
       const away = f.on ? faceNormal(f.on.face, f.on.box, new Vector3()) : from.clone().sub(at);
       if (away.lengthSq() < 0.5) plate.outward(from, away);
       away.normalize();
-      f.pos.addScaledVector(away, 1.5);
+      const held = f.on;
       f.vel.copy(away).setY(Math.max(away.y, 0.3));
       this.escape(f, f.vel).multiplyScalar(w.wrench.speed);
       f.vel.y += 8;
       f.on = null;
       f.state = "air";
+      this.kickOff(f, held);
       f.airTime = 0;
       f.loose = 0;
       f.strain = f.taut = 0;
@@ -1064,8 +1168,20 @@ export class World {
     // Sloping down a little on the way out.
     across.y -= 0.25;
     across.normalize();
-    if (this.met(at.clone().addScaledVector(across, wide + 8), 1.5))
-      across.set(-across.x, across.y, -across.z);
+    const s = this.air;
+    // Begin where there is room, on the side the hunter comes from if the middle has none.
+    if (s.space(at, 1) < 0.5) {
+      const seat = this.seat(plate, f.pos, new Vector3());
+      const way = f.pos.clone().sub(seat).normalize();
+      for (let k = 5; k >= 1.5; k -= 1) {
+        at.copy(seat).addScaledVector(way, k);
+        if (s.space(at, 1) >= 0.5) break;
+      }
+    }
+    const end = (k: number) => at.clone().addScaledVector(across, k * (wide + 8));
+    const ahead = s.cast(at, end(1));
+    if (ahead < 1 && s.cast(at, end(-1)) > ahead) across.set(-across.x, across.y, -across.z);
+    f.route = routeOf(findWay(s, f.pos, at, plate.part, undefined, this.offFrom(f.pos)) ?? []);
     f.course = {
       box: plate.part,
       plate,
@@ -1080,16 +1196,15 @@ export class World {
   /** The open way nearest to `want`, as a unit vector. */
   private escape(f: Fighter, want: Vector3) {
     want.normalize();
-    const start = eye(f, new Vector3());
+    const s = this.air;
+    const start = f.pos.clone();
     const level = Math.atan2(want.x, want.z);
     let best = want.clone();
     let most = -1;
     for (const lift of [want.y, 0, -0.5, 0.5, -1.2])
       for (const turn of [0, 0.7, -0.7, 1.4, -1.4]) {
         const way = new Vector3(Math.sin(level + turn), lift, Math.cos(level + turn)).normalize();
-        let room = 0;
-        while (room < 18 && !this.met(b2.copy(start).addScaledVector(way, room + 3), 1.5))
-          room += 3;
+        const room = 18 * s.cast(start, b2.copy(start).addScaledVector(way, 18));
         if (room >= 18) return want.copy(way);
         if (room > most) {
           most = room;
@@ -1100,6 +1215,7 @@ export class World {
   }
 
   private free(f: Fighter) {
+    if (f.on) f.left = f.on.box;
     f.release();
     f.on = null;
     f.state = "air";
@@ -1184,11 +1300,14 @@ export class World {
 
   /** The nearest part of the giant within `far`. */
   private wallNear(f: Fighter, far: number) {
+    return this.wallAt(f.pos, far);
+  }
+  private wallAt(p: Vector3, far: number, skip?: Box) {
     let best: Box | null = null;
     let least = far;
     for (const box of this.giant.parts) {
-      if (this.giant.strikes(box)) continue;
-      const d = this.edgeOf(box, f.pos, a).distanceTo(f.pos);
+      if (box === skip || this.giant.strikes(box)) continue;
+      const d = this.edgeOf(box, p, a).distanceTo(p);
       if (d >= least) continue;
       least = d;
       best = box;
@@ -1202,6 +1321,7 @@ export class World {
     const { course } = f;
     if (!act || !course || f.state !== "air") return false;
     const w = f.cutter;
+    const s = this.air;
     if (act.move === "rise") {
       const { box, plate } = course;
       if (!box) return false;
@@ -1212,12 +1332,19 @@ export class World {
           if (course.way.lengthSq() > 0) f.vel.copy(course.way).setY(0.3);
           else f.vel.copy(f.pos).sub(box.pos).setY(0).normalize().setY(0.3);
           this.escape(f, f.vel);
-          f.pos.addScaledVector(f.vel, 3);
           f.vel.multiplyScalar(12);
+          f.route = null;
+          f.left = box;
           f.airTime = 0;
           f.moves.cancel();
           f.moves.follow();
-        } else this.cling(f, course, false);
+          return true;
+        }
+        const hold = f.route?.hold ?? this.holdNear(box, f.pos, plate);
+        f.route = null;
+        f.vel.set(0, 0, 0);
+        if (hold && this.perch(hold, hold.local, goal).distanceTo(f.pos) < 1.5) this.land(f, hold);
+        else f.left = box;
         return true;
       }
       // Back to the body, then up along it, around whatever bulges out above.
@@ -1246,31 +1373,50 @@ export class World {
         f.vel.addScaledVector(out, (2.5 - off) * 8);
         f.facing = Math.atan2(-out.x, -out.z);
       }
-      b2.copy(f.pos).addScaledVector(f.vel, dt);
-      const over = this.touching(c.copy(b2).setY(b2.y + 2), 0.4);
-      if (over) {
-        // Slide out and on.
-        b.copy(f.pos).sub(over.pos).setY(0).normalize();
+      const left = act.time * 0.8 - act.age;
+      if (!input.strike && left < 0.15) {
+        // Over the last moment, in to the place where the hands take hold.
+        if (!f.route) {
+          // As high as the rise would still have gone.
+          const top = f.pos.clone();
+          top.y += f.vel.y * left;
+          const hold = this.holdNear(box, top, plate) ?? this.holdNear(box, f.pos, plate);
+          f.route = routeOf([], hold);
+        }
+        const hold = f.route.hold;
+        if (hold) {
+          this.perch(hold, hold.local, goal);
+          const gap = goal.distanceTo(f.pos);
+          const pace = Math.min(60, gap / Math.max(dt, left));
+          f.vel.subVectors(goal, f.pos).setLength(pace);
+          this.glide(f, dt, true);
+          return true;
+        }
+      }
+      // Around whatever bulges out above: out and on.
+      gone.copy(f.pos).addScaledVector(f.vel, 4 * dt);
+      if (s.cast(f.pos, gone, null, met) < 1 && met.normal.y < -0.3) {
+        b.copy(f.pos).sub(met.limb!.pos).setY(0).normalize();
         f.vel
           .copy(b)
           .multiplyScalar(up * 0.8)
           .setY(up * 0.5);
-        b2.copy(f.pos).addScaledVector(f.vel, dt);
-        if (this.touching(c.copy(b2).setY(b2.y + 1.3), 0.2)) f.vel.set(0, 0, 0);
       }
-      f.pos.addScaledVector(f.vel, dt);
+      this.glide(f, dt);
       return true;
     }
     if (!act.isCarried) return false;
     if (course.sweep && course.box && course.plate) {
       const { sweep, box, plate } = course;
-      const to = box.toWorld(course.local, a).sub(f.pos);
+      const to = box.toWorld(course.local, a);
+      if (!act.hasLanded) this.next(f, to, sweep.speed * dt);
+      to.sub(f.pos);
       const d = to.length();
       const step = sweep.speed * dt;
       f.airTime += dt;
       if (!act.hasLanded) {
         f.vel.copy(to).setLength(sweep.speed);
-        if (d < step + 1) {
+        if (d < step + 1 && !f.route?.via.length) {
           act.hasLanded = true;
           f.passed.set(plate, f.moves.passes);
           if (!plate.broken)
@@ -1281,7 +1427,22 @@ export class World {
         sweep.on -= step;
       }
       f.facing = Math.atan2(f.vel.x, f.vel.z);
-      const wall = this.met(b2.copy(f.pos).addScaledVector(f.vel, dt), 0.5);
+      gone.copy(f.pos).addScaledVector(f.vel, dt);
+      s.move(f.pos, gone, flown.copy(f.vel), dt, met);
+      // Grazing along is no wall. Meeting it head on, or getting nowhere, is.
+      const route = f.route;
+      if (route && !act.hasLanded) {
+        const left = gone.distanceTo(box.toWorld(course.local, onward));
+        if (left < route.nearest - 0.05) {
+          route.nearest = left;
+          route.stalled = 0;
+        } else if (met.box) route.stalled += dt;
+      }
+      const isStuck = !!route && !act.hasLanded && route.stalled > T.hook.stall;
+      const wall = met.box && (met.into > sweep.speed * 0.6 || isStuck) ? met.limb : null;
+      if (isStuck && !wall) sweep.on = 0;
+      b2.copy(gone);
+      if (wall || isStuck) f.pos.copy(gone);
       if (wall || sweep.on <= 0 || b2.y < 1) {
         const edge = this.edge(plate, f.pos, new Vector3());
         if (!act.hasLanded && !plate.broken && edge.distanceTo(f.pos) < w.pass.reach * 1.5) {
@@ -1290,8 +1451,14 @@ export class World {
         } else if (!act.hasLanded)
           this.events.push({ type: "whiff", who: f.id, move: "pass", at: f.pos.clone() });
         // Fly on, braking, ready for the next move.
-        f.vel.multiplyScalar(wall ? 0.2 : 0.4);
+        if (wall) {
+          // Slide off what was met, keeping some of the speed along it.
+          f.vel.addScaledVector(met.normal, -Math.min(0, f.vel.dot(met.normal)));
+          f.vel.multiplyScalar(0.5);
+          f.left = wall;
+        } else f.vel.multiplyScalar(0.4);
         f.vel.y = Math.max(f.vel.y, 8);
+        f.route = null;
         f.course = null;
         f.moves.arrive();
         return true;
@@ -1300,59 +1467,7 @@ export class World {
       return true;
     }
     const speed = act.move === "dive" ? w.dive.speed : w.counter.speed;
-    const way = course.box ? course.box.toWorld(course.local, a).sub(f.pos) : a.copy(course.way);
-    const d = course.box ? way.length() : Number.POSITIVE_INFINITY;
-    way.normalize();
-    f.vel.copy(way).multiplyScalar(speed);
-    if (Math.hypot(way.x, way.z) > 0.1) f.facing = Math.atan2(way.x, way.z);
-    f.airTime += dt;
-    let isThere = d < speed * dt + 1.2;
-    // Stone that moved into the way stops the flight, unless the target is within reach from there.
-    let wall = isThere
-      ? null
-      : this.met(b2.copy(f.pos).addScaledVector(f.vel, dt), course.box ? 0 : 0.9);
-    if (wall && course.box && (wall === course.box || d < w.reach * 2)) {
-      isThere = true;
-      wall = null;
-    }
-    if (!isThere && !wall) f.pos.addScaledVector(f.vel, dt);
-    if (!isThere && !wall && f.pos.y > 0) return true;
-    const drop = course.from - f.pos.y;
-    if (f.pos.y <= 0) {
-      f.pos.y = 0;
-      f.state = "ground";
-      f.links = 0;
-    } else if (wall) {
-      wall.toLocal(f.pos, c);
-      this.attach(f, wall, c, nearestFace(c, wall.half));
-    } else this.cling(f, course);
-    // A dive ends where it lands.
-    f.vel.set(0, 0, 0);
-    const landed = f.moves.arrive(drop);
-    if (landed) {
-      this.lands(f, landed, input);
-      f.course = null;
-    }
-    return true;
-  }
-
-  /** Onto the part a move led to, at the place it was aimed at or, after a rise, where it ended. */
-  private cling(f: Fighter, course: NonNullable<Fighter["course"]>, isAimed = true) {
-    let { box } = course;
-    if (!box) return;
-    let local = c.copy(course.local);
-    let face = course.plate && faceOf(course.plate);
-    if (!isAimed) {
-      if (this.edgeOf(box, f.pos, a).distanceTo(f.pos) > 6) {
-        const other = this.wallNear(f, 8);
-        if (!other) return;
-        box = other;
-        face = null;
-      }
-      local = box.toLocal(f.pos, c);
-    }
-    f.vel.set(0, 0, 0);
-    this.attach(f, box, local, face || nearestFace(local, box.half));
+    return this.carryTo(f, input, speed, dt);
   }
 
   /** The plate a blow would meet now, for the screen. */
@@ -1538,6 +1653,7 @@ export class World {
 
   private throwHook(f: Fighter, input: Input) {
     const from = eye(f, a).clone();
+    this.events.push({ type: "throw", who: f.id });
     // Clinging to loose armour, the hook goes into it: one leap and it comes away. Thrown again,
     // or aimed at another plate far off, it flies on as usual.
     const under = this.cuts && f.state === "climb" && !f.hook ? this.inReach(f, input.look) : null;
@@ -1596,6 +1712,7 @@ export class World {
       if (this.cuts) f.bitten = h.plate;
       if (!f.held.hook) {
         // A quick tap on a plate is a pull toward it, like on stone.
+        this.takeOff(f);
         f.state = "zip";
         f.on = null;
         return;
@@ -1605,14 +1722,17 @@ export class World {
       f.airTime = 0;
       if (h.hanging && f.on) {
         faceNormal(f.on.face, f.on.box, n);
-        f.pos.addScaledVector(n, 1.5);
         f.vel.copy(n).multiplyScalar(6);
+        this.kickOff(f, f.on);
       }
       f.on = null;
       f.state = "tether";
     } else {
       if (f.held.hook) this.launch(f, at);
-      else f.state = "zip";
+      else {
+        this.takeOff(f);
+        f.state = "zip";
+      }
       f.on = null;
     }
   }
@@ -1627,13 +1747,13 @@ export class World {
     if (f.on) {
       faceNormal(f.on.face, f.on.box, n);
       f.vel.add(this.toss(f.on.box, f.on.local, c)).addScaledVector(n, 7);
-      f.pos.addScaledVector(n, 1.5);
     }
     if (f.state !== "air") {
       f.vel.addScaledVector(b.copy(at).sub(f.pos).normalize(), S.launch);
       f.vel.y += S.lift;
       this.flow(f, "launch");
     }
+    if (f.on) this.kickOff(f, f.on);
     f.hook!.length = f.pos.distanceTo(at);
     f.state = "swing";
     f.airTime = 0;
@@ -1666,6 +1786,9 @@ export class World {
     faceNormal(nearestFace(h.local, h.box.half), h.box, n);
     if (isWay) f.wound = S.hold;
     const brisk = this.cuts && !isWay ? T.cut.brisk : 1;
+    began.copy(f.pos);
+    const leaving =
+      input.dodge || isWay || f.airTime < S.tap ? 0 : this.leaving(f, at, c, b, this.air, dt);
     hang(f, at, c, n, b, input.dodge || isWay, input.brace && !isWay, 0, dt, brisk);
     if (Math.hypot(f.vel.x, f.vel.z) > 2) f.facing = Math.atan2(f.vel.x, f.vel.z);
     // Skim over the water instead of crashing into it.
@@ -1673,44 +1796,89 @@ export class World {
       f.pos.y = 0.4;
       f.vel.y = Math.max(0, f.vel.y);
     }
-    if (f.pos.distanceTo(at) < 2.2) {
-      this.arrive(f, at);
-      return;
-    }
-    const box = f.airTime > T.fighter.clear ? this.met(f.pos, 0.9) : null;
-    if (!box) return;
-    const face = nearestFace(box.toLocal(f.pos, c), box.half);
-    faceNormal(face, box, n);
-    b.set(0, 0, 0).addScaledVector(fwd, input.y).addScaledVector(right, input.x);
-    // Onto the stone when you steer or reel into it. Hands off, or just past it, you hang against it.
-    const means =
-      b.dot(n) < -0.5 ||
-      (b.lengthSq() > 0.04 && -f.vel.dot(n) > S.flow) ||
-      (input.dodge && b2.copy(at).sub(f.pos).normalize().dot(n) < -0.7);
-    if (means) this.attach(f, box, c, face);
-    else this.lean(f, box, 0.9);
-  }
-
-  /** Stone in the way of someone on the cable: stay outside it and lose the speed into it. */
-  private lean(f: Fighter, box: Box, pad: number) {
-    const face = nearestFace(box.toLocal(f.pos, b), box.half);
-    b.setComponent(face.axis, face.sign * (box.half.getComponent(face.axis) + pad));
-    box.toWorld(b, f.pos);
-    faceNormal(face, box, b);
-    const into = f.vel.dot(b);
-    if (into < 0) f.vel.addScaledVector(b, -into * 1.3);
-  }
-
-  /** At the hook itself: into the wound, or onto the stone it sits in. */
-  private arrive(f: Fighter, at: Vector3) {
-    const h = f.hook!;
-    if (this.outcome === "fighting" && this.giant.chest.broken && this.isWound(at)) {
-      f.pos.copy(at);
+    flown.copy(f.vel);
+    this.ride(f, at, c, leaving, this.air, dt);
+    this.forget(f);
+    const far = f.pos.distanceTo(at);
+    if (isWay && far < 2.2 + this.air.room(-1)) {
       this.finish("won");
       return;
     }
+    if (!met.box) {
+      if (far < 2.2) this.arrive(f, at);
+      return;
+    }
+    b.set(0, 0, 0).addScaledVector(fwd, input.y).addScaledVector(right, input.x);
+    const out = met.normal;
+    // Onto the stone when you steer or reel into it. Hands off, or just past it, you slide along it.
+    const means =
+      far < 2.2 + this.air.tall ||
+      (met.limb !== f.left &&
+        (b.dot(out) < -0.5 ||
+          (b.lengthSq() > 0.04 && met.into > S.flow) ||
+          (input.dodge && b2.copy(at).sub(f.pos).normalize().dot(out) < -0.7)));
+    if (means && !this.giant.spills) this.landOn(f, met, flown);
+  }
+
+  /**
+   * Before a steered swing: how fast it leaves its hook where stone beside the body lies between
+   * the two, so that going on along the stone means going further from the hook. Else zero, as
+   * for a tap or a small step sideways.
+   */
+  private leaving(f: Fighter, at: Vector3, drift: Vector3, steer: Vector3, s: Solids, dt: number) {
+    const S = T.swing;
+    if (steer.lengthSq() < 0.04 || f.hook!.length >= f.rig.range) return 0;
+    if (f.push < S.press && swung.subVectors(f.vel, drift).length() < S.flow) return 0;
+    if (s.space(f.pos, 1) > 0.6) return 0;
+    heading.subVectors(f.pos, at).normalize();
+    onward.copy(f.pos).addScaledVector(heading, -Math.min(1, f.pos.distanceTo(at)));
+    if (s.cast(f.pos, onward, null, met) >= 1) return 0;
+    swung
+      .copy(f.vel)
+      .sub(drift)
+      .addScaledVector(steer, T.swing.steer * dt);
+    swung.y -= T.fighter.gravity * dt;
+    swung.addScaledVector(met.normal, -Math.min(0, swung.dot(met.normal)));
+    return Math.max(0, swung.dot(heading));
+  }
+
+  /**
+   * Moves someone on the cable from `began` to where the cable took them. Whoever steers on along
+   * stone that lies before the hook swings round it, and the cable gives the length that takes.
+   */
+  private ride(f: Fighter, at: Vector3, drift: Vector3, leaving: number, s: Solids, dt: number) {
+    if (leaving <= 0) return s.move(began, f.pos, f.vel, dt, met);
+    const h = f.hook!;
+    heading.subVectors(began, at).normalize();
+    const lost = leaving - swung.subVectors(f.vel, drift).dot(heading);
+    if (lost > 0) {
+      f.vel.addScaledVector(heading, lost);
+      f.pos.copy(began).addScaledVector(f.vel, dt);
+      if (f.state === "swing" && f.pos.y < 0.4) {
+        f.pos.y = 0.4;
+        f.vel.y = Math.max(0, f.vel.y);
+      }
+    }
+    s.move(began, f.pos, f.vel, dt, met);
+    h.length = Math.max(h.length, Math.min(f.pos.distanceTo(at), f.rig.range));
+    return met;
+  }
+
+  /** At the hook itself: take hold where the body really is. */
+  private arrive(f: Fighter, at: Vector3, planned: Hold | null = null) {
+    const h = f.hook!;
     const part = h.plate ? h.plate.part : h.box;
     const input = this.inputs.get(f.id);
+    const hold = planned ?? this.holdNear(part, f.pos, h.plate);
+    f.route = null;
+    const take = () => {
+      if (hold && this.perch(hold, hold.local, goal).distanceTo(f.pos) < 2.5) this.land(f, hold);
+      else {
+        f.release();
+        f.state = "air";
+        f.vel.multiplyScalar(0.3);
+      }
+    };
     if (this.cuts && h.plate) {
       const plate = h.plate;
       const speed = f.vel.length();
@@ -1723,9 +1891,7 @@ export class World {
           index: 0,
           weight: kick.weight,
         });
-        f.pos.copy(at);
-        part.toLocal(at, c);
-        this.attach(f, part, c, faceOf(plate) || nearestFace(c, part.half));
+        take();
         f.hook = h;
         this.set(f, kick, input);
         return;
@@ -1733,14 +1899,11 @@ export class World {
       if (f.moves.isDrawn) {
         const spot = at.clone();
         this.cutPast(f, plate, spot, speed, true);
-        // `at` may be shared with what the cut worked out.
         at.copy(spot);
       }
+      if (!input?.x && !input?.y) f.vel.set(0, 0, 0);
     }
-    // Flown to a plate to cut it, you stick there, unless you steer on.
-    if (this.cuts && h.plate && !input?.x && !input?.y) f.vel.set(0, 0, 0);
-    part.toLocal(at, c);
-    this.attach(f, part, c, (this.cuts && h.plate && faceOf(h.plate)) || nearestFace(c, part.half));
+    take();
   }
 
   private hit(f: Fighter, input: Input) {
@@ -1773,6 +1936,7 @@ export class World {
       return;
     }
     const now = stageOf(p);
+    if (now !== was) this.isStale = true;
     if (this.giant.isDirect && now !== was)
       this.events.push({ type: "stage", plate: p, from: was, to: now });
   }
@@ -1780,6 +1944,7 @@ export class World {
   private tearOff(p: Plate, was = stageOf(p)) {
     p.tear = p.toughness;
     p.broken = true;
+    this.isStale = true;
     p.seam = false;
     if (this.giant.isDirect) this.events.push({ type: "stage", plate: p, from: was, to: "gone" });
     this.events.push({ type: "rip", plate: p, at: p.box.pos.clone() });
@@ -1840,11 +2005,8 @@ export class World {
         Math.abs(c.z) > box.half.z + 0.6
       )
         continue;
-      if (this.giant.ramp(box) && f.driver === "person" && f.dodge <= 0) {
-        c.y = box.half.y;
-        this.attach(f, box, c, { axis: 1, sign: 1 });
+      if (this.giant.ramp(box) && f.driver === "person" && f.dodge <= 0 && this.board(f, box, c))
         return;
-      }
       // Out through the nearest side.
       const x = box.half.x + 0.6 - Math.abs(c.x);
       const z = box.half.z + 0.6 - Math.abs(c.z);
@@ -1890,24 +2052,23 @@ export class World {
     this.bank(f, input, dt);
     f.vel.y -= F.gravity * dt;
     tame(f.vel, dt);
-    f.pos.addScaledVector(f.vel, dt);
     // Fleeing a blow, you brake in the air, ready to strike back, and glance off stone.
     const flees = this.cuts && f.moves.isFleeing;
+    began.copy(f.pos);
+    f.pos.addScaledVector(f.vel, dt);
     if (flees) {
       const keep = Math.exp(-T.moves.brake * dt);
       f.vel.x *= keep;
       f.vel.z *= keep;
       f.vel.y += F.gravity * T.moves.hang * dt;
-      const box = this.met(f.pos, 0.9);
-      if (box) this.lean(f, box, 0.9);
-    } else if (f.airTime > F.clear) {
-      const box = this.met(f.pos, 0.9);
-      if (box) {
-        box.toLocal(f.pos, c);
-        this.attach(f, box, c, nearestFace(c, box.half));
-        return;
-      }
     }
+    flown.copy(f.vel);
+    this.air.move(began, f.pos, f.vel, dt, met);
+    this.forget(f);
+    // Whoever flies into stone takes hold of it. Grazing the limb just left is no landing, and
+    // there is no hold on what throws everyone off.
+    const holds = !flees && !this.giant.spills && met.limb !== f.left;
+    if (met.box && holds && this.landOn(f, met, flown)) return;
     if (f.pos.y <= 0) {
       f.pos.y = 0;
       const speed = -f.vel.y;
@@ -1918,6 +2079,7 @@ export class World {
       }
       f.state = "ground";
       f.links = 0;
+      f.left = null;
       // Knocked down is not landed.
       f.isSliding = f.loose <= f.airTime + F.clear && Math.hypot(f.vel.x, f.vel.z) > F.run + 2;
       if (f.isSliding) this.flow(f, "land");
@@ -1958,82 +2120,361 @@ export class World {
     return null;
   }
 
-  private attach(f: Fighter, box: Box, local: Vector3, face: Face) {
-    const at = local.clone().clamp(n.copy(box.half).negate(), box.half);
-    at.setComponent(face.axis, face.sign * box.half.getComponent(face.axis));
-    f.on = { box, face: { axis: face.axis, sign: face.sign }, local: at };
+  /**
+   * Where the feet are of someone who clings to this spot: out from the stone until the body is
+   * clear of it and of the armour it wears. Loose armour takes whoever clings to it along.
+   */
+  private perch({ box, face }: NonNullable<Fighter["on"]>, local: Vector3, at: Vector3) {
+    const s = this.solid;
+    box.toWorld(local, at);
+    faceNormal(face, box, out);
+    at.addScaledVector(out, s.room(out.y));
+    return at.addScaledVector(out, s.exit(at, out, box));
+  }
+
+  // ---------------------------------------------------------------- moving past stone and armour
+
+  /** One step along the velocity, stopped or turned by whatever is in the way. */
+  private glide(f: Fighter, dt: number, stops = false) {
+    began.copy(f.pos);
+    f.pos.addScaledVector(f.vel, dt);
+    return this.solid.move(began, f.pos, f.vel, dt, met, stops);
+  }
+
+  /** A pull begins. Its way is laid out on its first step. */
+  private takeOff(f: Fighter) {
+    f.route = null;
+    if (f.on) f.left = f.on.box;
+  }
+
+  /** Once clear of the limb just left, it can be landed on again. */
+  private forget(f: Fighter) {
+    if (!f.left) return;
+    const s = this.solid;
+    if (s.spaceOn(f.pos, f.left, T.fighter.away) >= T.fighter.away) f.left = null;
+  }
+
+  /** Can a body cling here, with nothing else in the way? */
+  private isOpen(hold: Hold, at = tried) {
+    this.perch(hold, hold.local, at);
+    return at.y > 0.3 && this.solid.space(at, 1) > -0.05;
+  }
+
+  /** Takes hold here. The body closes what little is left between on the next steps. */
+  private land(f: Fighter, hold: Hold) {
+    f.on = { box: hold.box, face: { ...hold.face }, local: hold.local.clone() };
     f.state = "climb";
-    if (this.cuts) this.stand(f);
+    f.route = null;
+    f.left = null;
+    this.perch(f.on, f.on.local, goal);
+    const gap = f.pos.distanceTo(goal);
+    f.pos.lerp(goal, gap > 1e-6 ? Math.min(1, (T.fighter.settle * T.step) / gap) : 1);
     this.carry(f);
     f.transferWait = 0.3;
     if (f.hook && f.hook.flight <= 0) f.release();
   }
 
-  /**
-   * Clinging to cut, you stay outside the armour and far enough off an overhang that your body is
-   * in the open, where the camera finds it. Where another part covers the spot, you move along the
-   * face to the nearest open one.
-   */
-  private stand(f: Fighter) {
-    const on = f.on!;
-    const { box, face, local } = on;
-    this.perch(on, local, f.pos);
-    if (!this.isCovered(box, f.pos)) return;
-    const [u, w] = ([0, 1, 2] as const).filter((ax) => ax !== face.axis);
-    for (let r = 1.5; r <= 15; r += 1.5)
-      for (let i = 0; i < 12; i++) {
-        const turn = (i / 12) * Math.PI * 2;
-        perch.copy(local);
-        for (const [ax, k] of [
-          [u, Math.cos(turn)],
-          [w, Math.sin(turn)],
-        ] as const) {
-          const h = box.half.getComponent(ax);
-          perch.setComponent(ax, Math.max(-h, Math.min(h, local.getComponent(ax) + k * r)));
-        }
-        this.perch(on, perch, tried);
-        if (tried.y < 0.5 || this.isCovered(box, tried)) continue;
-        local.copy(perch);
-        f.pos.copy(tried);
-        return;
-      }
+  /** The hold where the body met stone or armour, or null when there is no room to cling there. */
+  private holdAt(f: Fighter, hit: Contact) {
+    const limb = hit.limb!;
+    const local = limb.toLocal(f.pos, new Vector3());
+    const flat = hit.plate && faceOf(hit.plate);
+    const face = flat || (hit.plate ? sideOf(limb, local) : { ...hit.face });
+    return this.holdNear(limb, f.pos, hit.plate, face, 3);
   }
-  private perch({ box, face }: NonNullable<Fighter["on"]>, local: Vector3, at: Vector3) {
-    box.toWorld(local, at);
-    faceNormal(face, box, out);
-    let off: number = T.cut.off;
-    for (const p of this.giant.plates) {
-      if (p.broken || p.part !== box) continue;
-      p.box.toLocal(at, c);
-      const { half } = p.box;
-      const isUnder = ([0, 1, 2] as const).every(
-        (ax) => ax === face.axis || Math.abs(c.getComponent(ax)) < half.getComponent(ax) + 0.3,
-      );
-      const depth = half.getComponent(face.axis) - face.sign * c.getComponent(face.axis);
-      if (!isUnder || depth <= 0) continue;
-      // Loose armour hangs off its seat and takes whoever clings to it along.
-      off = Math.max(off, depth + hangs(p, c) + T.cut.off);
-    }
-    // The head is above the feet, so under a slope the feet hang lower.
-    off += Math.max(0, -out.y) * 2;
-    return at.addScaledVector(out, off);
+  private landOn(f: Fighter, hit: Contact, vel?: Vector3) {
+    const hold = this.holdAt(f, hit);
+    if (!hold) return false;
+    if (vel) f.vel.copy(vel);
+    this.land(f, hold);
+    return true;
   }
-  /** Is the body of someone at `at` inside another part or its armour? */
-  private isCovered(own: Box, at: Vector3) {
-    torso.copy(at).setY(at.y + 1.3);
-    const inside = (box: Box) => {
-      if (box === own || this.giant.strikes(box)) return false;
-      box.toLocal(torso, c);
-      return (
-        Math.abs(c.x) < box.half.x + 0.4 &&
-        Math.abs(c.y) < box.half.y + 0.4 &&
-        Math.abs(c.z) < box.half.z + 0.4
-      );
-    };
-    if (this.giant.parts.some(inside)) return true;
-    return this.giant.plates.some(
-      (p) => !p.broken && p.part !== own && !this.giant.strikes(p.part) && inside(p.box),
+
+  /** The free hold on `limb` nearest to `p`, no further than `far` from it. */
+  private holdNear(limb: Box, p: Vector3, plate: Plate | null, face?: Face, far = 9): Hold | null {
+    const local = limb.toLocal(p, new Vector3());
+    const side = (plate && faceOf(plate)) || face || sideOf(limb, local);
+    const hold = holdOf(limb, local, side);
+    if (this.isOpen(hold) && tried.distanceTo(p) <= far) return hold;
+    const found = this.search(
+      hold,
+      Math.min(far, 6),
+      (h) => this.isOpen(h) && tried.distanceTo(p) <= far,
     );
+    if (found || far <= 6) return found;
+    const other = this.wallAt(p, far, limb);
+    if (!other) return null;
+    const l = other.toLocal(p, new Vector3());
+    const next = holdOf(other, l, sideOf(other, l));
+    return this.isOpen(next) && tried.distanceTo(p) <= far ? next : null;
+  }
+
+  /** Looks over the same side in growing rings for a hold that `fits`. */
+  private search(hold: Hold, most: number, fits: (h: Hold) => boolean): Hold | null {
+    const { box, face, local } = hold;
+    const u = ((face.axis + 1) % 3) as Axis,
+      w = ((face.axis + 2) % 3) as Axis;
+    const hu = box.half.getComponent(u),
+      hw = box.half.getComponent(w);
+    for (let r = 1; r <= most; r += r < 4 ? 1 : 2) {
+      const count = r < 4 ? 8 : 12;
+      for (let i = 0; i < count; i++) {
+        const turn = (i / count) * Math.PI * 2;
+        const at = local.clone();
+        at.setComponent(u, Math.max(-hu, Math.min(hu, local.getComponent(u) + Math.cos(turn) * r)));
+        at.setComponent(w, Math.max(-hw, Math.min(hw, local.getComponent(w) + Math.sin(turn) * r)));
+        const h = { box, face, local: at };
+        if (fits(h)) return h;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Lays out a flight from `from` to a hold on `limb` near `at`: a free place to cling and a way
+   * there, straight or round what is in between. Null when there is none.
+   */
+  private plan(from: Vector3, limb: Box, plate: Plate | null, at: Vector3, most = 3): Route | null {
+    const s = this.solid;
+    const flat = plate && faceOf(plate);
+    const local = limb.toLocal(at, new Vector3());
+    const here = limb.toLocal(from, new Vector3());
+    const options: { hold: Hold; end: Vector3; cost: number }[] = [];
+    const offer = (p: Vector3, side: Face, extra: number, reach = 8) => {
+      const first = holdOf(limb, p, side);
+      const hold = this.isOpen(first) ? first : this.search(first, reach, (o) => this.isOpen(o));
+      if (!hold) return;
+      const end = this.perch(hold, hold.local, new Vector3());
+      if (options.some((o) => o.end.distanceTo(end) < 1.5)) return;
+      options.push({ hold, end, cost: end.distanceTo(at) + extra });
+    };
+    if (plate && !flat && this.cuts) {
+      // Armour round a limb is held from its sides, never from its rim.
+      const { box } = plate;
+      const aim = box.toLocal(at, new Vector3());
+      const eyeAt = box.toLocal(from, new Vector3());
+      const sides: Face[] = [
+        { axis: 0, sign: 1 },
+        { axis: 0, sign: -1 },
+        { axis: 2, sign: 1 },
+        { axis: 2, sign: -1 },
+      ];
+      const facing = (f: Face, p: Vector3) =>
+        (f.sign * p.getComponent(f.axis)) / box.half.getComponent(f.axis);
+      // A hook in the rim says little about the side: the one facing the hunter counts.
+      const onRim = Math.abs(aim.y) > box.half.y - 0.1;
+      const score = (f: Face) =>
+        onRim ? facing(f, eyeAt) : facing(f, aim) + 0.3 * Math.min(2, facing(f, eyeAt));
+      sides.sort((p, q) => score(q) - score(p));
+      const y = Math.max(-0.75, Math.min(0.75, aim.y / box.half.y)) * box.half.y;
+      sides.forEach((side, i) => {
+        const k = side.axis === 0 ? 2 : 0;
+        const w = box.half.getComponent(k) * 0.7;
+        const p = aim.clone().setY(y);
+        p.setComponent(k, Math.max(-w, Math.min(w, (i || onRim ? eyeAt : aim).getComponent(k))));
+        p.setComponent(side.axis, side.sign * box.half.getComponent(side.axis));
+        offer(limb.toLocal(box.toWorld(p, p), p), side, i * 3);
+      });
+    } else if (plate && flat) {
+      offer(local, flat, 0, 14);
+      const { box } = plate;
+      const u = ((flat.axis + 1) % 3) as Axis,
+        w = ((flat.axis + 2) % 3) as Axis;
+      for (const [i, j] of [
+        [0, 0],
+        [0, -0.6],
+        [0, 0.6],
+        [-0.6, 0],
+        [0.6, 0],
+        [-0.6, -0.6],
+        [0.6, -0.6],
+      ]) {
+        const p = new Vector3()
+          .setComponent(u, i * box.half.getComponent(u))
+          .setComponent(w, j * box.half.getComponent(w))
+          .setComponent(flat.axis, flat.sign * box.half.getComponent(flat.axis));
+        const hold = holdOf(limb, limb.toLocal(box.toWorld(p, p), p), flat);
+        if (!this.isOpen(hold)) continue;
+        options.push({ hold, end: tried.clone(), cost: tried.distanceTo(at) + 4 });
+      }
+    } else {
+      const side = sideOf(limb, local);
+      offer(local, side, 0, 14);
+      const mine = sideOf(limb, here);
+      if (mine.axis !== side.axis || mine.sign !== side.sign) offer(local, mine, 6);
+      // Where that spot is shut in, as between two jaws, any open side near it will do.
+      if (!options.some((o) => !s.blocks(from, o.end)))
+        for (const axis of [0, 1, 2] as const)
+          for (const sign of [1, -1] as const) {
+            if (axis === side.axis && sign === side.sign) continue;
+            const other: Face = { axis, sign };
+            // Only sides that face the hunter.
+            if (sign * here.getComponent(axis) < -limb.half.getComponent(axis) && axis !== 1)
+              continue;
+            for (const k of [0, 0.5]) offer(local.clone().lerp(here, k), other, 8, 6);
+          }
+    }
+    options.sort((p, q) => p.cost - q.cost);
+    const direct = options.find((o) => !s.blocks(from, o.end));
+    let best: Route | null = direct ? routeOf([], direct.hold) : null;
+    // A short way round to the spot aimed at is better than a straight one far from it.
+    if (direct && direct.cost - options[0].cost < 6) return best;
+    let least = direct ? direct.cost + from.distanceTo(direct.end) : Infinity;
+    const off = this.offFrom(from);
+    for (const o of options.slice(0, most)) {
+      if (o === direct || o.cost + from.distanceTo(o.end) >= least) continue;
+      const via = findWay(s, from, o.end, limb, faceNormal(o.hold.face, limb, new Vector3()), off);
+      if (!via) continue;
+      let len = o.cost,
+        last = from;
+      for (const m of via) {
+        const p = m.box.toWorld(m.local, new Vector3());
+        len += last.distanceTo(p);
+        last = p;
+      }
+      len += last.distanceTo(o.end);
+      if (len < least) {
+        least = len;
+        best = routeOf(via, o.hold);
+      }
+    }
+    return best;
+  }
+
+  /** The way out from the nearest surface, when one is close. */
+  private offFrom(p: Vector3) {
+    const limb = this.wallAt(p, 5);
+    if (!limb) return undefined;
+    const local = limb.toLocal(p, new Vector3());
+    return faceNormal(sideOf(limb, local), limb, new Vector3());
+  }
+
+  /** Before a carried move sets out: where it will really end, and how it gets there. */
+  private aimFor(f: Fighter, plate: Plate, course: NonNullable<Fighter["course"]>) {
+    const at = plate.part.toWorld(course.local, new Vector3());
+    f.route = this.plan(f.pos, plate.part, plate, at);
+    if (f.route?.hold) course.local.copy(f.route.hold.local);
+    // With no way there the flight goes as far as it can and ends where it meets stone.
+    else f.route = routeOf();
+  }
+
+  /** Replaces `end` with the next point on the way there. */
+  private next(f: Fighter, end: Vector3, step: number) {
+    const via = f.route?.via;
+    if (!via?.length) return end;
+    const s = this.solid;
+    while (via.length) {
+      const p = via[0].box.toWorld(via[0].local, passed);
+      const after = via[1] ? via[1].box.toWorld(via[1].local, beyond) : end;
+      if (p.distanceTo(f.pos) > step + 0.5 && s.blocks(f.pos, after)) return end.copy(p);
+      via.shift();
+    }
+    return end;
+  }
+
+  /**
+   * One step of a flight to the end of its route. Returns "there" on arrival, "met" when something
+   * stopped it for good, else "on".
+   */
+  private follow(f: Fighter, end: Vector3, speed: number, dt: number, again: () => Route | null) {
+    const s = this.solid;
+    const route = f.route!;
+    const target = this.next(f, goal.copy(end), speed * dt);
+    const way = heading.subVectors(target, f.pos);
+    const d = way.length();
+    const isLast = !route.via.length;
+    way.divideScalar(d || 1);
+    if (Math.hypot(way.x, way.z) > 0.1) f.facing = Math.atan2(way.x, way.z);
+    f.vel.copy(way).multiplyScalar(speed);
+    began.copy(f.pos);
+    const step = Math.min(d, speed * dt);
+    const ahead = onward.copy(f.pos).addScaledVector(way, step);
+    ahead.y = Math.max(0, ahead.y);
+    s.move(began, f.pos.copy(ahead), flown.copy(f.vel), dt, met, true);
+
+    const left = route.via.length
+      ? f.pos.distanceTo(target) + target.distanceTo(end)
+      : f.pos.distanceTo(end);
+    if (left < route.nearest - 0.05) {
+      route.nearest = left;
+      route.stalled = 0;
+    } else route.stalled += dt;
+    route.wait -= dt;
+
+    if (isLast && f.pos.distanceTo(end) < 0.35) return "there";
+    if (!met.box) return route.stalled > T.hook.stall ? "met" : "on";
+    const isOwn = !!route.hold && met.limb === route.hold.box;
+    if (isLast && isOwn && f.pos.distanceTo(end) < 4) return "met";
+    // Something moved into the way: look for another.
+    if (route.wait <= 0) {
+      const other = again();
+      route.wait = 0.25;
+      if (other) {
+        other.wait = 0.25;
+        other.stalled = route.stalled;
+        f.route = other;
+        return "on";
+      }
+    }
+    if (route.stalled > T.hook.stall) return "met";
+    // Slide on along it.
+    s.move(began, f.pos.copy(ahead), flown.copy(f.vel), dt, met);
+    if (!met.box) return "on";
+    const gained = d - f.pos.distanceTo(target);
+    // Head on into what will not move aside: the flight ends here.
+    if (gained < step * 0.2 && (isOwn || !route.hold || met.push < 2)) return "met";
+    return "on";
+  }
+
+  /** A dive or an answer to a dodge on its way. */
+  private carryTo(f: Fighter, input: Input, speed: number, dt: number) {
+    const course = f.course!;
+    f.airTime += dt;
+    let done = false;
+    if (course.box && course.plate) {
+      const plate = course.plate;
+      if (!f.route) this.aimFor(f, plate, course);
+      const hold = f.route!.hold;
+      const end = hold
+        ? this.perch(hold, hold.local, new Vector3())
+        : course.box.toWorld(course.local, new Vector3());
+      const now = this.follow(f, end, speed, dt, () => this.plan(f.pos, plate.part, plate, end));
+      if (now === "there" && f.route!.hold) {
+        f.vel.set(0, 0, 0);
+        this.land(f, f.route!.hold!);
+        done = true;
+      } else if (now !== "on") {
+        f.vel.set(0, 0, 0);
+        done = true;
+        if (!met.box || !this.landOn(f, met)) f.left = met.limb;
+      }
+    } else {
+      f.vel.copy(course.way).multiplyScalar(speed);
+      if (Math.hypot(course.way.x, course.way.z) > 0.1)
+        f.facing = Math.atan2(course.way.x, course.way.z);
+      this.glide(f, dt, true);
+      if (met.box) {
+        f.vel.set(0, 0, 0);
+        this.landOn(f, met);
+        done = true;
+      }
+    }
+    if (!done && f.pos.y > 0) return true;
+    const drop = course.from - f.pos.y;
+    if (f.state !== "climb" && f.pos.y <= 0) {
+      f.pos.y = 0;
+      f.state = "ground";
+      f.links = 0;
+      f.left = null;
+    }
+    f.route = null;
+    f.vel.set(0, 0, 0);
+    const landed = f.moves.arrive(drop);
+    if (landed) {
+      this.lands(f, landed, input);
+      f.course = null;
+    }
+    return true;
   }
 
   /** What the giant adds when you jump off it: its own speed there, up to a limit. */
@@ -2079,6 +2520,7 @@ export class World {
     const h = f.hook;
     if (!h) {
       f.state = "air";
+      f.route = null;
       return;
     }
     const at = h.box.toWorld(h.local, a);
@@ -2089,18 +2531,60 @@ export class World {
     if (leap) {
       if (this.cuts) f.moves.cancel();
       f.vel.copy(b.multiplyScalar(Math.max(26, f.vel.length() * 0.85))).addScaledVector(UP, 9);
+      f.route = null;
       f.letGo();
       f.airTime = 0;
       this.flow(f, "release");
       return;
     }
-    const speed = haste(f.vel, b, dt);
-    if (d < speed * dt + 1.5) {
-      this.arrive(f, at);
+    // Round a bend the pull keeps the speed it has.
+    const speed = f.route ? haste(f.vel, heading.copy(f.vel).normalize(), dt) : haste(f.vel, b, dt);
+    this.draw(f, at.clone(), speed, dt);
+  }
+
+  /** One step of a pull along its way. */
+  private draw(f: Fighter, at: Vector3, speed: number, dt: number) {
+    const h = f.hook!;
+    const isWay = this.outcome === "fighting" && this.giant.chest.broken && this.isWound(at);
+    const part = h.plate ? h.plate.part : h.box;
+    const lay = () => this.plan(f.pos, part, h.plate, at);
+    f.route ??= lay() ?? routeOf();
+    const hold = f.route.hold;
+    const end = hold ? this.perch(hold, hold.local, new Vector3()) : at;
+    if (isWay && f.pos.distanceTo(at) < 3 + speed * dt) {
+      this.finish("won");
       return;
     }
-    f.vel.copy(b).multiplyScalar(speed);
-    f.pos.addScaledVector(f.vel, dt);
+    const now = this.follow(f, end, speed, dt, lay);
+    if (now === "on") return;
+    if (isWay && (now === "there" || this.isWound(f.pos) || f.pos.distanceTo(at) < 8)) {
+      this.finish("won");
+      return;
+    }
+    const route = f.route!;
+    if (now === "there" && route.hold) {
+      this.arrive(f, at, route.hold);
+      return;
+    }
+    const isNear =
+      met.limb === part ||
+      (h.plate
+        ? this.edge(h.plate, f.pos, b2).distanceTo(f.pos) < f.cutter.reach
+        : f.pos.distanceTo(at) < 6);
+    const here = met.box ? this.holdAt(f, met) : null;
+    if (isNear && here) {
+      this.arrive(f, at, here);
+      return;
+    }
+    // Stopped short by something else: hold on there.
+    f.route = null;
+    f.moves.cancel();
+    if (here) this.land(f, here);
+    else {
+      f.left = met.limb;
+      f.letGo();
+      f.vel.multiplyScalar(0.3);
+    }
   }
 
   /** Is this point on the open chest? */
@@ -2122,6 +2606,10 @@ export class World {
       return;
     }
     const g = this.giant;
+    if (f.route?.via.length) {
+      this.hold(f, dt);
+      return;
+    }
     faceNormal(on.face, on.box, n);
     const flatTop = n.y > 0.55;
     if (leap) {
@@ -2140,13 +2628,13 @@ export class World {
       if (isFleeing && flatTop && !input.x && !input.y)
         f.vel.addScaledVector(b.copy(f.pos).sub(g.body).setY(0).normalize(), F.leap);
       f.vel.addScaledVector(fwd, input.y * F.leap).addScaledVector(right, input.x * F.leap);
-      f.pos.addScaledVector(n, 1.2);
       // Away from a blow you take the open way, and fast.
       if (isFleeing) {
         const speed = Math.max(T.slap.flee, f.vel.length());
         this.escape(f, f.vel).multiplyScalar(Math.min(speed, T.swing.fast));
         f.vel.y += 6;
       }
+      this.kickOff(f, on);
       f.on = null;
       f.state = "air";
       f.airTime = 0;
@@ -2164,44 +2652,157 @@ export class World {
         this.throwOff(f, this.cuts ? T.hit.thrown : 10);
         return;
       }
-      if (this.pace(f, input, flatTop, dt).lengthSq() > 0.0001) {
-        a.copy(f.vel).multiplyScalar(dt);
-        f.facing = flatTop ? Math.atan2(a.x, a.z) : Math.atan2(-n.x, -n.z);
-        on.box.toWorld(on.local, b).add(a);
-        on.box.toLocal(b, on.local);
-        on.local.setComponent(on.face.axis, on.face.sign * on.box.half.getComponent(on.face.axis));
-        for (const ax of [0, 1, 2] as const) {
-          const h = on.box.half.getComponent(ax);
-          const p = on.local.getComponent(ax);
-          if (ax === on.face.axis || Math.abs(p) <= h) continue;
-          const next: Face = { axis: ax, sign: p > 0 ? 1 : -1 };
-          if (f.vel.length() > T.swing.vault && this.overEdge(f, next)) return;
-          on.face = next;
-          on.local.setComponent(ax, on.face.sign * h);
-          break;
-        }
-        on.local.clamp(c.copy(on.box.half).negate(), on.box.half);
-        // Sliding to a stop with the hands off, no passing limb takes you along.
-        if (f.transferWait <= 0 && (!this.cuts || input.x || input.y)) {
-          // Walked into another part: step across onto it.
-          on.box.toWorld(on.local, b).addScaledVector(n, 0.8);
-          const next = this.met(b, 0.1, on.box);
-          if (next) {
-            next.toLocal(b, c);
-            f.vel.add(on.box.velocityAt(on.local, dt, b));
-            this.attach(f, next, c, nearestFace(c, next.half));
-          }
-        }
-      }
+      if (this.pace(f, input, flatTop, dt).lengthSq() > 0.0001 && this.creep(f, input, dt)) return;
     }
-    if (f.on && this.cuts) this.stand(f);
-    else if (f.on) f.on.box.toWorld(f.on.local, f.pos);
+    if (f.on) this.hold(f, dt);
     if (f.pos.y < 0.1) {
       f.pos.y = 0;
       f.on = null;
       f.state = "ground";
     } else if (this.outcome === "fighting" && g.chest.broken && this.isWound(f.pos))
       this.finish("won");
+  }
+
+  /** From the ground up onto a hand or a foot: out to its nearest edge, up beside it and over. */
+  private board(f: Fighter, box: Box, local: Vector3) {
+    const s = this.solid;
+    const { half } = box;
+    const alongX = half.x - Math.abs(local.x) < half.z - Math.abs(local.z);
+    const ax: Axis = alongX ? 0 : 2;
+    // Caught underneath, there is no edge to take: step out first.
+    if (half.getComponent(ax) - Math.abs(local.getComponent(ax)) > 1.5) return false;
+    const sign = local.getComponent(ax) < 0 ? -1 : 1;
+    const edge = local.clone().setComponent(ax, sign * (half.getComponent(ax) - 1));
+    const first = holdOf(box, edge, { axis: 1, sign: 1 });
+    const hold = this.isOpen(first) ? first : this.search(first, 8, (h) => this.isOpen(h));
+    if (!hold) return false;
+    const top = this.perch(hold, hold.local, new Vector3());
+    const beside = box.toLocal(top, new Vector3());
+    beside.setComponent(ax, sign * (half.getComponent(ax) + s.radius + 0.6));
+    box.toWorld(beside, beside);
+    const foot = beside.clone().setY(Math.max(0, f.pos.y));
+    const via = [foot, beside].map((p) => ({ box, local: box.toLocal(p, new Vector3()) }));
+    f.route = routeOf(via, hold);
+    f.on = { box, face: { ...hold.face }, local: hold.local.clone() };
+    f.state = "climb";
+    f.left = null;
+    f.vel.set(0, 0, 0);
+    f.transferWait = 0.3;
+    if (f.hook && f.hook.flight <= 0) f.release();
+    return true;
+  }
+
+  /**
+   * Keeps a clinging body at its hold. Where the hold shifts, over an edge, onto armour or with
+   * armour that comes loose, the body travels after it. A limb that presses in pushes the hold
+   * aside along the face.
+   */
+  private hold(f: Fighter, dt: number) {
+    const on = f.on!;
+    const s = this.solid;
+    const { box } = on;
+    this.perch(on, on.local, goal);
+    const via = f.route?.via;
+    if (via?.length) {
+      // Still on the way up.
+      const p = via[0].box.toWorld(via[0].local, passed);
+      p.y = Math.max(0, p.y);
+      const gap = p.distanceTo(f.pos);
+      const most = T.fighter.settle * 1.5 * dt;
+      if (gap <= most) {
+        f.pos.copy(p);
+        via.shift();
+      } else f.pos.lerp(p, most / gap);
+      if (!via.length) f.route = null;
+      return;
+    }
+    if (s.space(goal, 1, box) < -0.2) {
+      const free = this.search(on, 12, (h) => this.isOpen(h));
+      if (free) {
+        const gap = free.local.distanceTo(on.local);
+        on.local.lerp(free.local, Math.min(1, (T.fighter.settle * dt) / (gap || 1)));
+        this.perch(on, on.local, goal);
+      }
+    }
+    // Where the body was, carried along by the limb.
+    carried.copy(f.pos).sub(box.prevPos).applyQuaternion(undo.copy(box.prevQuat).invert());
+    box.toWorld(carried, carried);
+    const gap = carried.distanceTo(goal);
+    const most = Math.max(T.fighter.settle, f.vel.length() * 1.5) * dt;
+    if (gap <= most) {
+      f.pos.copy(goal);
+      return;
+    }
+    f.pos.copy(carried).lerp(goal, most / gap);
+    // Round the edge of what is held, never through it.
+    if (s.depth(f.pos) > 0) {
+      const way = s.exit(f.pos, faceNormal(on.face, box, heading), box);
+      if (way < most * 2) f.pos.addScaledVector(heading, Math.min(way, most));
+    }
+  }
+
+  /** From one limb across to the next. */
+  private cross(f: Fighter, other: Box, dt: number) {
+    const on = f.on!;
+    const hold = this.holdNear(other, f.pos, null, undefined, 3);
+    if (!hold) return false;
+    f.vel.add(on.box.velocityAt(on.local, dt, b));
+    this.land(f, hold);
+    return true;
+  }
+
+  /** One step along the stone. True when the hunter left it. */
+  private creep(f: Fighter, input: Input, dt: number) {
+    const on = f.on!;
+    const { box } = on;
+    const s = this.solid;
+    const step = f.vel.clone().multiplyScalar(dt);
+    f.facing = n.y > 0.55 ? Math.atan2(step.x, step.z) : Math.atan2(-n.x, -n.z);
+    const was = on.local.clone();
+    const face = on.face;
+    const out0 = n.clone();
+    const to = box.toLocal(box.toWorld(was, new Vector3()).add(step), new Vector3());
+    to.setComponent(face.axis, face.sign * box.half.getComponent(face.axis));
+    let next = face;
+    for (const ax of [0, 1, 2] as const) {
+      const h = box.half.getComponent(ax);
+      const p = to.getComponent(ax);
+      if (ax === face.axis || Math.abs(p) <= h) continue;
+      next = { axis: ax, sign: p > 0 ? 1 : -1 };
+      if (f.vel.length() > T.swing.vault && this.overEdge(f, next)) return true;
+      to.setComponent(ax, next.sign * h);
+      break;
+    }
+    const hold = holdOf(box, to, next);
+    const may = f.transferWait <= 0 && (!this.cuts || input.x || input.y);
+    this.perch(hold, hold.local, tried);
+    const other = s.holder(tried, 0.05, box);
+    if (other) {
+      const room = s.space(tried, 1, box);
+      // Walked into another part: step across onto it, or stay.
+      if (may && this.cross(f, other, dt)) return false;
+      if (room < s.space(this.perch(on, was, perch), 1, box)) {
+        // Along the obstacle, if one of the two ways is open.
+        for (const ax of [0, 1, 2] as const) {
+          if (ax === face.axis || next !== face) continue;
+          const side = holdOf(box, was.clone().setComponent(ax, to.getComponent(ax)), face);
+          if (side.local.distanceTo(was) > 1e-4 && this.isOpen(side)) {
+            on.local.copy(side.local);
+            return false;
+          }
+        }
+        f.vel.set(0, 0, 0);
+        return false;
+      }
+    } else if (may) {
+      // Another part right beside the way.
+      box.toWorld(hold.local, b).addScaledVector(out0, 0.8);
+      const near = this.met(b, 0.1, box);
+      if (near && this.cross(f, near, dt)) return false;
+    }
+    on.face = hold.face;
+    on.local.copy(hold.local);
+    return false;
   }
 
   /** Speed along the stone: a climb, or a run that wears off when you arrived faster than that. */
@@ -2230,7 +2831,7 @@ export class World {
     }
     f.vel.add(this.toss(on.box, on.local, c)).addScaledVector(n, 5);
     f.vel.y += 6;
-    on.box.toWorld(on.local, f.pos).addScaledVector(n, 1.2);
+    f.left = on.box;
     f.on = null;
     f.letGo();
     f.airTime = 0;
@@ -2261,9 +2862,11 @@ export class World {
       f.airTime += dt;
       b.copy(right).multiplyScalar(input.x);
       const brisk = this.cuts ? T.cut.brisk : 1;
+      began.copy(f.pos);
+      const leaving = input.dodge ? 0 : this.leaving(f, at, c, b, this.solid, dt);
       hang(f, at, c, h.plate.outward(f.pos, b2), b, input.dodge, input.brace, H.near, dt, brisk);
-      const box = this.met(f.pos, 0.6);
-      if (box) this.lean(f, box, 0.6);
+      this.ride(f, at, c, leaving, this.solid, dt);
+      this.forget(f);
       if (f.pos.y < 0) {
         f.pos.y = 0;
         h.hanging = false;
@@ -2421,19 +3024,29 @@ export class World {
 }
 
 const b2 = new Vector3();
+const met = contact();
+const swung = new Vector3();
+const gone = new Vector3();
+const began = new Vector3();
+const flown = new Vector3();
+const onward = new Vector3();
+const goal = new Vector3();
+const passed = new Vector3();
+const beyond = new Vector3();
+const heading = new Vector3();
+const carried = new Vector3();
+const undo = new Quaternion();
+/** A hold on this side of a box, at the point of it nearest to `local`. */
+function holdOf(box: Box, local: Vector3, face: Face): Hold {
+  const at = local.clone().clamp(new Vector3().copy(box.half).negate(), box.half);
+  at.setComponent(face.axis, face.sign * box.half.getComponent(face.axis));
+  return { box, face: { axis: face.axis, sign: face.sign }, local: at };
+}
 const out = new Vector3();
 const sight = new Vector3();
 const perch = new Vector3();
 const tried = new Vector3();
-const torso = new Vector3();
 const across = new Vector3();
-/** A flat plate is cut from its outer side. One that wraps a limb has no such side. */
-function faceOf({ box, local }: Plate): Face | null {
-  const { x, y, z } = box.half;
-  const axis = x < y && x < z ? 0 : y < z ? 1 : 2;
-  if (box.half.getComponent(axis) > Math.max(x, y, z) / 3) return null;
-  return { axis, sign: local.getComponent(axis) < 0 ? -1 : 1 };
-}
 /** How far loose armour stands out from its seat at the point `local` of it. */
 function hangs(plate: Plate, local: Vector3) {
   if (stageOf(plate) !== "loose") return 0;
