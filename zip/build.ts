@@ -2,8 +2,10 @@
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { build, type Plugin } from "vite";
+import { readList } from "../cdn/files";
 import config from "../vite.config";
 import { zip } from "./archive";
+import { inlineLimit, missing, packScripts } from "./assets";
 
 const OUT = "dist-zip";
 const GAME = join(OUT, "goliath-falls");
@@ -37,13 +39,14 @@ for (const page of PAGES)
     // Read above. Vite would add all pages of the file to the one built here.
     configFile: false,
     logLevel: "warn",
-    plugins: [fromFolder],
+    plugins: [packScripts, fromFolder],
     build: {
       ...config.build,
       outDir: GAME,
       emptyOutDir: false,
       modulePreload: false,
       cssCodeSplit: false,
+      assetsInlineLimit: inlineLimit,
       // Three.js is in each page, because nothing is shared.
       chunkSizeWarningLimit: 1500,
       rollupOptions: { input: page, output: { format: "iife" } },
@@ -66,6 +69,10 @@ const files = readdirSync(GAME, { recursive: true, withFileTypes: true })
 for (const { name, data } of files)
   if (name.endsWith(".html") && /type="module"|crossorigin|https?:\/\//.test(data.toString()))
     throw new Error(`${name} would not start from a folder, or links to a website`);
+const scripts = files.filter((f) => f.name.endsWith(".js")).map((f) => f.data.toString());
+const lost = missing(readList(), scripts);
+if (lost.length)
+  throw new Error(`In assets.json, but not in the ZIP. Does a page import it?\n${lost.join("\n")}`);
 
 // The date of the commit, so that the same version always gives the same ZIP.
 const git = Bun.spawnSync(["git", "log", "-1", "--format=%cI"]);
