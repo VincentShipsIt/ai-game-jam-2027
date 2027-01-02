@@ -1,0 +1,35 @@
+GOLIATH FALLS
+
+START
+1. Unpack the whole ZIP into a folder.
+2. Open index.html with a double click. It runs in Chrome, Edge or Firefox.
+There is nothing to install, no account and no internet needed.
+The browser needs hardware acceleration switched on for 3D.
+
+GOAL
+A giant walks toward your town. Hook its bronze plates and let its own movement
+tear them off until it falls. Go in through the wound, fight to the heart, and take
+it or spare it. Go into the body once, then walk through the portal to the next land.
+There are three giants. The game ends after the third.
+
+KEYBOARD AND MOUSE
+Move                   W A S D and mouse
+Hook                   Hold right mouse or E
+On the cable           Hold W A S D to swing, Space up, Shift down, let go to fly
+Dodge, leap            Space
+Hang on, walk quietly  Hold Shift
+Strike, haul           Left mouse
+Call the company       Q
+Change the music       M
+Pause                  Esc
+
+CONTROLLER (standard layout)
+Move and look          Sticks
+Hook                   Right trigger
+Hang on, walk quietly  Left trigger
+Dodge, leap            A
+Strike, haul           X
+Call the company       Y
+
+SAVING
+Your town and your progress are kept in this browser on this computer.

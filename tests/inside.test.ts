@@ -67,6 +67,27 @@ test("a hook pulls a light defender into reach and off balance", () => {
   expect(me.pos.distanceTo(s.pos)).toBeLessThan(T.inside.strike.reach);
 });
 
+test("a defender dragged across the gap is gone, and its bud still opens", () => {
+  for (const way of [null, ...WAYS]) {
+    const hall = new Inside(1, 1, 10, way);
+    hall.area = 1;
+    for (const x of hall.spirits) if (x.area === 1) x.set("gone");
+    const s = hall.spirits.find((x) => x.area === 1 && x.kind === "dancer")!;
+    // As fast as a hook pulls it that is thrown from far below the edge.
+    s.set("stagger");
+    s.pos.set(12, 8, -130);
+    s.vel.set(0, 0, -56);
+    for (let i = 0; i < 180; i++) hall.step();
+    expect(s.mood).toBe("gone");
+    expect(hall.buds[1].open).toBe(true);
+  }
+});
+
+test("nobody gets stuck behind a defender that flew away", () => {
+  expect(play(665196, "spare", 900, "salt").hall.outcome).toBe("spare");
+  expect(play(673115, "take", 900, "lung").hall.outcome).toBe("take");
+});
+
 test("the guardian cannot be beaten while it wears its plates", () => {
   const hall = new Inside(1, 1, 10);
   hall.area = 2;

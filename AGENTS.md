@@ -57,6 +57,6 @@ No game design document, prompts, art, music, story, levels, code or prototype f
 - Pictures, models, textures, videos and sounds never go into this repository. `assets.json` says which files belong to a commit, and `assets/` holds them on your computer, ignored by Git.
   - `bun run assets` fetches what the game needs (`game` and `sound`). Name other groups to get them: `bun run assets site concept`. `dev`, `build` and `online` run it first. A missing or wrong file stops the build.
   - `bun run assets:put --source "Who made it" --licence "What allows it" assets/game/breakpalm.glb` uploads a file, updates `assets.json` and the links to it. Commit both. Names at cdn.goliathfalls.com contain a hash of the content, so nothing there is ever replaced.
-  - `assets/sound/` is private, because our sound licences forbid offering the sounds as files. Players get them only inside the built game. A build for players uses `bun run assets --release`, which fails without them.
+  - `assets/sound/` is private, because our sound licences forbid offering the sounds as files. Players get them only inside the built game. The online version and `bun run zip` use `bun run assets --release`, which fails without them.
   - `cdn/access.js` runs at the CDN and lets only our own pages and local development read files from code. Changing it here does not change it there.
 - `CREDITS.md` lists every AI tool and every reused library. Update it with each addition.

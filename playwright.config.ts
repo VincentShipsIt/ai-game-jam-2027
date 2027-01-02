@@ -21,17 +21,20 @@ export default defineConfig({
         : ["--use-angle=default"],
     },
   },
-  webServer: [
-    {
-      command: `bunx vite preview --port ${PORT} --strictPort`,
-      url: `http://localhost:${PORT}`,
-      reuseExistingServer: !process.env.CI,
-    },
-    {
-      command: "bun --preload ./e2e/first.ts server/town.ts",
-      env: { PORT: TOWNS, TOWN_DATA: ":memory:" },
-      url: `http://localhost:${TOWNS}/api/health`,
-      reuseExistingServer: false,
-    },
-  ],
+  // The unpacked ZIP is opened from its folder and needs no server.
+  webServer: process.env.GAME_ZIP
+    ? []
+    : [
+        {
+          command: `bunx vite preview --port ${PORT} --strictPort`,
+          url: `http://localhost:${PORT}`,
+          reuseExistingServer: !process.env.CI,
+        },
+        {
+          command: "bun --preload ./e2e/first.ts server/town.ts",
+          env: { PORT: TOWNS, TOWN_DATA: ":memory:" },
+          url: `http://localhost:${TOWNS}/api/health`,
+          reuseExistingServer: false,
+        },
+      ],
 });

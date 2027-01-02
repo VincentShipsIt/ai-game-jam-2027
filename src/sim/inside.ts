@@ -242,6 +242,10 @@ export class Inside {
   get starts() {
     return STARTS;
   }
+  /** The stretch a point belongs to. One ends and the next begins in the gap between them. */
+  private stretchAt(z: number) {
+    return this.starts.findLastIndex((at, i) => i === 0 || z < at.z + 10);
+  }
   /** Falling below this height means the deep has you. */
   protected get deep() {
     return -11;
@@ -1118,7 +1122,9 @@ export class Inside {
       s.pos.y = ground;
       s.vel.y = 0;
     }
-    if (s.pos.y < -9) this.lose(s);
+    // A hook can drag it clear across the gap. What comes down there guards nothing any more.
+    const isAway = s.pos.y <= ground && this.stretchAt(s.pos.z) !== s.area;
+    if (s.pos.y < -9 || isAway) this.lose(s);
   }
 
   private stepShots(dt: number) {

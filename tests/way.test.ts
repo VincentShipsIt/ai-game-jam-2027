@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { Vector3 } from "three";
+import { calmBot } from "../src/sim/calm-bot";
 import { type Fighter, idle } from "../src/sim/fighter";
 import { Hollow } from "../src/sim/hollow";
 import { HEART, Inside, WAYS } from "../src/sim/inside";
@@ -195,5 +196,22 @@ test("the way into the body can be reached by walking to the pointer and hooking
         isIn = world.events.some((e) => e.type === "enter");
       }
       expect([land, x, isIn]).toEqual([land, x, true]);
+    }
+});
+
+test("the computer reaches the portal, also when it opens in the middle of a climb", () => {
+  for (const land of [0, 1, 2])
+    for (let open = 30; open <= 300; open += 15) {
+      const world = new World(5, land);
+      const me = world.join()!;
+      world.rest(open % 2 === 0);
+      let isThrough = false;
+      for (let i = 0; i < 60 * 60 && !isThrough; i++) {
+        if (i >= open && me.state === "climb") world.portalOpen = true;
+        world.send(me.id, calmBot(world, me));
+        world.step();
+        isThrough = world.events.some((e) => e.type === "onward");
+      }
+      expect([land, open, isThrough]).toEqual([land, open, true]);
     }
 });

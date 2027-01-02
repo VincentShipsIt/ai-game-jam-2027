@@ -23,6 +23,8 @@ Between hunts you build your town. To keep it on a server and open it on your ph
 bun run online
 ```
 
+`bun run zip` makes the download in `dist-zip/`: one ZIP that starts with a double click on `index.html`, without a server or internet. `bun run zip:play` also unpacks it and lets the computer play it to the end.
+
 The website, goliathfalls.com, is the plain page in `site/`. Look at it with `bunx serve site/public`.
 
 Pictures, models and sounds are not in this repository. `assets.json` lists them, and `bun run assets` fetches what the game needs into `assets/`. The sounds are private: without access to them, your build plays the sounds made by code.
