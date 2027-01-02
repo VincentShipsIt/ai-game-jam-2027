@@ -39,6 +39,16 @@ test("it hears who runs and turns its head, and hears nothing of a quiet walk", 
   }
 });
 
+test("it cannot hear anyone who flies, however fast", () => {
+  const { me, giant, play } = alone(60);
+  me.state = "air";
+  me.pos.y = 40;
+  me.vel.set(25, 12, 0);
+  expect(play(1, () => ({}))).not.toContain("heard");
+  expect(me.state).toBe("air");
+  expect(giant.heard.who).not.toBe(me.id);
+});
+
 test("nobody makes a sound: it walks on without a single attack", () => {
   // Out of the way of its feet, but well within its reach.
   const { giant, play } = alone(60);

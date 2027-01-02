@@ -41,8 +41,8 @@ export function lineFor(land: number, isPhone: boolean, pick: number) {
 /** Who walks toward you, in the first seconds of a hunt. In the order of `LANDS`. */
 export const INTROS = [
   "Blind, knuckle-walking, carrying Brinecut's salt works. Walk softly, or bait its hand with the horn.",
-  "Pier-eater of Spokehaven. Hook its wheel as it braces, and lead its rolls out to sea.",
-  "Stilt-wader of Sluicecrown. Everything obeys its breath. Hold fast on the gulp; move on the hush.",
+  "A wild pier-eater. Hook its wheel as it braces, and lead its rolls over the piers.",
+  "A wild stilt-wader ruled by fifteen beats. Hold fast on the gulp, and move on the hush.",
 ] as const;
 /** Seconds of the hunt in which the introduction stays. */
 export const INTRO_TIME = 10;
@@ -57,12 +57,12 @@ export const TALK: readonly { who: string; at: string; says: string }[] = [
   {
     who: "Halen Reed",
     at: BUILDINGS.bell.name,
-    says: "Every bunk in the longhouse is someone who rowed off a mad back. Keep the bell tower tall.",
+    says: "Every bunk in the longhouse is someone who lost a shore to a giant. Keep the bell tower tall.",
   },
   {
     who: "Tamsin of Brinecut",
     at: BUILDINGS.quarry.name,
-    says: "In Brinecut we wore felt soles so Breakpalm stayed calm. Old habits die hard on dry slate.",
+    says: "Breakpalm is blind and hunts by sound. Walk softly on wet sand, or fly where it cannot hear.",
   },
   {
     who: "Daro Vance",
@@ -77,7 +77,7 @@ export const TALK: readonly { who: string; at: string; says: string }[] = [
   {
     who: "Orin Pike",
     at: BUILDINGS.sawmill.name,
-    says: "I built piers on Keelpicker's back for five winters. Now it eats them for armour. Lead its rolls over the piers first.",
+    says: "Keelpicker tears up piers and wears them as armour. Lead its rolls over the piers to smash them first.",
   },
   {
     who: "Sera Lind",
