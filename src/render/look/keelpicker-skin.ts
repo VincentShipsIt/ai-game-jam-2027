@@ -11,6 +11,7 @@ import {
 } from "three";
 import { random } from "../../sim/boxes";
 
+
 const N = 512;
 
 /** Value noise that tiles. */
@@ -68,11 +69,29 @@ function cells(seed: number, n: number) {
   };
 }
 
-let grain: DataTexture | undefined;
-/** Four kinds of grain in one tile: pebbled hide, fibre, cloud and cracks. */
+function tile(data: Uint8Array) {
+  const t = new DataTexture(data, N, N, RGBAFormat);
+  t.wrapS = t.wrapT = RepeatWrapping;
+  t.magFilter = LinearFilter;
+  t.minFilter = LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  t.anisotropy = 4;
+  t.needsUpdate = true;
+  return t;
+}
+
+/** The steepest slope, in height per tile, that each pair of slope channels holds. */
+const STEEP = [60, 60, 10, 36];
+
+let grain: { height: DataTexture; slopeA: DataTexture; slopeB: DataTexture } | undefined;
+/**
+ * Four kinds of grain in one tile: pebbled hide, fibre, cloud and cracks. Their slopes are
+ * measured here, across whole texels and before rounding, and stored beside them. Measuring
+ * slopes between neighbouring pixels would turn each rounding step of the heights into a stair.
+ */
 function grains() {
   if (grain) return grain;
-  const data = new Uint8Array(N * N * 4);
+  const field = [0, 1, 2, 3].map(() => new Float32Array(N * N));
   const n4 = tiled(1, 4),
     n8 = tiled(2, 8),
     n16 = tiled(3, 16),
@@ -84,7 +103,7 @@ function grains() {
     f3 = tiled(9, 16, 2);
   const c1 = cells(10, 14),
     c2 = cells(11, 6);
-  const byte = (x: number) => Math.max(0, Math.min(255, x * 255));
+  const unit = (x: number) => Math.max(0, Math.min(1, x));
   // Cracks are broad, so half the detail is enough for them.
   const M = N / 2,
     cracks = new Float32Array(M * M);
@@ -110,7 +129,7 @@ function grains() {
       const c = c1(u + 0.03 * (a8 - 0.5), v + 0.03 * (a16 - 0.5));
       const edge = Math.min(1, (c[1] - c[0]) * 3.2);
       const pebble =
-        Math.sqrt(edge) * (0.65 + 0.35 * c[2]) * (1 - 0.5 * c[0]) + 0.12 * (n128(u, v) - 0.5);
+        Math.sqrt(edge) * (0.65 + 0.35 * c[2]) * (1 - 0.5 * c[0]) + 0.08 * (n128(u, v) - 0.5);
       const fu = u + 0.04 * (a4 - 0.5) + 0.012 * (a16 - 0.5);
       const fibre = 0.4 * f1(fu, v) + 0.35 * f2(fu, v) + 0.25 * f3(fu, v);
       const i = (x >> 1) % M,
@@ -119,19 +138,37 @@ function grains() {
         j1 = (j + (y & 1)) % M;
       const crack =
         (cracks[j * M + i] + cracks[j * M + i1] + cracks[j1 * M + i] + cracks[j1 * M + i1]) / 4;
-      const k = (y * N + x) * 4;
-      data[k] = byte(pebble);
-      data[k + 1] = byte((fibre - 0.5) * 1.7 + 0.5);
-      data[k + 2] = byte((cloud - 0.5) * 1.9 + 0.5);
-      data[k + 3] = byte(crack);
+      const k = y * N + x;
+      field[0][k] = unit(pebble);
+      field[1][k] = unit((fibre - 0.5) * 1.7 + 0.5);
+      field[2][k] = unit((cloud - 0.5) * 1.9 + 0.5);
+      field[3][k] = unit(crack);
     }
-  grain = new DataTexture(data, N, N, RGBAFormat);
-  grain.wrapS = grain.wrapT = RepeatWrapping;
-  grain.magFilter = LinearFilter;
-  grain.minFilter = LinearMipmapLinearFilter;
-  grain.generateMipmaps = true;
-  grain.anisotropy = 4;
-  grain.needsUpdate = true;
+  const height = new Uint8Array(N * N * 4),
+    slopeA = new Uint8Array(N * N * 4),
+    slopeB = new Uint8Array(N * N * 4);
+  const code = (s: number, c: number) => Math.round(128 + 127 * Math.max(-1, Math.min(1, s / STEEP[c])));
+  for (let c = 0; c < 4; c++) {
+    const f = field[c],
+      out = c < 2 ? slopeA : slopeB,
+      o = (c & 1) * 2;
+    // The broad cloud is measured across a wider span, so that its gentle slopes stay smooth.
+    const r = c === 2 ? 3 : 1;
+    for (let y = 0; y < N; y++) {
+      const up = ((y + r) % N) * N,
+        dn = ((y - r + N) % N) * N,
+        row = y * N;
+      for (let x = 0; x < N; x++) {
+        const k = row + x;
+        height[k * 4 + c] = Math.round(f[k] * 255);
+        const dx = ((f[row + ((x + r) % N)] - f[row + ((x - r + N) % N)]) * N) / (2 * r);
+        const dy = ((f[up + x] - f[dn + x]) * N) / (2 * r);
+        out[k * 4 + o] = code(dx, c);
+        out[k * 4 + o + 1] = code(dy, c);
+      }
+    }
+  }
+  grain = { height: tile(height), slopeA: tile(slopeA), slopeB: tile(slopeB) };
   return grain;
 }
 
@@ -143,19 +180,34 @@ varying vec3 vHome;
 varying vec3 vHomeN;
 `;
 const fragmentHead = `
-uniform sampler2D grain;
+uniform sampler2D grain, slopeA, slopeB;
 uniform vec4 mood;
 varying vec4 vSurf;
 varying vec2 vGrain;
 varying vec3 vHome;
 varying vec3 vHomeN;
-vec3 kpBump(vec3 pos, vec3 nor, float h, float fd){
-  vec3 sx=dFdx(pos), sy=dFdy(pos);
-  vec2 dh=vec2(dFdx(h),dFdy(h));
-  vec3 r1=cross(sy,nor), r2=cross(nor,sx);
-  float det=dot(sx,r1)*fd;
-  vec3 g=sign(det)*(dh.x*r1+dh.y*r2);
-  return normalize(abs(det)*nor-g);
+vec3 kpR1, kpR2, kpDx, kpDy;
+vec2 kpQx, kpQy;
+float kpDet;
+// How a value that changes by (x, y) per pixel rises through space, per metre.
+vec3 kpRise(vec2 d){ return (kpR1*d.x+kpR2*d.y)/kpDet; }
+vec4 kpSlopes(sampler2D t, vec2 uv, vec2 gx, vec2 gy, vec2 steep){
+  vec4 s=(textureGrad(t,uv,gx,gy)*255.-128.)/127.;
+  return s*steep.xxyy;
+}
+// One look at the grain laid over the surface's own coordinates, 'size' metres to a tile.
+vec4 kpGrain(vec2 size, vec2 off){ return textureGrad(grain,vGrain/size+off,kpQx/size,kpQy/size); }
+// Slopes of pebble (xy) and fibre (zw), or of cloud (xy) and cracks (zw), per metre.
+vec4 kpA(vec2 size, vec2 off){ return kpSlopes(slopeA,vGrain/size+off,kpQx/size,kpQy/size,vec2(${STEEP[0]}.,${STEEP[1]}.))/size.xyxy; }
+vec4 kpB(vec2 size, vec2 off){ return kpSlopes(slopeB,vGrain/size+off,kpQx/size,kpQy/size,vec2(${STEEP[2]}.,${STEEP[3]}.))/size.xyxy; }
+// A layer that rises slowly and drops at its end: height and its slope.
+vec2 kpLayer(float r, float drop, float wide){
+  float f=fract(r), a=1.-drop;
+  vec2 o;
+  if(f<a){ float t=f/a; o=vec2(t*t*(3.-2.*t),6.*t*(1.-t)/a); }
+  else { float t=(f-a)/drop; o=vec2(1.-t*t*(3.-2.*t),-6.*t*(1.-t)/drop); }
+  // Layers finer than a few pixels melt into their average.
+  return mix(o,vec2(.5,0.),smoothstep(.08,.3,wide));
 }
 `;
 
@@ -164,115 +216,153 @@ const surface = `
 float kind=vSurf.x, wear=vSurf.y, open=vSurf.z, glow=vSurf.w;
 vec2 q=vGrain;
 vec3 albedo=diffuseColor.rgb;
-float rough=.7, metal=0., hgt=0., shine=0.;
+float rough=.7, metal=0., shine=0.;
 vec3 emit=vec3(0.);
 float far=length(vViewPosition);
-vec4 big=texture2D(grain,q/61.);
-float gloss=0., gilt=0.;
+vec3 kpP=-vViewPosition;
+kpDx=dFdx(kpP); kpDy=dFdy(kpP);
+kpQx=dFdx(q); kpQy=dFdy(q);
+vec3 kpHx=dFdx(vHome), kpHy=dFdy(vHome);
+vec3 kpG=normalize(cross(kpDx,kpDy));
+kpR1=cross(kpDy,kpG); kpR2=cross(kpG,kpDx);
+kpDet=dot(kpDx,kpR1);
+if(abs(kpDet)<1e-12) kpDet=1e-12;
+vec3 gU=kpRise(vec2(kpQx.x,kpQy.x)), gV=kpRise(vec2(kpQx.y,kpQy.y));
+float layerW=length(vec2(kpQx.y,kpQy.y));
+vec2 tilt=vec2(0.);
+vec3 bend=vec3(0.);
+vec4 big=kpGrain(vec2(61.),vec2(0.));
+float gloss=0., gilt=0., fleshK=0.;
 if(kind<1.5){
   vec3 bw=pow(abs(normalize(vHomeN)),vec3(4.));bw/=bw.x+bw.y+bw.z;
   vec3 P=vHome;
-  vec2 dom=bw.x>bw.y&&bw.x>bw.z?P.zy:(bw.y>bw.z?P.xz:P.xy);
-  vec4 fine=texture2D(grain,dom/8.);
-  vec4 mid=texture2D(grain,P.zy/23.+.37)*bw.x+texture2D(grain,P.xz/23.+.37)*bw.y+texture2D(grain,P.xy/23.+.37)*bw.z;
-  big=texture2D(grain,(P.zy+P.x*.7)/67.);
-  float hard=smoothstep(.3,.7,kind+(mid.b-.5)*.8+(fine.g-.5)*.4);
+  // The grain is laid on from all three sides and blended, so that it never breaks.
+  vec2 ux=P.zy, uy=P.xz, uz=P.xy;
+  vec2 dxx=kpHx.zy, dyx=kpHy.zy, dxy=kpHx.xz, dyy=kpHy.xz, dxz=kpHx.xy, dyz=kpHy.xy;
+  const float S1=11., S2=26.;
+  vec4 fine=textureGrad(grain,ux/S1,dxx/S1,dyx/S1)*bw.x+textureGrad(grain,uy/S1,dxy/S1,dyy/S1)*bw.y+textureGrad(grain,uz/S1,dxz/S1,dyz/S1)*bw.z;
+  vec4 mid=textureGrad(grain,ux/S2+.37,dxx/S2,dyx/S2)*bw.x+textureGrad(grain,uy/S2+.37,dxy/S2,dyy/S2)*bw.y+textureGrad(grain,uz/S2+.37,dxz/S2,dyz/S2)*bw.z;
+  vec2 ub=(P.zy+P.x*.7)/67.;
+  big=textureGrad(grain,ub,(dxx+kpHx.x*.7)/67.,(dyx+kpHy.x*.7)/67.);
+  float hard=smoothstep(.3,.7,kind+(mid.b-.5)*.6);
   float crease=smoothstep(0.,.3,mid.a);
-  float hideH=fine.r*.05+mid.r*.1+crease*.04;
-  vec3 hideC=albedo*(.9+.18*fine.r)*(.8+.4*big.b)*mix(.9,1.,crease)*(.94+.12*mid.r);
-  hideC*=mix(vec3(.94,.99,1.08),vec3(1.06,1.,.95),mid.b);
+  vec3 hideC=albedo*(.88+.22*fine.r)*(.78+.44*big.b)*mix(.88,1.,crease)*(.9+.2*mid.r);
+  // Kelp green gathers in patches and salt dries pale on the hide.
+  float kelp=smoothstep(.55,.8,mid.b*.6+big.g*.5);
+  hideC=mix(hideC,hideC*vec3(.85,1.15,.8),kelp*.6);
+  float salt=smoothstep(.62,.9,fine.b*.5+big.b*.6)*smoothstep(.3,.7,mid.r);
+  hideC=mix(hideC,vec3(.2,.22,.22),salt*.3);
   float fib=mix(fine.g,mid.g,.6);
-  float lines=.5+.5*sin(q.y*1.1+mid.b*10.);
-  float hornH=fib*.08+lines*.04+mid.b*.3+fine.b*.1;
-  vec3 hornC=albedo*(.85+.3*fib)*(.94+.12*lines)*(.75+.5*big.b)*(.85+.3*mid.b);
+  float la=q.y*1.1+mid.b*10.;
+  float lines=.5+.5*sin(la);
+  vec3 hornC=albedo*(.85+.3*fib)*(.94+.12*lines)*(.78+.44*big.b)*(.85+.3*mid.b);
   float w=smoothstep(.3,.9,wear+(mid.b-.5)*.6+(fib-.5)*.35);
-  hornC=mix(hornC,hornC*1.3+vec3(.015),w*.6);
+  hornC=mix(hornC,hornC*1.3+vec3(.012,.01,.007),w*.6);
   albedo=mix(hideC,hornC,hard);
-  hgt=mix(hideH,hornH,hard);
-  rough=mix(.5+.3*(1.-fine.r)+.1*(mid.b-.5),mix(.55,.4,w),hard);
-  gloss=mix(.6,.8+.5*w,hard);
+  vec4 ka=vec4(${STEEP[0]}.,${STEEP[0]}.,${STEEP[1]}.,${STEEP[1]}.)/S1;
+  vec4 kb=vec4(${STEEP[2]}.,${STEEP[2]}.,${STEEP[3]}.,${STEEP[3]}.)/S2;
+  vec2 wa=mix(vec2(.07,0.),vec2(0.,.04),hard), wb=mix(vec2(.15,.05),vec2(.3,0.),hard);
+  vec4 sa=kpSlopes(slopeA,ux/S1,dxx/S1,dyx/S1,vec2(1.))*ka, sb=kpSlopes(slopeB,ux/S2+.37,dxx/S2,dyx/S2,vec2(1.))*kb;
+  vec2 sx=(sa.xy*wa.x+sa.zw*wa.y+sb.xy*wb.x+sb.zw*wb.y)*bw.x;
+  sa=kpSlopes(slopeA,uy/S1,dxy/S1,dyy/S1,vec2(1.))*ka; sb=kpSlopes(slopeB,uy/S2+.37,dxy/S2,dyy/S2,vec2(1.))*kb;
+  vec2 sy=(sa.xy*wa.x+sa.zw*wa.y+sb.xy*wb.x+sb.zw*wb.y)*bw.y;
+  sa=kpSlopes(slopeA,uz/S1,dxz/S1,dyz/S1,vec2(1.))*ka; sb=kpSlopes(slopeB,uz/S2+.37,dxz/S2,dyz/S2,vec2(1.))*kb;
+  vec2 sz=(sa.xy*wa.x+sa.zw*wa.y+sb.xy*wb.x+sb.zw*wb.y)*bw.z;
+  vec3 home=vec3(sy.x+sz.x,sx.y+sz.y,sx.x+sy.y);
+  bend=kpRise(vec2(kpHx.x,kpHy.x))*home.x+kpRise(vec2(kpHx.y,kpHy.y))*home.y+kpRise(vec2(kpHx.z,kpHy.z))*home.z;
+  tilt.y=.5*cos(la)*1.1*.04*hard*(1.-smoothstep(.5,2.,layerW));
+  rough=mix(.55+.25*(1.-fine.r)+.1*(mid.b-.5),mix(.55,.42,w),hard);
+  gloss=mix(.35,.6+.4*w,hard);
   emit=vec3(1.,.42,.08)*glow*mood.x;
 }else if(kind<2.5){
   // Shell rich in metal. q.y runs across the growth rings.
-  vec4 mid=texture2D(grain,q/21.);
-  vec4 fine=texture2D(grain,q/5.);
-  vec4 fib=texture2D(grain,vec2(q.x/16.,q.y/40.));
-  float r=q.y*.42+mid.b*.9+fib.g*.08;
-  float ring=fract(r);
-  float stp=smoothstep(0.,.85,ring)*smoothstep(1.,.9,ring);
-  float fineRing=.5+.5*sin(r*31.+mid.b*3.);
-  hgt=stp*.3+fineRing*.015+fib.g*.06+mid.b*.35;
+  vec4 mid=kpGrain(vec2(21.),vec2(0.));
+  vec4 fine=kpGrain(vec2(6.),vec2(0.));
+  vec2 fs=vec2(16.,40.);
+  vec4 fib=kpGrain(fs,vec2(0.));
+  vec4 sb=kpB(vec2(21.),vec2(0.)), sa=kpA(fs,vec2(0.));
+  float r=q.y*.42+mid.b*.9;
+  vec2 lay=kpLayer(r,.18,layerW*.42);
+  float stp=lay.x;
+  tilt=lay.y*.15*(vec2(0.,.42)+sb.xy*.9)+sa.zw*.025+sb.xy*.15;
   float patina=smoothstep(.3,.75,mid.b*.8+big.b*.4+(1.-stp)*.25-.15);
-  albedo=mix(albedo*vec3(1.3,1.05,.75),albedo*vec3(.85,1.06,.95),patina);
-  albedo*=(.6+.65*stp)*(.9+.2*fib.g)*(.94+.12*fineRing)*(.9+.2*fine.b);
-  float w=smoothstep(.45,.85,wear+(mid.b-.5)*.7+(fine.b-.5)*.4);
-  albedo=mix(albedo,vec3(.62,.47,.26),w*.9);
-  metal=mix(.3,.7,w);
-  rough=mix(mix(.4,.6,patina),.32,w);
+  albedo=mix(albedo*vec3(1.25,1.05,.82),albedo*vec3(.9,1.04,.96),patina);
+  albedo*=(.65+.6*stp)*(.9+.2*fib.g)*(.92+.16*fine.b);
+  float w=smoothstep(.5,.9,wear+(mid.b-.5)*.6+(fine.b-.5)*.3);
+  albedo=mix(albedo,vec3(.46,.3,.14),w*.9);
+  metal=mix(.15,.35,w);
+  rough=mix(mix(.5,.65,patina),.45,w);
   shine=w;
   emit=vec3(1.,.42,.07)*glow*mood.x;
 }else if(kind<3.5){
   // Wood. q.y runs along the grain.
-  float fib=texture2D(grain,vec2(q.x/16.,q.y/70.)).g;
-  float fib2=texture2D(grain,vec2(q.x/40.,q.y/110.)+.3).g;
-  vec4 mid=texture2D(grain,vec2(q.x/20.,q.y/40.));
+  vec2 s1=vec2(16.,70.), s2=vec2(40.,110.), s3=vec2(20.,40.);
+  float fib=kpGrain(s1,vec2(0.)).g;
+  float fib2=kpGrain(s2,vec2(.3)).g;
+  vec4 mid=kpGrain(s3,vec2(0.));
   float split=smoothstep(.2,.1,fib2)*smoothstep(.4,.65,mid.b);
-  hgt=fib*.05+fib2*.12-split*.2;
-  albedo*=(.85+.3*fib)*(.75+.5*fib2)*(.75+.5*mid.b)*(1.-.6*split)*.85;
+  tilt=kpA(s1,vec2(0.)).zw*.06+kpA(s2,vec2(.3)).zw*.16+kpB(s3,vec2(0.)).xy*.15;
+  albedo*=(.85+.3*fib)*(.75+.5*fib2)*(.75+.5*mid.b)*(1.-.6*split)*.75;
   float tar=smoothstep(.45,.62,wear+(mid.b-.5)*.8+(fib2-.5)*.3);
   albedo=mix(albedo,vec3(.03,.027,.025)*(.7+.6*fib),tar*.88);
-  rough=mix(.85,.42,tar);
+  rough=mix(.85,.45,tar);
   albedo+=vec3(.025)*smoothstep(.55,.9,fib2*mid.b*1.7)*(1.-tar);
   emit=vec3(1.,.4,.06)*glow*mood.x;
 }else if(kind<4.5){
   float r=length(q);
-  float iris=smoothstep(.95,.8,r);
-  float pupil=smoothstep(.2,.32,length(q*vec2(1.3,.8)));
-  vec3 c=mix(vec3(.02,.018,.016),albedo*(.4+.8*smoothstep(.9,.3,r)),iris);
-  c*=mix(.08,1.,pupil);
-  c*=mix(1.,.25,smoothstep(-.3,.6,q.y));
+  float iris=smoothstep(1.,.75,r);
+  float pupil=smoothstep(.2,.32,length(q*vec2(1.8,.7)));
+  vec3 c=mix(vec3(.008,.008,.009),albedo*(.35+.65*smoothstep(.95,.3,r)),iris);
+  c*=mix(.05,1.,pupil);
+  c*=mix(1.,.2,smoothstep(-.4,.5,q.y));
   albedo=c*mix(.3,1.,mood.z);
-  emit=c*.18*mood.z*iris;
-  float glint=smoothstep(.22,.04,length(q-vec2(.28,.18)));
-  emit+=vec3(.7,.75,.8)*glint*.7*mood.z;
-  rough=.12;
+  emit=c*.3*mood.z*iris;
+  float glint=smoothstep(.24,.04,length(q-vec2(.32,.1)));
+  emit+=vec3(.62,.68,.72)*glint*.45*mood.z;
+  rough=.2;
 }else if(kind<5.5){
-  vec4 mid=texture2D(grain,vHome.zy/14.+vHome.x*.05);
+  vec4 mid=textureGrad(grain,vHome.zy/14.+vHome.x*.05,kpHx.zy/14.,kpHy.zy/14.);
   albedo*=.2;
   emit=diffuseColor.rgb*glow*mood.x*(.7+.6*mid.b);
   rough=.6;
 }else if(kind<6.5){
-  vec4 fib=texture2D(grain,vec2(q.x/6.,q.y/20.));
+  vec2 s=vec2(6.,20.);
+  vec4 fib=kpGrain(s,vec2(0.));
   albedo*=.6+.8*fib.g;
-  hgt=fib.g*.2;
-  rough=.45;
-  gloss=.6;
+  tilt=kpA(s,vec2(0.)).zw*.1;
+  rough=.5;
+  gloss=.5;
 }else if(kind<7.5){
   // Split layers like slate. q.y runs toward the free end.
-  vec4 mid=texture2D(grain,q/17.);
-  vec4 fine=texture2D(grain,q/6.);
-  float fib=texture2D(grain,vec2(q.x/14.,q.y/40.)).g;
-  float lay=q.y*.45+mid.b*1.4+fib*.2;
-  float stp=fract(lay);
-  float ledge=smoothstep(0.,.12,stp)*smoothstep(1.,.3,stp);
-  float crack=smoothstep(0.,.12,mid.a+(fine.b-.5)*.1);
-  crack=mix(1.,crack,smoothstep(.6,.8,big.b+mid.b*.3-.15)*.8);
-  hgt=ledge*.08+fib*.06+mid.b*.25-(1.-crack)*.2;
-  albedo*=(.85+.25*ledge)*(.85+.3*fib)*(.8+.4*big.b)*mix(.6,1.,crack);
-  albedo*=mix(vec3(.9,.98,1.14),vec3(1.05,1.,.97),mid.b);
-  float w=smoothstep(.5,.85,wear+(mid.b-.5)*.8+(fine.b-.5)*.4);
-  albedo=mix(albedo,vec3(.42,.29,.13)*(.8+.4*fib),w*.65);
-  rough=mix(.5,.35,w);
-  gloss=.7+.8*w;
+  vec4 mid=kpGrain(vec2(17.),vec2(0.));
+  vec4 fine=kpGrain(vec2(7.),vec2(0.));
+  vec2 fs=vec2(14.,40.);
+  float fib=kpGrain(fs,vec2(0.)).g;
+  vec4 sb=kpB(vec2(17.),vec2(0.)), sa=kpA(fs,vec2(0.)), sc=kpB(vec2(7.),vec2(0.));
+  vec2 lay=kpLayer(q.y*.3+mid.b*1.6,.2,layerW*.3);
+  float ck=smoothstep(.6,.8,big.b+mid.b*.3-.15)*.8;
+  float crack=mix(1.,smoothstep(0.,.14,mid.a+(fine.b-.5)*.1),ck);
+  float near=1.-smoothstep(.05,.3,mid.a);
+  tilt=lay.y*.08*(vec2(0.,.3)+sb.xy*1.6)+sa.zw*.03+sb.xy*.25+sc.xy*.03+sb.zw*.08*ck*near;
+  albedo*=(.92+.14*lay.x)*(.9+.2*fib)*(.85+.3*big.b)*mix(.7,1.,crack);
+  albedo*=mix(vec3(.94,1.,1.08),vec3(1.02,1.04,.96),mid.b);
+  float w=smoothstep(.5,.9,wear+(mid.b-.5)*1.1+(fine.b-.5)*.5);
+  albedo=mix(albedo,vec3(.4,.27,.12)*(.8+.4*fib),w*.65);
+  rough=mix(.55,.42,w);
+  gloss=.55+.6*w;
   gilt=w;
 }else{
   // Wet flesh inside the mouth.
-  vec4 mid=texture2D(grain,vec2(q.x/10.,q.y/16.));
-  float fold=.5+.5*sin(q.y*1.6+mid.b*5.);
-  hgt=fold*.12+mid.b*.3;
+  vec2 s=vec2(10.,16.);
+  vec4 mid=kpGrain(s,vec2(0.));
+  vec4 sb=kpB(s,vec2(0.));
+  float fa=q.y*1.6+mid.b*5.;
+  float fold=.5+.5*sin(fa);
+  tilt=.5*cos(fa)*.12*(vec2(0.,1.6)+sb.xy*5.)*(1.-smoothstep(.4,1.5,layerW))+sb.xy*.3;
   albedo*=(.8+.3*fold)*(.7+.6*mid.b);
-  rough=.18;
-  gloss=2.2;
+  rough=.3;
+  gloss=1.6;
+  fleshK=1.;
 }
 if(mood.y>.001){
   // Cracks creep out from under the hold as the plate is torn.
@@ -296,20 +386,39 @@ if(mood.y>.001){
 diffuseColor.rgb=albedo;
 `;
 
+const relief = `
+bend+=gU*tilt.x+gV*tilt.y;
+bend-=normal*dot(bend,normal);
+// Where the coordinates are pinched to a point their rise has no meaning.
+float bl=length(bend);
+if(bl>1.2) bend*=1.2/bl;
+normal=normalize(normal-bend*(1.-smoothstep(120.,320.,far)*.6));
+`;
+
 const lighting = `
 vec3 kpV=normalize(vViewPosition);
 vec3 kpN=normalize((vec4(normal,0.)*viewMatrix).xyz);
+vec3 upV=normalize((viewMatrix*vec4(0.,1.,0.,0.)).xyz);
 float facing=clamp(dot(normal,kpV),0.,1.);
-// The sun stands behind the giant. Light off the clouds and the water models its front.
-vec3 keyD=normalize(vec3(.55,.75,.4));
-float kd=max(dot(kpN,keyD)*.95+.05,0.);
-// Broad planes of light, as if cut and painted.
-float st=kd*4.;
-float key=mix(kd,(floor(st)+smoothstep(.35,.65,fract(st)))/4.,.7);
-float key2=max(dot(kpN,normalize(vec3(-.8,.25,.55))),0.);
+// The brightest light from afar is the sun. Everything else is placed by it.
+vec3 sunC=kpSunC/4.65;
+vec3 sideC=kpSideC/4.65;
+float sunSeen=mix(.45,1.,kpSunSeen);
 float sky=.5+.5*kpN.y;
-vec3 fillL=vec3(.6,.78,1.18)*(.05+.28*sky*sky)+vec3(1.25,1.,.76)*key*key*2.5+vec3(.42,.6,.95)*key2*.45;
-fillL+=vec3(.2,.35,.55)*max(-kpN.y,0.)*.4;
+// Light thrown back by the sea and the clouds on the side away from the sun.
+vec3 flatS=kpSunD-upV*dot(kpSunD,upV);
+vec3 backD=normalize(-flatS*1.1+upV*.85+cross(upV,flatS)*.4);
+float kd=max(dot(normal,kpSunD)*.8+.2,0.);
+float kb=max(dot(normal,backD)*.9+.1,0.);
+// Broad planes of light, as if cut and painted.
+float st=kd*4., sb2=kb*4.;
+float key=mix(kd,(floor(st)+smoothstep(.3,.7,fract(st)))/4.,.6);
+float keyb=mix(kb,(floor(sb2)+smoothstep(.3,.7,fract(sb2)))/4.,.6);
+vec3 fillL=vec3(.66,.8,.92)*(.16+.65*sky*sky);
+fillL+=sunC*key*key*3.6*sunSeen;
+fillL+=sideC*max(dot(normal,kpSideD),0.)*2.;
+fillL+=mix(sunC,vec3(.8,.92,1.)*dot(sunC,vec3(.33)),.45)*keyb*keyb*4.;
+fillL+=vec3(.2,.34,.4)*max(-kpN.y,0.)*.4;
 float occ=open*open;
 vec3 lit=totalDiffuse;
 float lum=max(lit.r,max(lit.g,lit.b));
@@ -318,41 +427,59 @@ totalDiffuse=lit*mix(.25,1.,occ)+diffuseColor.rgb*fillL*occ*(1.-metal*.5);
 totalSpecular*=mix(.15,1.,occ);
 totalSpecular/=1.+max(totalSpecular.r,max(totalSpecular.g,totalSpecular.b))*.8;
 float rimL=pow(1.-facing,3.);
-// A cool rim from the storm and a warm one low on the other side.
-totalSpecular+=vec3(.5,.68,1.)*rimL*.26*occ*(.2+.8*sky);
-totalSpecular+=vec3(1.,.6,.3)*rimL*.08*occ*smoothstep(.2,.9,dot(kpN,normalize(vec3(.8,-.1,-.5))));
-vec3 rf=reflect(-normalize((vec4(kpV,0.)*viewMatrix).xyz),kpN);
+// A rim where the sun grazes the outline.
+float graze=smoothstep(-.3,.6,dot(normal,kpSunD));
+totalSpecular+=sunC*rimL*.22*occ*graze*sunSeen;
+totalSpecular+=sideC*rimL*.3*occ*smoothstep(-.2,.6,dot(normal,kpSideD));
+vec3 rf=reflect(-kpV,normal);
+float rfUp=dot(rf,upV);
 if(gloss>0.){
   float sh=gloss>1.5?50.:34.;
-  float sp=pow(max(dot(rf,keyD),0.),sh)+pow(max(dot(rf,normalize(vec3(-.7,.4,.6))),0.),sh)*.7;
   float wet=smoothstep(.35,.7,big.b)*.8+.4;
-  vec3 tint=mix(vec3(.8,.88,1.),vec3(1.,.75,.4),gilt);
-  totalSpecular+=tint*sp*gloss*(gloss>1.5?.28:.28)*wet*mix(.4,1.,occ);
-  totalSpecular+=vec3(.3,.42,.6)*smoothstep(.2,.9,rf.y)*.05*gloss*occ;
-  totalSpecular+=vec3(1.,.7,.35)*gilt*(.03+.1*rimL+.04*sky)*occ;
+  vec3 tint=mix(vec3(.85,.92,.95),vec3(1.,.75,.4),gilt);
+  vec3 sp=sunC*pow(max(dot(rf,kpSunD),0.),sh)*sunSeen*1.4;
+  sp+=sideC*pow(max(dot(rf,kpSideD),0.),sh)*1.5;
+  sp+=vec3(.7,.85,.95)*dot(sunC,vec3(.33))*pow(max(dot(rf,backD),0.),sh)*.8;
+  totalSpecular+=tint*sp*gloss*.3*wet*mix(.4,1.,occ);
+  totalSpecular+=vec3(.3,.42,.5)*smoothstep(.2,.9,rfUp)*.05*gloss*occ;
 }
+if(fleshK>0.) totalDiffuse+=diffuseColor.rgb*vec3(.4,.33,.33)*occ;
 if(kind>1.5&&kind<2.5){
-  // A dull sky in the metal, and a glint along worn edges that carries far.
-  vec3 env=mix(vec3(.04,.05,.06),vec3(.4,.46,.55),smoothstep(-.2,.8,rf.y));
-  env+=vec3(1.,.85,.65)*pow(max(dot(rf,normalize(vec3(.45,.75,.5))),0.),10.);
-  env+=vec3(.6,.7,.9)*pow(max(dot(rf,normalize(vec3(-.7,.35,.6))),0.),10.);
-  env+=vec3(.7,.6,.45)*pow(max(dot(rf,normalize(vec3(.6,.3,-.7))),0.),8.);
-  totalSpecular+=env*diffuseColor.rgb*(.5+1.2*shine)*occ;
-  float carry=smoothstep(60.,240.,far);
-  totalSpecular+=vec3(1.,.74,.4)*shine*mood.w*(.08+.2*rimL+.08*sky+.9*carry);
-  totalDiffuse+=diffuseColor.rgb*vec3(.7,.8,.68)*carry*1.1*mood.w;
+  // Worn bronze gives back only the light that falls on it.
+  vec3 env=mix(vec3(.03,.04,.045),vec3(.22,.28,.32),smoothstep(-.2,.8,rfUp));
+  env+=sunC*pow(max(dot(rf,kpSunD),0.),12.)*sunSeen;
+  env+=sideC*pow(max(dot(rf,kpSideD),0.),12.);
+  env+=vec3(.5,.6,.65)*dot(sunC,vec3(.33))*pow(max(dot(rf,backD),0.),10.)*.6;
+  totalSpecular+=env*diffuseColor.rgb*(.4+.9*shine)*occ*mix(.4,1.,mood.w);
 }
 `;
 
-// The fire that hangs before the snout would paint the horn orange. Let hide and horn take less of it.
-const lights = ShaderChunk.lights_fragment_begin.replace(
-  "getPointLightInfo( pointLight, geometryPosition, directLight );",
-  `getPointLightInfo( pointLight, geometryPosition, directLight );
+const dirCall =
+  "RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );";
+const begin = ShaderChunk.lights_fragment_begin;
+const dirAt = begin.indexOf("getDirectionalLightInfo( directionalLight, directLight );");
+const dirEnd = begin.indexOf(dirCall, dirAt);
+const lights =
+  "vec3 kpSunD=vec3(0.,1.,0.), kpSunC=vec3(0.), kpSideD=vec3(0.,1.,0.), kpSideC=vec3(0.);\nfloat kpSunSeen=1., kpBest=0., kpPow=0.;\n" +
+  (
+    begin.slice(0, dirEnd) +
+    `kpPow=dot(directionalLight.color,vec3(.3,.6,.1));
+    if(kpPow>kpBest){
+      kpSideD=kpSunD; kpSideC=kpSunC; kpBest=kpPow;
+      kpSunD=directionalLight.direction; kpSunC=directionalLight.color;
+      kpSunSeen=dot(directLight.color,vec3(.3,.6,.1))/kpPow;
+    }else{ kpSideD=directionalLight.direction; kpSideC=directionalLight.color; }
+    ` +
+    begin.slice(dirEnd)
+  ).replace(
+    "getPointLightInfo( pointLight, geometryPosition, directLight );",
+    // The fire that hangs before the snout would paint the horn orange. Let hide and horn take less of it.
+    `getPointLightInfo( pointLight, geometryPosition, directLight );
   if((kind<1.5||kind>6.5)&&directLight.color.r>directLight.color.b*2.){
     float pl=directLight.color.r;
     directLight.color=mix(directLight.color,vec3(pl)*vec3(.75,.75,.75),.7)*(.3/(1.+pl*.3));
   }`,
-);
+  );
 
 export interface Skin {
   material: MeshStandardMaterial;
@@ -366,7 +493,9 @@ export function hideMaterial(): Skin {
   const map = grains();
   material.customProgramCacheKey = () => "keelpicker-hide";
   material.onBeforeCompile = (shader) => {
-    shader.uniforms.grain = { value: map };
+    shader.uniforms.grain = { value: map.height };
+    shader.uniforms.slopeA = { value: map.slopeA };
+    shader.uniforms.slopeB = { value: map.slopeB };
     shader.uniforms.mood = { value: mood };
     shader.vertexShader =
       vertexHead +
@@ -380,10 +509,7 @@ export function hideMaterial(): Skin {
         .replace("#include <color_fragment>", `#include <color_fragment>\n${surface}`)
         .replace("#include <roughnessmap_fragment>", "float roughnessFactor=clamp(rough,.05,1.);")
         .replace("#include <metalnessmap_fragment>", "float metalnessFactor=metal;")
-        .replace(
-          "#include <normal_fragment_maps>",
-          "normal=kpBump(-vViewPosition,normal,hgt*(1.-smoothstep(120.,320.,far)*.7),faceDirection);",
-        )
+        .replace("#include <normal_fragment_maps>", relief)
         .replace("#include <emissivemap_fragment>", "totalEmissiveRadiance=emit;")
         .replace("#include <lights_fragment_begin>", lights)
         .replace(

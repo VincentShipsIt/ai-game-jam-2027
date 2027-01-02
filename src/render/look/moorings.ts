@@ -17,9 +17,9 @@ import {
 import { tones } from "./keelpicker-scute";
 import { timber, woods } from "./keelpicker-timber";
 
-const bronze = rgb("#474a3a"),
-  deep = rgb("#2c2e25"),
-  young = rgb("#6a6650");
+const bronze = rgb("#5e5a46"),
+  deep = rgb("#2a2922"),
+  young = rgb("#6e6652");
 
 type Bend = (z: number) => number;
 
@@ -45,8 +45,8 @@ interface Lobe {
 
 /** One fan of shell, grown outward from its hinge like an oyster. */
 function lobe(h: Hide, side: number, o: Lobe, bend: Bend) {
-  const cols = o.cols ?? 18,
-    rows = 5,
+  const cols = o.cols ?? 28,
+    rows = 7,
     ribs = o.ribs ?? 7,
     wear = o.wear ?? 1;
   const cd = Math.cos(o.dir),
@@ -69,7 +69,7 @@ function lobe(h: Hide, side: number, o: Lobe, bend: Bend) {
   };
   const height = (u: number, r: number) => {
     const c = u * 2 - 1;
-    const rib = (Math.abs(Math.cos(c * ribs * 1.5708)) - 0.6) * 0.9 * ease(0.2, 1, r);
+    const rib = (Math.abs(Math.cos(c * ribs * 1.5708)) - 0.6) * 1.2 * ease(0.2, 1, r);
     const across = Math.sqrt(Math.max(0, 1 - c * c * 0.85));
     return (
       o.lip * (0.5 + 0.5 * across) * (0.6 + 0.4 * r) +
@@ -88,15 +88,15 @@ function lobe(h: Hide, side: number, o: Lobe, bend: Bend) {
     cols,
     rows,
     (u, v, d) => {
-      const r = v < 1 ? mix(0.04, 0.95, v / 0.8) : 1;
+      const r = v < 1 ? mix(0.04, 0.9, v / (1 - 1 / rows)) : 1;
       spot(u, r, height(u, r) - (1 - ease(0, 0.25, r)) * 0.8, d.p);
       const side2 = Math.abs(u * 2 - 1);
       paint(
         d,
         u,
         r,
-        wear * Math.max(ease(0.95, 1, r), 0.5 * ease(0.92, 1, side2) * ease(0.4, 0.8, r)),
-        mix(0.5, 1, ease(0, 0.5, r)),
+        wear * Math.max(ease(0.9, 1, r), 0.5 * ease(0.92, 1, side2) * ease(0.4, 0.8, r)),
+        mix(0.35, 1, ease(0, 0.6, r)) * mix(1, 0.75 + 0.25 * Math.abs(Math.cos((u * 2 - 1) * ribs * 1.5708)), ease(0.2, 0.8, r)),
       );
     },
     (_p, out) => out.set(side, 0, 0),
@@ -162,26 +162,26 @@ function hold(
   });
   h.tube(
     pts,
-    12,
-    30,
+    14,
+    44,
     (d, t, a) => {
       d.kind = SHELL;
       const crest = Math.cos(a);
       d.c
         .copy(color)
-        .multiplyScalar(1.2)
-        .lerp(deep, 0.7 * clamp(0.5 - crest));
-      d.wear = clamp(ease(0.85, 1, crest) * ease(0.2, 0.45, t) + ease(0.88, 1, t) * 0.7);
-      d.open = mix(0.3, 1, ease(-0.6, 0.5, crest));
+        .multiplyScalar(1.45)
+        .lerp(deep, 0.8 * clamp(0.5 - crest));
+      d.wear = clamp(ease(0.8, 1, crest) * ease(0.2, 0.45, t) + ease(0.88, 1, t) * 0.7);
+      d.open = mix(0.25, 1, ease(-0.4, 0.6, crest));
       d.v *= 1.5;
     },
     (t, a) => {
       const c = Math.cos(a);
       // Pressed to the plate, keeled on top and ringed like horn.
-      const body = c > 0 ? 0.6 + 0.3 * c ** 8 : 1.1;
+      const body = c > 0 ? 0.7 + 0.3 * c ** 8 : 1.1;
       const flare = 1 + (0.05 + 0.8 * (1 - ease(0, 0.55, t))) * Math.abs(Math.sin(a));
       const ring = (t * 11) % 1;
-      return body * flare * (0.94 + 0.1 * ring);
+      return body * flare * (0.95 + 0.08 * Math.sin(Math.PI * ring));
     },
     new Vector3(side, 0, 0),
   );
@@ -326,12 +326,12 @@ function fans(
         fan,
         wide,
         base: w + up,
-        dome,
+        dome: dome * 1.3,
         lip,
         seed: seed + i * 1.7,
         color: i === 1 ? deep : color,
         wear,
-        ribs: 7 - (i >> 1),
+        ribs: 6 - (i >> 1),
       },
       bend,
     );
@@ -350,7 +350,7 @@ export function shield(half: Vector3, variant = 0) {
   for (const side of [-1, 1]) {
     roots(h, side, w, half.z - 1.5, half.y, bronze, rand, bend);
     fans(h, side, w, half, bronze, bend, variant * 5 + side * 1.3, f);
-    hold(h, side, w + 1.1, 1.05, bronze, variant ? -0.2 : 0.12, f);
+    hold(h, side, w + 1.2, 1.12, bronze, variant ? -0.2 : 0.12, f);
   }
   return h.geometry();
 }
@@ -567,7 +567,7 @@ export function seal(half: Vector3) {
             d.wear = clamp(ease(0.85, 1, Math.cos(a)) + ease(0.85, 1, t) * 0.5);
             d.open = mix(0.4, 1, 0.5 + 0.5 * Math.cos(a));
           },
-          (t, a) => (Math.cos(a) > 0 ? 0.7 : 1) * (0.95 + 0.1 * ((t * 10) % 1)),
+          (t, a) => (Math.cos(a) > 0 ? 0.7 : 1) * (0.95 + 0.08 * Math.sin(Math.PI * ((t * 10) % 1))),
           new Vector3(side, 0, 0),
         );
       }

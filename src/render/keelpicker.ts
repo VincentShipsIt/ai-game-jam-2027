@@ -3,8 +3,9 @@ import { type Plate, smooth } from "../sim/giant";
 import type { Keelpicker } from "../sim/keelpicker";
 import { T } from "../sim/tuning";
 import { chitin } from "./look/chitin";
+import { Hanging } from "./look/keelpicker-hang";
 import { coarseShadow } from "./look/keelpicker-mesh";
-import { pose, rig } from "./look/keelpicker-rig";
+import { B, pose, rig } from "./look/keelpicker-rig";
 import { hideMaterial, type Skin } from "./look/keelpicker-skin";
 import { patch, seal, shield, wound } from "./look/moorings";
 import { reflect } from "./look/tide";
@@ -15,9 +16,11 @@ interface Cover extends Skin {
 }
 
 function grow(g: Keelpicker) {
+  const body = chitin();
+  const wheel = wreckage(body.strands, B.count);
   return {
-    body: chitin(),
-    wheel: wreckage(),
+    body,
+    wheel,
     wound: wound(g.axle.half),
     seal: seal(g.chest.box.half),
     shields: [shield(g.rings[0].box.half, 0), shield(g.rings[0].box.half, 1)],
@@ -40,6 +43,8 @@ export class KeelpickerLook {
   private readonly body;
   private readonly wheel: Mesh;
   private readonly hub: Mesh;
+  private readonly hanging: Hanging;
+  private readonly holders;
   private readonly plates = new Map<Plate, Cover>();
   private readonly fallen: { cover: Cover; vel: Vector3; life: number }[] = [];
 
@@ -58,7 +63,9 @@ export class KeelpickerLook {
     this.wheel = solid(this.shapes.wheel, hideMaterial());
     coarseShadow(this.wheel);
     this.hub = solid(this.shapes.wound, this.sore);
-    scene.add(this.body.mesh, this.wheel, this.hub);
+    this.hanging = new Hanging(this.shapes.body.strands, this.skin.material);
+    this.holders = [...this.body.now, this.wheel.matrix];
+    scene.add(this.body.mesh, this.wheel, this.hub, this.hanging.mesh);
     for (const [i, p] of g.plates.entries())
       this.mount(p, p === g.chest ? this.shapes.seal : this.shapes.shields[i % 2]);
   }
@@ -127,9 +134,11 @@ export class KeelpickerLook {
     else if (g.mood === "roll") open = span(0, 0.25, 0.4);
     else if (g.mood === "kneel" || g.mood === "rest") open = 0.8 * span(0, 0.3, 1.2);
     const shake = open * 0.03 * Math.sin(time * 31);
-    const gape = g.lying ? 0.06 : 0.07 + 0.02 * Math.sin(time * 1.9) + open * 0.56 + shake;
+    const gape = g.lying ? 0.06 : 0.015 + 0.012 * Math.sin(time * 1.9) + open * 0.62 + shake;
     this.skin.mood.z = g.lying ? 0 : 1;
     pose(this.body.now, g, gape, 0.3 * dig);
+    this.wheel.updateMatrix();
+    this.hanging.draw(this.holders, dt, time);
 
     for (const [p, { piece, mood }] of this.plates) {
       const tear = Math.min(1, p.tear / p.toughness);

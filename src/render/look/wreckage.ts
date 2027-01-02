@@ -14,8 +14,9 @@ import {
   tau,
   withShadow,
 } from "./keelpicker-mesh";
-import { bedAt, slab, tones } from "./keelpicker-scute";
-import { barnacles, timber, weed, woods } from "./keelpicker-timber";
+import type { Strand } from "./keelpicker-hang";
+import { bedAt, layer, tones } from "./keelpicker-scute";
+import { barnacles, timber, woods } from "./keelpicker-timber";
 
 const R = T.keelpicker.radius;
 const MID = R - 8.5;
@@ -33,8 +34,25 @@ const fromPlate = (a: number) => {
 };
 
 /** The wheel of wreckage, held together by the animal's own horn and shell. */
-export function wreckage() {
+export function wreckage(strands: Strand[] = [], holder = 0) {
   const h = new Hide();
+  let tuft = 0;
+  const weed = (at: Vector3, out: Vector3, len: number, count: number) => {
+    for (let i = 0; i < count; i++) {
+      tuft++;
+      const L = len * (0.5 + rand() * 0.7),
+        off = (rand() - 0.5) * 3,
+        wide = 0.45 + rand() * 0.5;
+      strands.push({
+        on: holder,
+        at: at.clone().add(new Vector3(0, off, off * 0.7)),
+        out: out.clone(),
+        len: L,
+        wide,
+        seed: 100 + tuft,
+      });
+    }
+  };
   const rand = random(1534);
   const rr = (a: number, b: number) => a + (b - a) * rand();
   const pick = <E>(l: E[]) => l[Math.floor(rand() * l.length)];
@@ -334,15 +352,7 @@ export function wreckage() {
       foot.x += side * rad;
       if (fromPlate(a) > 12) {
         barnacles(h, foot, out, 1.6, 7, rand);
-        weed(
-          h,
-          foot,
-          tangent(a).multiplyScalar(-1).addScaledVector(radial(a), -0.5).normalize(),
-          out,
-          rr(5, 9),
-          4,
-          rand,
-        );
+        weed(foot, out, rr(5, 9), 4);
       }
     }
 
@@ -369,15 +379,7 @@ export function wreckage() {
       const a = rand() * tau;
       if (fromPlate(a) < 12) continue;
       const at = V(side * 12.8, rr(R - 15, R - 5), a);
-      weed(
-        h,
-        at,
-        tangent(a).negate().addScaledVector(radial(a), rr(-0.8, 0.3)).normalize(),
-        out,
-        rr(5, 10),
-        5,
-        rand,
-      );
+      weed(at, out, rr(5, 10), 5);
     }
   }
 
@@ -435,13 +437,13 @@ function growth(h: Hide, rand: () => number) {
     const a = ((i + rr(-0.2, 0.2)) / knots) * tau;
     const o = V(rr(-1.5, 1.5), R - 15.2, a);
     const dir = tangent(a).addScaledVector(new Vector3(1, 0, 0), rr(-0.25, 0.25));
-    slab(h, bedAt(o, dir, radial(a).negate(), 0.02), {
+    layer(h, bedAt(o, dir, radial(a).negate(), 0.02), {
       len: rr(11, 14),
       wide: rr(6, 8),
       thick: 2,
       lift: 1.6,
       keel: 1.4,
-      point: rr(0.5, 0.9),
+      point: rr(0.2, 0.5),
       seed: 900 + i,
       wear: 0.7,
     });

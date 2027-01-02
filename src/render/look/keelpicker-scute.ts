@@ -17,18 +17,23 @@ import {
 export type Skin = (s: number, a: number, out: Vector3) => Vector3;
 
 export const tones = {
-  hide: rgb("#454b56"),
-  belly: rgb("#646b78"),
-  shell: rgb("#353c48"),
-  shellWarm: rgb("#454650"),
-  slate: rgb("#464d59"),
-  slateEdge: rgb("#a8956f"),
-  worn: rgb("#b89a68"),
-  horn: rgb("#3a404c"),
-  hornTip: rgb("#b49c74"),
-  tooth: rgb("#9c8e74"),
-  dark: rgb("#0e1118"),
-  gum: rgb("#3a1a1e"),
+  hide: rgb("#3a4549"),
+  belly: rgb("#5a6462"),
+  wet: rgb("#1c2427"),
+  storm: rgb("#34495a"),
+  kelp: rgb("#3d4a3c"),
+  salt: rgb("#8d9694"),
+  shell: rgb("#2f3a40"),
+  shellWarm: rgb("#3c4446"),
+  slate: rgb("#46545e"),
+  slateEdge: rgb("#a38a60"),
+  worn: rgb("#a88c60"),
+  horn: rgb("#323c43"),
+  hornTip: rgb("#a08a66"),
+  claw: rgb("#1a1f22"),
+  tooth: rgb("#93866c"),
+  dark: rgb("#0b0f12"),
+  gum: rgb("#4a1c1e"),
 };
 
 const p0 = new Vector3(),
@@ -224,8 +229,8 @@ export function bedOn(
   on.at(s1, a1, q);
   const ds = s1 - s,
     dw = (a1 - a) * girth;
-  // Metres along the skin per unit of s.
-  const perS = Math.max(0.05, on.at(s + on.ds, a, n).distanceTo(p) / on.ds);
+  // Metres along the skin per unit of s, over the whole run of the slab.
+  const perS = Math.max(0.05, Math.abs(ds) > on.ds ? q.distanceTo(p) / Math.abs(ds) : on.at(s + on.ds, a, n).distanceTo(p) / on.ds);
   const dl = ds * perS;
   const len = Math.hypot(dl, dw) || 1;
   const ul = dl / len,
@@ -443,6 +448,203 @@ export function slab(h: Hide, bed: Bed, o: Slab) {
   h.facet([rows.map((q) => q.unL), floor, rows.map((q) => q.unR)], up.clone().negate(), (d, u) =>
     paint(d, idx(u).l, 0, 0.4, 0, 0.25),
   );
+}
+
+export interface Layer {
+  len: number;
+  /** Half width. */
+  wide: number;
+  thick: number;
+  /** How high the free edge stands off the bed. */
+  lift: number;
+  seed: number;
+  /** How far the middle of the free edge reaches past its corners, as a share of the length. */
+  point?: number;
+  /** Where along the width (-1..1) the longest reach and the keel lie. */
+  skew?: number;
+  /** Slants the whole free edge. */
+  slant?: number;
+  /** Height of the keel. */
+  keel?: number;
+  /** How ragged and chipped the free edge is. */
+  rag?: number;
+  /** How far the sides curl down into the skin. */
+  curl?: number;
+  /** Width at the root as a share of the full width. */
+  root?: number;
+  color?: Color;
+  edge?: Color;
+  wear?: number;
+  cols?: number;
+  /** Bends the layer sideways as it grows. */
+  sweep?: number;
+}
+
+/**
+ * A layer of armour that grows out of the skin. Its root is buried, it thickens toward a
+ * broken, bevelled free edge, and its face is split into broad planes that step down in strata.
+ */
+export function layer(h: Hide, bed: Bed, o: Layer) {
+  const rand = random(o.seed * 13 + 5);
+  const rr = (a: number, b: number) => a + (b - a) * rand();
+  const { len, wide, thick, lift } = o;
+  const coarse = h.detail < 1;
+  const cols = coarse ? 4 : (o.cols ?? 8);
+  // Each layer breaks its own way: a wedge, a slanted chisel, or a blunt broken end.
+  const form = rand();
+  const point =
+      o.point ?? (form < 0.35 ? rr(0.28, 0.42) : form < 0.7 ? rr(0.12, 0.22) : rr(0.04, 0.12)),
+    skew =
+      o.skew ??
+      (form >= 0.35 && form < 0.7 ? rr(0.3, 0.6) * (rand() < 0.5 ? -1 : 1) : rr(-0.3, 0.3)),
+    slant = o.slant ?? (form >= 0.35 ? rr(-0.12, 0.12) : rr(-0.05, 0.05)),
+    keel = o.keel ?? thick * rr(0.35, 0.65),
+    rag = o.rag ?? 1,
+    curl = o.curl ?? thick * 0.7,
+    root = o.root ?? rr(0.7, 0.9),
+    wear = o.wear ?? 0.75,
+    sweep = o.sweep ?? rr(-0.08, 0.08);
+  const color = (o.color ?? tones.slate).clone().multiplyScalar(rr(0.82, 1.15));
+  const hue = rand();
+  color.lerp(hue < 0.4 ? tones.storm : hue < 0.7 ? tones.kelp : tones.wet, rr(0.1, 0.45));
+  const edge = o.edge ?? tones.slateEdge;
+  const phase = rr(0, 60);
+  const keelAt = clamp(Math.round(((skew + 1) / 2) * cols), 1, cols - 1);
+  // Bites out of the free edge, and now and then a snapped corner.
+  const bites = new Array(cols + 1).fill(0);
+  for (let b = 0; b < (cols > 6 ? 2 : 1); b++) {
+    const i = 1 + Math.floor(rand() * (cols - 1));
+    if (i !== keelAt && rand() < 0.8) bites[i] = rr(0.06, 0.15) * rag;
+  }
+  const snap = [rand() < 0.5 ? rr(0.05, 0.18) * rag : 0, rand() < 0.4 ? rr(0.05, 0.15) * rag : 0];
+  const reach: number[] = [],
+    worn: number[] = [];
+  const kc = (keelAt / cols) * 2 - 1;
+  for (let i = 0; i <= cols; i++) {
+    const c = (i / cols) * 2 - 1;
+    const d = c < kc ? (kc - c) / (1 + kc) : (c - kc) / (1 - kc);
+    const r = 1 - point * d ** 1.2 + slant * c - (c < kc ? snap[0] : snap[1]) * d ** 2 - bites[i];
+    reach.push(Math.max(0.5, r + rr(-0.015, 0.015) * rag));
+    worn.push(clamp(rr(0.35, 1.25) - (bites[i] ? 0.4 : 0)));
+  }
+  const flare = rr(-0.12, 0.06);
+  const widthAt = (l: number) => mix(root, 1, ease(0, 0.5, l)) * (1 + flare * ease(0.5, 1, l));
+  const bev = Math.min(0.06, (thick * 0.25) / len);
+  const kOf = (i: number) => (i < keelAt ? i / keelAt : (cols - i) / (cols - keelAt));
+  const spot = (i: number, l: number, up: number, inset = 0) => {
+    const c = (i / cols) * 2 - 1;
+    // The broken outline fades toward the root, so the strata run straighter than the edge.
+    const L = l * mix(1, reach[i], ease(0.2, 1, l)) - inset;
+    const grow = ease(0, 0.55, l);
+    const k = kOf(i);
+    const rise =
+      mix(-thick * 0.8, lift, 1 - (1 - l) ** 1.7) +
+      keel * k ** 1.5 * grow -
+      curl * (1 - k) ** 3;
+    return bed(L * len, (c * widthAt(l) + sweep * l * l) * wide, rise + up, new Vector3());
+  };
+  const mid = bed(len * 0.6, 0, 0, new Vector3());
+  const up = bed(len * 0.6, 0, 3, new Vector3())
+    .sub(mid)
+    .normalize();
+  const fwd = bed(len, 0, 0, new Vector3())
+    .sub(bed(0, 0, 0, new Vector3()))
+    .normalize();
+  const paint = (
+    d: Dot,
+    i: number,
+    l: number,
+    light: number,
+    w: number,
+    open: number,
+    extra = 0,
+  ) => {
+    d.kind = SLATE;
+    d.c.copy(color).multiplyScalar(light);
+    d.c.lerp(edge, w * worn[i] * wear * 0.3);
+    d.wear = w * worn[i] * wear;
+    d.open = open;
+    d.uv((i / cols) * wide * 2 + phase, l * len + phase + extra);
+  };
+  const shade = (l: number) => mix(0.12, 1, ease(0.2, 0.75, l));
+  // Two strata: the upper one ends in a low step before the free edge.
+  const step = rr(0.62, 0.78),
+    drop = thick * 0.28;
+  type Row = { l: number; off: number; inset: number; w: number; light: number };
+  const rows: Row[] = coarse
+    ? [
+        { l: 0, off: 0, inset: 0, w: 0, light: 0.7 },
+        { l: 0.5, off: 0, inset: 0, w: 0, light: 1 },
+        { l: 1, off: 0, inset: 0, w: 0.3, light: 1.2 },
+      ]
+    : [
+        { l: 0, off: drop, inset: 0, w: 0, light: 0.6 },
+        { l: 0.35, off: drop, inset: 0, w: 0, light: 0.85 },
+        { l: step, off: drop, inset: 0, w: 0.3, light: 1.25 },
+        { l: step + 0.04, off: 0, inset: 0, w: 0, light: 0.7 },
+        { l: 1, off: 0, inset: bev, w: 0.55, light: 1.3 },
+      ];
+  const top = rows.map((q) => reach.map((_, i) => spot(i, q.l, q.off, q.inset)));
+  const faces = coarse
+    ? [[0, 1, 2]]
+    : [
+        [0, 1, 2],
+        [2, 3],
+        [3, 4],
+      ];
+  for (const [a, b] of [
+    [0, keelAt],
+    [keelAt, cols],
+  ]) {
+    const tone = rr(0.92, 1.08);
+    for (const f of faces)
+      h.facet(
+        f.map((j) => top[j].slice(a, b + 1)),
+        f.length === 2 && f[0] === 2 ? up.clone().add(fwd) : up,
+        (d, u, v) => {
+          const i = a + Math.round(u * (b - a)),
+            q = rows[f[Math.round(v * (f.length - 1))]];
+          const onKeel = i === keelAt ? 0.4 : 0;
+          paint(
+            d,
+            i,
+            q.l,
+            tone * q.light * mix(0.85, 1.15, kOf(i)),
+            Math.max(q.w, onKeel * ease(0.4, 0.9, q.l)),
+            shade(q.l) * (q.light === 0.7 ? 0.75 : 1),
+          );
+        },
+      );
+  }
+  if (coarse) return;
+  const last = top[top.length - 1];
+  const lip = reach.map((_, i) => spot(i, 1, -thick * 0.25));
+  const under = reach.map((_, i) => spot(i, 1, -thick, bev * 0.5));
+  const back = reach.map((_, i) => spot(i, 0.4, -thick - lift - 1));
+  const col = (u: number) => Math.round(u * cols);
+  h.facet([last, lip], fwd.clone().add(up), (d, u, v) =>
+    paint(d, col(u), 1, 1.2, 1.1, 1, v * thick * 0.5),
+  );
+  h.facet([lip, under], fwd, (d, u, v) =>
+    paint(d, col(u), 1, mix(0.9, 0.55, v), 0.2 * (1 - v), mix(0.9, 0.5, v), thick * (0.5 + v)),
+  );
+  h.facet([under, back], up.clone().negate().add(fwd), (d, u, v) =>
+    paint(d, col(u), 1, 0.4, 0, 0.25, thick * 1.5 + v * 4),
+  );
+  for (const i of [0, cols]) {
+    const out = top[1][i]
+      .clone()
+      .sub(top[1][cols - i])
+      .normalize();
+    const edgeT = [...top.map((r) => r[i]), lip[i]];
+    const edgeB = [
+      ...rows.map((q) => spot(i, q.l, -thick - 0.8 * (1 - q.l) - 0.3, q.l === 1 ? bev : 0)),
+      under[i],
+    ];
+    h.facet([edgeT, edgeB], out, (d, u, v) =>
+      paint(d, i, Math.min(1, u * 1.2), 0.75, 0.35 * (1 - v) * u, mix(0.3, 0.8, u), v),
+    );
+  }
 }
 
 /**

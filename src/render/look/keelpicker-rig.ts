@@ -201,15 +201,15 @@ export function pose(now: Matrix4[], g: Keelpicker, gape: number, dig: number) {
   gape *= 1 - k;
   // To open wide the skull rears up as the jaw drops, and the chin stays out of the water.
   const low = 1 - smooth((g.head.pos.y - 11) / 10);
-  const rear = Math.max(0, gape - 0.1) * (0.4 + 0.25 * low);
+  const rear = Math.max(0, gape - 0.1) * (0.45 + 0.3 * low);
   if (rear > 0) {
     tmpM.makeTranslation(0, 0, 4).premultiply(goal.makeRotationX(-rear));
     now[B.head].multiply(goal.makeTranslation(0, 0, -4)).multiply(tmpM);
   }
   hinge(now[B.head], JAW, gape, now[B.jaw]);
   if (c <= 0) {
-    const chin = pb.set(0, -9, 26).applyMatrix4(now[B.jaw]).y;
-    const floor = 1;
+    const chin = pb.set(0, -10, 26).applyMatrix4(now[B.jaw]).y;
+    const floor = 2;
     const up = Math.min(MAX_RISE, Math.max(0, floor - chin)) * smooth(gape / 0.25);
     now[B.head].elements[13] += up;
     now[B.jaw].elements[13] += up;

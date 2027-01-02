@@ -1,12 +1,12 @@
 import { type Color, Vector3 } from "three";
-import { type Dot, ease, type Hide, mix, path, rgb, tau, WEED, WOOD } from "./keelpicker-mesh";
+import { type Dot, type Hide, mix, path, rgb, tau, WOOD } from "./keelpicker-mesh";
 
 export const woods = {
   grey: ["#807c76", "#6f6b66", "#8c877f", "#66625d", "#7b7166"].map(rgb),
   brown: ["#6e5a48", "#5e4c3e", "#7a6650"].map(rgb),
   fresh: ["#9c8262", "#8a7054", "#a88e6c", "#7c644c"].map(rgb),
   raw: rgb("#b9a488"),
-  weed: ["#3a3d26", "#45432a", "#2f3524", "#4d4a30"].map(rgb),
+  weed: ["#34402a", "#3e442c", "#2c3a2a", "#474a32"].map(rgb),
   shell: rgb("#a39c8e"),
 };
 
@@ -199,38 +199,5 @@ export function barnacles(
       },
       c.clone().addScaledVector(nor, -2),
     );
-  }
-}
-
-/** Strands of weed trailing from one spot. */
-export function weed(
-  h: Hide,
-  at: Vector3,
-  dir: Vector3,
-  nor: Vector3,
-  len: number,
-  count: number,
-  rand: () => number,
-) {
-  const side = new Vector3().crossVectors(dir, nor).normalize();
-  for (let i = 0; i < count; i++) {
-    const L = len * (0.5 + rand() * 0.7),
-      off = (rand() - 0.5) * 3,
-      ph = rand() * 6,
-      wd = 0.35 + rand() * 0.45;
-    const col = woods.weed[Math.floor(rand() * 4)];
-    h.sheet(1, 5, (u, v, d) => {
-      d.p
-        .copy(at)
-        .addScaledVector(dir, v * L)
-        .addScaledVector(
-          side,
-          off * (0.5 + v) + Math.sin(v * 5 + ph) * 0.6 * v + (u - 0.5) * 2 * wd * (1 - v * 0.8),
-        )
-        .addScaledVector(nor, 0.15 + 0.5 * Math.sin(v * 3 + ph) * ease(0, 0.3, v) + 0.3 * v);
-      d.kind = WEED;
-      d.c.copy(col).multiplyScalar(0.6 + 0.6 * v);
-      d.uv(u * 2 + ph, v * L);
-    });
   }
 }
