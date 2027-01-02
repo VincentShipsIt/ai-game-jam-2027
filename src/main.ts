@@ -62,6 +62,14 @@ const watching = query.has("bot") || tape.isReplay;
 const seed = tape.replay?.seed ?? (Number(query.get("seed")) || (Math.random() * 1e9) | 0);
 
 const town = openTown();
+// A first visit begins with your hunter. Ask before the land is built, or all of it is drawn for nothing.
+if (!location.search && !town.read().hunter) {
+  await town.ready;
+  if (!town.read().hunter) {
+    location.replace("./hunter.html");
+    await new Promise(() => {});
+  }
+}
 /** Every map has its own giant. `?map=1` opens the second hunt. */
 const mapOf = () => {
   const { round } = town.read();
@@ -1141,7 +1149,7 @@ document.addEventListener("pointerlockchange", () => {
   $("play").textContent = "Continue";
   $("menu").hidden = false;
 });
-// A first visit begins with your hunter. Links with a seed or a computer player skip that.
+// The server may know better than this browser. Links with a seed or a computer player skip that.
 if (!location.search)
   void town.ready.then(() => {
     if (started) return;
