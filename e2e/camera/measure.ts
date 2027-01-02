@@ -2,11 +2,11 @@
  * Measures the camera on recorded hunts, outside and inside, without a browser.
  *
  *   bun e2e/camera/measure.ts <folder> [--record] [--eyes same|live] [--most 75] [--once 1]
- *                             [--only outside,person] [--all] [--name before]
+ *                             [--only outside,person] [--all] [--name before] [--phone]
  *
  * Recordings go to <folder>/hunts once and are used again after that, so that two cameras are
  * judged on the same hunts. Without --all only two hunts outside and one inside are looked at for
- * each player. --once says how many run side by side. The folder lies outside the repository.
+ * each player. --phone looks at them through a picture of 390 by 844. --once says how many run side by side. The folder lies outside the repository.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
@@ -35,6 +35,8 @@ for (const who of ["person", "computer"] as const) {
   // Two of them run until the giant lies down.
   for (const seed of who === "person" ? [1, 2, 3, 4, 5, 6] : [5, 8])
     SETUPS.push({ place: "outside", who, seed, map: 0, most: seed > 5 ? 330 : most });
+  // The giant with the wheel.
+  SETUPS.push({ place: "outside", who, seed: 12, map: 1, most });
   // The first stretch is the same in all three, so each way in gets seeds of its own.
   for (const map of [0, 1, 2])
     for (const seed of who === "person" ? [1, 2] : [3])
@@ -57,7 +59,7 @@ async function work(s: Setup) {
     track = record(s);
     writeFileSync(file(s), JSON.stringify(track));
   }
-  return judge(track, eyes);
+  return judge(track, eyes, args.includes("--phone") ? 390 / 844 : 16 / 9);
 }
 
 const share = (part: number, whole: number) => `${((100 * part) / (whole || 1)).toFixed(1)}%`;
@@ -92,6 +94,10 @@ function row(all: Result[]) {
     "hunter and target visible": share(
       sum((r) => r.bothSeen),
       sum((r) => r.fight),
+    ),
+    "target visible, without looking away": share(
+      sum((r) => r.meantSeen),
+      sum((r) => r.meant),
     ),
     "hunter hidden or outside": share(
       sum((r) => r.hidden),
@@ -148,11 +154,13 @@ if (one >= 0) {
 } else {
   for (const sub of ["hunts", "parts"]) mkdirSync(join(folder, sub), { recursive: true });
   const few = (s: Setup) =>
-    s.place === "outside" ? [2, 3, 8].includes(s.seed) : s.map === 0 && s.seed !== 2;
+    s.place === "outside" ? [2, 3, 8, 12].includes(s.seed) : s.map === 0 && s.seed !== 2;
   const jobs = SETUPS.map((s, i) => ({ s, i })).filter(
     ({ s }) =>
       (args.includes("--all") || few(s)) &&
-      only.every((o) => o === s.place || o === s.who || o === String(s.map)),
+      only.every(
+        (o) => o === s.place || o === s.who || o === String(s.map) || o === `seed${s.seed}`,
+      ),
   );
   const todo = [...jobs];
   const failed: string[] = [];
@@ -175,20 +183,25 @@ if (one >= 0) {
   );
   const table: Record<string, Record<string, unknown>> = {};
   for (const place of ["outside", "inside"])
-    for (const who of ["person", "computer"]) {
-      const all = results.filter((r) => r.place === place && r.who === who);
-      if (all.length) table[`${place}, ${who}`] = row(all);
-    }
+    for (const wheel of [false, true])
+      for (const who of ["person", "computer"]) {
+        const all = results.filter(
+          (r) =>
+            r.place === place && r.who === who && wheel === (place === "outside" && r.map === 1),
+        );
+        if (all.length) table[`${place}${wheel ? " wheel" : ""}, ${who}`] = row(all);
+      }
   const moments = results.flatMap((r) =>
     r.moments.map((m) => ({ place: r.place, who: r.who, map: r.map, seed: r.seed, ...m })),
   );
-  const causes = results.map(({ place, who, seed, map, cutCauses, turned }) => ({
+  const causes = results.map(({ place, who, seed, map, cutCauses, turned, lostBy }) => ({
     place,
     who,
     seed,
     map,
     cutCauses,
     turned,
+    lostBy,
   }));
   writeFileSync(join(folder, `${name}.json`), JSON.stringify({ table, causes, moments }, null, 1));
   const names = Object.keys(table);

@@ -3,7 +3,7 @@ import { type PerspectiveCamera, Quaternion, Vector3 } from "three";
 import type { Track } from "./hunts";
 import { watch } from "./hunts";
 import { see } from "./look";
-import { DT, type Inner, type Page } from "./page";
+import { DT, type Page } from "./page";
 
 const UP = new Vector3(0, 1, 0);
 const deg = Math.PI / 180;
@@ -36,6 +36,11 @@ export interface Result {
   targetSeen: number;
   targetIn: number;
   bothSeen: number;
+  /** Seconds in which the player did not look away on purpose, and those with the target visible. */
+  meant: number;
+  meantSeen: number;
+  /** Seconds without the target, by reason. */
+  lostBy: Record<string, number>;
   hidden: number;
   hiddenLongest: number;
   outLongest: number;
@@ -133,6 +138,9 @@ function along(off: Vector3, look: Vector3, out: Vector3) {
   over.crossVectors(side, look);
   return out.set(off.dot(side), off.dot(over), off.dot(look));
 }
+/** A player who looks this far past the target means to, and this long it takes to look back. */
+const AWAY = 40 * deg;
+const BACK = 0.7;
 const before = new Vector3();
 const after = new Vector3();
 /** Metres the lens moved against the hunter in one picture, beyond what the look explains. */
@@ -170,7 +178,7 @@ function pulledBy({ hall, me, look }: Page) {
   return hall?.aimAt(chest, after.copy(look).negate(), 9, 0)?.box.name ?? "";
 }
 
-export function judge(track: Track, eyes: "same" | "live"): Result {
+export function judge(track: Track, eyes: "same" | "live", aspect?: number): Result {
   const moments: Moment[] = [];
   const runs = {
     turn: new Run("turns by itself", moments, 0.15, 0.03),
@@ -190,6 +198,9 @@ export function judge(track: Track, eyes: "same" | "live"): Result {
     targetSeen: 0,
     targetIn: 0,
     bothSeen: 0,
+    meant: 0,
+    meantSeen: 0,
+    lostBy: {},
     hidden: 0,
     hiddenLongest: 0,
     outLongest: 0,
@@ -216,8 +227,10 @@ export function judge(track: Track, eyes: "same" | "live"): Result {
     was = new Vector3(),
     stood = new Vector3(),
     lookWas = new Vector3();
-  let inner: Inner | null = null;
+  const toGaze = new Vector3(),
+    toTarget = new Vector3();
   let seen = 0,
+    sinceAway = 9,
     hidden = 0,
     out = 0,
     since = 9,
@@ -234,7 +247,7 @@ export function judge(track: Track, eyes: "same" | "live"): Result {
   const { drift } = watch(
     track,
     eyes,
-    (page, hand, steps, twin) => {
+    (page, hand, steps, twin, gaze) => {
       const { lens, me, world, hall } = page;
       // Once it is down the lens goes far away on purpose.
       if (!hall && world.outcome !== "fighting") {
@@ -257,7 +270,6 @@ export function judge(track: Track, eyes: "same" | "live"): Result {
       r.cost.push(page.cost);
       lens.getWorldDirection(way);
       off.subVectors(lens.position, me.pos);
-      const now = page.inner;
       const s = see(page);
       const isHand = hand.x !== 0 || hand.y !== 0;
       if (isHand) {
@@ -280,7 +292,7 @@ export function judge(track: Track, eyes: "same" | "live"): Result {
           far: lens.position.distanceTo(me.pos),
           fov: lens.fov,
         });
-      if (seen++ > 30 && inner) {
+      if (seen++ > 30) {
         const level = Math.cos(Math.asin(way.y));
         const yaw = wrap(Math.atan2(way.x, way.z) - Math.atan2(last.x, last.z));
         const pitch = Math.asin(way.y) - Math.asin(last.y);
@@ -289,18 +301,7 @@ export function judge(track: Track, eyes: "same" | "live"): Result {
           ownY = pitch + hand.y;
         const own = Math.hypot(ownX, ownY);
         const speed = own / DT / deg;
-        const causes: Record<string, number> = {
-          "guide turns the look": Math.hypot(page.guided.x * level, page.guided.y),
-          "fix holds the hunter": Math.hypot(
-            (now.fixX - inner.fixX) * level,
-            now.fixY - inner.fixY,
-          ),
-          "lean to the hook": Math.hypot(
-            (now.leanX - inner.leanX) * level,
-            now.leanY - inner.leanY,
-          ),
-          "computer's look": page.isWatched ? page.look.angleTo(lookWas) : 0,
-        };
+        const causes = page.turns(level);
         // The rest comes from where the lens was put: it looks at a point ahead of the hunter.
         causes["lens moved aside"] = Math.max(
           0,
@@ -355,7 +356,6 @@ export function judge(track: Track, eyes: "same" | "live"): Result {
           });
         }
       }
-      inner = now;
       last.copy(way);
       was.copy(off);
       stood.copy(me.pos);
@@ -388,6 +388,27 @@ export function judge(track: Track, eyes: "same" | "live"): Result {
         if (s.targetSeen) r.targetSeen += DT;
         if (s.targetSeen && s.hunterSeen) r.bothSeen += DT;
         lost = s.targetSeen ? 0 : lost + DT;
+        const elsewhere =
+          gaze.kind === "at" &&
+          toGaze
+            .subVectors(gaze.at, me.pos)
+            .angleTo(toTarget.subVectors(s.target.box.pos, me.pos)) > AWAY;
+        sinceAway = !page.isWatched && (gaze.kind === "aside" || elsewhere) ? 0 : sinceAway + DT;
+        const isMeant = sinceAway > BACK;
+        if (isMeant) r.meant += DT;
+        if (isMeant && s.targetSeen) r.meantSeen += DT;
+        if (!s.targetSeen) {
+          const why = !isMeant
+            ? gaze.kind === "aside"
+              ? "glances aside"
+              : "looks at something else"
+            : s.targetIn
+              ? "behind stone"
+              : gaze.kind === "rest"
+                ? "outside, hand at rest"
+                : "outside, hand on its way";
+          r.lostBy[why] = (r.lostBy[why] ?? 0) + DT;
+        }
         runs.lost.add(
           !s.targetSeen,
           lost,
@@ -397,7 +418,7 @@ export function judge(track: Track, eyes: "same" | "live"): Result {
           `${s.target.what}, ${s.targetIn ? "behind stone" : "outside the picture"}`,
         );
       }
-      const shake = now.shake ** 2 / 2;
+      const { shake } = page;
       if (shake > LIMITS.shake) r.shake += DT;
       runs.shake.add(shake > LIMITS.shake, shake, page, steps, {}, `up to ${shake.toFixed(2)} m`);
       if (s.covers) r.covers += DT;
@@ -412,6 +433,7 @@ export function judge(track: Track, eyes: "same" | "live"): Result {
       );
     },
     true,
+    aspect,
   );
   for (const run of Object.values(runs)) run.end();
   r.drift = drift;

@@ -6,10 +6,10 @@
  */
 import "../faults/canvas";
 import { Vector3 } from "three";
-import { Controls } from "../../src/input";
-import { bestLook, ChaseCamera, watchLook } from "../../src/render/camera";
+import { ChaseCamera } from "../../src/render/camera";
 import { InsideView } from "../../src/render/inside";
 import { View } from "../../src/render/scene";
+import { Steer } from "../../src/render/steer";
 import type { Fighter, Input } from "../../src/sim/fighter";
 import { HEART, type Inside } from "../../src/sim/inside";
 import { WORN } from "../../src/sim/stages";
@@ -37,17 +37,6 @@ function bare<V extends object>(type: { prototype: V }, own: Record<string, unkn
   });
 }
 
-/** The numbers inside the camera that say which of its parts turned the view. */
-export interface Inner {
-  fixX: number;
-  fixY: number;
-  leanX: number;
-  leanY: number;
-  cling: number;
-  shake: number;
-  side: number;
-  up: number;
-}
 const num = (o: unknown, ...path: string[]) => {
   let at: unknown = o;
   for (const key of path) at = at && typeof at === "object" ? Reflect.get(at, key) : undefined;
@@ -73,11 +62,13 @@ function watchInside(hall: Inside, me: Fighter, out: Vector3) {
 export class Page {
   readonly chase = new ChaseCamera();
   readonly body: Body;
-  /** What the mouse turned. `guide` of the game turns it too. */
+  /** What the mouse turned. Nothing else turns it. */
   readonly controls = { yaw: Math.PI, pitch: -0.08, still: 9 };
   readonly look = new Vector3(0, 0, -1);
+  private readonly lookWas = new Vector3(0, 0, -1);
   private readonly shown = new Vector3(0, 0, -1);
   private readonly goal = new Vector3();
+  private readonly steer = new Steer();
   private readonly view: View | null = null;
   private readonly hallView: InsideView | null = null;
   /** Seconds the picture stands still after a hard blow. */
@@ -85,8 +76,6 @@ export class Page {
   time = 0;
   /** Milliseconds the camera took for the last picture. */
   cost = 0;
-  /** How far the game turned the player's own look in this picture: right and down are positive. */
-  readonly guided = { x: 0, y: 0 };
   /** A hit shook the camera since the last picture. */
   wasHit = false;
   /** Where the camera put the lens before anything else moved it. */
@@ -135,23 +124,20 @@ export class Page {
   get lens() {
     return this.chase.lens;
   }
-  get inner(): Inner {
-    const c = this.chase;
+  /** What turned the view since the last picture beside the hand, in radians. */
+  turns(_level: number): Record<string, number> {
     return {
-      fixX: num(c, "fix", "x", "x"),
-      fixY: num(c, "fix", "y", "x"),
-      leanX: num(c, "lean", "x", "x"),
-      leanY: num(c, "lean", "y", "x"),
-      cling: num(c, "cling"),
-      shake: num(c, "shake"),
-      side: num(c, "side"),
-      up: num(c, "up"),
+      "computer's look": this.isWatched ? this.look.angleTo(this.lookWas) : 0,
+      "push of a heavy hit": this.shake ? 1e-3 : 0,
     };
+  }
+  /** More than nothing while a hit pushes the picture. */
+  get shake() {
+    return num(this.chase, "since") < 8 / 60 ? 1 : 0;
   }
   /** Where the cross points, as `sight` in main.ts. */
   cross(out: Vector3) {
-    const swung = this.view?.swung;
-    return swung ? out.copy(swung) : this.ahead(out);
+    return this.ahead(out);
   }
   private ahead(out: Vector3) {
     const { yaw, pitch } = this.controls;
@@ -245,24 +231,16 @@ export class Page {
   draw() {
     const { world, me, hall, controls, look, goal } = this;
     this.time += DT;
-    this.guided.x = this.guided.y = 0;
+    this.lookWas.copy(look);
     if (this.isWatched) {
-      if (hall) watchInside(hall, me, goal);
-      else watchLook(world, me, goal.copy(this.shown));
-      goal.y = Math.min(goal.y, 0.35);
-      this.shown.lerp(goal.normalize(), 1 - Math.exp(-2.5 * DT)).normalize();
+      if (hall) {
+        watchInside(hall, me, goal);
+        this.steer.toward(goal, this.shown, DT);
+      } else this.steer.watch(world, me, this.shown, DT);
       look.copy(this.shown);
       controls.yaw = Math.atan2(look.x, look.z);
       controls.pitch = Math.asin(look.y);
-    } else {
-      const isDirect = !hall && world.giant.isDirect && world.outcome === "fighting";
-      const better = bestLook(me, goal, isDirect ? this.ahead(look) : undefined);
-      const { yaw, pitch } = controls;
-      if (better) Controls.prototype.guide.call(controls, better, DT);
-      this.guided.x = yaw - controls.yaw;
-      this.guided.y = pitch - controls.pitch;
-      this.ahead(look);
-    }
+    } else this.ahead(look);
     if (hall) this.hallView!.draw(hall, me, look, DT, this.time);
     else {
       this.view!.idle = this.isWatched ? Number.POSITIVE_INFINITY : controls.still;

@@ -73,14 +73,6 @@ export class Controls {
   get idle() {
     return this.still;
   }
-  /** Ease the view toward a better one, unless the player is turning it. */
-  guide(to: Vector3, dt: number) {
-    if (this.still < 0.8) return;
-    const k = 1 - Math.exp(-3.5 * dt);
-    const yaw = Math.atan2(to.x, to.z) - this.yaw;
-    this.yaw += Math.atan2(Math.sin(yaw), Math.cos(yaw)) * k;
-    this.pitch += (Math.asin(to.y) - this.pitch) * k;
-  }
   look(out: Vector3) {
     const c = Math.cos(this.pitch);
     return out.set(Math.sin(this.yaw) * c, Math.sin(this.pitch), Math.cos(this.yaw) * c);

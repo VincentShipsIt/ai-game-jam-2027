@@ -1,61 +1,19 @@
 /**
  * What one picture shows: where the hunter is, what the target is and whether both can be seen.
- *
- * The target outside, first that applies:
- *  1. the plate the hook holds or flies to, or a carried move goes to
- *  2. the limb about to strike this hunter, in its last second
- *  3. the plate cut in the last two seconds, or in reach while clinging
- *  4. the plate the screen points at: the chest when it gives, else the leg worth most
- * Inside: the plate on the hook, else the nearest defender that is awake, within 30 m.
+ * The target is the one of the game, see src/render/target.ts.
  */
 import { type PerspectiveCamera, Vector3 } from "three";
+import { type Target, targetInside, targetOutside } from "../../src/render/target";
 import { type Box, rayBox } from "../../src/sim/boxes";
 import type { Fighter } from "../../src/sim/fighter";
-import { Giant } from "../../src/sim/giant";
 import type { Page } from "./page";
 
-export interface Target {
-  what: string;
-  box: Box;
-}
 const a = new Vector3();
 const b = new Vector3();
 const d = new Vector3();
 
-export function targetOf(page: Page): Target | null {
-  const { me, hall, world } = page;
-  const held = me.hook?.plate ?? me.course?.plate;
-  if (hall) {
-    if (held) return { what: "plate on the hook", box: held.box };
-    const near = hall.spirits
-      .filter((s) => s.alive && s.area === hall.area && s.pos.distanceTo(me.pos) < 30)
-      .sort((p, q) => p.pos.distanceTo(me.pos) - q.pos.distanceTo(me.pos))[0];
-    return near ? { what: near.kind, box: near.box } : null;
-  }
-  const g = world.giant;
-  if (world.outcome !== "fighting" || !(g instanceof Giant) || g.chest.broken) return null;
-  if (held && !held.broken) return { what: "plate flown to", box: held.box };
-  if (g.threatens(me)) {
-    const side = g.attackSide;
-    if (g.slapIn !== null && g.slapIn < 1) return { what: "hand that strikes", box: g.hand[side] };
-    const arm = g.arms.findIndex((x) => x.left !== null);
-    if (g.wipeIn !== null && g.wipeIn < 1 && arm >= 0)
-      return { what: "hand that wipes", box: g.hand[arm] };
-  }
-  if (me.cut && !me.cut.plate.broken && world.time - me.cut.time < 2)
-    return { what: "plate being cut", box: me.cut.plate.box };
-  const near = me.state === "climb" ? world.plateNear(me, page.look) : null;
-  if (near) return { what: "plate in reach", box: near.box };
-  const next =
-    g.low || g.crippled > 0 || g.guarding !== null || g.bareFor > 0
-      ? g.chest
-      : g.plates
-          .filter((p) => p.kind === "leg" && !p.broken)
-          .sort(
-            (p, q) =>
-              q.tear - p.tear || p.box.pos.distanceTo(me.pos) - q.box.pos.distanceTo(me.pos),
-          )[0];
-  return next ? { what: "plate pointed at", box: next.box } : null;
+export function targetOf({ me, hall, world, look }: Page): Target | null {
+  return hall ? targetInside(hall, me) : targetOutside(world, me, look);
 }
 
 /** Is there stone between the lens and a point? `own` and what lies within `slack` of it is not. */

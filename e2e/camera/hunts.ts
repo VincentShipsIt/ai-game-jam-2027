@@ -10,6 +10,7 @@ import { random } from "../../src/sim/boxes";
 import type { Fighter, Input } from "../../src/sim/fighter";
 import type { Inside } from "../../src/sim/inside";
 import { createInsideBot } from "../../src/sim/inside-bot";
+import { createKeelpickerBot } from "../../src/sim/keelpicker-bot";
 import { T } from "../../src/sim/tuning";
 import { eye, type World } from "../../src/sim/world";
 import { DT, Page } from "./page";
@@ -70,7 +71,7 @@ export function record(setup: Setup): Track {
   recorder.turn = page.controls;
   recorder.frame = { width: 1280, height: 720 };
   const insideBot = createInsideBot();
-  const bot = createBot(false);
+  const bot = map === 1 ? createKeelpickerBot() : createBot(false);
   const own = (): Input => (hall ? insideBot(hall, me) : bot(world, me));
   const hand = new Hand(seed);
   const mind = new Mind(seed);
@@ -124,17 +125,24 @@ export function record(setup: Setup): Track {
 export function watch(
   track: Track,
   eyes: "same" | "live",
-  each: (page: Page, hand: { x: number; y: number }, steps: number, shaken: Page | null) => void,
+  each: (
+    page: Page,
+    hand: { x: number; y: number },
+    steps: number,
+    shaken: Page | null,
+    gaze: Gaze,
+  ) => void,
   /** Draws every picture a second time, with the shaking that the first one leaves out. */
   shakes = false,
+  aspect = 16 / 9,
 ) {
   const replay = readReplay(track.saved);
   const bare = new Bare(replay);
   const player = new Player(replay, bare);
   const { world, me, hall } = bare;
-  const page = new Page(world, me, hall, track.who === "computer");
+  const page = new Page(world, me, hall, track.who === "computer", aspect);
   bare.advance = () => page.step(null);
-  const twin = shakes ? new Page(world, me, hall, track.who === "computer") : null;
+  const twin = shakes ? new Page(world, me, hall, track.who === "computer", aspect) : null;
   const rand = random(track.seed);
   const still = Math.random;
   const hand = new Hand(track.seed);
@@ -152,8 +160,11 @@ export function watch(
         turned.x = hand.x;
         turned.y = hand.y;
       }
-      page.turn(turned.x, turned.y);
       twin?.turn(turned.x, turned.y);
+      // At the steepest look the mouse turns nothing more.
+      const { pitch } = page.controls;
+      page.turn(turned.x, turned.y);
+      turned.y = pitch - page.controls.pitch;
     }
     if (f.steps) {
       page.freeze = 0;
@@ -176,7 +187,7 @@ export function watch(
       twin.draw();
       Math.random = still;
     }
-    each(page, turned, steps, twin);
+    each(page, turned, steps, twin, f.gaze);
     page.wasHit = false;
   }
   return { steps, drift, page };

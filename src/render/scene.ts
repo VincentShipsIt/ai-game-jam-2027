@@ -207,11 +207,7 @@ export class View {
     if ("mend" in this.giant) this.giant.mend(plate);
     this.chase.bump(0.6);
   }
-  /** Where the lens points when it had to swing out to keep the hunter in view. */
-  get swung() {
-    return this.chase.isSwung ? this.chase.seen : null;
-  }
-  /** How far the aim lies from the middle of the picture while the lens turns toward the hook. */
+  /** How far the aim lies from the middle of the picture while the lens comes over from another camera. */
   get shift() {
     return this.chase.shift;
   }
@@ -229,7 +225,7 @@ export class View {
     this.firelight.rip(plate);
     this.runoff?.rip(plate, this.stones);
     this.stones.burst(plate.box.pos, 46, 17, 1.6, 6);
-    this.chase.bump(0.9, 1.7);
+    this.chase.bump(1);
   }
   haul(at: Vector3, caught: boolean) {
     this.hunters.strike();
@@ -254,7 +250,6 @@ export class View {
     if (feel === "dull") {
       this.sparks.strike(spot, false);
       this.scraps.burst(spot, 2, 5, 0.04, 0.3);
-      this.chase.bump(0.08, 0.5);
       return;
     }
     const k = feel === "deep" ? 1 : 0.6;
@@ -267,7 +262,7 @@ export class View {
       0.05 + 0.06 * weight,
       0.4,
     );
-    this.chase.bump((0.12 + 0.6 * weight) * k, 1);
+    this.chase.bump((0.12 + 0.6 * weight) * k);
     if (plate && this.giant instanceof GiantLook) {
       this.giant.jolt(plate, weight * k);
       if (!this.reduced?.matches) this.giant.rock(plate, at, me.pos, weightOf(move, false));
@@ -317,7 +312,7 @@ export class View {
   crack(plate: Plate, stage: number, me: Fighter) {
     const at = plate.box.pos.clone().lerp(me.pos, me.pos.distanceTo(plate.box.pos) < 25 ? 0.6 : 0);
     this.scraps.burst(at, 18 * stage, 12, 0.12 + 0.08 * stage, 3);
-    this.chase.bump(0.35 * stage, 1.2);
+    this.chase.bump(0.35 * stage);
   }
   /** Its hand scraped over its own armour. */
   wipe(at: Vector3) {
@@ -430,8 +425,6 @@ export class View {
       b.mesh.material.opacity = 1 - b.age;
     }
     this.impacts.update(dt, this.camera.position);
-    const { line } = this.hunters;
-    this.chase.tether = line.isOut && line.state !== "back" ? line.anchor : null;
     this.chase.follow(world, me, look, dt);
     if (world.outcome === "won") this.watchFall(world);
     this.sea.uniforms.time.value = time;

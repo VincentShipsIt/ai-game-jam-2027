@@ -14,9 +14,9 @@ import { Controls } from "./input";
 import { openNumbers } from "./numbers/open";
 import { hasTools } from "./numbers/origin";
 import { Sound } from "./render/audio";
-import { bestLook, watchLook } from "./render/camera";
 import { InsideView } from "./render/inside";
 import { View } from "./render/scene";
+import { Steer } from "./render/steer";
 import { openTape } from "./replay";
 import { createBot } from "./sim/bot";
 import { calmBot } from "./sim/calm-bot";
@@ -145,6 +145,7 @@ let onward = () => location.reload();
 const look = new Vector3(0, 0, -1);
 const from = new Vector3();
 const shown = new Vector3(0, 0, -1);
+const steer = new Steer();
 
 /** Some computers have 3D switched off. Say so instead of showing a dead page. */
 function openView() {
@@ -229,7 +230,7 @@ const scale = (id: string, k: number) => {
   $(id).style.transform = `scaleX(${Math.min(1, Math.max(0, k))})`;
 };
 
-/** The crosshair stays on what is aimed at while the lens turns toward the hook. */
+/** The crosshair stays on what is aimed at while the lens comes over from another camera. */
 let shifted = "";
 /** As far down and to the sides, in pixels, as the goal and the plate's bar reach. */
 const GOAL = { down: 90, wide: 320 };
@@ -246,13 +247,10 @@ function placeCross() {
   $("goal").classList.toggle("behind", isOver);
 }
 
-/** Where the crosshair points. */
-const sight = (out: Vector3) => (!hall && view.swung ? out.copy(view.swung) : controls.look(out));
-
 /** Point the throw at what the crosshair covers, even though the camera sits behind the player. */
 function aimed(input: Input) {
   const camera = (hallView ?? view).camera;
-  const dir = (!hall && view.swung) || input.look;
+  const dir = input.look;
   const aim = (hall ?? world).aimAt(camera.position, dir, me.rig.range + 12);
   const target = aim ? aim.point : from.copy(camera.position).addScaledVector(dir, me.rig.range);
   input.look = target.clone().sub(eye(me, new Vector3())).normalize();
@@ -865,7 +863,7 @@ function hud() {
     );
   const eyes = view.camera.position;
   const seen =
-    world.aimAt(eyes, sight(from), me.rig.range) ??
+    world.aimAt(eyes, controls.look(from), me.rig.range) ??
     (me.state === "ground" ? null : world.grabAt(eyes, from, me.rig.range));
   const aim =
     g.isDirect && me.state === "climb" && me.on && !watching
@@ -904,7 +902,7 @@ function hud() {
     return;
   }
   if (!(g instanceof Giant)) return;
-  const near = world.plateNear(me, sight(from));
+  const near = world.plateNear(me, controls.look(from));
   const isNear = !!near;
   plateBar(g, near);
   const loose = g.plates.find((p) => p.kind === "leg" && stageOf(p) === "loose");
@@ -1082,21 +1080,13 @@ function frame(now: number) {
   } else time += dt * 0.25;
   controls.cable(!hall && isHanging());
   if (watching && !tape.isReplay) {
-    // The camera eases toward what the bot looks at.
-    const goal = from;
-    if (hall) watchInside(hall, goal);
-    else if (world.outcome === "calm")
-      goal.copy(world.mouth(new Vector3())).sub(me.pos).normalize();
-    else watchLook(world, me, goal.copy(shown));
-    goal.y = Math.min(goal.y, 0.35);
-    shown.lerp(goal.normalize(), 1 - Math.exp(-2.5 * dt)).normalize();
+    if (hall) {
+      watchInside(hall, from);
+      steer.toward(from, shown, dt);
+    } else if (world.outcome === "calm") steer.toward(world.mouth(from).sub(me.pos), shown, dt);
+    else steer.watch(world, me, shown, dt);
     look.copy(shown);
-  } else {
-    const isDirect = !hall && world.giant.isDirect && world.outcome === "fighting";
-    const better = live && bestLook(me, from, isDirect ? controls.look(look) : undefined);
-    if (better) controls.guide(better, dt);
-    controls.look(look);
-  }
+  } else controls.look(look);
   tape.frame(behind / T.step);
   if (hall && hallView) {
     hallView.draw(hall, me, look, dt, time);

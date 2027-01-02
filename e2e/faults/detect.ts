@@ -1,6 +1,7 @@
 import "./canvas";
 import { Vector3 } from "three";
-import { ChaseCamera, watchLook } from "../../src/render/camera";
+import { ChaseCamera } from "../../src/render/camera";
+import { Steer } from "../../src/render/steer";
 import type { Turn } from "../../src/replay";
 import { type Box, random } from "../../src/sim/boxes";
 import type { Fighter, Input } from "../../src/sim/fighter";
@@ -109,7 +110,7 @@ export class Detector {
   /** The same direction as a saved hunt keeps it. */
   readonly turn: Turn = { yaw: Math.PI, pitch: 0 };
   private readonly eased = new Vector3(0, 0, -1);
-  private readonly goal = new Vector3();
+  private readonly steer = new Steer();
   private readonly open = new Map<Kind, Open>();
   private readonly kinds: Set<Kind>;
   private readonly fps: number;
@@ -231,15 +232,15 @@ export class Detector {
           break;
         case "rip":
           drawn.rip(e.plate);
-          chase.bump(0.9, 1.7);
+          chase.bump(1);
           break;
         case "mend":
           drawn.mend(e.plate);
           chase.bump(0.6);
           break;
         case "stage":
-          if (e.to === "cracked") chase.bump(0.35, 1.2);
-          if (e.to === "loose") chase.bump(0.7, 1.2);
+          if (e.to === "cracked") chase.bump(0.35);
+          if (e.to === "loose") chase.bump(0.7);
           break;
         case "flow":
           if (!mine) break;
@@ -266,12 +267,9 @@ export class Detector {
         case "blow": {
           if (!mine) break;
           if (e.move === "arrive") this.body.look.arrive();
-          if (e.feel === "dull") {
-            chase.bump(0.08, 0.5);
-            break;
-          }
+          if (e.feel === "dull") break;
           const w = e.weight * (e.feel === "deep" ? 1 : 0.6);
-          chase.bump(0.12 + 0.6 * w, 1);
+          chase.bump(0.12 + 0.6 * w);
           if (me.cut?.plate) drawn.look.jolt?.(me.cut.plate, w);
           break;
         }
@@ -281,13 +279,11 @@ export class Detector {
 
   /** One direction for each step, rounded, so that a replay looks exactly the same way. */
   private aim() {
-    const { world, me, eased, goal } = this;
+    const { world, me, eased, steer } = this;
     if (this.setup.turn) this.setup.turn(this.turn);
     else {
-      if (world.outcome === "calm") goal.copy(world.mouth(this.p)).sub(me.pos).normalize();
-      else watchLook(world, me, goal.copy(eased));
-      goal.y = Math.min(goal.y, 0.35);
-      eased.lerp(goal.normalize(), 1 - Math.exp(-2.5 * T.step)).normalize();
+      if (world.outcome === "calm") steer.toward(world.mouth(this.p).sub(me.pos), eased, T.step);
+      else steer.watch(world, me, eased, T.step);
       turnOf(eased, this.turn);
     }
     along(this.turn, this.look);

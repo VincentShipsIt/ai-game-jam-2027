@@ -207,7 +207,7 @@ export class InsideView {
     this.sparks.strike(contact, heavy);
     this.ripple(at, heavy ? 1.25 : 0.84);
     this.wood.burst(contact, heavy ? 16 : 9, heavy ? 11 : 7, 0.11, 0.15);
-    this.chase.bump(heavy ? 0.5 : 0.26, 0.7);
+    this.chase.bump(heavy ? 0.5 : 0.26);
   }
   haul(at: Vector3, caught: boolean) {
     this.hunters.strike();
@@ -223,7 +223,7 @@ export class InsideView {
     this.chase.bump(0.85);
   }
   rumble(amount: number) {
-    this.chase.bump(amount, 0.8);
+    this.chase.bump(amount);
   }
 
   draw(hall: Inside, me: Fighter, look: Vector3, dt: number, time: number) {
