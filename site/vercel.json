@@ -9,10 +9,6 @@
     { "source": "/play", "destination": "https://play.goliathfalls.com/", "permanent": false }
   ],
   "headers": [
-    {
-      "source": "/art/(.*)",
-      "headers": [{ "key": "Cache-Control", "value": "public, max-age=86400" }]
-    },
     { "source": "/(.*)", "headers": [{ "key": "X-Content-Type-Options", "value": "nosniff" }] }
   ]
 }
