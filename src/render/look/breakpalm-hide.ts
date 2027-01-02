@@ -385,7 +385,7 @@ if(HAS_shellK&&shellK>.01){
   scr=max(scr,texture2D(shellTex,suv.yx/7.3+.2).w*stateU.z);
   worn=max(worn,scr*wear*.32);
   vec3 dark=base*(.55+.9*s2.z)*(.85+.3*stp*ringAA);
-  vec3 green=mix(vec3(.024,.068,.058),vec3(.09,.2,.17),s1.z)*(.75+.45*hA.z);
+  vec3 green=mix(vec3(.027,.088,.071),vec3(.095,.244,.202),s1.z)*(.75+.45*hA.z);
   vec3 sc=mix(dark,green,verd*.85);
   sc*=1.-ringLine*.45;
   sc=mix(sc,vec3(.53,.285,.085)*(.8+.4*s1.z)*(1.+.55*distant),worn);
@@ -446,6 +446,9 @@ const FRAG_LIGHT = `
   paint+=vec3(.8,.42,.17)*warm;
   float edgeL=pow(1.-nv,3.)*saturate(wn.y*.6+.6);
   paint+=mix(vec3(1.,.62,.3),vec3(.55,.7,1.),smoothstep(-.4,.4,wn.x))*edgeL*.7;
+  // Cool skylight in the patina keeps the plate distinct in the shadow
+  // under the mantle. Leave the polished edges to the direct light.
+  if(HAS_shellK) paint+=vec3(.04,.19,.15)*shellK*(1.-lit)*(1.-wear);
   // glowU.w lifts the head a little out of the gloom.
   paint*=1.+glowU.w*.3;
   reflectedLight.indirectDiffuse+=diffuseColor.rgb*(1.-metal*.6)*paint*ao*mix(1.,ao,.75);

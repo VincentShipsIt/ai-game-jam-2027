@@ -192,7 +192,13 @@ function scuteShape(s: Scute, fr: Frame) {
   const place = (u: number, v: number): [number, number] => {
     const vv = v - chip(u) * ss(0.6, 1, v);
     const edgeBite = 1 - Math.max(0, noise(v * 5 + s.seed, u > 0 ? 3 : 9) - 0.3) * 0.25;
-    return [s.x + u * halfW(vv) * edgeBite + (s.lean ?? 0) * vv * vv, s.y - vv * s.len];
+    // The top row grows in separate scallops. The rim light uses this
+    // same contour where a loose plate peels away from the hide.
+    const bite =
+      s.y > fr.H * 0.9 && fr.kind !== "hand"
+        ? (0.78 * u * u + 2.4 * chip(u) + 0.25 * noise(u * 4, s.seed)) * (1 - ss(0, 0.28, vv))
+        : 0;
+    return [s.x + u * halfW(vv) * edgeBite + (s.lean ?? 0) * vv * vv, s.y - vv * s.len - bite];
   };
   const height = (u: number, v: number) => {
     const dome = Math.sqrt(Math.max(0, 1 - u * u)) * 0.9 - 0.3;
@@ -1144,18 +1150,21 @@ function marksOf(fr: Frame, panels: Panel[], seed: number): Marks {
       }
       flush();
     }
-  // And along the upper edge, where the gap opens.
-  const upper = (x: number) => {
-    let y = fr.H * 1.25;
-    while (y > 0 && !o.has(x, y)) y -= 0.2;
-    return y;
-  };
-  const span = fr.wrap ? fr.W : fr.W * 0.8;
-  rim.strip(64, 1, (u, v) => {
-    const x = (u * 2 - 1) * span;
-    const y = Math.min(upper(x - 0.8), upper(x), upper(x + 0.8)) - 0.6 - v * 0.36;
-    return [on(x, y), 1];
-  });
+  // Let the light break at the roots instead of bridging the gaps.
+  for (const pn of panels)
+    for (const s of pn.scutes) {
+      if (s.y < fr.H * 0.9) continue;
+      const { place, height } = scuteShape(s, fr);
+      for (const side of [-1, 1])
+        rim.strip(10, 1, (u, v) => {
+          const x = side * (0.025 + u * 0.92);
+          const [px, py] = place(x, 0);
+          const intact = pn.faults.every((cut) => Math.abs(cut(py) - px) > 0.45);
+          const width = intact ? (0.18 + 0.1 * noise(x * 7, s.seed)) * Math.sin(Math.PI * u) : 0;
+          const y = (0.62 + 0.2 * noise(x * 5, s.seed) + v * width) / s.len;
+          return [fr.at(...place(x, y), height(x, y) + lift * 0.72), 1];
+        });
+    }
 
   /** The open seam, as wide as this share of half the plate. */
   const gash = (width: number) => {
