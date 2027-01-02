@@ -314,6 +314,13 @@ export class Giant extends Colossus {
   get solids() {
     return [...this.foot, ...this.hand, ...this.shin];
   }
+  /** Its flanks and the arches beside them hang into the water, its forearms when it kneels. */
+  override readonly walls: readonly Box[] = [
+    ...this.flanks,
+    this.arches[1],
+    this.arches[3],
+    ...this.fore,
+  ];
   get crippled() {
     return this.legsBroken;
   }
