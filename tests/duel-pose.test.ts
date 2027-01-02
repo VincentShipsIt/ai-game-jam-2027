@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { Vector3 } from "three";
-import { closePose, defend, stepTarget } from "../src/render/look/rig/duel";
+import { closePose, defend, rollFrame, stepTarget } from "../src/render/look/rig/duel";
 import { along } from "../src/render/look/strokes";
 import { Fighter } from "../src/sim/fighter";
 
@@ -35,7 +35,7 @@ test("the three knife contacts step and cut in different directions", () => {
   });
   expect(contacts).toEqual([
     [-1, -1, "lead"],
-    [1, 1, "next"],
+    [1, -1, "next"],
     [-1, 1, "all"],
   ]);
 });
@@ -71,4 +71,36 @@ test("guard absorbs the push without moving the fighter or changing the hunt", (
   expect(closePose(me)).toBeUndefined();
   me.state = "air";
   expect(closePose(me, stance)).toBeUndefined();
+});
+
+test("the turn follows the dodge and comes back to face the opponent", () => {
+  const me = new Fighter(1);
+  for (const facing of [0, Math.PI / 3, -Math.PI]) {
+    me.facing = facing;
+    for (const side of [-1, 1]) {
+      me.vel.set(Math.cos(facing) * side, 0, -Math.sin(facing) * side);
+      expect(rollFrame(me, 0.45).yaw).toBeCloseTo((side * Math.PI) / 2);
+      expect(rollFrame(me, 1).yaw).toBeCloseTo(0);
+    }
+    me.vel.set(-Math.sin(facing), 0, -Math.cos(facing));
+    expect(rollFrame(me, 0.2).sample).toBeGreaterThan(rollFrame(me, 0.8).sample);
+    expect(rollFrame(me, 0.5).yaw).toBeCloseTo(0);
+  }
+});
+
+test("the ground finisher lands low with both edges and lets go on cancellation", () => {
+  const me = new Fighter(1);
+  tap(me, 2);
+  const act = me.moves.act!;
+  Object.assign(act, me.cutter.heavy, { move: "heavy", age: 0, hasLanded: false });
+  const high = closePose(me, open)!;
+  act.age = act.lands;
+  act.hasLanded = true;
+  const hit = closePose(me, open)!;
+  expect(hit.height).toBeLessThan(high.height - 0.18);
+  expect(hit.stroke?.by).toBe("all");
+  expect(hit.progress).toBe(0.5);
+  me.moves.cancel();
+  expect(closePose(me, open)).toBeUndefined();
+  expect(closePose(me, { ...open, isParrying: true })?.guard).toBe("parry");
 });
