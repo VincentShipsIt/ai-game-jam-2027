@@ -111,6 +111,14 @@ header > * {
 .phone {
   display: none;
 }
+.lore {
+  padding: 15px 10px;
+  font-size: 17px;
+  text-shadow: 0 1px 6px #000;
+}
+.lore:hover {
+  color: var(--gold);
+}
 #motion {
   order: -1;
   border-radius: 100%;
@@ -417,6 +425,14 @@ footer a {
   }
   .play svg {
     width: 17px;
+  }
+  .lore {
+    position: absolute;
+    top: 100%;
+    right: 5vw;
+    margin-top: -12px;
+    padding: 12px 0;
+    font-size: 15px;
   }
   .next {
     bottom: 1.5svh;
