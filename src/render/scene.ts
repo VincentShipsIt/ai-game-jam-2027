@@ -57,6 +57,10 @@ const v = new Vector3();
 const w = new Vector3();
 
 const AHEAD = new Vector3(0, 0, -1);
+/** In the title the reflection in the sea is drawn anew this many times a second. */
+const MIRROR = 30;
+/** So many tenths of a second the hunter and the lens behind them get to come to rest. */
+const SETTLE = 12;
 /** The lens of the title: low over the water, so far before each giant that its head is in view. */
 const LOOM = { far: [215, 165, 225], near: 165, low: 7, at: 24, wide: 50, narrow: 74 };
 function loom(lens: PerspectiveCamera, { map, giant: { body } }: World, time: number) {
@@ -117,6 +121,10 @@ export class View {
     age: number;
     size: number;
   }[] = [];
+  /** Everybody stands where they will stand for as long as the title shows. */
+  private isPosed = false;
+  /** Seconds since the title drew the reflection. */
+  private mirrored = Number.POSITIVE_INFINITY;
   private pulled: Vector3 | null = null;
   private readonly reduced = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)");
 
@@ -438,7 +446,18 @@ export class View {
     } else loom(lens, world, time);
     lens.updateProjectionMatrix();
     lens.updateMatrixWorld();
-    this.draw(world, me, AHEAD, dt, time, lens, isDown);
+    // Nobody moves before the hunt, so their pose is worked out once. An opening does move.
+    if (!this.isPosed)
+      for (let i = 0; i < SETTLE; i++) {
+        this.hunters.draw(world, me, AHEAD, lens.position, 0.1, time);
+        this.chase.follow(world, me, AHEAD, 0.1);
+      }
+    this.mirrored += dt;
+    this.sea.userData.isHeld = this.mirrored < 1 / MIRROR;
+    if (!this.sea.userData.isHeld) this.mirrored = 0;
+    this.draw(world, me, AHEAD, dt, time, lens, isDown, this.isPosed && !world.opening);
+    this.sea.userData.isHeld = false;
+    this.isPosed = true;
   }
 
   /** The turn that the lens of the opening leaves to the player, once they take over the view. */
@@ -459,8 +478,9 @@ export class View {
     time: number,
     lens = this.camera,
     isTown = false,
+    isStill = false,
   ) {
-    this.giant.draw(dt, time);
+    this.giant.draw(dt, time, isStill);
     this.friends.draw(dt, time);
     this.ground?.draw(time);
     this.town.draw(time);
@@ -476,8 +496,8 @@ export class View {
       const waits = this.isWaiting ? 0.15 + (world.filled < 1 ? 0.7 * world.filled : 0) : 0;
       this.portal.shine(world.portalOpen ? 1 : waits, time);
     }
-    this.hunters.draw(world, me, look, lens.position, dt, time);
-    for (const f of world.fighters)
+    if (!isStill) this.hunters.draw(world, me, look, lens.position, dt, time);
+    for (const f of isStill ? [] : world.fighters)
       if (
         f !== me &&
         f.hook &&
@@ -520,7 +540,7 @@ export class View {
       this.opening = undefined;
     }
     if (opening) this.opening?.release(this.camera);
-    this.chase.follow(world, me, look, dt);
+    if (!isStill) this.chase.follow(world, me, look, dt);
     if (opening) {
       this.opening?.frame(opening, world.giant, this.camera, dt, this.chase.idle);
       this.opening?.draw(world, opening, this.camera, dt, time);
@@ -528,7 +548,14 @@ export class View {
     if (world.outcome === "won") this.watchFall(world);
     // What of the camp is drawn depends on the lens, which has its place only now.
     if (world.camp)
-      this.camp?.draw(world.opening?.built ?? 1, world.camp, time, dt, lens.position, me.pos);
+      this.camp?.draw(
+        world.opening?.built ?? 1,
+        world.camp,
+        time,
+        dt,
+        lens.position,
+        isStill ? null : me.pos,
+      );
     this.sea.uniforms.time.value = time;
     this.sea.uniforms.eyeAt.value.copy(lens.position);
     if (isTown) this.sun.target.position.copy(TownLook.centre);
@@ -547,7 +574,7 @@ export class View {
     this.rain.draw(lens.position, lamp, time, dt, this.quality.bloom, calm);
     const g = world.giant;
     if (g instanceof Giant) spillways(g.flanks, this.sea.uniforms.falls.value);
-    shelter(this.sea, world, dt);
+    if (!isStill) shelter(this.sea, world, dt);
     this.sea.uniforms.hunter.value.set(me.pos.x, me.pos.z, me.pos.y, 1);
     for (const [i, part] of this.contacts.entries()) {
       this.sea.uniforms.feet.value[i].set(

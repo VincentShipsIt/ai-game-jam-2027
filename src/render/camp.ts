@@ -21,7 +21,7 @@ import { random } from "../sim/boxes";
 import { BUILDINGS, type Building, CAMP, type Camp, type Log } from "../sim/camp";
 import { RUNTS } from "../sim/runts";
 import type { Hearth } from "./look/firelight";
-import { type Point, paint, Sculpt } from "./look/sculpt";
+import { type Point, paint, paintMany, Sculpt } from "./look/sculpt";
 
 const WOOD = "#a98258",
   CUT = "#c9a673",
@@ -327,7 +327,7 @@ function flames() {
 export class CampLook {
   private readonly group = new Group();
   private readonly beams = beams();
-  private readonly logs = new InstancedMesh(lean(log()), paint(), this.beams.length);
+  private readonly logs = new InstancedMesh(lean(log()), paintMany(), this.beams.length);
   /** The ground, the blades and the bell. */
   private readonly rest = new Pieces([ground(), blades(), bell()].map((s) => lean(s.geometry())));
   // The same kind of paint as the embers in the armour, so no new shader has to be built.
@@ -370,8 +370,8 @@ export class CampLook {
     this.rung = this.now;
   }
 
-  /** `built`: how much of it stands, 0 to 1. */
-  draw(built: number, camp: Camp, time: number, dt: number, lens: Vector3, me: Vector3) {
+  /** `built`: how much of it stands, 0 to 1. In the title it hides nobody, and there is no `me`. */
+  draw(built: number, camp: Camp, time: number, dt: number, lens: Vector3, me: Vector3 | null) {
     this.now = time;
     this.group.visible = built > 0;
     this.hearth = built > 0.2 ? this.flame : null;
@@ -383,7 +383,7 @@ export class CampLook {
     }
     let isClearing = false;
     for (const what of IN_THE_WAY) {
-      const goal = !camp.broken.has(what) && hides(what, lens, me) ? 1 : 0;
+      const goal = me && !camp.broken.has(what) && hides(what, lens, me) ? 1 : 0;
       const was = this.clear[what];
       this.clear[what] += Math.max(-dt / FADE, Math.min(dt / FADE, goal - was));
       isClearing ||= this.clear[what] !== was;
@@ -478,7 +478,7 @@ export class CampLook {
 
 /** The logs in the surf, with a small light on each so that they are found. */
 export class LogsLook {
-  private readonly logs = new InstancedMesh(log(), paint(), RUNTS.count);
+  private readonly logs = new InstancedMesh(log(), paintMany(), RUNTS.count);
   private readonly lights = new InstancedMesh(
     new CylinderGeometry(1.04, 1.04, 0.05, 7, 1, true),
     new MeshBasicMaterial({ color: "#ffc45c", fog: false }),

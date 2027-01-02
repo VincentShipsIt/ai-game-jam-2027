@@ -86,6 +86,8 @@ export function tide(fog: Color, inside = false) {
       const live = scene.children.some((light) => "isLight" in light && light.castShadow);
       material.uniforms.liveReflection.value = live;
       if (!live) return;
+      // The image goes with the view it was drawn from, so it stays in place under a moving lens.
+      if (material.userData.isHeld) return;
       // Asked for each time, because a hunter who joins or changes brings another lamp.
       lights.length = 0;
       scene.traverse((o) => {
