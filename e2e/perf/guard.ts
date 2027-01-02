@@ -21,7 +21,8 @@ interface Limits {
 }
 
 const FILE = join(import.meta.dir, "limits.json");
-const ADVICE = "Find the cause rather than raise the limit.";
+const ADVICE =
+  "Find the cause rather than raise the limit. If something was added on purpose, run `bun run perf:guard --write`, commit the new limits, and write in the pull request what was added and what it costs.";
 // Room over the highest of several runs. Repeated runs gave the same counts (2% covers rounding
 // on other processors), memory within 3% and growth within 3%. Growth gets more room because
 // another kind of processor can shift the ratio.

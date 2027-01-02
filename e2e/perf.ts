@@ -1,5 +1,5 @@
 // What one frame costs against 300 frames a second:
-// bun run perf [folder ...] [--scenes a,b] [--sizes 1920x1080,phone] [--repeats n] [--json file] [--slow]
+// bun run perf [folder ...] [--scenes a,b] [--sizes 1920x1080,phone] [--repeats n] [--json file] [--full] [--slow]
 import { writeFileSync } from "node:fs";
 import { availableParallelism, loadavg } from "node:os";
 import { parseArgs } from "node:util";
@@ -38,7 +38,7 @@ import { apart, BUDGET, fastest, median, summarise } from "./perf/stats";
 
 /** How many of the heaviest scenes also run at the other sizes. */
 const FEW = 2;
-/** Fewer repeats for the extra measurements keep the whole run shorter. */
+/** Fewer repeats for the extra measurements of `--full` keep that run shorter. */
 const EXTRA = 3;
 
 const desk = (width: number, height: number): Size => ({
@@ -76,6 +76,7 @@ function options() {
         sizes: { type: "string" },
         repeats: { type: "string" },
         json: { type: "string" },
+        full: { type: "boolean", default: false },
         slow: { type: "boolean", default: false },
       },
     });
@@ -85,7 +86,9 @@ function options() {
     const scenes = choose(values.scenes);
     const sizes = values.sizes
       ? values.sizes.split(",").map(sizeOf)
-      : [desk(1920, 1080), desk(3440, 1440), desk(1280, 720), PHONE];
+      : values.full
+        ? [desk(1920, 1080), desk(3440, 1440), desk(1280, 720), PHONE]
+        : [desk(1920, 1080)];
     const sites = (positionals.length ? positionals : ["dist"]).map(serve);
     return { values, repeats, scenes, sizes, sites };
   } catch (e) {
@@ -135,11 +138,22 @@ const job = (site: Site, found: Reached | Unreached, company?: number): Job => (
   failed: "failed" in found ? found.failed : undefined,
 });
 
+/** Seconds spent on each part of the run. */
+const spent: Record<string, number> = {};
+async function spend<T>(part: string, work: () => Promise<T>) {
+  const from = performance.now();
+  try {
+    return await work();
+  } finally {
+    spent[part] = (spent[part] ?? 0) + (performance.now() - from) / 1000;
+  }
+}
+
 async function open(stage: Stage, j: Job) {
   const f = j.found as Reached;
   const plan = planFor(f.step);
-  await load(stage, j.site, f.scene, f.seed, j.company);
-  await prepare(stage, plan);
+  await spend("loading pages", () => load(stage, j.site, f.scene, f.seed, j.company));
+  await spend("skipping and warming up", () => prepare(stage, plan));
   return plan;
 }
 
@@ -150,7 +164,7 @@ async function pass(stage: Stage, size: Size, j: Job, pattern: number[]) {
     const busy = await quiet.wait();
     const plan = await open(stage, j);
     if (size.phone) await throttle(stage, 4);
-    j.runs.push(await play(stage, plan, pattern));
+    j.runs.push(await spend("drawing frames", () => play(stage, plan, pattern)));
     if (busy) j.busy++;
   } catch (e) {
     j.failed = reason(e);
@@ -185,7 +199,8 @@ async function measure(stage: Stage, size: Size, jobs: Job[], how: How) {
   if (how.memory)
     for (const j of jobs.filter((x) => !x.failed))
       try {
-        const { bytes, gc } = await measureMemory(stage, await open(stage, j), true);
+        const plan = await open(stage, j);
+        const { bytes, gc } = await spend("memory", () => measureMemory(stage, plan, true));
         j.memory = { bytes, gc };
       } catch (e) {
         j.failed = `memory run: ${reason(e)}`;
@@ -237,18 +252,23 @@ if (before.card === null)
 else notes.push('"busy": repeats that began while other programs used 10% or more of the card.');
 if (repeats < 2) notes.push("One repeat cannot tell noise from cost.");
 else notes.push('"noise": the odd and the even repeats differ by more than 10%.');
-if (extra < repeats) notes.push(`Growth and the other sizes use ${extra} repeats.`);
+if ((values.full || sizes.length > 1) && extra < repeats)
+  notes.push(`Growth and the other sizes use ${extra} repeats.`);
 notes.push(
   'Sound is off in these runs. "would lighten picture": the game\'s own quality control would step down.',
 );
 if (sites.length === 1)
-  notes.push("With one build, the control runs on the first scene at each size and in growth.");
+  notes.push(
+    `With one build, the control runs on the first scene at each size${values.full ? " and in growth" : ""}.`,
+  );
+if (!values.full) notes.push("`--full` adds growth with the company and three more sizes.");
 
 try {
   const stage = await openStage(browser, sizes[0]);
   say("Finding the moments");
   const found: (Reached | Unreached)[][] = [];
-  for (const site of sites) found.push(await findMoments(stage, site, scenes));
+  for (const site of sites)
+    found.push(await spend("finding moments", () => findMoments(stage, site, scenes)));
   const jobsFor = (i: number) => sites.map((site, k) => job(site, found[k][i]));
   const measureAll = async (at: Stage, size: Size, list: number[], memory: boolean) => {
     let controlled = false;
@@ -288,7 +308,9 @@ try {
       jobs.push({ times: 1, j: job(site, base) });
       for (const times of [2, 4]) {
         const company = base.company * times;
-        const [f] = await findMoments(stage, site, [scene], company);
+        const [f] = await spend("finding moments", () =>
+          findMoments(stage, site, [scene], company),
+        );
         const deaf = !("failed" in f) && f.company !== company;
         const known = deaf ? { scene, failed: "this build does not know `?company`" } : f;
         jobs.push({ times, j: job(site, known, company) });
@@ -307,7 +329,7 @@ try {
       if (steps.length) growth.push({ giant, scene: scene.name, build: site.name, steps });
     }
   };
-  for (const [giant, name] of GIANTS.entries()) {
+  for (const [giant, name] of values.full ? GIANTS.entries() : []) {
     const i = ranked.find((k) => scenes[k].giant === giant && scenes[k].grows);
     if (i !== undefined) await grow(name, scenes[i], i);
   }
@@ -318,7 +340,7 @@ try {
   await stage.context.close();
 
   const others = values.sizes ? [...scenes.keys()] : ranked.slice(0, FEW);
-  if (!values.sizes && others.length)
+  if (!values.sizes && sizes.length > 1 && others.length)
     notes.push(
       `Other sizes show the ${others.length} heaviest scenes. Memory is measured at ${sizes[0].name}.`,
     );
@@ -349,6 +371,7 @@ const report: Report = {
   after,
   seconds: (performance.now() - began) / 1000,
   waited: quiet.waited / 1000,
+  spent,
   rows,
   growth,
   notes,

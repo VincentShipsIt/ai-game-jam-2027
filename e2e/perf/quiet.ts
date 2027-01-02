@@ -17,16 +17,17 @@ export function cardLoad(): number | null {
 export class Quiet {
   waited = 0;
   private vain = false;
-  private used = false;
 
   /** Waits a limited time for a quiet card. True when it stayed busy. */
   async wait() {
     if (process.platform !== "darwin") return false;
-    if (this.used) await Bun.sleep(LAG);
-    this.used = true;
     const from = performance.now();
     const limit = Math.min(this.vain ? SHORT : PATIENCE, Math.max(0, OVERALL - this.waited));
     let load = cardLoad();
+    if (load !== null && load >= QUIET && limit > 0) {
+      await Bun.sleep(LAG);
+      load = cardLoad();
+    }
     while (load !== null && load >= QUIET && performance.now() - from < limit) {
       await Bun.sleep(250);
       load = cardLoad();

@@ -45,6 +45,7 @@ export interface Report {
   after: Load;
   seconds: number;
   waited: number;
+  spent: Record<string, number>;
   rows: Row[];
   growth: Growth[];
   notes: string[];
@@ -216,6 +217,11 @@ export function print(r: Report, slow: boolean) {
   out.push("", ...r.notes);
   out.push(
     `Took ${Math.round(r.seconds)} s, of which ${Math.round(r.waited)} s waiting for a quiet card.`,
+  );
+  out.push(
+    `Spent on: ${Object.entries(r.spent)
+      .map(([part, s]) => `${part} ${Math.round(s)} s`)
+      .join(", ")}.`,
   );
   console.log(out.join("\n"));
 }
