@@ -276,3 +276,30 @@ test("a version finds the towns it cannot read before it goes online", async () 
     rmSync(folder, { recursive: true });
   }
 });
+
+test("a browser keeps the built files, asks again for the pages and keeps no answers", async () => {
+  const dist = mkdtempSync(join(tmpdir(), "dist-"));
+  mkdirSync(join(dist, "assets"));
+  for (const name of ["index", "town", "hunter"])
+    writeFileSync(join(dist, `${name}.html`), "<head></head>");
+  writeFileSync(join(dist, "assets/index-Ab12.js"), "1");
+  const own = serveTowns({ data: ":memory:", dist, now: () => clock });
+  try {
+    const rule = async (path: string) => {
+      const answer = await fetch(own.url + path);
+      return [answer.status, answer.headers.get("cache-control")];
+    };
+    expect(await rule("/assets/index-Ab12.js")).toEqual([
+      200,
+      "public, max-age=31536000, immutable",
+    ]);
+    for (const path of ["/", "/town.html", "/hunter.html"])
+      expect(await rule(path)).toEqual([200, "no-cache"]);
+    expect(await rule("/api/health")).toEqual([200, "no-store"]);
+    // A file that is not there may come with the next version.
+    expect(await rule("/assets/index-Cd34.js")).toEqual([404, null]);
+  } finally {
+    own.stop();
+    rmSync(dist, { recursive: true });
+  }
+});
