@@ -1,9 +1,12 @@
 import { expect, test } from "bun:test";
 import "../e2e/faults/canvas";
 import {
+  type BufferGeometry,
   FogExp2,
-  InstancedMesh,
+  Frustum,
+  type InstancedMesh,
   Matrix4,
+  Mesh,
   PerspectiveCamera,
   Scene,
   ShaderMaterial,
@@ -15,6 +18,7 @@ import { openingGuide } from "../src/guide";
 import { CampLook } from "../src/render/camp";
 import { Spray } from "../src/render/effects";
 import { OpeningLook } from "../src/render/opening";
+import { RuntsLook } from "../src/render/runts";
 import { Bare, Recorder, readReplay, replayBare } from "../src/replay";
 import { BUILDINGS, type Building, CAMP, woodFor } from "../src/sim/camp";
 import { idle } from "../src/sim/fighter";
@@ -28,7 +32,14 @@ import type { World, WorldEvent } from "../src/sim/world";
 
 /** A first visit without a picture, with everything that is recorded. */
 function visit(seed = 1, isOpened = true) {
-  const hunt = new Bare({ commit: "dev", map: 0, seed, size: T.company.size, friends: [] });
+  const hunt = new Bare({
+    commit: "dev",
+    map: 0,
+    seed,
+    size: T.company.size,
+    friends: [],
+    isFirst: true,
+  });
   const { world, me } = hunt;
   const tape = new Recorder(world, seed);
   if (isOpened) world.playOpening();
@@ -68,7 +79,7 @@ function picture(world: World) {
       lens.position.copy(home);
       lens.quaternion.identity();
       look.frame(opening, world.giant, lens, T.step);
-      look.draw(world, opening, lens, world.time);
+      look.draw(world, opening, lens, T.step, world.time);
     },
   };
 }
@@ -405,9 +416,11 @@ test("who only runs is caught up by the attackers and passes the company at its 
     let isThere = false;
     until(24, (i) => {
       i.y = 1;
-      const { runts } = world.opening!;
-      if (world.time < 6 || runts.standing.some((r) => r.pos.distanceTo(me.pos) < 6))
-        last = world.time;
+      const { runts, plate } = world.opening!;
+      // Near enough to hook, the plate that shines is something to strike too.
+      const isReached = !!plate && plate.box.pos.distanceTo(me.pos) < me.rig.range;
+      const isNear = runts.standing.some((r) => r.pos.distanceTo(me.pos) < 6);
+      if (world.time < 6 || isNear || isReached) last = world.time;
       most = Math.max(most, world.time - last);
       if (me.pos.z > CAMP.at.z)
         isThere = world.fighters.every((f) => f === me || Math.abs(f.pos.x) < 50);
@@ -428,7 +441,13 @@ test("the bell hangs still until it rings", () => {
     for (let t = from; t < from + 2; t += T.step) {
       look.draw(Math.min(1, t), camp!, t, T.step, lens, CAMP.at);
       scene.traverse((o) => {
-        if (o.position.y > 7) most = Math.max(most, Math.abs(o.rotation.x));
+        if (!(o instanceof Mesh) || !o.castShadow) return;
+        // The last corner of the camp is the lowest of the bell, which hangs at the mast.
+        const at = o.geometry.getAttribute("position");
+        const out = at.getZ(at.count - 1) + 11.5;
+        const down = 8.1 - at.getY(at.count - 1);
+        // While it grows out of nothing it has no angle yet.
+        if (down > 0.2) most = Math.max(most, Math.abs(Math.atan2(out, down)));
       });
     }
     return most;
@@ -537,7 +556,7 @@ test("nobody is sent to the light while small ones attack", () => {
     expect(bell).toBeDefined();
     // With the bell and after the last small one, and not between one and the next.
     if (bell && world.time > bell.time + OPENING.rest + 0.1)
-      expect(opening.runts.all.every((r) => r.health <= 0)).toBe(true);
+      expect(opening.runts.all.every((r) => r.health <= 0 || r.mood === "gone")).toBe(true);
   });
   expect(sent.attacked).toBe(0);
   expect(first("bell")).toBeDefined();
@@ -573,15 +592,12 @@ test("the glow of the fire never spreads over the picture, however near the lens
   const scene = new Scene();
   const look = new CampLook(scene);
   const { camp } = visit().world;
-  const cards: Sprite[] = [];
-  scene.traverse((o) => void (o instanceof Sprite && cards.push(o)));
-  expect(cards).toHaveLength(1);
   for (const far of [2, 5, 10, 20, 60]) {
     const lens = CAMP.at.clone().add(new Vector3(0, 3, far));
     look.draw(1, camp!, 1, T.step, lens, CAMP.at);
-    expect(cards[0].scale.x / far).toBeLessThan(0.36);
+    expect((look.hearth!.size * 2) / far).toBeLessThan(0.36);
   }
-  expect(cards[0].scale.x).toBe(9);
+  expect(look.hearth!.size).toBe(4.5);
 });
 
 test("after skipping too there is always something to strike within three seconds", () => {
@@ -606,24 +622,27 @@ test("what stands between the lens and the hunter makes way, and comes back", ()
   const scene = new Scene();
   const look = new CampLook(scene);
   const { camp } = visit().world;
-  const size = new Vector3();
-  const matrix = new Matrix4();
+  const corner = new Vector3();
+  const last = new Vector3();
   /** How much of the wood of this building is there, after half a second with this picture. */
   const wood = (name: Building, lens: Vector3, me: Vector3) => {
     for (let i = 0; i < 30; i++) look.draw(1, camp!, 1 + i * T.step, T.step, lens, me);
     const [low, high] = BUILDINGS[name];
-    const at = new Vector3();
     let most = 0;
     scene.traverse((o) => {
-      if (!(o instanceof InstancedMesh)) return;
-      for (let i = 0; i < o.count; i++) {
-        o.getMatrixAt(i, matrix);
-        at.setFromMatrixPosition(matrix);
-        const isIn = (["x", "y", "z"] as const).every(
-          (k) => at[k] > low[k] - 0.3 && at[k] < high[k] + 0.3,
-        );
-        if (isIn) most = Math.max(most, size.setFromMatrixScale(matrix).length());
-      }
+      if (!(o instanceof Mesh) || !o.castShadow) return;
+      const at = o.geometry.getAttribute("position");
+      const { index } = o.geometry;
+      const isIn = (i: number, p: Vector3) => {
+        p.fromBufferAttribute(at, index!.getX(i));
+        // Not the gravel under it.
+        if (p.y < 0.25) return false;
+        return (["x", "y", "z"] as const).every((k) => p[k] > low[k] - 0.5 && p[k] < high[k] + 0.5);
+      };
+      // The longest edge in there.
+      for (let i = 1; i < index!.count; i++)
+        if (i % 3 && isIn(i, corner) && isIn(i - 1, last))
+          most = Math.max(most, corner.distanceTo(last));
     });
     return most;
   };
@@ -640,6 +659,130 @@ test("what stands between the lens and the hunter makes way, and comes back", ()
     expect(wood(name, lens, me)).toBeLessThan(0.01);
     expect(wood(name, far, CAMP.at)).toBeGreaterThan(0.1);
   }
+});
+
+/** What one picture draws of a scene: in the picture itself, and for the shadows. */
+function drawn(scene: Scene, lens: PerspectiveCamera) {
+  scene.updateMatrixWorld();
+  lens.updateMatrixWorld();
+  const seen = new Frustum().setFromProjectionMatrix(
+    new Matrix4().multiplyMatrices(lens.projectionMatrix, lens.matrixWorldInverse),
+  );
+  const count = { picture: 0, shadows: 0 };
+  scene.traverseVisible((o) => {
+    if (!(o instanceof Mesh || o instanceof Sprite)) return;
+    if (!o.frustumCulled || (o instanceof Mesh && seen.intersectsObject(o))) count.picture++;
+    if (o.castShadow) count.shadows++;
+  });
+  return count;
+}
+
+test("the camp costs a hunt nothing out of sight, and next to nothing far off", () => {
+  const scene = new Scene();
+  const look = new CampLook(scene);
+  const { camp } = visit(1, false).world;
+  const lens = new PerspectiveCamera(62, 16 / 9, 0.1, 2600);
+  const at = (far: number, isToward: boolean) => {
+    lens.position.copy(CAMP.at).add(new Vector3(0, 3, far));
+    lens.lookAt(CAMP.at.x, 3, CAMP.at.z + (isToward ? 0 : far * 9));
+    look.draw(1, camp!, 1, T.step, lens.position, CAMP.at);
+    return drawn(scene, lens);
+  };
+  expect(at(120, false)).toEqual({ picture: 0, shadows: 0 });
+  expect(at(120, true)).toEqual({ picture: 1, shadows: 0 });
+  expect(at(20, true)).toEqual({ picture: 2, shadows: 1 });
+});
+
+test("the opening is made ready unseen, and leaves nothing behind", () => {
+  const { world, me, until } = visit();
+  const scene = new Scene();
+  scene.fog = new FogExp2("#607a96", 0.00135);
+  const sea = new ShaderMaterial({ uniforms: { ebb: { value: new Vector4(0, 0, 1, 0) } } });
+  const look = new OpeningLook(scene, sea, new Spray(64));
+  const lens = new PerspectiveCamera(62, 16 / 9);
+  // Everything is in the scene before it begins, so that it is prepared, and none of it is drawn.
+  let all = 0;
+  const shapes = new Set<BufferGeometry>();
+  scene.traverse((o) => {
+    if (!(o instanceof Mesh)) return;
+    all++;
+    shapes.add(o.geometry);
+    o.geometry.addEventListener("dispose", () => shapes.delete(o.geometry));
+  });
+  expect(all).toBeGreaterThan(10);
+  expect(drawn(scene, lens)).toEqual({ picture: 0, shadows: 0 });
+  const bot = createOpeningBot();
+  const opening = world.opening!;
+  while (world.time < 90 && !look.isDone(opening)) {
+    until(world.time + T.step, (i) => world.time > 4 && Object.assign(i, bot(world, me)));
+    lens.position.copy(me.pos).add(new Vector3(0, 3, 7));
+    lens.lookAt(me.pos);
+    look.frame(opening, world.giant, lens, T.step);
+    look.draw(world, opening, lens, T.step, world.time);
+    if (world.time < 6) expect(drawn(scene, lens).picture).toBeGreaterThan(0);
+  }
+  expect(look.isDone(opening)).toBe(true);
+  look.dispose();
+  expect(scene.children).toHaveLength(0);
+  expect(shapes.size).toBe(0);
+  expect((scene.fog as FogExp2).density).toBeCloseTo(0.00135, 6);
+  expect(sea.uniforms.ebb.value.w).toBe(0);
+});
+
+test("no small one stands between the lens and the hunter", () => {
+  const scene = new Scene();
+  const look = new RuntsLook(scene, () => {});
+  const { world, until } = visit();
+  until(9);
+  const { all, standing } = world.opening!.runts;
+  const me = new Vector3(0, 0, 0);
+  const lens = new Vector3(1, 2.5, 7);
+  const matrix = new Matrix4();
+  const shells = scene.children[0] as InstancedMesh;
+  /** How high this one is drawn when it stands there. */
+  const high = (x: number, z: number) => {
+    const r = standing[0];
+    for (const other of all) other.pos.set(0, 0, -200);
+    r.pos.set(x, 0, z);
+    for (let i = 0; i < 20; i++) look.draw(all, lens, me, T.step);
+    shells.getMatrixAt(all.indexOf(r), matrix);
+    return new Vector3().setFromMatrixPosition(matrix).y;
+  };
+  // Behind the hunter, beside the lens, and a little behind it.
+  for (const [x, z] of [
+    [0.5, 3],
+    [3, 5],
+    [-1, 6],
+    [1, 8],
+  ])
+    expect(high(x, z)).toBeLessThan(-3);
+  // Those the hunter fights stay, and so does one that comes from the side.
+  for (const [x, z] of [
+    [0, -2.5],
+    [2.4, -1],
+    [-2.4, 0],
+    [9, 4],
+  ])
+    expect(high(x, z)).toBe(0);
+});
+
+test("the heavy blow is explained for a few seconds only, and nothing waits for it", () => {
+  const { world, me, until, first } = visit();
+  const opening = world.opening!;
+  let shown = 0;
+  while (world.time < 40) {
+    until(world.time + T.step, (i) => {
+      if (world.time < 4.5) return;
+      i.y = 1;
+      // Only ever a short click.
+      i.strike = world.time % 0.35 < 0.06;
+    });
+    if (openingGuide(opening, me, null, null) === "Hold left mouse") shown += T.step;
+  }
+  expect(opening.done.heavy).toBe(0);
+  expect(shown).toBeGreaterThan(2);
+  expect(shown).toBeLessThan(5.1);
+  expect(first("bell")!.time).toBeLessThan(20);
 });
 
 test("skipping gives the finished camp and the wood at any moment", () => {

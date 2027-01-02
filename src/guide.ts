@@ -13,7 +13,7 @@ import type { Move } from "./sim/weapons";
 
 /** How often each thing has been done. Its hint goes away once it is known. */
 export type Lessons = Partial<
-  Record<Move | "stick" | "escape" | "over" | "seam" | "hand" | "bare", number>
+  Record<Move | "stick" | "fly" | "off" | "escape" | "over" | "seam" | "hand" | "bare", number>
 >;
 const KNOWN: Record<keyof Lessons, number> = {
   quick: 9,
@@ -26,6 +26,8 @@ const KNOWN: Record<keyof Lessons, number> = {
   counter: 3,
   wrench: 2,
   stick: 3,
+  fly: 1,
+  off: 1,
   escape: 4,
   over: 3,
   hand: 3,
@@ -105,25 +107,51 @@ export function openingGuide(
 function strikeGuide({ done }: Opening, me: Fighter) {
   if (done.struck < 3) return "Left mouse to hit";
   if (done.heavy) return "";
-  return me.moves.charge >= 1 ? "Let go!" : "Hold left mouse";
+  if (me.moves.charge >= 1) return "Let go!";
+  return done.taught < OPENING.teach ? "Hold left mouse" : "";
+}
+
+/** What the hunter sees and did, for the words on the way to a plate. */
+export interface Sight {
+  aimed: Plate | null | undefined;
+  /** The giant is out of sight. */
+  isBehind: boolean;
+  /** The plate to go to is out of the picture. */
+  isLost: boolean;
+  /** A hook in a plate was let go of without a flight. */
+  hasSlipped: boolean;
+}
+
+/** The one hint of a hunt for Breakpalm. It has to carry somebody who never saw the opening. */
+export function huntGuide(g: Giant, me: Fighter, near: Plate | null, done: Lessons, sight: Sight) {
+  // The way off, between the first cuts and the moves that begin with it.
+  const cuts = (done.quick ?? 0) + (done.arrive ?? 0) + (done.heavy ?? 0);
+  // It waits for everything that is only there for a moment, and so is worth more.
+  const isPlain =
+    !near || (near.kind === "leg" && !near.seam && stageOf(near) !== "loose" && !me.hook?.plate);
+  const isIdle = isPlain && me.moves.charge <= 0 && !me.moves.isClose;
+  const canLeave = me.state === "climb" && isIdle && !g.low && !g.threatens(me);
+  if (canLeave && cuts >= OPENING.blows && !knows(done, "quick") && !knows(done, "off"))
+    return "Space to get off";
+  return (g.chest.broken ? "" : fightGuide(g, me, near, done)) || wayGuide(g, me, done, sight);
 }
 
 /**
- * On the way to a plate, until somebody has clung to one a few times. For a hunt without the opening
- * these are the first words. `isBehind`: the giant is out of sight.
+ * On the way to a plate, until somebody flew once and has clung to one a few times. For a hunt without the opening
+ * these are the first words.
  */
-export function wayGuide(
+function wayGuide(
   g: Giant,
   me: Fighter,
-  aimed: Plate | null | undefined,
   done: Lessons,
-  isBehind: boolean,
-  hasSlipped = false,
+  { aimed, isBehind, isLost, hasSlipped }: Sight,
 ) {
-  const isNew = !knows(done, "stick");
+  // A blow of the giant can also throw somebody onto it, who then still does not know the hook.
+  const isNew = !knows(done, "stick") || !knows(done, "fly");
   if (isNew && me.state === "tether" && me.hook?.plate && me.hook.flight <= 0)
     return "Left mouse to fly in";
   if (me.state !== "ground") return "";
+  if (isNew && isLost && !g.chest.broken) return "Move the mouse to look around";
   if (isBehind) return "It is behind you. Turn around";
   if (!isNew) return "";
   if (aimed) return hasSlipped ? HOLD : FLY;

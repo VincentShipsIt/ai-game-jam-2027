@@ -254,6 +254,10 @@ export class InsideView {
     mirror.renderTarget?.dispose();
     this.sun.shadow.dispose();
   }
+  /** How hard your foot comes down in this picture. */
+  get footfall() {
+    return this.hunters.footfall;
+  }
 
   private readonly resize = () => {
     this.camera.aspect = innerWidth / innerHeight;

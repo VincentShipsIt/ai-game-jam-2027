@@ -332,8 +332,6 @@ export interface Game {
   hasBegun(): boolean;
   /** The giant of this map is down already. */
   isDown(): boolean;
-  /** The opening may be played on this page. */
-  mayOpen: boolean;
 }
 
 function* once(work: () => void): Work {
@@ -377,10 +375,7 @@ function* prepare(game: Game, progress: Progress, isWatched: boolean): Work {
     yield* guarded(
       progress,
       "town",
-      once(() => {
-        game.visit(performance.now());
-        if (game.mayOpen || world.opening) view.stockOpening();
-      }),
+      once(() => game.visit(performance.now())),
     );
     yield* guarded(progress, "town", settled(gl), false);
     // First the shaders are asked for, in the order in which they are needed: the opening and the

@@ -239,6 +239,7 @@ test("a full goal opens the portal, and it leads to the next map", async ({ page
     const town = JSON.parse(localStorage.getItem("town")!);
     town.goods = { timber: 900, stone: 900, bronze: 900 };
     town.round.phase = "gather";
+    Object.assign(town, { hunts: 1, taken: 1 });
     localStorage.setItem("town", JSON.stringify(town));
   });
   await page.getByRole("link", { name: "Town", exact: true }).click();
@@ -263,6 +264,7 @@ test("the last portal ends the game, and the town can begin again", async ({ pag
     const town = JSON.parse(localStorage.getItem("town")!);
     town.levels.forge = 1;
     Object.assign(town.round, { map: 2, phase: "portal", spared: true, friends: [0] });
+    Object.assign(town, { hunts: 3, taken: 1, spared: 2 });
     localStorage.setItem("town", JSON.stringify(town));
   });
   await page.reload();

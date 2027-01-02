@@ -91,6 +91,18 @@ Once its chest plate is cracked, the fight turns. The giant roars, lays one hand
 
 With one good hand left, that hand draws back off the wound and wipes across the whole chest before it lies down again. With both hands bare it beats its chest with its head, the bell. Get off in time and it breaks its own armour. Whoever then clings to its back or its arms is left alone: it has nothing to reach them with. Falling to its knees, or the horn, takes the hand off the wound too. A hunt saved before this change still opens, but plays differently from the first wipe or the first cut at the chest on, and the game says which version it was saved with.
 
+### The first hunt of a village
+
+Built on January 2, 2027. Measured with a computer player that plays like somebody new: it reacts after half a second, misses a third of its hooks, mostly taps and learns the heavy blow and the wrench late (`tests/first-hunt.ts`). Under the usual rules it hardly ever wins. It loses to the clock and not to the blows, with cuts all over the giant that lead nowhere. So the very first hunt has milder rules, and only that one (`T.first`):
+
+- Cuts anywhere on its legs count together. Once they have lost as much armour as two plates hold, the giant goes down.
+- Each plate that cracks, comes loose or falls off makes it stand still for a moment.
+- It puts up with whoever clings to it for 3.5 seconds and not 2.5.
+- A heavy blow cuts 1.5 times as deep into cracked armour and 3 times as deep into loose armour.
+- 110 metres before the town it roars, and walks slower from there on.
+
+Standing still still loses, and so does one button. A saved hunt remembers which rules it had.
+
 ### How Breakpalm hears
 
 Built on January 1, 2027, on the body of the first giant.
@@ -196,15 +208,15 @@ Built on January 2, 2027. All three are one picture with a few words in its lowe
 
 Built on January 2, 2027. Whoever comes for the first time starts in the hunt, in a plain coat and without a name. The village asks for both after that hunt. Whoever has hunted before starts straight in the hunt, and "Play the opening" behind "Controls" shows it again.
 
-| Second   | What happens                                                                                                                                                                   | What the player can do                                          |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------- |
-| 0 to 3   | Low tide at a wooden quay. The water draws back from the posts and Breakpalm rises out of the fog                                                                              | Any key, click or touch skips the view. Enter skips to the camp |
-| 3 to 6   | One hand comes down in the surf. The lens comes down behind the hunter, who already runs                                                                                       | Run. The first key takes over the hunter                        |
-| 5 to 10  | Nine small monsters come out of the water across the way. They fall in two or three blows, hurt nobody yet, and each leaves a log                                              | Strike, quick or heavy. Run past a log to pick it up            |
-| 10 to 14 | With five logs the camp builds itself ahead of the hunter, in 3 seconds: a fire, two lean-tos, a rack for blades, a mast with a bell. The company comes in from both sides     | Run to the fire                                                 |
-| 12 to 17 | While the last logs still fall, three bigger small monsters come up out of the surf between the fire and Breakpalm and attack the camp                                         | Defend it, in the light of the fire                             |
-| 17 to 25 | The last of the three has fallen and the bell rings. Breakpalm begins to walk, and the nearest plate on a leg shines. Three more small ones cross the way, one after the other | Run to the light, strike, aim, hook, cut, leap off              |
-| The leap | Breakpalm strikes back. Its first blow comes from a hand, which is seen best. From here it is the hunt with all its rules                                                      | Everything                                                      |
+| Second   | What happens                                                                                                                                                                                                              | What the player can do                                          |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| 0 to 3   | Low tide at a wooden quay. The water draws back from the posts and Breakpalm rises out of the fog                                                                                                                         | Any key, click or touch skips the view. Enter skips to the camp |
+| 3 to 6   | One hand comes down in the surf. The lens comes down behind the hunter, who already runs                                                                                                                                  | Run. The first key takes over the hunter                        |
+| 5 to 10  | Nine small monsters come out of the water across the way. They fall in two or three blows, hurt nobody yet, and each leaves a log                                                                                         | Strike, quick or heavy. Run past a log to pick it up            |
+| 10 to 14 | With five logs the camp builds itself ahead of the hunter, in 3 seconds: a fire, two lean-tos, a rack for blades, a mast with a bell. The company comes in from both sides                                                | Run to the fire                                                 |
+| 12 to 17 | While the last logs still fall, three bigger small monsters come up out of the surf between the fire and Breakpalm and attack the camp                                                                                    | Defend it, in the light of the fire                             |
+| 17 to 25 | The last of the three has fallen and the bell rings. Breakpalm begins to walk, and the nearest plate on a leg shines. Three more small ones cross the way, one after the other, and a fourth on the longer way after Skip | Run to the light, strike, aim, hook, cut, leap off              |
+| The leap | Breakpalm strikes back. Its first blow comes from a hand, which is seen best. From here it is the hunt with all its rules                                                                                                 | Everything                                                      |
 
 - It is the same hunt in the same world, with no film and nothing to load afterwards. The rules are in `src/sim/opening.ts`, the camp and the wood in `src/sim/camp.ts` and `src/render/camp.ts`, and the lens and the quay in `src/render/opening.ts`.
 - The small monsters are stand-ins. How they move is in `src/sim/runts.ts` and how they look in `src/render/runts.ts`, so the real ones only replace those two.
@@ -212,6 +224,9 @@ Built on January 2, 2027. Whoever comes for the first time starts in the hunt, i
 - The bell is the signal to set out. It rings when the three at the camp have fallen, 9 seconds after they came at the latest, or at once for whoever already hooks the giant. Until then Breakpalm wades on the spot, the company stands beside the camp, and nothing sends the player on.
 - While small monsters are near, no line on the screen points anywhere else.
 - The camp stands where Breakpalm walks. Its feet pass on both sides of the fire, and what they step on breaks and stays broken for that hunt: the mast, the rack, the lean-tos. The fire lies between the feet and burns on. This changes nothing in the fight.
+- The camp is two draws in the picture, one for the wood and one for the flames, and one more for its shadow when the lens is within 75 m. Out of sight it costs nothing. The rest of the opening is made while the game loads, drawn only while it plays, and removed after it.
+- A small one that gets between the lens and the hunter goes down into the surf until it is out of the way.
+- "Hold left mouse" shows for 5 seconds at most. Nothing waits for a heavy blow.
 - A lean-to or the rack between the lens and the hunter draws back for as long as it is in the way. The glow of the fire gets smaller near the lens, so it never covers the sky or the giant.
 - The wood goes to the town as the goods of the first small kind, once, with the first hunt that ends, also a lost one.
 - Nobody gets stuck. Whoever comes near with fewer than five logs finds that the company brings the rest: the camp begins 28 m ahead of them instead of 33 m, so that they see it go up. Whoever never comes finds it begun after 28 seconds. After 75 seconds the giant strikes back in any case.
