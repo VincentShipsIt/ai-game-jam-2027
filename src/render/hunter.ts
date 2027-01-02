@@ -38,7 +38,7 @@ import {
   tail,
 } from "./look/outfit";
 import { Sculpt } from "./look/sculpt";
-import { Arc, Slash } from "./look/slash";
+import { Arc, FAINT, Slash } from "./look/slash";
 import { along, CHAIN, STROKES, strokeOf, takesPart } from "./look/strokes";
 import { reflect } from "./look/tide";
 import {
@@ -190,6 +190,8 @@ export class HunterLook {
     /** How the arm and the body take the impact. Known once it has landed. */
     weight: GLANCE,
     hasHit: false,
+    /** Something brighter shows, so the rest of its trail stays faint. */
+    isDim: false,
     /** Seconds since the arm met the armour. */
     since: 0,
   };
@@ -351,6 +353,14 @@ export class HunterLook {
     this.forget();
     this.layArcs();
   }
+  /** Something brighter shows: what the weapon left in the air steps back. */
+  dim() {
+    this.blow.isDim = true;
+    for (const { slash, arc } of this.tools) {
+      slash.dim();
+      arc.dim();
+    }
+  }
   /** The blow landed: the arm stays in the cut for a moment, and then the body springs back. */
   hit(move: Move, isDull: boolean) {
     if (this.reduced?.matches) return;
@@ -363,7 +373,7 @@ export class HunterLook {
   }
   private forget() {
     this.blow.weight = GLANCE;
-    this.blow.hasHit = false;
+    this.blow.hasHit = this.blow.isDim = false;
   }
   /** Follows the move the rules run. Where there are no moves they only count seconds. */
   private follow(me: Fighter, dt: number, isDirect: boolean) {
@@ -478,7 +488,7 @@ export class HunterLook {
       group.localToWorld(end.copy(this.model.root));
       group.localToWorld(at.copy(this.model.tip));
       at.sub(end).multiplyScalar(wide).add(end);
-      slash.draw(at, end, travels ? shine : 0, dt);
+      slash.draw(at, end, travels ? shine * (this.blow.isDim ? FAINT : 1) : 0, dt);
       arc.draw(this.blow.age > this.blow.time ? 1 : this.through(this.armAge), dt);
     }
     this.lamp.getWorldPosition(at);

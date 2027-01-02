@@ -326,7 +326,7 @@ function react() {
         break;
       case "seam":
         if (e.who === me.id) {
-          view.seam(e.at);
+          view.seam();
           sound.seam();
         }
         break;

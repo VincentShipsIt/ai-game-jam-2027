@@ -48,7 +48,7 @@ function fight() {
   };
   const tools = Reflect.get(drawn, "tools") as { at: Vector3 }[];
   const torso = Reflect.get(drawn, "torso") as Object3D;
-  return { world, step, until, hand: tools[0].at, torso, plate };
+  return { world, step, until, hand: tools[0].at, torso, plate, drawn };
 }
 
 test("in a light blow only the arm stays in the cut, and the shoulders go on", () => {
@@ -133,4 +133,17 @@ test("the arm stands for the hold and then goes on, and a glancing blow does not
   expect(weightOf("dive", false)).toBe(HEAVY);
   expect(kickback(1 / 3)).toBeCloseTo(1);
   expect(rocking(HEAVY.hold + HEAVY.recoil, HEAVY)).toBeCloseTo(0);
+});
+
+test("the trail of a blow stays faint once something brighter shows, until the next blow", () => {
+  const { step, until, drawn } = fight();
+  const faint = () => Reflect.get(Reflect.get(drawn, "blow") as object, "isDim");
+  step({ strike: true });
+  until();
+  drawn.dim();
+  for (let i = 0; i < 5; i++) step();
+  expect(faint()).toBe(true);
+  step({ strike: true });
+  until();
+  expect(faint()).toBe(false);
 });
