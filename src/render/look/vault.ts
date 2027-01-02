@@ -12,6 +12,7 @@ import {
   SphereGeometry,
 } from "three";
 import { random } from "../../sim/boxes";
+import { CHAMBER } from "../../sim/inside";
 import { TUBE } from "../../sim/street";
 import { type Point, Sculpt, tau } from "./sculpt";
 import { rock } from "./terraces";
@@ -194,11 +195,23 @@ export function vault(
             4,
           );
         }
-        if (i % 3 === 0 && !clearance(at))
-          falls.grid(5, 7, (u, v) => [
-            [x + u * 1.7, y + 0.25 - v * (y + 10), at + 0.26 + Math.sqrt(v) * 3],
-            "#fff",
-          ]);
+        if (i % 3 === 0 && !clearance(at)) {
+          // Stop at the pool surface so the flared foot breaks into spray above it.
+          const inPool = Math.hypot(x + 0.85, at + 3 - CHAMBER.z) < CHAMBER.radius;
+          const bed = inPool ? CHAMBER.top : -10;
+          falls.grid(5, 7, (u, v) => {
+            const w = u - 0.5;
+            const width = 1.85 + 1.6 * v + 5 * v ** 8;
+            return [
+              [
+                x + 0.85 + w * width,
+                y + 0.25 - v * (y + 0.45 - bed),
+                at + 0.26 + Math.sqrt(v) * (3 + 0.61 * Math.sin(u * 6 + i)),
+              ],
+              "#fff",
+            ];
+          });
+        }
       }
       // Main arteries fork along the roof, with smaller offshoots running back into the skin.
       for (let arm = 0; arm < 3; arm++) {
