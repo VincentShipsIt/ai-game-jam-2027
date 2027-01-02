@@ -14,7 +14,7 @@ import type { Box } from "../../sim/boxes";
 import type { Giant, Plate } from "../../sim/giant";
 import { Form } from "./breakpalm-form";
 import { grip, wrist } from "./breakpalm-grip";
-import { head } from "./breakpalm-head";
+import { head, type Jaw } from "./breakpalm-head";
 import { layDepth, skin } from "./breakpalm-hide";
 import { foot, foreArm, hand, leg, upperArm } from "./breakpalm-limbs";
 import { rills } from "./breakpalm-rills";
@@ -89,6 +89,8 @@ export class Breakpalm {
   private readonly rills = rills();
   readonly head: ReturnType<typeof head>;
   readonly setHandCurl: ReturnType<typeof grip>;
+  /** Set it to turn the jaws by the rules' angles; unset, the drawing opens them by mood. */
+  jaw?: Jaw;
 
   constructor(
     scene: Scene,
@@ -192,7 +194,7 @@ export class Breakpalm {
     this.rills.mesh.visible = !g.lying;
     // It roars through the blows it deals while walking on.
     const angry = g.shaken !== null || g.slapIn !== null || g.stompIn !== null;
-    this.head.draw(g.mood, dt, time, angry);
+    this.head.draw(g.mood, dt, time, angry, this.jaw);
     this.armour.draw(dt, time);
   }
 }

@@ -71,6 +71,29 @@ const OF: Partial<Record<Mood, string>> = {
   open: "hurt",
 };
 
+/** How far the lower jaw and the upper head turn about the hinge, in radians. Positive is down. */
+export interface Jaw {
+  lower: number;
+  upper: number;
+}
+
+/** The angles for a gape of 0 (closed), 1 (tense) to 2 (roaring), with the whole head sunk by `tilt`. */
+export function jawAt(
+  gape: number,
+  tilt: number,
+  name: string,
+  time: number,
+  reach: Built["gape"],
+): Jaw {
+  const wide = Math.max(0, gape - 1);
+  let a = reach.tense * Math.min(1, gape) + (reach.roar - reach.tense) * wide;
+  if (name === "listen") a *= 0.85 + 0.25 * Math.sin(time * 1.3) * Math.sin(time * 0.7 + 1);
+  if (name === "roar" || name === "strike") a += 0.025 * Math.sin(time * 31) * wide;
+  if (name === "asleep") a += 0.015 * Math.sin(time * 0.8);
+  const lift = reach.lift * wide;
+  return { lower: tilt + a * (1 - lift), upper: tilt - a * lift };
+}
+
 const q = new Quaternion();
 const Z = new Vector3(0, 0, 1);
 
@@ -117,8 +140,11 @@ export function head(half: Vector3) {
   const roar = (seconds = 1.8) => {
     fury = Math.max(fury, seconds);
   };
-  /** `angry` opens the jaws whatever the mood, for blows the fight deals without one. */
-  function draw(mood: Mood, dt: number, time: number, angry = false) {
+  /**
+   * `angry` opens the jaws whatever the mood, for blows the fight deals without one. `jaw` holds
+   * them at the angles the rules give; without it the mood decides.
+   */
+  function draw(mood: Mood, dt: number, time: number, angry = false, jaw?: Jaw) {
     fury = Math.max(0, fury - dt);
     let name = OF[mood] ?? "listen";
     if ((name === "listen" || name === "strike" || name === "hurt") && (fury > 0 || angry))
@@ -141,22 +167,15 @@ export function head(half: Vector3) {
     }
     light.value.x = now[2] * (awake ? 0.92 + 0.08 * Math.sin(time * 3) : 1 + doze * 3);
 
-    const g = now[3];
-    const wide = Math.max(0, g - 1);
-    let a = s.gape.tense * Math.min(1, g) + (s.gape.roar - s.gape.tense) * wide;
-    if (name === "listen") a *= 0.85 + 0.25 * Math.sin(time * 1.3) * Math.sin(time * 0.7 + 1);
-    if (name === "roar" || name === "strike") a += 0.025 * Math.sin(time * 31) * wide;
-    a += doze * 0.3;
-    bones[1].quaternion.setFromAxisAngle(s.axis, -a * s.gape.lift * wide);
-    bones[2].quaternion.setFromAxisAngle(s.axis, a * (1 - s.gape.lift * wide));
     // The whole head sinks when asleep or dead and draws back when deaf.
     const nod =
       now[1] * 0.22 +
       (name === "asleep" ? 0.1 : 0) * now[0] * 1.8 -
       (name === "blind" ? 0.08 : 0) * now[0];
     tilt += (nod - tilt) * k;
-    bones[1].quaternion.premultiply(q.setFromAxisAngle(s.axis, tilt));
-    bones[2].quaternion.premultiply(q);
+    const { lower, upper } = jaw ?? jawAt(now[3], tilt, name, time, s.gape);
+    bones[1].quaternion.setFromAxisAngle(s.axis, upper);
+    bones[2].quaternion.setFromAxisAngle(s.axis, lower);
     // Dead, the jaw hangs askew.
     bones[2].quaternion.multiply(q.setFromAxisAngle(Z, now[1] * 0.12));
   }
