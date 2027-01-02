@@ -28,6 +28,9 @@ const without3D = (page: Page) =>
     HTMLCanvasElement.prototype.getContext = () => null;
   });
 
+const play = (page: Page, seconds: number) =>
+  page.evaluate((s) => (window as unknown as { hunt: Hunt }).hunt.skip(s), seconds);
+
 async function join(page: Page, name: string) {
   await expect(page).toHaveURL(/hunter\.html/, slow);
   await page.getByLabel("Name").fill(name);
@@ -43,9 +46,30 @@ const drawn = (page: Page, id: string) =>
   );
 const bronze = (page: Page) => page.locator("#goods dd").nth(2).locator("span");
 
-test("hunter, town, hunt, reward and a stronger town", { tag: "@journey" }, async ({ page }) => {
+test("first hunt, name, town, hunt, reward and a stronger town", { tag: "@journey" }, async ({
+  page,
+}) => {
+  // A first visit is in the hunt at once, without a name and without a menu.
   await page.goto("/");
+  await page.waitForFunction(() => "hunt" in window);
+  await expect(page.locator("#menu")).toBeHidden();
+  await expect(page).not.toHaveURL(/hunter/);
+  await play(page, 1500);
+  await expect(page.locator("#spoils")).toContainText("bronze", slow);
+  await page.getByRole("button", { name: "Meet the village" }).click(slow);
+  await expect(page.locator("#title")).toHaveText("The village greets you", slow);
   await join(page, "Ren");
+  // The giant still lies on the shore. Its body comes next.
+  await expect(page.getByRole("button", { name: "Go to the shore" })).toBeVisible(slow);
+  // The rest begins with a hunter who has not hunted yet.
+  await page.evaluate(() => {
+    const town = JSON.parse(localStorage.getItem("town")!);
+    Object.assign(town, { hunts: 0, taken: 0 });
+    Object.assign(town.round, { phase: "hunt" });
+    Object.assign(town.goods, { timber: 120, stone: 90, bronze: 0 });
+    localStorage.setItem("town", JSON.stringify(town));
+  });
+  await page.goto("/");
   await page.getByRole("link", { name: "Your town" }).click();
   await expect(page.locator("#title")).toHaveText("Ren's town", slow);
   await expect(page.getByRole("button", { name: /^Forge/ })).toBeDisabled();

@@ -797,7 +797,7 @@ export class Tape {
     $("title").textContent = title;
     $("lead").textContent = lead;
     for (const id of ["hud", "line", "way", "spoils"]) $(id).hidden = true;
-    const keys = document.querySelector<HTMLElement>("#menu dl");
+    const keys = document.getElementById("controls");
     if (keys) keys.hidden = true;
     document.querySelector("#menu .actions")!.replaceChildren(this.chooser());
     $("menu").hidden = false;

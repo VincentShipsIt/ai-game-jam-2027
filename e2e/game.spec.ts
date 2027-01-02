@@ -174,6 +174,7 @@ test("mouse and keys cut, wind up and wrench off a plate of Breakpalm", { tag: "
   page,
 }) => {
   await page.goto("/?seed=1&manual");
+  await page.getByText("Controls", { exact: true }).click();
   await expect(page.locator("#keys")).toContainText("heavy blow");
   await expect(page.locator("#keys").getByText("Strike, haul")).toBeHidden();
   await page.getByRole("button", { name: "Start the hunt" }).click();
@@ -270,6 +271,7 @@ test("where plates are torn with the cable, the knives stay sheathed and the key
           .hunters.isSheathed,
     );
     expect(isSheathed).toBe(map > 0);
+    await page.getByText("Controls", { exact: true }).click();
     const keys = await page.locator("#keys").innerText();
     expect(keys.includes("Strike, haul")).toBe(map > 0);
     expect(keys.includes("heavy blow")).toBe(map === 0);

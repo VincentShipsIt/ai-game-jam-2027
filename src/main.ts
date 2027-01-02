@@ -35,7 +35,7 @@ import { createKeelpickerBot } from "./sim/keelpicker-bot";
 import { isDone, LANDS } from "./sim/round";
 import { stageOf, WORN, worn } from "./sim/stages";
 import { createSwingBot } from "./sim/swing-bot";
-import { DYES, type Ending, perks } from "./sim/town";
+import { DYES, type Ending, isUntried, perks } from "./sim/town";
 import { T } from "./sim/tuning";
 import { CUTTERS } from "./sim/weapons";
 import { eye, World } from "./sim/world";
@@ -60,6 +60,8 @@ if (website) {
 const town = openTown();
 const numbers = openNumbers(town);
 const query = new URLSearchParams(location.search);
+/** Opened with a tool parameter: nobody is greeted, and nothing starts by itself. */
+const isTool = hasTools(query);
 /** `?bot` lets the computer play. Used for checks on other machines and for recordings. */
 const tape = openTape(query);
 const watching = query.has("bot") || tape.isReplay;
@@ -150,6 +152,7 @@ function openView() {
   try {
     return new View($<HTMLCanvasElement>("view"), world);
   } catch (error) {
+    $("menu").hidden = false;
     $("title").textContent = "No 3D here";
     $("lead").textContent =
       "This browser could not start 3D graphics. Turn on hardware acceleration in its settings, or try another browser.";
@@ -802,7 +805,10 @@ function end(
   note = "",
 ) {
   ended = true;
-  onward = next;
+  // The village meets its hunter after the first hunt, won or lost. Until then nobody asks a name.
+  const isStranger = !isTool && !town.read().hunter;
+  onward = isStranger ? meet : next;
+  if (isStranger) button = "Meet the village";
   $("line").hidden = true;
   setTimeout(() => {
     if (tape.isReplay) return;
@@ -814,15 +820,29 @@ function end(
     $("lead").textContent =
       `${lead} ${note || `${torn} of ${world.giant.plates.length} plates torn off. The hunt took ${Math.floor(total / 60)} min ${Math.floor(total % 60)} s.`}`;
     $("play").textContent = button;
-    $("menu").hidden = false;
+    showMenu();
     $("hud").hidden = true;
   }, 2600);
 }
 
+/** To the page for name and coat, once the town has what the hunt earned. */
+async function meet() {
+  showMenu();
+  $<HTMLButtonElement>("play").disabled = true;
+  await paid;
+  location.href = "./hunter.html";
+}
+/** The menu holds the switch for counting, so a page that hides it has not shown that yet. */
+function showMenu() {
+  $("menu").hidden = false;
+  numbers.stay();
+}
+
+let paid: Promise<void> = Promise.resolve();
 /** Sends what was earned to the town. What the computer plays earns nothing. */
 function pay(ending: Ending) {
   if (!watching)
-    void bringHome(town.finish(world.giant.plates.filter((p) => p.broken).length, ending));
+    paid = bringHome(town.finish(world.giant.plates.filter((p) => p.broken).length, ending));
 }
 async function bringHome(sent: ReturnType<typeof town.finish>) {
   const { won, error } = await sent;
@@ -1130,8 +1150,16 @@ $("play").onclick = () => {
     ended = false;
     $("spoils").hidden = true;
     onward();
+    if (onward === meet) return;
   }
+  // It was on the screen until now, also when the town has not answered yet.
+  numbers.stay();
   sound.start();
+  setOut();
+  controls.lock();
+};
+/** Into the hunt. */
+function setOut() {
   if (!begun) {
     const { round } = town.read();
     if (round.phase === "hunt") void town.hunt();
@@ -1142,10 +1170,28 @@ $("play").onclick = () => {
     }
   }
   started = begun = true;
-  controls.lock();
+  controls.active = true;
   $("menu").hidden = true;
   $("hud").hidden = false;
-};
+}
+/**
+ * A first visit has no menu to click on. Browsers let a page make sound and hold the mouse only
+ * after a key or a click, so the first one does both.
+ */
+function wake(e: Event) {
+  if (e instanceof KeyboardEvent && e.code === "Escape") return;
+  for (const type of HANDS) window.removeEventListener(type, wake, true);
+  if (!controls.active) return;
+  sound.start();
+  controls.lock();
+}
+const HANDS = ["keydown", "mousedown", "pointerup"];
+function start() {
+  setOut();
+  // Somebody who came from another page of the game has clicked already.
+  if (navigator.userActivation?.hasBeenActive) sound.start();
+  for (const type of HANDS) window.addEventListener(type, wake, true);
+}
 const drawMusic = () => {
   $("music").textContent = `M, now ${sound.style}`;
 };
@@ -1160,21 +1206,23 @@ document.addEventListener("pointerlockchange", () => {
   $("title").textContent = "Paused";
   $("lead").textContent = "The mountain waits. For now.";
   $("play").textContent = "Continue";
-  $("menu").hidden = false;
+  showMenu();
 });
-// A first visit begins with your hunter. Links with a seed or a computer player skip that.
-if (!hasTools(query))
+// A first visit begins in the game. Links with a seed or a computer player wait for a click.
+$("menu").hidden = watching || (!isTool && town.isNew);
+$("hud").hidden = !watching;
+if (!isTool && town.isNew) start();
+else if (!isTool)
   void town.ready.then(() => {
     if (started) return;
-    if (!town.read().hunter) location.replace("./hunter.html");
+    const state = town.read();
+    if (isUntried(state)) start();
+    // Left before the village could ask.
+    else if (!state.hunter) location.replace("./hunter.html");
     // Another device walked through the portal since this page last saw the town.
     else if (mapOf() !== world.map) location.reload();
     else numbers.stay();
   });
-if (watching) {
-  $("menu").hidden = true;
-  $("hud").hidden = false;
-}
 /** Stop the picture, or let it run again. A slow computer cannot take a screenshot while it draws. */
 const hold = (still: boolean) => {
   cancelAnimationFrame(next);

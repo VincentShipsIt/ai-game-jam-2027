@@ -336,6 +336,16 @@ dl {
   gap: 7px 36px;
   font-size: 15px;
 }
+#controls summary {
+  width: fit-content;
+  list-style: none;
+}
+#controls summary::-webkit-details-marker {
+  display: none;
+}
+#controls[open] summary {
+  margin-bottom: 12px;
+}
 /* Both columns stand on the same dark ground, also over bright sand. */
 #keys {
   grid-template-columns: repeat(2, minmax(0, max-content));
@@ -394,6 +404,7 @@ button:disabled {
   cursor: default;
 }
 button:focus-visible,
+summary:focus-visible,
 a:focus-visible {
   outline: 3px solid #fff;
   outline-offset: 3px;
@@ -513,7 +524,7 @@ a:focus-visible {
   font-weight: 600;
 }
 /* The thumbs have named buttons. Keys and mouse would only push the rest off a low screen. */
-.touched #menu dl {
+.touched #controls {
   display: none;
 }
 #touch {

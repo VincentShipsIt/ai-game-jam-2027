@@ -281,16 +281,26 @@ const drawSeldom = (page: Page) =>
     window.requestAnimationFrame = (draw) => window.setTimeout(() => next(draw), 200);
   });
 
-test("a first visitor who comes by a marked link still makes a hunter", async ({ page }) => {
+/** The first hunt begins without a click. Here it is played to its end at once. */
+async function firstHunt(page: Page) {
+  await expect(page.locator("#hud")).toBeVisible(slow);
+  await expect(page.locator("#menu")).toBeHidden();
+  await skip(page, 1500);
+  await expect(page.getByRole("button", { name: "Meet the village" })).toBeVisible(slow);
+}
+
+test("a first visitor who comes by a marked link still begins in the hunt", async ({ page }) => {
   await drawSeldom(page);
   // One mark we know and one we do not, with and without a server.
-  await page.goto("/?utm_source=news&fbclid=1");
-  await expect(page).toHaveURL(/hunter\.html/, slow);
-  await page.goto("/?something=else");
-  await expect(page).toHaveURL(/hunter\.html/, slow);
+  for (const marks of ["utm_source=news&fbclid=1", "something=else"]) {
+    await page.goto(`/?${marks}`);
+    await expect(page.locator("#hud")).toBeVisible(slow);
+    await expect(page.locator("#menu")).toBeHidden();
+    await page.evaluate(() => localStorage.clear());
+  }
   const got = await listen(page);
   await page.goto(`${online}/?from=trailer&something=else`);
-  await expect(page).toHaveURL(/hunter\.html/, slow);
+  await firstHunt(page);
   expect((await reportWith(page, got, "opened")).tag).toBe("trailer");
 });
 
@@ -312,27 +322,23 @@ test("a first visitor sees the switch before anything is sent, and one choice ho
     Object.assign(window, { fetch: noting });
   });
   const sentFrom = () => page.evaluate(() => localStorage.getItem("sent-from") ?? "");
-  // Holds the town back, so that the first page is on the screen for a while before it leads on.
-  let release = () => {};
-  const held = new Promise<void>((done) => {
-    release = done;
-  });
-  await page.route("**/api/new", async (route) => {
-    await held;
-    await route.continue();
-  });
   await page.goto(`${online}/`);
-  await page.waitForTimeout(1000);
-  release();
-  await arrive(page, /hunter\.html/);
-  await expect(page.locator("#go + #numbers")).toBeVisible();
-  await expect(page.getByText(ABOUT, { exact: true })).toBeVisible();
+  await expect(page.locator("#hud")).toBeVisible(slow);
+  await ready(page);
+  await expect(toggle(page)).toBeHidden();
+  await leave(page);
+  expect(await sentFrom()).toBe("");
+  await firstHunt(page);
   await expect(toggle(page)).toBeChecked();
-  expect(await sentFrom()).not.toMatch(/ \/( |$)/);
+  await expect(page.getByText(ABOUT, { exact: true })).toBeVisible();
 
   await toggle(page).click();
   await expect(toggle(page)).not.toBeChecked();
   const sent = await sentFrom();
+  await page.getByRole("button", { name: "Meet the village" }).click();
+  await arrive(page, /hunter\.html/);
+  await expect(page.locator("#go + #numbers")).toBeVisible();
+  await expect(toggle(page)).not.toBeChecked();
   await page.getByLabel("Name").fill("Ren");
   await page.getByRole("button", { name: "Join the company" }).click();
   await arrive(page, /index\.html/);
