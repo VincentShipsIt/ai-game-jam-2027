@@ -11,6 +11,7 @@ export const TOOLS = [
   "spared",
   "friends",
   "manual",
+  "between",
   "picture",
   "replay",
   "company",
