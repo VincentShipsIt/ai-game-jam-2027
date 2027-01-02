@@ -38,10 +38,10 @@ function hilt(s: Sculpt, kind: Kind, level: number) {
   const rim: [number, number, string][] = [
     [0, -0.036, bronze],
     [0.061, -0.036, brass],
-    [0.077, -0.026, glint],
-    [0.079, -0.014, bronze],
-    [0.079, 0.02, shadow],
-    [0.075, 0.031, gold],
+    [0.108, -0.026, glint],
+    [0.109, -0.014, bronze],
+    [0.109, 0.02, shadow],
+    [0.105, 0.031, gold],
     [0.055, 0.038, glint],
     [0, 0.038, bronze],
   ];
@@ -50,52 +50,57 @@ function hilt(s: Sculpt, kind: Kind, level: number) {
       const t = 2 * u - 1;
       const [x, y, c] = rim[j];
       return [
-        [side * x, heel - 0.04 * t * t + y * (1 + 0.58 * t ** 4), 0.224 * t],
+        [side * x, heel - 0.04 * t * t + y * (1 + 0.58 * t ** 4), (t < 0 ? 0.209 : 0.246) * t],
         i === 0 || i === 12 ? gold : c,
       ];
     });
     for (const sign of [-1, 1])
       s.grid(1, rim.length - 1, (u, _v, _i, j) => {
         const [x, y] = rim[j];
-        return [[side * x * u, heel - 0.04 + y * 1.58, sign * 0.224], brass];
+        return [[side * x * u, heel - 0.04 + y * 1.58, sign * (sign < 0 ? 0.209 : 0.246)], brass];
       });
   }
 }
 
 function crust(s: Sculpt, kind: Kind) {
-  // Each fracture has a buried root, a projecting lip and an off-centre summit.
-  const slabs = [
-    [0.13, 0.42, -0.09, -0.395, 0.68],
-    [0.28, 0.69, -0.117, -0.308, 0.45],
-    [0.51, 0.88, -0.108, -0.295, 0.83],
-    [0.72, 1.02, -0.098, -0.34, 0.69],
-    [0.89, 1.31, -0.115, -0.266, 0.44],
-    [1.11, 1.51, -0.102, -0.235, 0.64],
-    [1.38, 1.65, -0.13, -0.205, 0.79],
-  ];
-  for (const [a, b, base, peak, lean] of slabs) {
+  // Split planes meet at an offset crown. Each root sinks through the spine.
+  for (const [a, b, base, peak, lean] of [
+    [0.161, 0.61, -0.125, -0.445, 0.69],
+    [0.43, 0.88, -0.139, -0.323, 0.83],
+    [0.76, 1.21, -0.117, -0.396, 0.66],
+    [1.08, 1.49, -0.13, -0.31, 0.84],
+    [1.38, 1.86, -0.14, -0.262, 0.69],
+  ]) {
+    const outline = [
+      [a, base - 0.077],
+      [a + 0.09, base],
+      [b - 0.11, base - 0.035],
+      [b, base - 0.096],
+      [b - 0.13, peak + 0.108],
+      [a + (b - a) * lean, peak],
+      [a + 0.088, peak + 0.115],
+    ];
     for (const side of [-1, 1]) {
-      s.grid(4, 4, (_u, _v, i, j) => {
-        const t = [0, lean * 0.57, lean, lean + 0.51 * (1 - lean), 1][i];
-        const bottom = base + [-0.065, -0.02, 0, -0.038, -0.049][i];
-        const top = Math.min(bottom - 0.022, peak + [0.064, 0.047, 0, 0.045, 0.077][i]);
-        const z = bottom + (top - bottom) * [0, 0.12, 0.43, 0.83, 1][j];
-        const x = [0, 0.081, 0.099, 0.063, 0][j] * [0, 1, 0.82, 0.92, 0][i];
+      s.grid(outline.length, 2, (_u, _v, i, j) => {
+        const [y, z] = outline[i % outline.length];
+        const mid = a + (b - a) * 0.49;
+        const ridge = base + (peak - base) * 0.46;
+        const f = [1, 0.77, 0][j];
         return [
-          [side * x, a + (b - a) * t + (j - 2) * 0.012, z],
-          ["#524b50", "#aba6a5", kind.crest, "#fffefa", kind.crest][j],
-          0.88 + 0.2 * ((i + j) % 3),
+          [side * [0, 0.115, 0.145][j], mid + f * (y - mid), ridge + f * (z - ridge)],
+          j === 0 ? "#938888" : i % 3 === 0 ? "#cec9c6" : kind.crest,
+          j === 2 ? 0.86 : 1.15,
         ];
       });
     }
   }
-  for (const y of [0.64, 1.11])
+  for (const y of [0.715, 1.253])
     for (const side of [-1, 1]) {
       s.grid(4, 1, (_u, v, i) => [
         [
-          side * [0.039, 0.061, 0.071, 0.061, 0.039][i],
+          side * [0.074, 0.105, 0.124, 0.105, 0.074][i],
           y + 0.039 * v + 0.014 * (i - 2),
-          -0.012 - 0.156 * v,
+          0.018 - 0.204 * v,
         ],
         [shadow, brass, glint, gold, shadow][i],
       ]);
@@ -106,10 +111,10 @@ function wheel(s: Sculpt) {
   // The lower arc clamps the timber on both cheeks. The upper arc is hollow.
   const profile: [number, number, string][] = [
     [0.207, 0, shadow],
-    [0.207, 0.073, bronze],
-    [0.19, 0.095, gold],
-    [0.157, 0.095, "#ee8935"],
-    [0.145, 0.082, glint],
+    [0.207, 0.113, bronze],
+    [0.19, 0.135, gold],
+    [0.157, 0.135, "#ee8935"],
+    [0.145, 0.122, glint],
     [0.145, 0, shadow],
   ];
   for (const side of [-1, 1])
@@ -124,7 +129,7 @@ function wheel(s: Sculpt) {
 }
 
 function point(z: number): Section {
-  return [Math.sqrt(2.25 ** 2 - z * z) + pommel, z, z];
+  return [Math.sqrt(2.5 ** 2 - z * z) + pommel, z, z];
 }
 const blades: Record<Kind["id"], Blade> = {
   salt: {
@@ -137,7 +142,7 @@ const blades: Record<Kind["id"], Blade> = {
       [1.47, -0.152, 0.206],
       [1.56, -0.169, 0.126],
       [1.64, -0.158, 0.048],
-      point(-0.19),
+      point(-0.22),
     ],
     corner: 1.47,
     studs: [
@@ -160,7 +165,7 @@ const blades: Record<Kind["id"], Blade> = {
       [1.48, -0.14, 0.187],
       [1.535, -0.181, 0.133],
       [1.66, -0.184, 0.011],
-      point(-0.204),
+      point(-0.223),
     ],
     corner: 1.48,
     studs: [
@@ -185,9 +190,9 @@ const blades: Record<Kind["id"], Blade> = {
       [1.325, -0.18, 0.104],
       [1.377, -0.182, 0.087],
       [1.408, -0.21, 0.065],
-      [1.54, -0.227, -0.02],
-      [1.71, -0.262, -0.158],
-      point(-0.318),
+      [1.54, -0.258, -0.069],
+      [1.71, -0.327, -0.224],
+      point(-0.41),
     ],
     corner: 1.29,
     studs: [
@@ -205,24 +210,30 @@ const blades: Record<Kind["id"], Blade> = {
 
 function section(kind: Kind, [y, back, edge]: Section, level: number): Profile {
   const w = edge - back;
-  const x = 0.044 * Math.min(1, w / 0.29);
+  const x = 0.082 * Math.min(1, w / 0.36);
   const shine = 0.85 + level * 0.105 + 0.26 * Math.cos(y * 16);
   const p: Profile = [
-    [back, 0, bronze],
-    [back + 0.023 * w, x, kind.id === "timber" ? kind.crest : gold],
+    [back, 0, gold],
+    [back, x * 0.68, brass],
+    [back + 0.035 * w, x, kind.id === "timber" ? kind.crest : gold],
   ];
   if (kind.id === "reed") {
     const t = (y - heel) / 1.75;
     p.push([back + 0.042 * w, x, glint], [back + 0.043 * w, x, kind.face]);
     for (let i = 0; i < 3; i++) {
-      const a = [0.239, 0.503, 0.715][i] + (0.55 - t) * 0.123 + 0.065 * Math.sin(7 * t + i * 1.65);
+      const a = [0.24, 0.457, 0.656][i] + (0.55 - t) * 0.104 + 0.048 * Math.sin(7 * t + i * 1.65);
       const z = back + w * a;
       p.push(
-        [z - 0.047 * w, x * 0.84, i === 0 ? kind.face : kind.crest],
+        [
+          z - 0.047 * w,
+          x * 1.14,
+          i === 0 ? kind.face : kind.crest,
+          0.76 + 0.35 * Math.sin(16 * y + i),
+        ],
         [z - 0.024 * w, x * 1.22, gold],
         [z, x * 1.25, glint, 1.5],
         [z + 0.008 * w, x * 0.77, "#0a3841"],
-        [z + 0.053 * w, x * 0.89, i === 2 ? "#243c46" : "#138c99"],
+        [z + 0.053 * w, x * 0.79, i === 2 ? "#243c46" : "#167980"],
       );
     }
   } else {
@@ -239,35 +250,43 @@ function section(kind: Kind, [y, back, edge]: Section, level: number): Profile {
     );
   }
   p.push(
-    [edge - 0.15 * w, x * 0.78, "#1d3540"],
-    [edge - 0.141 * w, x * 0.78, gold],
-    [edge - 0.126 * w, x * 0.76, glint, shine * 1.65],
-    [edge - 0.115 * w, x * 0.72, "#c27936", shine],
-    [edge, 0, "#ffe7b5", shine * 1.5],
+    [edge - 0.21 * w, x * 0.84, "#1d3540"],
+    [edge - 0.205 * w, x * 0.78, gold],
+    [edge - 0.186 * w, x * 0.76, glint, shine * 1.65],
+    [edge - 0.164 * w, x * 0.72, "#e69735", shine],
+    [edge - 0.025 * w, x * 0.24, gold, shine],
+    [edge, 0, glint, shine],
   );
   return p;
 }
 
 function forge(kind: Kind) {
   const blade = blades[kind.id];
+  // Carry the extra mass on the blade, keeping the guard and both hands in place.
+  const stretch = (y: number) => heel + (y - heel) * 1.13;
+  const sections: Section[] = blade.sections.map(([y, back, edge]) => {
+    if (back === edge) return [y, back, edge];
+    const swell = Math.min(1, (y - heel) * 4, (edge - back) / 0.28);
+    return [stretch(y), back - 0.023 * swell, edge + 0.097 * swell];
+  });
   const shape = part((s, level) => {
     hilt(s, kind, level);
     faces(
       s,
-      blade.sections.map((row) => [row[0], section(kind, row, level)]),
+      sections.map((row) => [row[0], section(kind, row, level)]),
     );
     blade.relief(s, kind);
     for (const [y, z] of blade.studs)
-      rivet(s, y, z, kind.id === "reed" ? 0.042 : 0.054, 0.022 + level * 0.0015);
+      rivet(s, stretch(y), z - 0.008, kind.id === "reed" ? 0.079 : 0.1, 0.022 + level * 0.0015);
   });
   const edge = ([y, , z]: Section): Mark => [y, z];
-  const corner = blade.sections.find((row) => row[0] === blade.corner)!;
+  const corner = sections.find((row) => row[0] === stretch(blade.corner))!;
   return (level: number, material?: Material) => {
     const model = weapon(
       shape(level, material),
-      edge(blade.sections[0]),
+      edge(sections[0]),
       edge(corner),
-      edge(blade.sections.at(-1)!),
+      edge(sections.at(-1)!),
     );
     return { ...model, grip2: socket(model.root, "grip2", -0.218) };
   };

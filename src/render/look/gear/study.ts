@@ -15,11 +15,13 @@ import { coat, extremity, head, limb, oilskin, tail } from "../outfit";
 import { shelf } from "../reef";
 import { paint, Sculpt } from "../sculpt";
 import { kinds } from "./kinds";
+import { knives } from "./knives";
 import { sword } from "./sword";
 
-// /gear.html?view=side&kind=salt&level=5 or view=mist|sky|rock|swing&phase=0.5
+// /gear.html?piece=knives&view=side&kind=salt&level=5 or view=mist|full|sky|rock|swing&phase=0.5
 const query = new URLSearchParams(location.search);
 const view = query.get("view") ?? "mist";
+const paired = query.get("piece") === "knives";
 const level = Number(query.get("level") ?? 5);
 const phase = Number(query.get("phase") ?? 0);
 const selected = kinds.filter((k) => !query.has("kind") || k.id === query.get("kind"));
@@ -46,7 +48,8 @@ if (view === "sky") {
 }
 const material = oilskin();
 const up = new Vector3(0, 1, 0);
-function hunter(item: ReturnType<typeof sword>) {
+type Equipment = ReturnType<typeof sword> | ReturnType<typeof knives>;
+function hunter(item: Equipment) {
   const body = new Group();
   const torso = coat(material);
   torso.position.y = 0.87;
@@ -56,14 +59,16 @@ function hunter(item: ReturnType<typeof sword>) {
   hair.position.y = 1.432;
   hair.rotation.y = Math.PI;
   body.add(hair);
-  const held = item.root;
-  held.rotation.set(0, Math.PI / 2, -0.49, "ZXY");
-  held.position.set(0.447, 1.08, -0.13);
-  if (view === "swing") {
-    held.rotation.set(0.36 - 2.14 * phase, Math.PI, -0.32, "ZXY");
-    held.position.set(0.18 - 0.26 * phase, 1.64 - 0.48 * phase, -0.42 - 0.2 * phase);
+  if ("root" in item) {
+    const held = item.root;
+    held.rotation.set(0, Math.PI / 2, -0.49, "ZXY");
+    held.position.set(0.447, 1.08, -0.13);
+    if (view === "swing") {
+      held.rotation.set(0.36 - 2.14 * phase, Math.PI, -0.32, "ZXY");
+      held.position.set(0.18 - 0.26 * phase, 1.64 - 0.48 * phase, -0.42 - 0.2 * phase);
+    }
+    body.add(held);
   }
-  body.add(held);
   function segment(leg: boolean, lower: boolean, a: Vector3, b: Vector3) {
     const mesh = limb(leg, lower, material);
     mesh.position.copy(a);
@@ -84,8 +89,20 @@ function hunter(item: ReturnType<typeof sword>) {
     segment(true, false, new Vector3(0.115 * sign, 0.87, 0), knee);
     segment(true, true, knee, foot.position);
     const hand = extremity(false, material);
-    if (sign === 1) hand.position.copy(held.position);
-    else if (view === "swing") held.localToWorld(hand.position.copy(item.grip2.position));
+    if ("left" in item) {
+      const blade = (sign === 1 ? item.right : item.left).root;
+      const swing = view === "swing";
+      hand.position.set(sign * 0.421, swing ? 1.49 - 0.55 * phase : 0.985, swing ? -0.405 : -0.12);
+      blade.position.copy(hand.position);
+      blade.rotation.set(
+        0,
+        (sign * Math.PI) / 2,
+        -sign * (swing ? 0.33 + 2.18 * phase : 2.46),
+        "ZXY",
+      );
+      body.add(blade);
+    } else if (sign === 1) hand.position.copy(item.root.position);
+    else if (view === "swing") item.root.localToWorld(hand.position.copy(item.grip2.position));
     else hand.position.set(-0.347, 0.844, -0.061);
     const shoulder = new Vector3(0.24 * sign, 1.34, 0);
     const elbow = shoulder.clone().lerp(hand.position, 0.5);
@@ -100,15 +117,24 @@ function hunter(item: ReturnType<typeof sword>) {
 }
 
 for (const [i, kind] of selected.entries()) {
-  const item = sword(kind.id, level, material);
+  const item = paired ? knives(kind.id, level, material) : sword(kind.id, level, material);
   const offset = i - (selected.length - 1) / 2;
   if (view === "side") {
-    item.root.rotation.set(0, Math.PI / 2, -Math.PI / 2, "ZXY");
-    item.root.position.set(-0.75, -0.08 - offset * 0.76, 0);
-    scene.add(item.root);
+    const models = "left" in item ? [item.left, item.right] : [item];
+    for (const [j, model] of models.entries()) {
+      model.root.rotation.set(0, Math.PI / 2, -Math.PI / 2, "ZXY");
+      model.root.position.set(
+        paired ? -0.49 : -0.87,
+        (paired ? 0.087 - j * 0.343 : -0.08) - offset * 0.76,
+        0,
+      );
+      scene.add(model.root);
+    }
   } else {
     const figure = hunter(item);
-    figure.position.x = offset * 1.94 - (view === "swing" ? 0 : 0.49);
+    figure.position.x = paired
+      ? offset * (view === "swing" ? 3.06 : 2.78)
+      : offset * 1.94 - (view === "swing" ? 0 : 0.49);
     scene.add(figure);
   }
 }
@@ -117,18 +143,23 @@ function render() {
     h = innerHeight;
   renderer.setPixelRatio(devicePixelRatio);
   renderer.setSize(w, h, false);
-  const b = Math.max(0.38 * selected.length, (1.23 * h) / w),
+  const b = Math.max(0.38 * selected.length, ((paired ? 0.685 : 1.34) * h) / w),
     a = (b * w) / h;
+  const swinging = view === "swing";
+  const [fov, height] = paired
+    ? swinging
+      ? [31, 1.32]
+      : [27, 0.93]
+    : swinging
+      ? [29, 1.8]
+      : view === "full"
+        ? [24, 1.56]
+        : [22, 1.45];
   const camera =
     view === "side"
       ? new OrthographicCamera(-a, a, b, -b, 0.1, 20)
-      : new PerspectiveCamera(
-          Number(query.get("fov") ?? (view === "swing" ? 29 : 22)),
-          w / h,
-          0.1,
-          2600,
-        );
-  camera.position.set(0, view === "side" ? 0 : view === "swing" ? 1.8 : 1.45, 8);
+      : new PerspectiveCamera(Number(query.get("fov") ?? fov), w / h, 0.1, 2600);
+  camera.position.set(0, view === "side" ? 0 : height, 8);
   renderer.render(scene, camera);
   canvas.dataset.ready = "true";
 }

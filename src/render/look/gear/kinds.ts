@@ -20,8 +20,8 @@ export const kinds = [
     lance: "Spoke Lance",
     coat: "Keel-Plank Coat",
     wrap: "#762e23",
-    face: "#6d2119",
-    crest: "#d05b32",
+    face: "#47131b",
+    crest: "#842329",
   },
   {
     id: "reed",
@@ -33,7 +33,7 @@ export const kinds = [
     coat: "Reed-Shell Coat",
     wrap: "#49332a",
     face: "#16505b",
-    crest: "#36d9d4",
+    crest: "#38b5b6",
   },
 ] as const;
 export type Kind = (typeof kinds)[number];
