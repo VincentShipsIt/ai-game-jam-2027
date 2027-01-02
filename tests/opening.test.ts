@@ -457,7 +457,7 @@ test("nobody is sent to the light while small ones attack", () => {
   const sent = { attacked: 0, free: 0 };
   let times = 0;
   let was = "";
-  until(22, (i) => {
+  until(24, (i) => {
     if (world.time > 4) Object.assign(i, bot(world, me));
     const opening = world.opening!;
     const line = opening.isOver ? "" : openingGuide(opening, me, null, null, {} as Lessons);
@@ -468,8 +468,8 @@ test("nobody is sent to the light while small ones attack", () => {
     sent[isNear ? "attacked" : "free"]++;
   });
   expect(sent.attacked).toBe(0);
-  // With the bell, and not again between one of the last small ones and the next.
-  expect(times).toBe(1);
+  // With the bell and after the last small one, and not between one and the next.
+  expect(times).toBe(2);
   expect(sent.free).toBeGreaterThan(30);
 });
 
