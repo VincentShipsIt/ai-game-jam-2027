@@ -1,7 +1,14 @@
 import { ENDINGS, KILLERS, MOVES, PLACES, PLAYERS, STEPS, VISITS } from "../src/numbers/format";
 import { BUCKETS } from "./numbers-check";
 import { MINUTE } from "./numbers-days";
-import { type HuntRow, type PlaceRow, type Store, unpack, type VisitRow } from "./numbers-store";
+import {
+  type HuntRow,
+  type PlaceRow,
+  type StartRow,
+  type Store,
+  unpack,
+  type VisitRow,
+} from "./numbers-store";
 import {
   addTo,
   type Counts,
@@ -10,6 +17,8 @@ import {
   noTotals,
   rateOf,
   spanOf,
+  spans,
+  startOf,
   type Totals,
   trim,
 } from "./numbers-totals";
@@ -100,6 +109,11 @@ class Tally {
     addTo(land.deaths, deaths);
   }
 
+  start({ ready, entering }: StartRow) {
+    if (ready) this.totals.ready[startOf(ready)]++;
+    if (entering) this.totals.entering[startOf(entering)]++;
+  }
+
   place(key: string, p: PlaceRow, gaps: number[], works: number[]) {
     this.totals.places[key] ??= noSpeed();
     const s = this.totals.places[key];
@@ -135,6 +149,8 @@ class Tally {
           highest = i;
         }
       t.stopped[highest]++;
+      t.stoppedAfter[highest] ??= spans();
+      t.stoppedAfter[highest][spanOf(seconds)]++;
     }
     return trim(t);
   }
@@ -159,6 +175,7 @@ function readers({ db }: Store) {
     ),
     hunts: of<HuntRow>("hunts"),
     places: of<PlaceRow>("places"),
+    starts: of<StartRow>("starts"),
     errors: of<{ seq: number; what: string }>("errors"),
   };
 }
@@ -183,6 +200,7 @@ function* count(store: Store, day: number, t: number, pick: (v: VisitRow) => Tal
     if (!visits.length) return;
     const hunts = along(read.hunts.all(day, after, PIECE));
     const places = along(read.places.all(day, after, PIECE));
+    const starts = along(read.starts.all(day, after, PIECE));
     const errors = along(read.errors.all(day, after, PIECE));
     for (const v of visits) {
       const tallies = pick(v);
@@ -199,6 +217,9 @@ function* count(store: Store, day: number, t: number, pick: (v: VisitRow) => Tal
         const gaps = unpack(p.gaps, BUCKETS);
         const works = unpack(p.works, BUCKETS);
         for (const tally of tallies) tally.place(key, p, gaps, works);
+      });
+      starts(v.seq, (s) => {
+        for (const tally of tallies) tally.start(s);
       });
       errors(v.seq, ({ what }) => {
         const key = `${store.versionName(v.version)}|${what}`;

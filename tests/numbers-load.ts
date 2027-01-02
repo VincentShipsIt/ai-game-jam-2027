@@ -199,6 +199,8 @@ export function madeUp(
     tag: d.often(TAGS),
     steps,
     seconds,
+    ready: 800 + 10 * rate,
+    entering: hunts ? 5 * rate : 0,
     hunts: list,
     places: [...places.values()],
     errors:
@@ -313,7 +315,7 @@ function copyBack(data: string, from: number, days: number) {
       db.run(`INSERT OR IGNORE INTO visits SELECT seq + ${move}, (visit + ${shift}) & ${mask}, day - ${k}, started - ${back}, seen - ${back}, ${p}, known,
         CASE WHEN player % 3 = 0 THEN 1 ELSE 0 END, version, kind, device, browser, card, screen, pixels, site, tag, steps, seconds
         FROM visits WHERE seq BETWEEN ${lo} AND ${hi}`);
-      for (const table of ["hunts", "places", "errors"])
+      for (const table of ["hunts", "places", "errors", "starts"])
         db.run(
           `INSERT INTO ${table} SELECT seq + ${move}, ${cols(table)} FROM ${table} WHERE seq BETWEEN ${lo} AND ${hi}`,
         );
