@@ -73,6 +73,21 @@ test("first hunt, name, town, hunt, reward and a stronger town", { tag: "@journe
     Object.assign(town.goods, { timber: 120, stone: 90, bronze: 0 });
     localStorage.setItem("town", JSON.stringify(town));
   });
+  // After a lost hunt, the building that helps most stands beside the words that ask for it.
+  await page.evaluate(() => {
+    const before = localStorage.getItem("town")!;
+    const town = JSON.parse(before);
+    Object.assign(town, { hunts: 1 });
+    Object.assign(town.goods, { bronze: 60 });
+    localStorage.setItem("town", JSON.stringify(town));
+    sessionStorage.setItem("before", before);
+  });
+  await page.goto("/town.html");
+  await page.getByRole("button", { name: "Build the longhouse" }).click(slow);
+  await expect(page.locator("#queue li")).toHaveCount(1);
+  await expect(page.locator("#way-text")).toContainText("Bring it down");
+  await expect(page.locator("#next")).toBeHidden();
+  await page.evaluate(() => localStorage.setItem("town", sessionStorage.getItem("before")!));
   await page.goto("/");
   await page.getByRole("link", { name: "Town", exact: true }).click();
   await expect(page.locator("#title")).toHaveText("Ren's town", slow);
