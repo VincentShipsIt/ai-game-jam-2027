@@ -402,7 +402,7 @@ test("M changes who plays the music, and the choice is remembered", async ({ pag
   await expect(page.locator("#music")).toHaveText("M, now strings");
 });
 
-test("a hunter who looks away is told where the giant is", async ({ page }) => {
+test("a newcomer who looks away is told to look around", async ({ page }) => {
   await page.goto("/?seed=7");
   await page.click("#play");
   const look = (yaw: number) =>
@@ -412,7 +412,8 @@ test("a hunter who looks away is told where the giant is", async ({ page }) => {
   const yaw = await page.evaluate(() => (window as unknown as { hunt: Hunt }).hunt.controls.yaw);
   await expect(page.locator("#hint")).toHaveText("Run with the company. W to move");
   await look(yaw + Math.PI);
-  await expect(page.locator("#hint")).toHaveText("It is behind you. Turn around");
+  // Who knows the hook already hears that it is behind them: see `newcomer.test.ts`.
+  await expect(page.locator("#hint")).toHaveText("Move the mouse to look around");
   await look(yaw);
   await expect(page.locator("#hint")).toHaveText("Run with the company. W to move");
 });
