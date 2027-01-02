@@ -45,7 +45,9 @@ put two "$pack" "$site" "$hash"
 must "a town outlives damaged numbers" "$(ask $site /api/town -X POST -H "authorization: Bearer $key" -d '{}')" '"town"'
 jar="$(mktemp)"
 must "the key still opens the page" "$(status /numbers -c "$jar" --data "key=$secret")" 303
-must "the page says what is wrong" "$(ask $site /numbers -b "$jar")" "not a database"
+# This page answers 503, which `ask` takes for no answer.
+must "the page says what is wrong" \
+  "$(curl -sk --resolve "$site:443:127.0.0.1" "https://$site/numbers" -b "$jar")" "not a database"
 must "damaged numbers are kept for a look" "$(docker exec goliath-falls-town cat /data/numbers.sqlite)" damaged
 docker exec goliath-falls-town rm /data/numbers.sqlite
 put two "$pack"
