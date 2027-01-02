@@ -230,7 +230,7 @@ test("hooked from behind a thigh, the pull goes round the leg to the chest", () 
 
 test("a pull to a point behind a limb finds its way round", () => {
   const h = hunt();
-  const plate = h.g.plates[0];
+  const plate = h.g.plateAt("thigh");
   const { pos } = plate.box;
   h.fly(new Vector3(pos.x, pos.y, pos.z - 30), new Vector3());
   h.me.hook = {
@@ -249,10 +249,10 @@ test("a pull to a point behind a limb finds its way round", () => {
 });
 
 test("armour is solid for whoever flies at it or hangs beside it", () => {
-  for (const i of [0, 1, 4, 6]) {
+  for (const place of ["thigh", "shin", "shoulder", "chest"] as const) {
     const h = hunt();
-    const plate = h.g.plates[i];
-    const out = i === 4 ? new Vector3(-1, 0, 0) : new Vector3(0, 0, 1);
+    const plate = h.g.plateAt(place);
+    const out = place === "shoulder" ? new Vector3(-1, 0, 0) : new Vector3(0, 0, 1);
     out.applyQuaternion(plate.box.quat);
     const from = plate.box.pos.clone().addScaledVector(out, 16);
     h.fly(from, out.clone().multiplyScalar(-40));
@@ -261,7 +261,7 @@ test("armour is solid for whoever flies at it or hangs beside it", () => {
     expect(h.me.state).toBe("climb");
 
     const k = hunt();
-    const other = k.g.plates[i];
+    const other = k.g.plateAt(place);
     k.fly(other.box.pos.clone().addScaledVector(out, 14), out.clone().multiplyScalar(-30));
     k.me.hook = {
       flight: 0,
@@ -293,7 +293,7 @@ function counter(h: ReturnType<typeof hunt>, plate: Plate, from: Vector3) {
 
 test("striking back from above the knee, the hunter flies all the way and lands where they arrive", () => {
   const h = hunt();
-  const plate = h.g.plates[1];
+  const plate = h.g.plateAt("shin");
   counter(h, plate, plate.box.pos.clone().add(new Vector3(0, 22, 24)));
   expect(h.me.state).toBe("climb");
   expect(h.seen.jump).toBeLessThan(1);
@@ -301,15 +301,15 @@ test("striking back from above the knee, the hunter flies all the way and lands 
 });
 
 test("striking back at a plate behind stone never sets the hunter down through it", () => {
-  for (const [i, off] of [
-    [0, [10, 10, 20]],
-    [4, [-30, 0, -30]],
-    [4, [-20, 0, -20]],
-    [4, [10, 20, 10]],
-    [6, [0, -10, -30]],
+  for (const [place, off] of [
+    ["thigh", [10, 10, 20]],
+    ["shoulder", [-30, 0, -30]],
+    ["shoulder", [-20, 0, -20]],
+    ["shoulder", [10, 20, 10]],
+    ["chest", [0, -10, -30]],
   ] as const) {
     const h = hunt();
-    const plate = h.g.plates[i];
+    const plate = h.g.plateAt(place);
     counter(h, plate, plate.box.pos.clone().add(new Vector3(...off)));
     expect(h.seen.jump).toBeLessThan(1.2);
     expect(h.seen.deepest).toBeLessThan(0.05);
@@ -318,7 +318,7 @@ test("striking back at a plate behind stone never sets the hunter down through i
 
 test("the push off at the top of a rising cut is flown, not jumped", () => {
   const h = hunt();
-  const plate = h.g.plates[0];
+  const plate = h.g.plateAt("thigh");
   plate.tear = plate.toughness * (T.stages[0] + 0.05);
   h.cling(plate.part, new Vector3(-3, -5, 0), { axis: 2, sign: 1 });
   h.play(DT, { dodge: true, look: lookAt(h.me, plate.box.pos) });

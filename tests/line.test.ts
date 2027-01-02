@@ -17,7 +17,7 @@ function before() {
   const me = world.join()!;
   const g = world.giant as Giant;
   Object.assign(world, { decide: () => {} });
-  const plate = g.plates[3];
+  const plate = g.plateAt("shin", 1);
   me.pos.set(plate.box.pos.x - 10, 0, plate.box.pos.z + 45);
   const line = new Line();
   const seen: LineState[] = [];

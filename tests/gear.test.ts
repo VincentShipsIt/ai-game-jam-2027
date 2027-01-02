@@ -3,6 +3,7 @@ import { createBot } from "../src/sim/bot";
 import type { Input } from "../src/sim/fighter";
 import { idle } from "../src/sim/fighter";
 import { MAX_PART, newGear, PART_IDS, PLAIN_RIG, partPrice, rig } from "../src/sim/gear";
+import type { Giant } from "../src/sim/giant";
 import { improve, newTown, partRefusal, readTown } from "../src/sim/town";
 import { T } from "../src/sim/tuning";
 import { eye, World } from "../src/sim/world";
@@ -114,7 +115,7 @@ test("the reel reaches a plate that the plain hook misses", () => {
     const world = new World(1, 0, 1);
     const me = world.join()!;
     me.rig = { ...PLAIN_RIG, range: reach };
-    const plate = world.giant.plates[0].box.pos;
+    const plate = (world.giant as Giant).plateAt("thigh").box.pos;
     me.pos.set(plate.x, 0, plate.z + T.hook.range + 8);
     const input = { ...idle(), hook: true };
     input.look.copy(plate).sub(eye(me, plate.clone())).normalize();

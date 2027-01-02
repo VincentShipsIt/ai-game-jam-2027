@@ -39,9 +39,9 @@ console.log(
 );
 const players: [string, () => Player, number][] = [
   ["good", good, best],
-  ["holds", () => oneButton("hold"), alone(oneButton("hold", 0), MOST)],
-  ["taps", () => oneButton("tap"), alone(oneButton("tap", 0), MOST)],
-  ["taps+dodges", () => oneButton("tap", null, true), alone(oneButton("tap", 0, true), MOST)],
+  ["holds", () => oneButton("hold"), alone(oneButton("hold", "thigh"), MOST)],
+  ["taps", () => oneButton("tap"), alone(oneButton("tap", "thigh"), MOST)],
+  ["taps+dodges", () => oneButton("tap", null, true), alone(oneButton("tap", "thigh", true), MOST)],
 ];
 for (const [name, make, time] of players) {
   const rows = name === "good" ? all : SEEDS.map((seed) => hunt(seed, make(), 900));

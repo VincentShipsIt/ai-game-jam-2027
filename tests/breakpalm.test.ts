@@ -96,7 +96,7 @@ test("blows to its head leave it deaf for a while", () => {
 test("an arm without its shoulder plate gives way when that hand comes down", () => {
   for (const broken of [false, true]) {
     const { giant, play } = alone();
-    giant.plates[5].broken = broken;
+    giant.plateAt("shoulder", 1).broken = broken;
     let first = true;
     let fell = false;
     play(12, () => {

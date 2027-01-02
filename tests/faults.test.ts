@@ -125,7 +125,7 @@ test("known points on Breakpalm", () => {
   expect(isIn(at(hand, 0, 0, hand.half.z * 0.7))).toBe(true);
   expect(isIn(at(hand, hand.half.x / 3, -1, hand.half.z * 0.8))).toBe(false);
   // A torn plate no longer counts.
-  const plate = g.plates[0];
+  const plate = g.plateAt("thigh");
   const mine = d.pieces.filter((p) => p.source.plate === plate);
   expect(mine.length).toBeGreaterThan(0);
   plate.broken = true;

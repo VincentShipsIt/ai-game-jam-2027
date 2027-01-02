@@ -19,7 +19,7 @@ function fight() {
   Object.assign(world, { decide: () => {} });
   const look = new Vector3(0, 0, -1);
   const drawn = new HunterLook(new Scene(), world);
-  const plate = g.plates[0];
+  const plate = g.plateAt("thigh");
   me.on = {
     box: plate.part,
     face: { axis: 2, sign: 1 },
@@ -95,7 +95,7 @@ test("a struck plate stands still, rocks about the spot that was struck, and com
   const g = world.giant as Giant;
   const scene = new Scene();
   const look = new GiantLook(scene, g, () => {}, true);
-  const plate = g.plates[0];
+  const plate = g.plateAt("thigh");
   const armour = Reflect.get(look, "armour") as object;
   const pieces = Reflect.get(armour, "plates") as Map<unknown, { group: Object3D }>;
   const { group } = pieces.get(plate)!;

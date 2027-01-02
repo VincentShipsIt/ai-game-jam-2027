@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { Vector3 } from "three";
 import { createBot } from "../src/sim/bot";
 import { idle } from "../src/sim/fighter";
+import type { Giant } from "../src/sim/giant";
 import { T } from "../src/sim/tuning";
 import { World } from "../src/sim/world";
 
@@ -93,7 +94,7 @@ test("holding too long on a fast plate snaps the cable", () => {
   const world = new World(1, 0, 1);
   const me = world.join()!;
   me.strain = 0.999;
-  const plate = world.giant.plates[1];
+  const plate = (world.giant as Giant).plateAt("shin");
   me.pos.set(-14, 0, world.giant.body.z - 25);
   me.state = "tether";
   me.held.hook = true;

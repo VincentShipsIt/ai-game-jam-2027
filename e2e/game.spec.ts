@@ -7,6 +7,7 @@ interface Hunt {
     giant: {
       torso: { pos: { x: number; y: number; z: number } };
       plates: { broken: boolean; box: { pos: { x: number; y: number; z: number } } }[];
+      plateAt(place: string): { box: { pos: { x: number; y: number; z: number } } };
     };
   };
   hall: { outcome: string; carried?: { stone: number } } | null;
@@ -156,7 +157,7 @@ test("the mouse hooks the plate under the crosshair", async ({ page }) => {
   await page.getByRole("button", { name: "Start the hunt" }).click();
   await page.evaluate(() => {
     const { world, me, controls } = (window as unknown as { hunt: Hunt }).hunt;
-    const plate = world.giant.plates[1].box.pos;
+    const plate = world.giant.plateAt("shin").box.pos;
     me.pos.x = plate.x;
     me.pos.z = plate.z + 30;
     controls.yaw = Math.PI;
@@ -183,7 +184,7 @@ test("mouse and keys cut, wind up and wrench off a plate of Breakpalm", { tag: "
   await page.getByRole("button", { name: "Start the hunt" }).click();
   await page.evaluate(() => {
     const { world, me, controls } = (window as unknown as { hunt: Hunt }).hunt;
-    const plate = world.giant.plates[1].box.pos;
+    const plate = world.giant.plateAt("shin").box.pos;
     me.pos.x = plate.x;
     me.pos.z = plate.z + 30;
     controls.yaw = Math.PI;
@@ -219,7 +220,7 @@ test("mouse and keys cut, wind up and wrench off a plate of Breakpalm", { tag: "
   // The camera sits beside the hunter, so aim from there.
   await page.evaluate(() => {
     const { world, view, controls } = (window as unknown as { hunt: Hunt }).hunt;
-    const plate = world.giant.plates[1].box.pos;
+    const plate = world.giant.plateAt("shin").box.pos;
     const eye = view.camera.position;
     const [x, y, z] = [plate.x - eye.x, plate.y - eye.y, plate.z - eye.z];
     controls.yaw = Math.atan2(x, z);

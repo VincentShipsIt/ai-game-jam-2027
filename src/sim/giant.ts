@@ -21,6 +21,9 @@ export type PlateKind =
   | "shutter"
   | "reed";
 
+/** Where on Breakpalm a plate sits. Rules, guide and drawing ask for a place and a side. */
+export type Place = "shin" | "thigh" | "shoulder" | "hand" | "chest";
+
 /** A piece of armour. `tear` runs from 0 to `toughness`, then it comes off. */
 export class Plate {
   readonly box: Box;
@@ -40,6 +43,7 @@ export class Plate {
     readonly local: Vector3,
     half: Vector3,
     readonly side: 0 | 1,
+    readonly place: Place | null = null,
   ) {
     this.box = new Box(name, half);
     this.toughness = T.plate[kind];
@@ -225,6 +229,7 @@ export class Giant extends Colossus {
         new Vector3(0, -2, 0),
         new Vector3(8.5, 9.5, 8.5),
         i,
+        "thigh",
       ),
       new Plate(
         `shin plate ${i}`,
@@ -233,6 +238,7 @@ export class Giant extends Colossus {
         new Vector3(0, 0, 0),
         new Vector3(8, 10, 8),
         i,
+        "shin",
       ),
     ];
     const shoulder = (i: 0 | 1) =>
@@ -243,6 +249,7 @@ export class Giant extends Colossus {
         new Vector3(i ? 6.2 : -6.2, 9, 0),
         new Vector3(1.2, 10, 7.5),
         i,
+        "shoulder",
       );
     this.plates = [
       ...leg(0),
@@ -256,6 +263,7 @@ export class Giant extends Colossus {
         new Vector3(0, -5, 17.6),
         new Vector3(12, 9.5, 1.3),
         0,
+        "chest",
       ),
       ...([0, 1] as const).map(
         (i) =>
@@ -266,6 +274,7 @@ export class Giant extends Colossus {
             new Vector3(0, 5.2, 1),
             new Vector3(9.5, 1.3, 11),
             i,
+            "hand",
           ),
       ),
     ];
@@ -294,11 +303,20 @@ export class Giant extends Colossus {
     this.remember();
   }
 
-  get chest() {
-    return this.plates[6];
+  /** The plate at this place, on its own right (0) or left (1). Without a side, the first one there. */
+  plateAt(place: Place, side?: 0 | 1) {
+    const plate = this.plates.find(
+      (p) => p.place === place && (side === undefined || p.side === side),
+    );
+    if (!plate) throw new Error(`Breakpalm has no plate at its ${place}.`);
+    return plate;
   }
+  get chest() {
+    return this.plateAt("chest");
+  }
+  /** What it stands on: the plates a hunt begins with. */
   get holds() {
-    return this.plates.slice(0, 4);
+    return this.plates.filter((p) => p.kind === "leg");
   }
   get solids() {
     return [...this.foot, ...this.hand, ...this.shin];
@@ -386,7 +404,7 @@ export class Giant extends Colossus {
   }
   /** A hand without its plate is too sore to strike with. */
   isSore(side: 0 | 1) {
-    return this.plates[7 + side].broken;
+    return this.plateAt("hand", side).broken;
   }
   /**
    * What it does about whoever clings to it. It does this while it walks on: the next step of that
@@ -661,7 +679,7 @@ export class Giant extends Colossus {
   }
   /** An arm without its shoulder plate moves slowly. */
   private slowOf(side: 0 | 1) {
-    return this.plates[4 + side].broken ? 1.45 : 1;
+    return this.plateAt("shoulder", side).broken ? 1.45 : 1;
   }
   /** It feels you cut. The hand comes for you, or the leg you hold on to comes down hard. */
   override answerRiders(people: Fighter[], patience: number) {
@@ -939,7 +957,7 @@ export class Giant extends Colossus {
         else if (back < 1) g.lerp(v.set(this.aim.x, PALM, this.aim.z - FINGERS), 1 - back);
         if (t2 > 0.34 && !this.landed) this.impact("slam", this.hand[this.attackSide].pos);
         // An arm without its shoulder plate cannot carry it back up.
-        if (t2 > 1 && this.plates[4 + this.attackSide].broken) this.setMood("rest");
+        if (t2 > 1 && this.plateAt("shoulder", this.attackSide).broken) this.setMood("rest");
         else if (back >= 1) this.setMood("walk");
         break;
       }

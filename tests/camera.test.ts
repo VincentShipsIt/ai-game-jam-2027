@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { Vector3 } from "three";
+import type { Giant } from "../src/sim/giant";
 import { ChaseCamera, near, watchLook } from "../src/render/camera";
 import { createBot } from "../src/sim/bot";
 import { rayBox } from "../src/sim/boxes";
@@ -102,7 +103,7 @@ for (const [map, name] of ["Breakpalm", "Keelpicker", "Hushbill"].entries())
 test("clinging to a plate with open air behind, the lens stands well back", () => {
   const world = new World(1, 0, 1);
   const me = world.join()!;
-  const { part } = world.giant.plates[0];
+  const { part } = (world.giant as Giant).plateAt("thigh");
   const local = new Vector3(0, -3, part.half.z);
   me.on = { box: part, face: { axis: 2, sign: 1 }, local };
   me.state = "climb";

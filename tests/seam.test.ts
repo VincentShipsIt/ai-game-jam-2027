@@ -22,7 +22,7 @@ function width(mesh: Lit) {
 }
 
 test("an open seam dims in 0.1 s and closes to a narrow line in 0.2 s, but stays in sight", () => {
-  const plate = new Giant().plates[0];
+  const plate = new Giant().plateAt("thigh");
   const wear = new Wear();
   const group = new Group();
   wear.add(plate, group, new Group());
@@ -52,7 +52,7 @@ test("an open seam dims in 0.1 s and closes to a narrow line in 0.2 s, but stays
 });
 
 test("the light on a plate is drawn before the hunter and hides nobody behind it", () => {
-  const plate = new Giant().plates[0];
+  const plate = new Giant().plateAt("thigh");
   const group = new Group();
   new Wear().add(plate, group, new Group());
   for (const mesh of group.children as Lit[]) {

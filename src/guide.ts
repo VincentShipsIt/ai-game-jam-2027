@@ -61,7 +61,7 @@ export function fightGuide(g: Giant, me: Fighter, near: Plate | null, done: Less
             : "Now! Space to get off"
           : isOnGuard
             ? "Its other hand comes. Wait for the white ring"
-            : g.plates[7].broken && g.plates[8].broken
+            : g.isSore(0) && g.isSore(1)
               ? "It swings its head at its chest. Wait for the white ring"
               : "Its hand comes. Wait for the white ring",
     );

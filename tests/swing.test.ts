@@ -3,6 +3,7 @@ import { Vector3 } from "three";
 import { Box } from "../src/sim/boxes";
 import { hang, link, ride } from "../src/sim/cable";
 import { Fighter, type Input, idle } from "../src/sim/fighter";
+import type { Giant } from "../src/sim/giant";
 import { createSwingBot } from "../src/sim/swing-bot";
 import { T } from "../src/sim/tuning";
 import { World } from "../src/sim/world";
@@ -143,7 +144,7 @@ test("hands off the keys, you brace in front of a plate; steered, you swing arou
   const hold = (input: Partial<Input>) => {
     const world = new World(1);
     const me = world.join()!;
-    const plate = world.giant.plates[0];
+    const plate = (world.giant as Giant).plateAt("thigh");
     const out = plate.outward(me.pos.copy(plate.box.pos), new Vector3()).clone();
     me.pos.copy(plate.box.pos).addScaledVector(out, 26);
     me.pos.y = Math.max(8, me.pos.y + 6);

@@ -2,7 +2,7 @@
 import { Vector3 } from "three";
 import { choose, createBot, enter } from "../src/sim/bot";
 import { type Fighter, type Input, idle } from "../src/sim/fighter";
-import type { Giant, Plate } from "../src/sim/giant";
+import type { Giant, Place, Plate } from "../src/sim/giant";
 import type { Move } from "../src/sim/weapons";
 import { eye, World } from "../src/sim/world";
 
@@ -17,7 +17,7 @@ export const good = (): Player => createBot();
  * Gets there with the hook like anyone, and then knows one button: held, or tapped six times a
  * second. With `flees` it also leaps clear of every blow and comes back to go on as before.
  */
-export function oneButton(how: "hold" | "tap", only: number | null = null, flees = false): Player {
+export function oneButton(how: "hold" | "tap", only: Place | null = null, flees = false): Player {
   let goal: Plate | null = null;
   let fled = -9;
   let step = 0;
@@ -35,7 +35,7 @@ export function oneButton(how: "hold" | "tap", only: number | null = null, flees
       input.hook = !me.hook && step % 12 === 0;
     };
     if (g.chest.broken) return enter(world, g, me, input, face, hook);
-    if (only !== null) goal = g.plates[only];
+    if (only !== null) goal = g.plateAt(only);
     else if (!goal || goal.broken || (g.low && goal !== g.chest && me.state !== "climb"))
       goal = choose(g, me);
     face(goal.box.pos);
@@ -188,7 +188,7 @@ export function alone(player: Player, most = 240, until = 1) {
     g.events = [];
     for (const p of [...g.parts, ...g.plates.map((q) => q.box)]) p.remember();
   };
-  const plate = g.plates[0];
+  const plate = g.plateAt("thigh");
   // A scratch on it, so that every player picks the same one.
   plate.tear = 1;
   const local = new Vector3(0, -3, plate.part.half.z);

@@ -50,7 +50,7 @@ export function createBot(bait = false) {
   let isGreedy = false;
   let hasRisen = false;
   /** The hand on the wound it has made up its mind about, and whether it goes for that hand. */
-  let guard: number | null = null;
+  let guard: 0 | 1 | null = null;
   let isForHand = false;
   return (world: World, me: Fighter): Input => {
     const input = idle();
@@ -117,12 +117,12 @@ export function createBot(bait = false) {
     if (guarding !== guard) {
       guard = guarding;
       // A hand that is cut already is worth finishing. Otherwise now this, now that.
-      if (guard !== null) isForHand = stageOf(g.plates[7 + guard]) !== "whole" || rand() < 0.6;
+      if (guard !== null) isForHand = stageOf(g.plateAt("hand", guard)) !== "whole" || rand() < 0.6;
     }
     if (goal === g.chest || goal.kind === "hand") {
       const next =
         guard !== null && isForHand && g.resting && !g.low && g.bareFor <= 0
-          ? g.plates[7 + guard]
+          ? g.plateAt("hand", guard)
           : g.chest;
       if (next !== goal) tries = 0;
       goal = next;
@@ -514,7 +514,7 @@ function baitHand(world: World, g: Giant, me: Fighter, input: Input) {
   if (g.plates.some((p) => p.kind === "shoulder" && p.broken)) return false;
   const { heard } = g;
   const turn = (p: Vector3) => input.look.copy(p).sub(from).normalize();
-  const plate = g.plates[4 + g.attackSide];
+  const plate = g.plateAt("shoulder", g.attackSide);
   if (me.hook) {
     if (me.hook.plate !== plate) return false;
     turn(me.hook.box.toWorld(me.hook.local, to));
