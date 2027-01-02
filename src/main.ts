@@ -233,6 +233,19 @@ const scale = (id: string, k: number) => {
   $(id).style.transform = `scaleX(${Math.min(1, Math.max(0, k))})`;
 };
 
+/** The crosshair stays on what is aimed at while the lens turns toward the hook. */
+let shifted = "";
+function placeCross() {
+  const s = hall ? null : view.shift;
+  const at =
+    s && (s.x || s.y)
+      ? `${((s.x * innerWidth) / 2).toFixed(1)}px ${((-s.y * innerHeight) / 2).toFixed(1)}px`
+      : "";
+  if (at === shifted) return;
+  shifted = at;
+  $("cross").style.translate = at;
+}
+
 /** Where the crosshair points. */
 const sight = (out: Vector3) => (!hall && view.swung ? out.copy(view.swung) : controls.look(out));
 
@@ -1079,13 +1092,16 @@ function frame(now: number) {
   tape.frame(behind / T.step);
   if (hall && hallView) {
     hallView.draw(hall, me, look, dt, time);
+    placeCross();
     if (!$("hud").hidden) {
       if (hall instanceof Hollow) hudHollow(hall, hallView);
       else hudInside(hall, hallView);
     }
   } else if (!begun && world.outcome === "fighting") view.overview(time);
   else {
+    view.idle = watching ? Number.POSITIVE_INFINITY : controls.idle;
     view.draw(world, me, look, dt, time);
+    placeCross();
     if (!$("hud").hidden && falling <= 0) {
       if (world.outcome === "calm") hudCalm();
       else hud();

@@ -154,19 +154,7 @@ jobs:
             --query '[StandardOutputContent, StandardErrorContent]' --output text
           [[ "$status" == Success ]]
       - name: Ask from outside which version answers
-        run: |
-          tar -xzf town.tar.gz ./dist/index.html
-          for _ in $(seq 1 30); do
-            said="$(curl -fsS "https://$SITE/api/health" || true)"
-            if [[ "$(jq -r '.version + " " + .commit' <<<"$said" 2>/dev/null)" == "$VERSION $COMMIT" ]] &&
-              curl -fsS "https://$SITE/" | cmp - dist/index.html; then
-              echo "$SITE runs $VERSION, commit $COMMIT"
-              exit 0
-            fi
-            sleep 5
-          done
-          echo "::error::$SITE does not run $VERSION. It says: $said"
-          exit 1
+        run: bash deploy/outside.sh "$SITE" "$VERSION" "$COMMIT" town.tar.gz
       - name: Publish the release
         if: inputs.what == 'release'
         env: { CHANGES: "${{ inputs.changes }}" }

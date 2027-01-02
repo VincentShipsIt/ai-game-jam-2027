@@ -1,4 +1,4 @@
-import { PerspectiveCamera, Vector3 } from "three";
+import { PerspectiveCamera, Vector2, Vector3 } from "three";
 import { type Box, faceNormal } from "../sim/boxes";
 import type { Fighter } from "../sim/fighter";
 import { Giant, type Plate } from "../sim/giant";
@@ -53,6 +53,33 @@ const LOW = 0.6;
 /** The picture gets wider, up to this angle, before the hunter leaves it. */
 const WIDEST = 84;
 const deg = Math.PI / 180;
+const hookAt = new Vector3();
+const framed = new Vector3();
+const upward = new Vector3();
+const base = new Vector3();
+const side = new Vector3();
+/**
+ * The share of the picture in which hunter and hook both stay. The lens aims a little inside it,
+ * because it follows with a delay.
+ */
+const KEEP = 0.8;
+const LEAD = 0.9;
+/** The most the lens turns toward the hook. */
+const TOWARD = 0.5;
+/** Seconds in which it eases over, and back once the hook is let go. */
+const EASE = 0.14;
+const LET_GO = 0.6;
+
+/** Eases `at` toward `to` without a jolt: it gathers speed and comes to rest. */
+function glide(at: { x: number; v: number }, to: number, time: number, dt: number) {
+  const o = 2 / time;
+  const k = o * dt;
+  const fall = 1 / (1 + k + 0.48 * k * k + 0.235 * k * k * k);
+  const off = at.x - to;
+  const push = (at.v + o * off) * dt;
+  at.v = (at.v - o * push) * fall;
+  at.x = to + (off + push) * fall;
+}
 
 /**
  * The direction that shows the fight best right now, or null when the player should decide alone.
@@ -180,6 +207,72 @@ export class ChaseCamera {
   readonly seen = new Vector3(0, 0, -1);
   get isSwung() {
     return this.cling > 0.01;
+  }
+  /** Where the cable holds, when the picture knows better than the rules. */
+  tether: Vector3 | null | undefined = undefined;
+  /** Seconds since the player turned the view. Their hand always wins. */
+  idle = Number.POSITIVE_INFINITY;
+  /** How far the lens is turned toward the hook: sideways and up. */
+  private readonly lean = { x: { x: 0, v: 0 }, y: { x: 0, v: 0 } };
+  /**
+   * Where the aim lies in the picture while the lens is turned toward the hook, -1 to 1. Turning
+   * is only picture: what the player aims at and steers by stays.
+   */
+  readonly shift = new Vector2();
+
+  /** The point the lens looks at from where it stands. */
+  private ahead(look: Vector3, right: Vector3, out: Vector3) {
+    return out
+      .copy(chest)
+      .setY(chest.y + 1 - 1.6 * this.cling)
+      .addScaledVector(right, 1.1)
+      .addScaledVector(look, 60);
+  }
+
+  /**
+   * Turns the lens toward the hook when it would leave the middle of the picture, never so far
+   * that the hunter does. While the player turns the view it gives way.
+   */
+  private frame(me: Fighter, look: Vector3, dt: number) {
+    const { lens, lean } = this;
+    let at = this.tether;
+    if (at === undefined)
+      at = me.hook && me.state !== "climb" ? me.hook.box.toWorld(me.hook.local, hookAt) : null;
+    const isFree = this.idle > 0.6;
+    let x = 0,
+      y = 0;
+    if (at && isFree && me.state !== "climb" && me.state !== "ground") {
+      base.subVectors(this.ahead(look, right, base), lens.position).normalize();
+      side.crossVectors(base, UP).normalize();
+      upward.crossVectors(side, base);
+      const tall = Math.tan((lens.fov * deg) / 2) * KEEP * LEAD;
+      const rx = Math.atan(tall * lens.aspect),
+        ry = Math.atan(tall);
+      const to = hookAt.subVectors(at, lens.position);
+      const deep = to.dot(base);
+      const ax = Math.atan2(to.dot(side), deep),
+        ay = Math.atan2(to.dot(upward), Math.max(1e-3, deep));
+      // Far behind, turning after it would only lose the way ahead.
+      const fade = 1 - Math.min(1, Math.max(0, (Math.abs(ax) - 1.6) / 0.8));
+      x = Math.sign(ax) * Math.min(TOWARD, Math.max(0, Math.abs(ax) - rx)) * fade;
+      y = Math.sign(ay) * Math.min(TOWARD, Math.max(0, Math.abs(ay) - ry)) * fade;
+      to.subVectors(chest, lens.position);
+      const near = Math.max(0.3, to.dot(base));
+      const hx = Math.atan2(to.dot(side), near),
+        hy = Math.atan2(to.dot(upward), near);
+      x = x > 0 ? Math.max(0, Math.min(x, hx + rx)) : Math.min(0, Math.max(x, hx - rx));
+      y = y > 0 ? Math.max(0, Math.min(y, hy + ry)) : Math.min(0, Math.max(y, hy - ry));
+    }
+    const time = !isFree || at ? EASE : LET_GO;
+    glide(lean.x, x, time, dt);
+    glide(lean.y, y, time, dt);
+    if (Math.abs(lean.x.x) + Math.abs(lean.y.x) < 1e-4) return look;
+    framed.copy(look).applyAxisAngle(UP, -lean.x.x);
+    // Never over the top.
+    const steep = Math.asin(Math.max(-1, Math.min(1, framed.y)));
+    const lift = Math.max(Math.min(0, -1.4 - steep), Math.min(Math.max(0, 1.4 - steep), lean.y.x));
+    framed.applyAxisAngle(upward.crossVectors(framed, UP).normalize(), lift);
+    return framed.normalize();
   }
 
   bump(amount: number, max = 1.5) {
@@ -431,6 +524,14 @@ export class ChaseCamera {
       }
     } else this.cling = 0;
     this.seen.copy(look);
+    this.shift.set(0, 0);
+    const turnedTo = world.giant ? this.frame(me, look, dt) : look;
+    const isTurned = turnedTo !== look;
+    if (isTurned) {
+      this.ahead(look, right, base);
+      look = turnedTo;
+      right.copy(look).cross(UP).normalize();
+    }
 
     // Widen the picture until the hunter fits. The crosshair stays exactly where you aim.
     v.copy(chest).sub(lens.position);
@@ -449,13 +550,12 @@ export class ChaseCamera {
     const s = this.shake * this.shake;
     lens.position.x += (Math.random() - 0.5) * s;
     lens.position.y += (Math.random() - 0.5) * s;
-    lens.lookAt(
-      w
-        .copy(chest)
-        .setY(chest.y + 1 - 1.6 * this.cling)
-        .addScaledVector(right, 1.1)
-        .addScaledVector(look, 60),
-    );
+    lens.lookAt(this.ahead(look, right, w));
+    if (isTurned) {
+      lens.updateMatrixWorld();
+      base.project(lens);
+      this.shift.set(base.x, base.y);
+    }
     lens.rotateZ((Math.random() - 0.5) * s * 0.03);
   }
 }
