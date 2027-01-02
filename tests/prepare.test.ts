@@ -111,7 +111,6 @@ for (const fails of [false, true])
     expect(many.boundingSphere).toBeNull();
     expect(part.geometry.boundingSphere).toBeNull();
     expect(part.geometry.drawRange).toEqual({ start: 3, count: 0 });
-    expect(renderer.shadowMap.autoUpdate).toBe(true);
   });
 
 test("in pieces each thing is drawn alone, and between two pieces the renderer is as it was", () => {

@@ -229,7 +229,11 @@ export function* drawInPieces(
     // A material that does not follow the lights keeps the shader of its first draw. That may be the
     // one in the mirror, which sees fewer lights, so each view asks for its own.
     const asked = views.map(() => new Set<Material>());
-    for (const set of sets) {
+    const plan = plans.get(scene);
+    const opened = { renderer, scene, camera, target, views };
+    const order = plan ? orderOf(sets) : { now: sets, later: [] };
+    for (const set of [...order.now, ...order.later]) {
+      if (plan && set === order.later[0]) yield* plan.between(opened, false);
       for (const [k, view] of views.entries()) {
         const had = asked[k];
         const seen = all.filter(
@@ -261,14 +265,13 @@ export function* drawInPieces(
       }
     }
     // Without pieces there is no later moment to come back in.
-    const plan = plans.get(scene);
     if (plan) {
       plan.asked.done = plan.asked.all;
-      yield* plan.between({ renderer, scene, camera, target, views });
+      yield* plan.between(opened, true);
     } else if (size < all.length) yield* built(renderer);
     // A draw builds what it needs however small it is. Without a graphics card, whole pictures
     // would take seconds here.
-    for (const [i, set] of sets.entries()) {
+    for (const set of sets) {
       for (const some of pieces(all, size)) {
         // The reflection only draws together with its water.
         const now = new Set([...some, ...waters]);
@@ -281,8 +284,7 @@ export function* drawInPieces(
           const were = small.map((t) => t.viewport.clone());
           for (const t of small) t.viewport.set(0, 0, 1, 1);
           if (!target) renderer.setViewport(0, 0, 1, 1);
-          // Shadows do not depend on the number of lights.
-          if (i > 0) renderer.shadowMap.autoUpdate = false;
+          // Shadows come along each time: Three.js counts the lights for their shaders too.
           try {
             renderer.render(scene, camera);
           } finally {
@@ -316,7 +318,24 @@ export interface Opened {
 export interface Plan {
   asked: Tally;
   drawn: Tally;
-  between(opened: Opened): Generator<"work" | "wait", void>;
+  /**
+   * Runs once the shaders for now are asked for (`isAll` false), and again once those for after
+   * the fall are too. Without any of those it runs only the second time.
+   */
+  between(opened: Opened, isAll: boolean): Generator<"work" | "wait", void>;
+}
+const afterwards = new WeakSet<Object3D>();
+/** What stands in `holder` shows only after the giant has fallen. Its shaders are asked for last. */
+export function afterFall(holder: Object3D) {
+  holder.traverse((o) => {
+    if ((o as Drawn).isLight) afterwards.add(o);
+  });
+}
+function orderOf(sets: Set<Object3D>[]) {
+  const present = sets[sets.length - 1];
+  const isLater = (set: Set<Object3D>) =>
+    [...set].some((l) => afterwards.has(l) && !present.has(l));
+  return { now: sets.filter((set) => !isLater(set)), later: sets.filter(isLater) };
 }
 const plans = new WeakMap<Scene, Plan>();
 /** The next `drawInPieces` of this scene follows `plan`. */

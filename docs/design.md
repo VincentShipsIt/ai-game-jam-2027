@@ -184,10 +184,47 @@ One button does everything, and what the hook bites decides what it is for.
 - `?bot=swing` circles the giant like this, to look at or to record.
 - With reduced motion switched on in the system, the picture does not widen with speed and hardly shakes. In the fight with Breakpalm it does not shake at all.
 
+## The title, the pause and the end of a hunt
+
+Built on January 2, 2027. All three are one picture with a few words in its lower part: a title, at most one line, one gold line to go on, and "Town", "Hunter" and "Controls" below it. They must never look like a website.
+
+- The title shows the giant of the next hunt, alive in the same scene. Where that giant is down already, it shows the town.
+- After a hunt it says what you bring home and how long it took. A lost hunt gives one short tip.
+- A click anywhere beside the words goes on, except in the first second, when somebody may still be striking.
+
+## The first minute
+
+Built on January 2, 2027. Whoever comes for the first time starts in the hunt, in a plain coat and without a name. The village asks for both after that hunt. Whoever has hunted before starts straight in the hunt, and "Play the opening" behind "Controls" shows it again.
+
+| Second   | What happens                                                                                                                                                                   | What the player can do                                          |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------- |
+| 0 to 3   | Low tide at a wooden quay. The water draws back from the posts and Breakpalm rises out of the fog                                                                              | Any key, click or touch skips the view. Enter skips to the camp |
+| 3 to 6   | One hand comes down in the surf. The lens comes down behind the hunter, who already runs                                                                                       | Run. The first key takes over the hunter                        |
+| 5 to 10  | Nine small monsters come out of the water across the way. They fall in two or three blows, hurt nobody yet, and each leaves a log                                              | Strike, quick or heavy. Run past a log to pick it up            |
+| 10 to 14 | With five logs the camp builds itself ahead of the hunter, in 3 seconds: a fire, two lean-tos, a rack for blades, a mast with a bell. The company comes in from both sides     | Run to the fire                                                 |
+| 12 to 17 | While the last logs still fall, three bigger small monsters come up out of the surf between the fire and Breakpalm and attack the camp                                         | Defend it, in the light of the fire                             |
+| 17 to 25 | The last of the three has fallen and the bell rings. Breakpalm begins to walk, and the nearest plate on a leg shines. Three more small ones cross the way, one after the other | Run to the light, strike, aim, hook, cut, leap off              |
+| The leap | Breakpalm strikes back. Its first blow comes from a hand, which is seen best. From here it is the hunt with all its rules                                                      | Everything                                                      |
+
+- It is the same hunt in the same world, with no film and nothing to load afterwards. The rules are in `src/sim/opening.ts`, the camp and the wood in `src/sim/camp.ts` and `src/render/camp.ts`, and the lens and the quay in `src/render/opening.ts`.
+- The small monsters are stand-ins. How they move is in `src/sim/runts.ts` and how they look in `src/render/runts.ts`, so the real ones only replace those two.
+- The camp is the first thing people own here, smaller and poorer than any village after it. It stands on the shore in every hunt for Breakpalm, and whoever knows the hunt sets out from it.
+- The bell is the signal to set out. It rings when the three at the camp have fallen, 9 seconds after they came at the latest, or at once for whoever already hooks the giant. Until then Breakpalm wades on the spot, the company stands beside the camp, and nothing sends the player on.
+- While small monsters are near, no line on the screen points anywhere else.
+- The camp stands where Breakpalm walks. Its feet pass on both sides of the fire, and what they step on breaks and stays broken for that hunt: the mast, the rack, the lean-tos. The fire lies between the feet and burns on. This changes nothing in the fight.
+- A lean-to or the rack between the lens and the hunter draws back for as long as it is in the way. The glow of the fire gets smaller near the lens, so it never covers the sky or the giant.
+- The wood goes to the town as the goods of the first small kind, once, with the first hunt that ends, also a lost one.
+- Nobody gets stuck. Whoever comes near with fewer than five logs finds that the company brings the rest: the camp begins 28 m ahead of them instead of 33 m, so that they see it go up. Whoever never comes finds it begun after 28 seconds. After 75 seconds the giant strikes back in any case.
+- One short line at a time says what to do, and it goes once it is done.
+- The hand on the view always wins. While the lens still flies it turns the picture at once and in full, the horizon stays level, and the first turn after the lens has left the quay ends the flight early.
+- With reduced motion the lens starts behind the hunter and nothing shakes.
+- Counting for the player numbers starts when the bell rings, so the opening is never counted as a short or lost hunt.
+- `?opening` plays it. Links with a tool such as `?seed`, `?bot` or `?manual` leave it out.
+
 ## Rules of a hunt
 
 1. The giant walks toward the town. If it arrives, the hunt is lost.
-2. Its steps and blows send out rings on the ground. Dodge through a ring to avoid it.
+2. Its steps and blows send out rings on the ground. Dodge through a ring to avoid it. Where its flanks hang into the water they are walls: you are pushed along them, never through.
 3. Fly to a plate on the cable, cling to it and cut it off. Each state of the armour asks for another move. On Keelpicker and Hushbill, for now, you hold the cable and the plate tears as the giant moves away; between its movements you haul, and a haul just as the cable pulls tight tears much more. A cable held too tight snaps.
 4. What you cut off changes the fight. Two plates gone from one leg: it falls to its knees and its hands become ramps.
 5. On its body, it strikes at you, stomps and wipes its hand over you. Each comes with a warning. Leap clear in time.
@@ -273,7 +310,7 @@ Asked for on January 1, 2027: an online part where you gather and build in a web
 | A heart you take         | 150 bronze                          |
 | A heart you leave        | 250 timber and 250 stone            |
 
-- The small kinds are not in the hunt yet, so hide cannot be had yet. Nothing in the game speaks of them before they are.
+- Only stand-ins for the first small kind are in the game, in the first minute. The second is not, so hide cannot be had yet. Nothing in the game names them before the real ones are there.
 - Why 400: it pays the stone of the first portal, or the bronze of a forge up to its third level, and is worth about as much as the best plates and heart together (420).
 - A trip into the body brings mostly the good of its giant: about three fifths, with one fifth lamp oil and one fifth of something else. Hushbill's body is four fifths lamp oil. A giant you spared keeps a quarter of its own good. _Changed on January 2, 2027: every body held the same timber, stone and bronze. The sum is the same as before._
 - Timber and stone also come in by themselves, also while you are away.
@@ -282,7 +319,7 @@ Asked for on January 1, 2027: an online part where you gather and build in a web
 - A town from before this gets both lists when it is read: the giants from its map and its won hunts, and the goods from all that is in it, with its won hunts once more as if every plate had come off. So no village starts poorer than what stands in it. When an older version has played on with a town in between, the next read makes up for the giants and goods it did not write down.
 - Six buildings with five levels each. Sawmill, quarry and storehouse feed the town. The longhouse adds hunters to the reserve, the forge tears plates faster, and the bell tower lets you call the company sooner.
 - Buildings stand on the shore that the giant walks toward. One finished during a hunt appears in it and helps at once.
-- There is one hunter for now, with a name and four coat colours.
+- There is one hunter for now, with a name and four coat colours. The first hunt needs neither.
 - `src/sim/town.ts` holds the rules. The browser, the tests and the server run the same file.
 
 ### What a hunter carries

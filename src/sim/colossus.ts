@@ -64,6 +64,8 @@ export abstract class Colossus {
   }
   /** Can a person run up this part? */
   abstract ramp(part: Box): boolean;
+  /** What reaches down to the ground aslant: a wall for whoever stands there. Nobody runs up it. */
+  readonly walls: readonly Box[] = [];
   /** Where a fighter of the company waits for a chance. */
   abstract post(f: Fighter, angle: number, calm: boolean, out: Vector3): void;
 

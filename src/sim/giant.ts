@@ -211,6 +211,10 @@ export class Giant extends Colossus {
   private stepsLeft: number = T.giant.stepsBetweenAttacks;
   attackSide: 0 | 1 = 0;
   readonly aim = new Vector3();
+  /** The share of a full stride it walks with. */
+  pace = 1;
+  /** Its next blow comes from a hand, also against someone on or near a leg. */
+  lendsHand = false;
   readonly front = T.body.out;
 
   constructor() {
@@ -294,6 +298,13 @@ export class Giant extends Colossus {
     this.remember();
   }
 
+  /** Stands this far under its usual height, before its first step. */
+  sink(drop: number) {
+    this.drop = drop;
+    this.body.y = T.giant.hip - drop;
+    this.solve();
+    this.remember();
+  }
   get chest() {
     return this.plates[6];
   }
@@ -303,6 +314,13 @@ export class Giant extends Colossus {
   get solids() {
     return [...this.foot, ...this.hand, ...this.shin];
   }
+  /** Its flanks and the arches beside them hang into the water, its forearms when it kneels. */
+  override readonly walls: readonly Box[] = [
+    ...this.flanks,
+    this.arches[1],
+    this.arches[3],
+    ...this.fore,
+  ];
   get crippled() {
     return this.legsBroken;
   }
@@ -323,8 +341,9 @@ export class Giant extends Colossus {
   answer(target: Vector3, rand: () => number) {
     const near = Math.min(flat(target, this.feet[0]), flat(target, this.feet[1]));
     const ahead = target.z > this.body.z + 12 && flat(target, this.body) < 72;
-    if (near < 30 && !(ahead && this.heard.call)) this.attack("stomp", target);
-    else if (ahead && !this.isSore(target.x > this.body.x ? 1 : 0)) {
+    if (near < 30 && !(ahead && this.heard.call)) {
+      if (!this.lendsHand) this.attack("stomp", target);
+    } else if (ahead && !this.isSore(target.x > this.body.x ? 1 : 0)) {
       // It sweeps after running feet and brings its whole hand down on the horn.
       const mood = this.heard.call || rand() < 0.25 ? "slam" : "sweep";
       // Only the horn makes it take the hand off its wound.
@@ -658,7 +677,8 @@ export class Giant extends Colossus {
   }
   /** It feels you cut. The hand comes for you, or the leg you hold on to comes down hard. */
   override answerRiders(people: Fighter[], patience: number) {
-    if (patience < T.slap.patience || this.mood !== "walk" || this.rebuff) return false;
+    if ((patience < T.slap.patience && !this.lendsHand) || this.mood !== "walk" || this.rebuff)
+      return false;
     const rider = people.find((p) => p.state === "climb" && p.on);
     if (!rider?.on) return false;
     const part = rider.on.box;
@@ -672,7 +692,7 @@ export class Giant extends Colossus {
     };
     // Every fourth answer its hand wipes over the place instead.
     const wipes = this.rebuffs % 4 === 3;
-    if (leg !== undefined) {
+    if (leg !== undefined && !this.lendsHand) {
       const stroke = wipes && this.isFree(leg) ? this.overLeg(leg, rider.on) : null;
       if (stroke) {
         this.wipe(leg, stroke, rider);
@@ -709,6 +729,7 @@ export class Giant extends Colossus {
     const first = (arm === undefined ? near : 1 - arm) as 0 | 1;
     const side = [first, (1 - first) as 0 | 1].find((i) => i !== arm && this.isFree(i));
     if (side === undefined) return false;
+    this.lendsHand = false;
     if (isAtChest && wipes) {
       this.wipe(side, this.overChest(side, true, false), rider);
       return begin("wipe", side);
@@ -749,6 +770,7 @@ export class Giant extends Colossus {
   }
 
   attack(mood: "stomp" | "slam" | "sweep", at: Vector3) {
+    this.lendsHand = false;
     this.attackSide = at.x > this.body.x ? 1 : 0;
     this.aim.copy(at);
     this.stepFrom.copy(this.feet[this.attackSide]);
@@ -764,7 +786,7 @@ export class Giant extends Colossus {
     this.stepFoot = this.stepFoot ? 0 : 1;
     this.stepFrom.copy(this.feet[this.stepFoot]);
     const other = this.feet[this.stepFoot ? 0 : 1];
-    const stride = T.giant.stride * (1 - 0.22 * this.legsBroken);
+    const stride = T.giant.stride * this.pace * (1 - 0.22 * this.legsBroken);
     this.stepTo.set(this.stepFoot ? T.giant.stance : -T.giant.stance, 0, other.z + stride);
     this.clock = 0;
     this.landed = this.reachLanded = false;

@@ -136,11 +136,15 @@ function count(server: string, home: Home, isTown: boolean): Numbers {
   const touch = safe(() => counter.touch());
   for (const type of ["keydown", "pointerdown", "pointermove", "wheel", "touchstart"])
     window.addEventListener(type, touch, { capture: true, passive: true });
+  const isTool = hasTools(query);
   // Only the hunt may send a visitor on at once. It says itself when it stays.
-  let stays = hasTools(query) || !actions;
+  const isHunt = !isTool && !!actions;
+  let stays = !isHunt;
   let isShown = false;
   const reveal = safe(() => {
     if (!stays || isShown || document.hidden || (isNew && !place)) return;
+    // A first visit plays before it meets the menu. Nothing is sent before the switch was in sight.
+    if (isHunt && !actions.getClientRects().length) return;
     // The second picture comes after the first one was on the screen.
     requestAnimationFrame(() =>
       requestAnimationFrame(
@@ -154,7 +158,7 @@ function count(server: string, home: Home, isTown: boolean): Numbers {
     );
   });
   const stay = () => {
-    if (stays) return;
+    if (isShown) return;
     stays = true;
     reveal();
   };

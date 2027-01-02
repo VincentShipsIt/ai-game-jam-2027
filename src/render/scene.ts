@@ -23,6 +23,7 @@ import type { Move } from "../sim/weapons";
 import { eye, type Flow, type World } from "../sim/world";
 import { BreathShore } from "./breath";
 import { ChaseCamera } from "./camera";
+import { CampLook } from "./camp";
 import { Echoes } from "./echoes";
 import { Debris, Spray } from "./effects";
 import { FriendsLook } from "./friends";
@@ -31,7 +32,6 @@ import { HunterLook } from "./hunter";
 import { HushbillLook } from "./hushbill";
 import { KeelShore } from "./keel";
 import { KeelpickerLook } from "./keelpicker";
-import { keepScene } from "./keep";
 import { Breakers } from "./look/breakers";
 import { clash } from "./look/clash";
 import { Cords } from "./look/cord";
@@ -44,7 +44,9 @@ import { spillways } from "./look/spindrift";
 import { Squall } from "./look/squall";
 import { STROKES } from "./look/strokes";
 import { weightOf } from "./look/weight";
+import { OpeningLook } from "./opening";
 import { picture } from "./picture";
+import { afterFall } from "./prepare";
 import { Quality } from "./quality";
 import { SKY, STONE } from "./shapes";
 import { shelter, shore, sky, water } from "./shore";
@@ -53,6 +55,18 @@ import { TownLook } from "./town";
 
 const v = new Vector3();
 const w = new Vector3();
+
+const AHEAD = new Vector3(0, 0, -1);
+/** The lens of the title: low over the water, so far before each giant that its head is in view. */
+const LOOM = { far: [215, 165, 225], near: 165, low: 7, at: 24, wide: 50, narrow: 74 };
+function loom(lens: PerspectiveCamera, { map, giant: { body } }: World, time: number) {
+  const isNarrow = lens.aspect < 0.8;
+  const far = isNarrow ? LOOM.near : LOOM.far[map];
+  const sway = Math.sin(time * 0.24);
+  lens.position.set(body.x + 9 * sway, LOOM.low + 0.6 * Math.sin(time * 0.5), body.z + far);
+  lens.fov = isNarrow ? LOOM.narrow : LOOM.wide;
+  lens.lookAt(body.x, LOOM.at, body.z);
+}
 
 /** Draws one battle. It only reads the world and never changes it. */
 export class View {
@@ -83,6 +97,9 @@ export class View {
   private readonly runoff?: Runoff;
   private readonly contacts: Box[];
   readonly town: TownLook;
+  private opening?: OpeningLook;
+  /** Where every hunt for Breakpalm begins. */
+  private readonly camp?: CampLook;
   private readonly menuCamera = new PerspectiveCamera(46, 1, 0.5, 2600);
   private readonly mouth = mouth();
   private readonly ground?: KeelShore | BreathShore;
@@ -149,6 +166,7 @@ export class View {
     );
     this.town = new TownLook(s);
     const land = (at: Vector3, size: number) => this.kick(at, size, true);
+    if (g instanceof Giant) this.camp = new CampLook(s);
     if (world.giant instanceof Keelpicker) this.ground = new KeelShore(s, world.giant);
     if (world.giant instanceof Hushbill) this.ground = new BreathShore(s, world.giant);
     if (g instanceof Giant) this.giant = new GiantLook(s, g, land, true);
@@ -162,6 +180,8 @@ export class View {
     this.mouth.group.visible = false;
     this.portal.group.visible = false;
     s.add(this.mouth.group, this.portal.group);
+    afterFall(this.mouth.group);
+    afterFall(this.portal.group);
     this.cables = new Cords(s, world.fighters.length + 1);
     s.add(this.spray.mesh, this.stones.mesh, this.scraps.mesh, this.impacts.mesh);
     for (let i = 0; i < 8; i++) {
@@ -219,6 +239,24 @@ export class View {
     this.breakers.burst(at, size, this.world.time, plate);
     this.impacts.burst(at, 5, 10 + size * 0.24, 0.31, 9);
     return near;
+  }
+  /** The first hand of the opening comes down, far off and seen by everybody. */
+  surf(at: Vector3) {
+    this.spray.burst(at, this.quality.hdr ? 370 : 74, 38, 12);
+    this.chase.bump(0.9);
+  }
+  /** A blow met one of the small monsters. */
+  swat(at: Vector3, move: Move, weight: number, fell: boolean, me: Fighter) {
+    this.blow(at, move, weight, "deep", me);
+    if (fell) this.stones.burst(at, 14, 9, 0.22, 1);
+  }
+  /** The lens is on its way to the hunter, so the middle of the picture is not their aim. */
+  get isAway() {
+    return !!this.world.opening && !!this.opening?.isAway;
+  }
+  /** Brings the lens of the opening to the hunter at once. */
+  skip() {
+    if (this.world.opening) this.opening?.skip();
   }
   mend(plate: Plate) {
     if ("mend" in this.giant) this.giant.mend(plate);
@@ -342,14 +380,11 @@ export class View {
     this.hunters.dye(color);
   }
 
-  /** Draws the hunt once and leaves the scene as the menu shows it. */
-  rehearse(world: World, me: Fighter, look: Vector3) {
-    const back = keepScene(this.scene);
-    try {
-      this.draw(world, me, look, 0, 0);
-    } finally {
-      back();
-    }
+  /** Builds what the opening shows, out of sight until it begins. */
+  stockOpening() {
+    if (!this.camp || this.opening) return;
+    this.opening = new OpeningLook(this.scene, this.sea, this.spray);
+    this.opening.stow();
   }
 
   heard(at: Vector3, loud: number) {
@@ -374,30 +409,44 @@ export class View {
     lens.updateMatrixWorld();
   }
 
-  /** Before the hunt: your town, with the giant far behind it. */
-  overview(time: number) {
+  /** Before the hunt: the giant of this map stands over you. Where it is down, your town. */
+  title(world: World, me: Fighter, isDown: boolean, dt: number, time: number) {
     const lens = this.menuCamera;
     lens.aspect = innerWidth / innerHeight;
+    if (isDown) {
+      lens.fov = 46;
+      this.town.frame(lens, time, 0);
+    } else loom(lens, world, time);
     lens.updateProjectionMatrix();
-    this.town.frame(lens, time, 0.3);
-    this.giant.draw(0, time);
-    this.town.draw(time);
-    this.sea.uniforms.time.value = time;
-    this.sea.uniforms.eyeAt.value.copy(lens.position);
-    this.sun.target.position.copy(TownLook.centre);
-    this.sun.position.copy(TownLook.centre).addScaledVector(breakLight, 255);
-    this.sun.castShadow = this.quality.shadows;
-    this.clouds.material.uniforms.time.value = time;
-    this.bounce.intensity = 0;
-    this.fill.intensity = 2;
-    picture(this.renderer, this.quality).render(this.scene, lens, "outside");
+    lens.updateMatrixWorld();
+    this.draw(world, me, AHEAD, dt, time, lens, isDown);
   }
 
-  draw(world: World, me: Fighter, look: Vector3, dt: number, time: number) {
+  /** The turn that the lens of the opening leaves to the player, once they take over the view. */
+  takeTurn() {
+    return this.opening?.takeTurn();
+  }
+
+  /** The bell of the camp swings. */
+  ringBell() {
+    this.camp?.ring();
+  }
+
+  draw(
+    world: World,
+    me: Fighter,
+    look: Vector3,
+    dt: number,
+    time: number,
+    lens = this.camera,
+    isTown = false,
+  ) {
     this.giant.draw(dt, time);
     this.friends.draw(dt, time);
     this.ground?.draw(time);
     this.town.draw(time);
+    if (world.camp)
+      this.camp?.draw(world.opening?.built ?? 1, world.camp, time, dt, lens.position, me.pos);
     this.mouth.group.visible = world.outcome === "calm";
     if (this.mouth.group.visible) {
       world.mouth(this.mouth.group.position);
@@ -411,14 +460,14 @@ export class View {
         time,
       );
     }
-    this.hunters.draw(world, me, look, this.camera.position, dt, time);
+    this.hunters.draw(world, me, look, lens.position, dt, time);
     for (const f of world.fighters)
       if (
         f !== me &&
         f.hook &&
         f.hook.flight <= 0 &&
         (f.state === "tether" || f.state === "swing" || f.state === "zip") &&
-        f.pos.distanceToSquared(this.camera.position) > 16
+        f.pos.distanceToSquared(lens.position) > 16
       )
         this.cables.add(eye(f, v).setY(f.pos.y + 1.1), f.hook.box.toWorld(f.hook.local, w));
     this.cables.draw();
@@ -435,8 +484,8 @@ export class View {
     this.spray.update(dt);
     this.breakers.draw(world.time, this.quality.bloom, dt);
     this.runoff?.draw(dt, world.time, this.quality.bloom);
-    this.stones.update(dt, this.camera.position);
-    this.scraps.update(dt, this.camera.position);
+    this.stones.update(dt, lens.position);
+    this.scraps.update(dt, lens.position);
     this.sparks.update(dt);
     for (const b of this.bursts) {
       b.age = Math.min(1, b.age + dt * 3.2);
@@ -444,14 +493,24 @@ export class View {
       b.mesh.scale.setScalar(b.size * (0.2 + 0.8 * Math.sqrt(b.age)));
       b.mesh.material.opacity = 1 - b.age;
     }
-    this.impacts.update(dt, this.camera.position);
+    this.impacts.update(dt, lens.position);
     const { line } = this.hunters;
     this.chase.tether = line.isOut && line.state !== "back" ? line.anchor : null;
+    const { opening } = world;
+    if (opening) {
+      this.opening ??= new OpeningLook(this.scene, this.sea, this.spray);
+      this.opening.release(this.camera);
+    }
     this.chase.follow(world, me, look, dt);
+    if (opening) {
+      this.opening?.frame(opening, world.giant, this.camera, dt, this.chase.idle);
+      this.opening?.draw(world, opening, this.camera, time);
+    }
     if (world.outcome === "won") this.watchFall(world);
     this.sea.uniforms.time.value = time;
-    this.sea.uniforms.eyeAt.value.copy(this.camera.position);
-    this.sun.target.position.copy(me.pos).lerp(world.giant.body, 0.35).setY(0);
+    this.sea.uniforms.eyeAt.value.copy(lens.position);
+    if (isTown) this.sun.target.position.copy(TownLook.centre);
+    else this.sun.target.position.copy(me.pos).lerp(world.giant.body, 0.35).setY(0);
     this.sun.position.copy(this.sun.target.position).addScaledVector(breakLight, 255);
     const calm = world.outcome === "calm";
     this.bounce.intensity = 1.2;
@@ -461,8 +520,9 @@ export class View {
     this.clouds.material.uniforms.calm.value = calm ? 1 : 0;
     const lamp = this.sea.uniforms.lamp.value;
     this.hunters.lampPosition(lamp);
+    this.firelight.hearth = this.camp?.hearth ?? null;
     this.firelight.draw(me, lamp, dt, this.quality.hdr);
-    this.rain.draw(this.camera.position, lamp, time, dt, this.quality.bloom, calm);
+    this.rain.draw(lens.position, lamp, time, dt, this.quality.bloom, calm);
     const g = world.giant;
     if (g instanceof Giant) spillways(g.flanks, this.sea.uniforms.falls.value);
     shelter(this.sea, world, dt);
@@ -476,6 +536,6 @@ export class View {
       );
     }
     this.sun.castShadow = this.quality.shadows;
-    picture(this.renderer, this.quality).render(this.scene, this.camera, "outside");
+    picture(this.renderer, this.quality).render(this.scene, lens, "outside");
   }
 }

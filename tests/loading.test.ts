@@ -1,20 +1,7 @@
 import { expect, test } from "bun:test";
 import "../e2e/faults/canvas";
-import {
-  BoxGeometry,
-  Color,
-  Group,
-  InstancedMesh,
-  Mesh,
-  MeshBasicMaterial,
-  PointLight,
-  Scene,
-  ShaderMaterial,
-  Vector3,
-  type WebGLRenderer,
-} from "three";
+import type { WebGLRenderer } from "three";
 import { type Clock, COST, Progress, run, Shaders, type Turn } from "../src/loading";
-import { keepScene } from "../src/render/keep";
 
 function fakeClock() {
   const seen = { now: 0, pauses: 0, waits: 0 };
@@ -128,46 +115,4 @@ test("where the driver does not say, each shader is a step of its own", () => {
   expect(used).toEqual([0]);
   expect(shaders.tally).toEqual({ done: 1, all: 3 });
   expect([...work]).toEqual(["rest", "rest"]);
-});
-
-test("a kept scene comes back as it was", () => {
-  const scene = new Scene();
-  const light = new PointLight("#fff", 2);
-  const water = new ShaderMaterial({
-    uniforms: { time: { value: 0 }, at: { value: new Vector3() }, all: { value: [new Vector3()] } },
-  });
-  const mesh = new Mesh(new BoxGeometry(), water);
-  const paint = new MeshBasicMaterial({ color: "#336699" });
-  const many = new InstancedMesh(new BoxGeometry(), paint, 3);
-  const group = new Group().add(mesh, many);
-  group.visible = false;
-  scene.add(light, group);
-  const back = keepScene(scene);
-
-  light.intensity = 0;
-  light.visible = false;
-  group.visible = true;
-  mesh.position.set(1, 2, 3);
-  mesh.rotation.y = 1;
-  mesh.geometry.setDrawRange(0, 3);
-  water.uniforms.time.value = 5;
-  water.uniforms.at.value.set(4, 5, 6);
-  water.uniforms.all.value[0].set(7, 8, 9);
-  paint.color.set("#fff");
-  paint.opacity = 0.5;
-  many.count = 1;
-  many.instanceMatrix.array[12] = 9;
-  back();
-
-  expect([light.intensity, light.visible, group.visible]).toEqual([2, true, false]);
-  expect(mesh.position.toArray()).toEqual([0, 0, 0]);
-  expect(mesh.rotation.y).toBeCloseTo(0);
-  expect(mesh.geometry.drawRange.count).toBe(Number.POSITIVE_INFINITY);
-  expect(water.uniforms.time.value).toBe(0);
-  expect(water.uniforms.at.value.toArray()).toEqual([0, 0, 0]);
-  expect(water.uniforms.all.value[0].toArray()).toEqual([0, 0, 0]);
-  expect(paint.color.equals(new Color("#336699"))).toBe(true);
-  expect(paint.opacity).toBe(1);
-  expect(many.count).toBe(3);
-  expect(many.instanceMatrix.array[12]).toBe(0);
 });
