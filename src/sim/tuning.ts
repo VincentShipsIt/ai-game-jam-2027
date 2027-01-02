@@ -169,9 +169,9 @@ export const T = {
     /** How fast it walks on the other hand, as a share of its usual pace. */
     pace: 0.75,
     /** Struck by its own hand it reels this long, and the chest gives fully. */
-    reel: 5,
+    reel: 6,
     /** The same after the plate of the guarding hand is cut off. */
-    sore: 6,
+    sore: 7,
     /** It puts up with somebody at the open half this long. Then the hands change over. */
     patience: 5,
   },
@@ -308,7 +308,7 @@ export const T = {
     /** How far in front of the giant the company sets out. */
     start: 130,
     /** Share that the plate over the wound lets through while the giant stands. */
-    standing: 0.5,
+    standing: 0.375,
     /** Share of what better barbs add that also helps blows on the plate the hook bit into. */
     barbs: 0.5,
     /** A dive needs this much air below, and looks this far around the crosshair for a plate. */
