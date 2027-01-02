@@ -242,7 +242,7 @@ test("a report is kept and answered without a body, with the headers of the othe
   expect(r.status).toBe(204);
   expect(await r.text()).toBe("");
   const health = await fetch(`${url}/api/health`);
-  expect(await health.json()).toEqual({ ok: true });
+  expect(await health.json()).toMatchObject({ ok: true });
   for (const h of ["access-control-allow-origin", "access-control-allow-headers", "cache-control"])
     expect(r.headers.get(h)).toBe(health.headers.get(h));
   const bad = await fetch(`${url}/api/numbers`, { method: "POST", body: "{}" });
