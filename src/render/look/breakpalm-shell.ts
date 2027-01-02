@@ -125,8 +125,17 @@ function frameOf(kind: Kind, h: Vector3, side: number): Frame {
       wrap: false,
       relief: 0.42,
       bed: -1.0,
-      // Lies on the back of the hand; its free edges point to the fingers.
-      at: (x, y, d) => [x, h.y - 0.45 + d - 0.6 * Math.min(1.3, (x / h.x) ** 4), -y],
+      at: (x, y, d, sculpt = false) => {
+        // Spread the outer scutes towards the knuckles, leaving the central coil round.
+        const u = bevel(x * (1 + 0.12 * ss(4, 9, Math.abs(x))), h.x + 0.38, 0.92);
+        const reach = 0.15 + 0.055 * Math.cos(x * 0.94);
+        const v = bevel(y * (1 + reach * ss(4, 9, -y)), h.z + 0.48, 1);
+        const edge = Math.min(h.x - Math.abs(u), h.z - Math.abs(v));
+        const curl = ss(0.12, -0.48, edge) * (0.3 + 0.11 * Math.sin(x + y * 1.6));
+        // The cracked plate lifts another 20 cm. Keep the carved normals of the spiral.
+        const rise = sculpt ? d : 0.02 + Math.min(0, d + 0.8) + 0.08 * ss(-0.8, 2, d);
+        return [u, h.y + rise - curl, -v];
+      },
     };
   return {
     kind,
@@ -680,6 +689,60 @@ function girth(fr: Frame, y: number) {
   return 0.95 * Math.sqrt(Math.max(0.05, 1 - Math.max(0, Math.abs(t) - 0.4) ** 2 / 0.4));
 }
 
+/** A continuous lower layer of bronze between the chipped scales. The outer
+ * rings turn down into the hand and close underneath when the plate falls. */
+function handBed(out: Pieces, h: Vector3, seed: number) {
+  const first = out.f.count;
+  // Cross section from the centre of the face, over the lip and back under it.
+  const inset = [1, 0.38, 0.065, 0, 0, 0.012, 1];
+  const depth = [0, 0, 0, 0.34, h.y, 2 * h.y, 2 * h.y];
+  const shade = [0.23, 0.32, 0.5, 0.64, 0.48, 0.28, 0.15];
+  const along = [-1, -0.83, -0.4, -0.15, 0.15, 0.4, 0.83];
+  out.f.grid(
+    28,
+    6,
+    (u, _v, i, j) => {
+      const side = Math.floor(i / 7) % 4;
+      const a = u * tau;
+      const chip = noise(Math.cos(a) * 7, Math.sin(a) * 7, seed);
+      const corner = i % 7 === 0;
+      const t = along[i % 7];
+      // Scallops between the three fingers and a deeper curl in each notch.
+      const notch = side === 2 ? bell(Math.abs(t) - 0.4, 0.1) : 0;
+      const flake = Math.cos(12 * a + chip + j * 0.85);
+      const bite = corner
+        ? 0.53 - 0.1 * ss(3, 5, j)
+        : mix(0.47 * flake - 0.07, 0.63 + 0.07 * chip, notch);
+      const w = (h.x - bite) * (1 - inset[j]);
+      const l = (h.z - bite) * (1 - inset[j]);
+      const x = [t, 1, -t, -1][side] * w;
+      const z = [-1, t, 1, -t][side] * l;
+      const roll = j === 3 || j === 4 ? 0.29 * flake + 0.15 * notch : 0;
+      const root = j === 5 && !corner ? 0.18 * (1 + flake) : 0;
+      const y = h.y - depth[j] - roll + root;
+      return [
+        [x, y, z],
+        {
+          c: j < 3 ? "#5a2a28" : blend(BRONZE, BRONZE2, 0.5 + chip * 0.45),
+          shell: j < 3 ? 0 : 1,
+          raw: j < 3 ? 0.6 : 0,
+          ao: shade[j] * (1 - 0.55 * notch),
+          wear: j === 3 || j === 4 ? 0.33 - 0.31 * flake : 0,
+          ring: j * 1.8 + chip + roll,
+          uv: [x + y, z - y],
+          glow: j < 3 ? -1.24 : 0,
+        },
+      ];
+    },
+    { wrap: true, inside: [0, 0, 0] },
+  );
+  const p = out.f.pos;
+  for (let i = first * 3; i < p.length; i += 3) {
+    out.shift.push(0, 0, 0);
+    out.soft.push(p[i] * 0.9, p[i + 1] * 0.8 - 0.22, p[i + 2] * 0.9);
+  }
+}
+
 function buildPanel(fr: Frame, pn: Panel, seed: number) {
   const out = new Pieces();
   const r = random(seed);
@@ -803,21 +866,18 @@ function buildPanel(fr: Frame, pn: Panel, seed: number) {
   }
 
   // The bed under the scutes. It stays behind when pieces part, and burns in the gaps.
-  {
+  if (fr.kind !== "hand") {
     const rec = recorder(fr);
     const first = out.f.count;
-    const hand = fr.kind === "hand";
     out.f.grid(
       fr.wrap ? 30 : 14,
-      hand ? 12 : 6,
+      6,
       (u, v) => {
         const y = mix(-fr.H * 0.8, fr.H * 0.88, v);
         const x = pn.x + (u * 2 - 1) * pn.w * (fr.wrap ? 1 : girth(fr, y) * 0.84);
         return [
-          rec.at(x, y, hand ? fr.bed + 0.5 : fr.wrap ? -1.86 : -2.22),
-          hand
-            ? { c: "#5a2a28", glow: -1.24, ao: 0.7, raw: 0.6 }
-            : { c: BRONZE, shell: 1, ao: 0.28, uv: [x, y], glow: -1.24 },
+          rec.at(x, y, fr.wrap ? -1.86 : -2.22),
+          { c: BRONZE, shell: 1, ao: 0.28, uv: [x, y], glow: -1.24 },
         ];
       },
       { inside: fr.at(pn.x, 0, -8) },
@@ -1335,6 +1395,7 @@ function build(kind: Kind, h: Vector3, side: number, variant: number): Built {
   for (const [i, pn] of panels.entries()) {
     if (kind !== "hand") for (const s of pn.scutes) s.socket = pn.holds[0];
     const b = buildPanel(fr, pn, seed + i);
+    if (kind === "hand") handBed(b, h, seed);
     all.add(b.f);
     for (let k = 0; k < b.shift.length; k++) {
       shift.push(b.shift[k]);
@@ -1345,11 +1406,26 @@ function build(kind: Kind, h: Vector3, side: number, variant: number): Built {
   geo.setAttribute("shiftA", new BufferAttribute(new Float32Array(shift), 3));
   geo.setAttribute("softA", new BufferAttribute(new Float32Array(soft), 3));
   geo.computeBoundingSphere();
-  geo.boundingSphere!.radius += 2;
+  if (kind === "hand") {
+    // The bevel limits how far the cracked scutes spread beyond the rim.
+    const p = new Vector3();
+    const delta = new Vector3();
+    for (let i = 0; i < all.count; i++) {
+      p.fromArray(all.pos, 3 * i).add(delta.fromArray(shift, 3 * i));
+      geo.boundingSphere!.expandByPoint(p);
+      geo.boundingSphere!.expandByPoint(p.fromArray(soft, 3 * i));
+    }
+  } else geo.boundingSphere!.radius += 2;
   let marks: Marks | undefined;
   const built = {
     geo,
-    wound: woundOf(fr, seed).geometry(),
+    // The wound stays down on the tendons after the raised bronze pulls away.
+    wound: woundOf(
+      kind === "hand"
+        ? { ...fr, at: (x, y, d) => [x, h.y - 0.45 + d - 0.6 * Math.min(1.3, (x / h.x) ** 4), -y] }
+        : fr,
+      seed,
+    ).geometry(),
     marks: () => {
       marks ??= marksOf(fr, panels, seed);
       return marks;
