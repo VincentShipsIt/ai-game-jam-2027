@@ -50,6 +50,14 @@ jobs:
       - run: bunx playwright install chromium
       - run: bun run e2e ${{ matrix.tests }}
         shell: bash # PowerShell reads a word that starts with @ as something else
+      # Shows which step of a failed test was slow. Never in the ZIP job: a record may keep files the
+      # page loaded, that build holds our private sounds, and everybody can download these records.
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: failed-tests-${{ strategy.job-index }}
+          path: test-results/
+          retention-days: 7
   zip:
     name: The ZIP plays on Windows in ${{ matrix.browser }}
     runs-on: windows-latest
