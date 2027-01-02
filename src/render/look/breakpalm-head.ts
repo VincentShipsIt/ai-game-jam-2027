@@ -108,10 +108,7 @@ export function head(half: Vector3) {
   kelp.frustumCulled = false;
   kelp.bind(mesh.skeleton, new Matrix4());
   group.add(kelp);
-  // The rear of the crown sweeps farther back than the muzzle reaches
-  // forward. Centre that whole arc in the head box, including the roar.
-  group.scale.set((half.x / 10) * 0.815, (half.y / 14) * 0.765, (half.z / 10) * 0.61);
-  group.position.z = half.z * 0.126;
+  group.scale.set(half.x / 10, half.y / 14, half.z / 10);
   const now = [...MOODS.listen];
   let fresh = true;
   let fury = 0;
@@ -147,12 +144,7 @@ export function head(half: Vector3) {
     const g = now[3];
     const wide = Math.max(0, g - 1);
     let a = s.gape.tense * Math.min(1, g) + (s.gape.roar - s.gape.tense) * wide;
-    // The small listening motion returns as the roar subsides. Applying
-    // it at full gape throws the jaw past the bottom of its box.
-    if (name === "listen") {
-      const sway = 0.25 * Math.sin(time * 1.3) * Math.sin(time * 0.7 + 1);
-      a *= 1 + (sway - 0.15) * (1 - wide);
-    }
+    if (name === "listen") a *= 0.85 + 0.25 * Math.sin(time * 1.3) * Math.sin(time * 0.7 + 1);
     if (name === "roar" || name === "strike") a += 0.025 * Math.sin(time * 31) * wide;
     a += doze * 0.3;
     bones[1].quaternion.setFromAxisAngle(s.axis, -a * s.gape.lift * wide);
