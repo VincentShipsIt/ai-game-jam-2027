@@ -240,8 +240,11 @@ function scuteShape(s: Scute, fr: Frame) {
       const [cx, cy, radius] = s.socket;
       hollow = ss(1.95, 0.65, Math.hypot(x - cx, y - cy) / radius);
     }
+    // Seat the roots of the three finger scales below the rolled side scales.
+    const tuck = fr.kind === "hand" && s.y < 0 ? 0.74 * ss(0.52, 0.06, v) : 0;
     return (
-      -hollow +
+      -hollow -
+      tuck +
       mix(s.d0, s.d1, v ** 0.8) +
       (dome + keel + ribs + swell + lip + rough) * R * ss(0, 0.3, v + 0.05)
     );
@@ -295,9 +298,11 @@ function scute(
     const [x, y] = place(u, v);
     const top = height(u, v);
     let d = top;
-    if (rk === 3) d = fr.kind === "hand" ? top - thick : -2.5;
+    // The underside spans several rows. Keep its long triangles beneath
+    // the curled face even when the broken pieces spread apart.
+    if (rk === 3) d = fr.kind === "hand" ? Math.min(-1.42, top - thick) : -2.5;
     else if (k === 1) d = top - bev;
-    else if (k === 2) d = fr.kind === "hand" ? top - thick : Math.min(-2.05, top - thick);
+    else if (k === 2) d = Math.min(fr.kind === "hand" ? -1.32 : -2.05, top - thick);
     return { x, y, d, u, v, k: rk === 3 ? 3 : k, cu };
   };
   const grid: ReturnType<typeof coordsFor>[] = [];
@@ -695,39 +700,49 @@ function handBed(out: Pieces, h: Vector3, seed: number) {
   const first = out.f.count;
   // Cross section from the centre of the face, over the lip and back under it.
   const inset = [1, 0.38, 0.065, 0, 0, 0.012, 1];
-  const depth = [0, 0, 0, 0.34, h.y, 2 * h.y, 2 * h.y];
+  const depth = [0.09, 0.18, 0.36, 0.46, h.y, 2 * h.y, 2 * h.y];
   const shade = [0.23, 0.32, 0.5, 0.64, 0.48, 0.28, 0.15];
-  const along = [-1, -0.83, -0.4, -0.15, 0.15, 0.4, 0.83];
+  // Spend more of each ring on the three knuckles and the folds between them.
+  const back = [-1, -0.74, -0.25, 0.25, 0.74];
+  const sides = [-1, -0.89, -0.38, 0, 0.38, 0.89];
+  const front = [-1, -0.87, -0.68, -0.47, -0.32, -0.11, 0.11, 0.32, 0.47, 0.68, 0.87];
+  const rim = [back, sides, front, sides].flatMap((points, side) =>
+    points.map((t) => ({ side, t })),
+  );
   out.f.grid(
-    28,
+    rim.length,
     6,
     (u, _v, i, j) => {
-      const side = Math.floor(i / 7) % 4;
+      const { side, t } = rim[i % rim.length];
       const a = u * tau;
       const chip = noise(Math.cos(a) * 7, Math.sin(a) * 7, seed);
-      const corner = i % 7 === 0;
-      const t = along[i % 7];
-      // Scallops between the three fingers and a deeper curl in each notch.
-      const notch = side === 2 ? bell(Math.abs(t) - 0.4, 0.1) : 0;
+      const corner = t === -1;
+      const fingers = side === 2 || (side === 3 && corner);
+      const notch = fingers ? bell(Math.abs(t) - 0.4, 0.16) : 0;
       const flake = Math.cos(12 * a + chip + j * 0.85);
       const bite = corner
-        ? 0.53 - 0.1 * ss(3, 5, j)
-        : mix(0.47 * flake - 0.07, 0.63 + 0.07 * chip, notch);
+        ? 0.52 - 0.16 * bell(j - 4, 0.58)
+        : fingers
+          ? -0.36 + 1.1 * notch + 0.11 * flake
+          : 0.47 * flake - 0.07;
       const w = (h.x - bite) * (1 - inset[j]);
       const l = (h.z - bite) * (1 - inset[j]);
       const x = [t, 1, -t, -1][side] * w;
       const z = [-1, t, 1, -t][side] * l;
-      const roll = j === 3 || j === 4 ? 0.29 * flake + 0.15 * notch : 0;
-      const root = j === 5 && !corner ? 0.18 * (1 + flake) : 0;
+      const roll = j === 3 || j === 4 ? 0.12 * flake + 0.1 * notch : 0;
+      const root = j === 5 ? (corner ? 0.12 : 0.14 * (1 + flake) + 0.06 * notch) : 0;
       const y = h.y - depth[j] - roll + root;
+      const fold = fingers ? Math.max(notch, corner ? 1 : 0, ss(3, 5, j)) : 0;
+      const bronze = blend(BRONZE, BRONZE2, 0.5 + chip * 0.45);
       return [
         [x, y, z],
         {
-          c: j < 3 ? "#5a2a28" : blend(BRONZE, BRONZE2, 0.5 + chip * 0.45),
-          shell: j < 3 ? 0 : 1,
-          raw: j < 3 ? 0.6 : 0,
-          ao: shade[j] * (1 - 0.55 * notch),
-          wear: j === 3 || j === 4 ? 0.33 - 0.31 * flake : 0,
+          c: blend(j < 3 ? "#5a2a28" : bronze, HIDE, fold),
+          shell: j < 3 ? 0 : 1 - fold,
+          raw: j < 3 ? 0.6 * (1 - fold) : 0,
+          wet: fold,
+          ao: shade[j] * (1 - 0.35 * notch),
+          wear: j === 3 || j === 4 ? 0.38 - 0.31 * flake : 0,
           ring: j * 1.8 + chip + roll,
           uv: [x + y, z - y],
           glow: j < 3 ? -1.24 : 0,
@@ -844,15 +859,23 @@ function buildPanel(fr: Frame, pn: Panel, seed: number) {
 
   // Barnacles gather low on the shell and in its lee.
   const clusters = fr.wrap ? 3 : 5;
+  let onKnuckle = fr.kind === "hand";
   for (let i = 0; i < clusters; i++) {
     const s = pn.scutes[(i * 2 + Math.floor(r() * 2)) % pn.scutes.length];
     const { place, height } = scuteShape(s, fr);
     const u = (r() < 0.5 ? -1 : 1) * (0.3 + r() * 0.35),
       v = 0.55 + r() * 0.25;
-    const [x, y] = place(u, v);
+    let [x, y] = place(u, v);
     if (pn.holds.some(([hx, hy, hs]) => Math.hypot(hx - x, hy - y) < hs * 2)) continue;
     if (pn.faults.some((f) => Math.abs(f(y) - x) < 1.2)) continue;
-    const d = height(u, v);
+    // The first colony straddles the outer finger scale and its bed.
+    let d = height(u, v);
+    if (onKnuckle) {
+      x = fr.W * 0.84;
+      y = -fr.H * 0.8;
+      d = -0.54;
+      onKnuckle = false;
+    }
     const tmp = new Form();
     barnacles(
       tmp,
