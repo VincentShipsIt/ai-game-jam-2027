@@ -2,7 +2,7 @@
  * The town behind the hunt. Time passes in it while nobody looks, so every function takes the
  * current time in milliseconds. The browser and the server run this same file.
  */
-import { type Gear, isGear, MAX_PART, newGear, type PartId, partPrice } from "./gear";
+import { fromLance, type Gear, isGear, MAX_PART, newGear, type PartId, partPrice } from "./gear";
 import { GOODS, type Good, type Goods } from "./goods";
 import {
   fillUp,
@@ -216,7 +216,7 @@ function missing(t: Town, cost: Goods) {
 
 /** Why a part of the hook in hand cannot be improved now, or an empty string when it can. */
 export function partRefusal(t: Town, id: PartId): string {
-  const level = t.gear.weapons[0].hook[id];
+  const level = t.gear.hook[id];
   if (level >= MAX_PART) return "Fully improved";
   if (!t.levels.forge) return "Needs a forge in your town";
   return missing(t, partPrice(level));
@@ -227,7 +227,7 @@ export function improve(t: Town, id: PartId, now: number): string {
   settle(t, now);
   const why = partRefusal(t, id);
   if (why) return why;
-  const { hook } = t.gear.weapons[0];
+  const { hook } = t.gear;
   const cost = partPrice(hook[id]);
   for (const g of GOODS) t.goods[g] -= cost[g];
   hook[id]++;
@@ -333,7 +333,7 @@ export function readTown(text: string | null): Town | null {
     const t = JSON.parse(text ?? "null") as Town | null;
     if (t && t.round === undefined) t.round = newRound();
     if (t?.round && t.round.friends === undefined) t.round.friends = [];
-    if (t && t.gear === undefined) t.gear = newGear();
+    if (t) t.gear = t.gear === undefined ? newGear() : (fromLance(t.gear) as Gear);
     const whole =
       t?.version === 1 &&
       [t.at, t.hunts, t.taken, t.spared].every(count) &&

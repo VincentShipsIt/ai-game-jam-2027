@@ -14,6 +14,7 @@ interface Hunt {
   me: { pos: { x: number; z: number }; state: string; reel: number };
   controls: { yaw: number; pitch: number; active: boolean };
   view: {
+    camera: { position: { x: number; y: number; z: number } };
     quality: { shadows: boolean };
     renderer: { info: { render: { triangles: number } } };
   };
@@ -53,7 +54,7 @@ test.afterEach(() => expect(errors).toEqual([]));
 test("the game opens, starts and obeys the keyboard", async ({ page }) => {
   await page.goto("/?seed=1");
   await page.getByRole("button", { name: "Start the hunt" }).click();
-  await expect(page.locator("#goal")).toHaveText("Break both plates on one leg");
+  await expect(page.locator("#goal")).toHaveText("Cut both plates off one leg");
   const before = await state(page);
   await page.keyboard.down("KeyW");
   await expect
@@ -167,6 +168,110 @@ test("the mouse hooks the plate under the crosshair", async ({ page }) => {
   await expect(page.locator("#cable")).toBeVisible();
   await page.mouse.up({ button: "right" });
   await expect.poll(async () => (await state(page)).state, { timeout: 40_000 }).not.toBe("tether");
+});
+
+test("mouse and keys cut, wind up and wrench off a plate of Breakpalm", async ({ page }) => {
+  await page.goto("/?seed=1&manual");
+  await expect(page.locator("#keys")).toContainText("heavy blow");
+  await expect(page.locator("#keys").getByText("Strike, haul")).toBeHidden();
+  await page.getByRole("button", { name: "Start the hunt" }).click();
+  await page.evaluate(() => {
+    const { world, me, controls } = (window as unknown as { hunt: Hunt }).hunt;
+    const plate = world.giant.plates[1].box.pos;
+    me.pos.x = plate.x;
+    me.pos.z = plate.z + 30;
+    controls.yaw = Math.PI;
+    controls.pitch = Math.atan2(plate.y - 2, 32);
+  });
+  const draw = (frames: number) =>
+    page.evaluate((frames) => {
+      const { controls, draw } = (window as unknown as { hunt: Hunt }).hunt;
+      for (let i = 0; i < frames; i++) {
+        controls.active = true;
+        draw(1000 / 60);
+      }
+    }, frames);
+  /** How much of the plate in reach is cut, or sets that share. */
+  const cut = (share?: number) =>
+    page.evaluate((share) => {
+      type Worn = { tear: number; toughness: number; broken: boolean };
+      const { world, me } = (
+        window as unknown as {
+          hunt: {
+            world: { giant: { plates: Worn[] }; plateNear(f: unknown, look: unknown): Worn | null };
+            me: { pos: { clone(): unknown }; cut: { plate: Worn } | null };
+          };
+        }
+      ).hunt;
+      const plate = me.cut?.plate ?? world.plateNear(me, me.pos.clone());
+      if (!plate) return -1;
+      if (share !== undefined) plate.tear = plate.toughness * share;
+      return plate.broken ? 1 : plate.tear / plate.toughness;
+    }, share);
+  await draw(60);
+  // The camera sits beside the hunter, so aim from there.
+  await page.evaluate(() => {
+    const { world, view, controls } = (window as unknown as { hunt: Hunt }).hunt;
+    const plate = world.giant.plates[1].box.pos;
+    const eye = view.camera.position;
+    const [x, y, z] = [plate.x - eye.x, plate.y - eye.y, plate.z - eye.z];
+    controls.yaw = Math.atan2(x, z);
+    controls.pitch = Math.atan2(y, Math.hypot(x, z));
+  });
+  await draw(2);
+  await page.mouse.click(640, 360, { button: "right" });
+  await draw(90);
+  expect((await state(page)).state).toBe("climb");
+  await expect(page.locator("#cable-text")).toHaveText("Whole armour");
+  await expect(page.locator("#hint")).toContainText("Three quick taps of left mouse");
+  // A click shorter than one picture still counts.
+  await page.mouse.click(640, 360);
+  await draw(20);
+  expect(await cut()).toBeGreaterThan(0);
+  for (let i = 0; i < 2; i++) {
+    await page.mouse.click(640, 360);
+    await draw(20);
+  }
+  await expect(page.locator("#cable-text")).toHaveText("Seam open");
+  await expect(page.locator("#hint")).toContainText("Seam open");
+
+  const before = await cut(0.5);
+  await page.mouse.down();
+  await draw(50);
+  await expect(page.locator("#hint")).toHaveText("Let go!");
+  expect(await cut()).toBeCloseTo(before);
+  await page.mouse.up();
+  await draw(40);
+  expect(await cut()).toBeGreaterThan(before + 0.03);
+  await expect(page.locator("#cable-text")).toHaveText("Cracked");
+
+  await cut(0.8);
+  await draw(2);
+  await expect(page.locator("#cable-text")).toHaveText("Loose");
+  await page.mouse.click(640, 360, { button: "right" });
+  await draw(10);
+  await expect(page.locator("#hint")).toContainText("wrench");
+  await page.keyboard.press("Space");
+  await draw(30);
+  expect(await cut()).toBe(1);
+});
+
+test("where plates are torn with the cable, the knives stay sheathed and the keys say haul", async ({
+  page,
+}) => {
+  for (const map of [0, 1, 2]) {
+    await page.goto(`/?seed=1&manual&map=${map}`);
+    const isSheathed = await page.evaluate(
+      () =>
+        (window as unknown as { hunt: { view: { hunters: { isSheathed: boolean } } } }).hunt.view
+          .hunters.isSheathed,
+    );
+    expect(isSheathed).toBe(map > 0);
+    const keys = await page.locator("#keys").innerText();
+    expect(keys.includes("Strike, haul")).toBe(map > 0);
+    expect(keys.includes("heavy blow")).toBe(map === 0);
+    expect((await page.locator("#lead").innerText()).includes("cut its armour")).toBe(map === 0);
+  }
 });
 
 test("the game can be played with two thumbs", async ({ browser }) => {

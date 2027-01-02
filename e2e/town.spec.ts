@@ -226,7 +226,7 @@ test("a better hook bought on the hunter page is in your hands in the hunt", asy
     localStorage.setItem("town", JSON.stringify(town));
   });
   await page.getByRole("link", { name: "Your hunter" }).click();
-  await expect(page.locator("#weapons")).toContainText("Hook-lance", slow);
+  await expect(page.locator("#weapons")).toContainText("Stripping knives", slow);
   await page.getByRole("button", { name: "Reel: Improve" }).click();
   await expect(page.locator("#purse")).toContainText("70 bronze", slow);
   await page.getByRole("button", { name: "Save and go back" }).click();

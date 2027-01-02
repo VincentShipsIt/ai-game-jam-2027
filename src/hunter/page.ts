@@ -1,7 +1,8 @@
 import { HunterScene } from "../render/hunter-scene";
-import { MAX_PART, PART_IDS, PARTS, partPrice, WEAPONS } from "../sim/gear";
+import { MAX_PART, PART_IDS, PARTS, partPrice } from "../sim/gear";
 import { GOODS } from "../sim/goods";
 import { DYES, type Dye, partRefusal } from "../sim/town";
+import { CUTTERS } from "../sim/weapons";
 import { make, pips, write } from "../town/dom";
 import { openTown } from "../town/store";
 
@@ -73,11 +74,11 @@ function drawGear() {
   for (const [i, { slot, title, about }] of weapons.entries()) {
     const weapon = town.gear.weapons[i];
     slot.className = weapon ? "" : "empty";
-    write(title, weapon ? WEAPONS[weapon.id].name : "Empty");
-    write(about, weapon ? WEAPONS[weapon.id].about : "Room for a second weapon");
+    write(title, weapon ? CUTTERS[weapon.id].name : "Empty");
+    write(about, weapon ? CUTTERS[weapon.id].about : "Room for a second weapon");
   }
   write($("purse"), `You have ${GOODS.map((g) => `${Math.floor(town.goods[g])} ${g}`).join(", ")}`);
-  const { hook } = town.gear.weapons[0];
+  const { hook } = town.gear;
   for (const { id, level, gives, cost, costs, button, busy } of parts) {
     const now = hook[id];
     const full = now >= MAX_PART;
