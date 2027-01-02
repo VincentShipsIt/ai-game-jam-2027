@@ -1,7 +1,9 @@
 import {
+  type Camera,
   DepthStencilFormat,
   DepthTexture,
   HalfFloatType,
+  type Mesh,
   type PerspectiveCamera,
   type Scene,
   ShaderMaterial,
@@ -12,7 +14,7 @@ import {
   WebGLRenderTarget,
 } from "three";
 import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";
-import { drawAll, drawInPieces } from "./prepare";
+import { drawAll, drawInPieces, inParts } from "./prepare";
 import type { Quality } from "./quality";
 import { breakLight } from "./storm";
 
@@ -243,6 +245,46 @@ class Picture {
     const target = this.isDirect ? null : this.frame;
     yield* drawInPieces(this.renderer, scene, camera, target, this.quality.hdr, 1);
     this.prepared.set(scene, kind);
+  }
+
+  /** The same in parts, for the time before the first picture. `done` says that all parts ran. */
+  parts(scene: Scene, camera: PerspectiveCamera) {
+    const kind = this.kind;
+    const target = this.isDirect ? null : this.frame;
+    const parts = inParts(this.renderer, scene, camera, target, this.quality.hdr, 1);
+    return { ...parts, done: () => this.prepared.set(scene, kind) };
+  }
+
+  /** Asks for the shaders of the passes over the scene, and makes their buffers. */
+  *passes(): Generator<"work", void> {
+    if (this.isDirect) return;
+    const { renderer, quad } = this;
+    const was = renderer.getRenderTarget();
+    const ask = (material: ShaderMaterial, target: WebGLRenderTarget | null) => {
+      quad.material = material;
+      try {
+        renderer.setRenderTarget(target);
+        // The quad only knows how to draw itself. Here that draw becomes a question.
+        quad.render({
+          render: (mesh: Mesh, camera: Camera) => renderer.compile(mesh, camera),
+        } as unknown as WebGLRenderer);
+      } finally {
+        renderer.setRenderTarget(was);
+      }
+    };
+    const glow = this.quality.bloom;
+    if (glow) {
+      ask(this.extract, this.bright);
+      yield "work";
+      ask(this.blur, this.soft);
+      yield "work";
+    }
+    ask(this.finish, null);
+    yield "work";
+    for (const target of glow ? [this.bright, this.soft, this.haze, this.wide] : []) {
+      renderer.initRenderTarget(target);
+      yield "work";
+    }
   }
 
   render(scene: Scene, camera: PerspectiveCamera, mood: keyof typeof grades) {
