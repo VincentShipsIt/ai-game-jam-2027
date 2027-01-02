@@ -201,6 +201,7 @@ One button does everything, and what the hook bites decides what it is for.
 Built on January 2, 2027. All three are one picture with a few words in its lower part: a title, at most one line, one gold line to go on, and "Town", "Hunter" and "Controls" below it. They must never look like a website.
 
 - The title shows the giant of the next hunt, alive in the same scene. Where that giant is down already, it shows the town.
+- Nobody moves before the hunt, so the title works out the pose of the company and of Breakpalm once. Smoke, water, lamps and fire move on. The sea draws its reflection 30 times a second there, and in every picture of a hunt.
 - After a hunt it says what you bring home and how long it took. A lost hunt gives one short tip.
 - A click anywhere beside the words goes on, except in the first second, when somebody may still be striking.
 

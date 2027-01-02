@@ -81,6 +81,8 @@ export function tide(fog: Color, inside = false) {
       const live = scene.children.some((light) => "isLight" in light && light.castShadow);
       material.uniforms.liveReflection.value = live;
       if (!live) return;
+      // The image goes with the view it was drawn from, so it stays in place under a moving lens.
+      if (material.userData.isHeld) return;
       for (const light of scene.children) if ("isLight" in light) light.layers.enable(1);
       mirror.projectionMatrix.copy(camera.projectionMatrix);
       mirror.matrixAutoUpdate = false;
