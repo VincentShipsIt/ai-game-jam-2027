@@ -70,10 +70,17 @@ export function grip(mesh: SkinnedMesh, rest: BufferGeometry, hands: Box[]) {
       const tip = Math.max(0, z - 13.8);
       const cy = z < 9.5 ? r1 * (co - 1) : jointY + r2 * (co - Math.cos(first));
       const cz = z < 9.5 ? 5 + r1 * si : jointZ + r2 * (si - Math.sin(first));
-      position.setXYZ(i, p.getX(i), t ? cy + y * co - tip * si : y, t ? cz + y * si + tip * co : z);
+      // The hide on the back rolls forward under the bronze before
+      // turning down with the finger. Keep the pad and nail free to curl.
+      const tuck = ss(0, 4.7, y) * ss(13.9, 10.3, z);
+      const drop = y - (cy + y * co - tip * si);
+      position.setXYZ(i, p.getX(i), t ? y - drop * (1 - tuck) : y, t ? cz + y * si + tip * co : z);
       const ny = n.getY(i),
         nz = n.getZ(i);
-      normal.setXYZ(i, n.getX(i), ny * co - nz * si, nz * co + ny * si);
+      const bend = angle * (1 - tuck);
+      const c = tuck ? Math.cos(bend) : co,
+        s = tuck ? Math.sin(bend) : si;
+      normal.setXYZ(i, n.getX(i), ny * c - nz * s, nz * c + ny * s);
     }
     position.needsUpdate = normal.needsUpdate = true;
   };

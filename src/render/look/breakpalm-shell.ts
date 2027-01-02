@@ -14,7 +14,7 @@ import {
   ss,
   tau,
 } from "./breakpalm-form";
-import { DEEP, HIDE, layDepth, RAW, skin } from "./breakpalm-hide";
+import { BELLY, DEEP, HIDE, layDepth, RAW, skin } from "./breakpalm-hide";
 import { barnacles, folds } from "./breakpalm-limbs";
 import { coastRadius } from "./coast";
 import { GASH, type Marks } from "./wear";
@@ -729,19 +729,20 @@ function handBed(out: Pieces, h: Vector3, seed: number) {
       const l = (h.z - bite) * (1 - inset[j]);
       const x = [t, 1, -t, -1][side] * w;
       const z = [-1, t, 1, -t][side] * l;
-      const roll = j === 3 || j === 4 ? 0.12 * flake + 0.1 * notch : 0;
+      const furrow = fingers ? Math.max(notch, corner ? 1 : 0) : 0;
+      const roll = j === 3 || j === 4 ? 0.12 * flake + 0.22 * notch : 0;
       const root = j === 5 ? (corner ? 0.12 : 0.14 * (1 + flake) + 0.06 * notch) : 0;
       const y = h.y - depth[j] - roll + root;
-      const fold = fingers ? Math.max(notch, corner ? 1 : 0, ss(3, 5, j)) : 0;
+      const fold = fingers ? Math.max(furrow, ss(2, 4, j)) : 0;
       const bronze = blend(BRONZE, BRONZE2, 0.5 + chip * 0.45);
       return [
         [x, y, z],
         {
-          c: blend(j < 3 ? "#5a2a28" : bronze, HIDE, fold),
+          c: blend(j < 3 ? "#5a2a28" : bronze, blend(HIDE, BELLY, 0.23 * furrow), fold),
           shell: j < 3 ? 0 : 1 - fold,
           raw: j < 3 ? 0.6 * (1 - fold) : 0,
           wet: fold,
-          ao: shade[j] * (1 - 0.35 * notch),
+          ao: shade[j] * (1 - 0.35 * notch) + 0.22 * fold,
           wear: j === 3 || j === 4 ? 0.38 - 0.31 * flake : 0,
           ring: j * 1.8 + chip + roll,
           uv: [x + y, z - y],

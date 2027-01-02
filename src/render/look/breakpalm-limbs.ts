@@ -755,9 +755,15 @@ export function hand(h: Vector3, side: number) {
         const roll = ss(2, 8, z) * outside * ss(14.55, 12.35, z);
         const padWidth = w + outside * 0.85 * bell(z - 11.45, 1.25);
         const padHeight = high + outside * (0.32 * bell(z - 10.8, 1.4) + 0.88 * valley);
+        // A roll of hide runs from each knuckle up around the bronze root.
+        // Broader at the back, it tapers into the crease above the nail.
+        const rollAt = 12.35 + k * side * 0.21 - 0.8 * s * s;
+        const cuff = ss(9, 11.6, z) * ss(14.6, rollAt, z) * ss(0, 0.62, c) * (1 - outside);
         const x =
           x0 * mix(0.76, 1.025, t) +
-          signed(s, mix(0.78, 0.44, roll)) * padWidth * (1 + 0.048 * fold - 0.055 * valley);
+          signed(s, mix(0.78, 0.44, roll)) *
+            (padWidth + cuff * 1.73) *
+            (1 + 0.048 * fold - 0.055 * valley);
         const y =
           mix(low, padHeight, 0.5 + 0.5 * signed(c, c < 0 ? 0.52 : mix(0.79, 0.24, roll))) +
           c * (0.23 * fold - 0.24 * valley + 0.16 * nail);
@@ -767,9 +773,13 @@ export function hand(h: Vector3, side: number) {
         const wear = scuff * (1.04 * knuckle + 0.72 * nail) * (1 - 0.7 * between);
         if (v === 1) return [[x0 * 1.025, -0.5, end], { c: GAP, ao: 0.25 }];
         return [
-          [x, clamp(y, -h.y, h.y + rise), z + (end - 15.2) * t],
+          [
+            x,
+            clamp(y + cuff * (1.03 + 0.84 * s * s), -h.y, h.y + mix(rise, 0.49, cuff)),
+            z + (end - 15.2) * t + (0.9 - 0.5 * s * s) * cuff,
+          ],
           {
-            c: blend(blend(HIDE, BELLY, 0.26 * pad + 0.42 * wear), GAP, root * 0.75),
+            c: blend(blend(HIDE, BELLY, 0.26 * pad + 0.42 * wear + 0.19 * cuff), GAP, root * 0.75),
             ao: clamp(
               0.91 + 0.32 * fold - 0.43 * between - 0.46 * valley - 0.34 * root + 0.13 * knuckle,
               0.16,
