@@ -407,6 +407,8 @@ export class HunterLook {
     const edge: { value: number } = this.material.userData.rush;
     const bright = me.state === "ground" ? 0 : Math.max(0, Math.min(1, fast));
     edge.value += (bright - edge.value) * (1 - Math.exp(-6 * dt));
+    const held: { value: number } = this.material.userData.held;
+    held.value += ((me.onGiant ? 1 : 0) - held.value) * (1 - Math.exp(-6 * dt));
     this.hero.updateMatrixWorld();
     this.outline.follow(this.hero.visible);
     // The ring stays on the side of the cable until the last of it is back.
