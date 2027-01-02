@@ -195,6 +195,8 @@ export class Runts {
     const to = isPast ? -Math.sign(beside || 1) * 2.6 : Math.max(-2.2, Math.min(2.2, beside));
     r.from.copy(r.pos).setY(0);
     r.to.copy(me.pos).addScaledVector(look, 2.1).addScaledVector(side, to).setY(0);
+    // To where a running hunter will be, so that it lands before them and not at their heels.
+    if (r.isAfter) r.to.addScaledVector(way.copy(me.vel).setY(0), RUNTS.hop.time);
     way.copy(r.to).sub(r.from);
     const far = way.length();
     way.divideScalar(far || 1);
@@ -252,7 +254,7 @@ export class Runts {
   }
   /** More of a wave that has begun are about to come up. */
   get isComing() {
-    return this.all.some((r) => r.mood === "under" && this.time >= this.when[r.wave]);
+    return this.all.some((r) => r.mood === "under" && this.time > this.when[r.wave]);
   }
   /** None of those that attack the camp is left. */
   get isBeaten() {
