@@ -423,7 +423,11 @@ test("on the ground every flank is a wall, for whoever runs, dodges or lands bes
         const { world, me, g, play, fly } = hunt();
         const turn = (i / 40) * Math.PI * 2;
         const out = new Vector3(Math.sin(turn), 0, Math.cos(turn));
-        const middle = () => g.body.clone().setY(0).add(new Vector3(0, 0, -17));
+        const middle = () =>
+          g.body
+            .clone()
+            .setY(0)
+            .add(new Vector3(0, 0, -17));
         const start = middle().addScaledVector(out, 165);
         if (way === "fly") fly(start.setY(30), out.clone().multiplyScalar(-40));
         else me.pos.copy(start);
