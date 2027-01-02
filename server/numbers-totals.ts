@@ -6,6 +6,10 @@ export const SPANS = [
   10, 20, 30, 45, 60, 90, 120, 180, 240, 300, 360, 420, 480, 600, 720, 900, 1200, 1500, 1800, 2400,
   3000, 3600, 5400, 7200, 10800, 14400, 21600,
 ];
+/** Edges for the start of the game, in milliseconds. */
+export const STARTS = [
+  250, 500, 750, 1000, 1500, 2000, 3000, 4000, 5000, 7500, 10_000, 15_000, 20_000, 30_000, 60_000,
+];
 /** Pictures a second of common screens. 0 is unknown. */
 export const RATES = [0, 30, 50, 60, 75, 90, 100, 120, 144, 165, 180, 200, 240, 300, 360, 480];
 export const MOST_NAMED = 50;
@@ -47,6 +51,8 @@ export interface Totals {
   played: number[];
   reached: number[];
   stopped: number[];
+  /** How long new players had played when they got no further, by the number of their last step. */
+  stoppedAfter: Record<string, number[]>;
   moves: number[];
   weapons: number[];
   outside: number;
@@ -63,6 +69,9 @@ export interface Totals {
   places: Record<string, Speed>;
   lowered: number;
   drops: number[];
+  /** Visits by how long the first picture took, and the first one after pressing play. */
+  ready: number[];
+  entering: number[];
   /** By version and error: in how many visits, and of how many players. */
   errors: Record<string, number[]>;
 }
@@ -74,7 +83,7 @@ export const sum = (counts: readonly number[]) => {
   return s;
 };
 const none = <T>(): Record<string, T> => Object.create(null);
-const spans = () => zeros(SPANS.length + 1);
+export const spans = () => zeros(SPANS.length + 1);
 
 export const noLand = (): Land => ({
   started: 0,
@@ -100,6 +109,7 @@ export const noTotals = (): Totals => ({
   played: spans(),
   reached: zeros(STEPS.length),
   stopped: zeros(STEPS.length),
+  stoppedAfter: none(),
   moves: zeros(MOVES.length),
   weapons: zeros(WEAPONS.length),
   outside: 0,
@@ -116,14 +126,18 @@ export const noTotals = (): Totals => ({
   places: none(),
   lowered: 0,
   drops: spans(),
+  ready: zeros(STARTS.length + 1),
+  entering: zeros(STARTS.length + 1),
   errors: none(),
 });
 
-export function spanOf(seconds: number) {
+function below(edges: readonly number[], value: number) {
   let i = 0;
-  while (i < SPANS.length && seconds > SPANS[i]) i++;
+  while (i < edges.length && value > edges[i]) i++;
   return i;
 }
+export const spanOf = (seconds: number) => below(SPANS, seconds);
+export const startOf = (ms: number) => below(STARTS, ms);
 export function rateOf(rate: number) {
   if (rate === 0) return 0;
   let best = 1;
@@ -200,6 +214,8 @@ export function gather(into: Totals, from: Totals): Totals {
     Object.assign(into.places[key], { longestGap: gap, longestWork: work });
   for (const land of Object.values(into.lands)) fill(land, noLand());
   for (const speed of Object.values(into.places)) fill(speed, noSpeed());
+  for (const after of Object.values(into.stoppedAfter))
+    while (after.length <= SPANS.length) after.push(0);
   return into;
 }
 

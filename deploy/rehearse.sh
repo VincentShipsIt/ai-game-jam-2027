@@ -8,14 +8,16 @@ site=play.goliathfalls.com
 mkdir -p /etc/caddy
 printf '{\n\tlocal_certs\n}\nother.test {\n\trespond "other"\n}\n' >/etc/caddy/Caddyfile
 docker network create rehearsal >/dev/null
-docker run -d --name gateway --network rehearsal -p 443:443 \
+# Asked at its own address. Port 443 of the machine itself is sometimes taken.
+docker run -d --name gateway --network rehearsal \
   -v /etc/caddy/Caddyfile:/etc/caddy/Caddyfile:ro caddy:2-alpine >/dev/null
+at="$(docker inspect -f '{{.NetworkSettings.Networks.rehearsal.IPAddress}}' gateway)"
 
 put() { bash host.sh "$1" "file://$2" "$(sha256sum "$2" | cut -d ' ' -f 1)" gateway "${3:-$site}" ${4:+"$4"}; }
 ask() {
   local host="$1" path="$2"
   shift 2
-  curl -fsSk --retry 10 --retry-all-errors --retry-delay 1 --resolve "$host:443:127.0.0.1" "$@" "https://$host$path"
+  curl -fsSk --retry 10 --retry-all-errors --retry-delay 1 --resolve "$host:443:$at" "$@" "https://$host$path"
 }
 must() { [[ "$2" == *"$3"* ]] && echo "ok: $1" || { echo "FAILED: $1 (got: $2)" >&2; exit 1; }; }
 running() { docker inspect -f '{{.Config.Image}} {{.State.Running}}' goliath-falls-town; }
@@ -23,7 +25,7 @@ running() { docker inspect -f '{{.Config.Image}} {{.State.Running}}' goliath-fal
 put one "$pack"
 must "the town answers through the gateway" "$(ask $site /api/health)" '"ok":true'
 # The last question of a release, asked here first, so that it is known to say yes and no.
-outside() { bash outside.sh "$site" "$1" "${3:-$commit}" "$2" -k --resolve "$site:443:127.0.0.1"; }
+outside() { bash outside.sh "$site" "$1" "${3:-$commit}" "$2" -k --resolve "$site:443:$at"; }
 must "a release sees its own version" "$(outside rehearsal "$pack")" "runs rehearsal"
 other="$(mktemp -d)"
 tar -xzf "$pack" -C "$other"
@@ -39,10 +41,14 @@ before="$(cat /etc/caddy/Caddyfile)"
 put two "$pack"
 must "the second version runs" "$(running)" "goliath-falls-town:two true"
 must "a town outlives the change" "$(ask $site /api/town -X POST -H "authorization: Bearer $key" -d '{}')" '"town"'
+copies=/var/backups/goliath-falls-town
+must "the towns were copied before the change" \
+  "$(gunzip -c "$copies"/before-release-* >/tmp/before && sqlite3 /tmp/before 'SELECT COUNT(*) FROM towns')" 1
+must "only root reads that copy" "$(stat -c '%a %U' "$copies"/before-release-*)" "600 root"
 must "the gateway's file is not written twice" "$(cat /etc/caddy/Caddyfile)" "$before"
 
 # The player numbers: a page that only opens with its key, and a file that may break alone.
-status() { curl -sk -o /dev/null -w '%{http_code}' --resolve "$site:443:127.0.0.1" "https://$site$1" "${@:2}"; }
+status() { curl -sk -o /dev/null -w '%{http_code}' --resolve "$site:443:$at" "https://$site$1" "${@:2}"; }
 must "without a key there is no page with numbers" "$(status /numbers)" 404
 secret="$(head -c 32 /dev/urandom | sha256sum | cut -d ' ' -f 1)"
 hash="$(printf %s "$secret" | sha256sum | cut -d ' ' -f 1)"
@@ -57,7 +63,7 @@ jar="$(mktemp)"
 must "the key still opens the page" "$(status /numbers -c "$jar" --data "key=$secret")" 303
 # This page answers 503, which `ask` takes for no answer.
 must "the page says what is wrong" \
-  "$(curl -sk --resolve "$site:443:127.0.0.1" "https://$site/numbers" -b "$jar")" "The file for the numbers is damaged"
+  "$(curl -sk --resolve "$site:443:$at" "https://$site/numbers" -b "$jar")" "The file for the numbers is damaged"
 must "damaged numbers are kept for a look" "$(docker exec goliath-falls-town cat /data/numbers.sqlite)" damaged
 docker exec goliath-falls-town rm /data/numbers.sqlite
 put two "$pack"

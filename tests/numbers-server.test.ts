@@ -11,12 +11,13 @@ import { DAY, dateOf, dayOf, HOUR, MINUTE, startOf } from "../server/numbers-day
 import { isOver, tidy } from "../server/numbers-keep";
 import { LIMITS } from "../server/numbers-limits";
 import { pack, Store, unpack } from "../server/numbers-store";
-import { grow, merge, noTotals, type Totals } from "../server/numbers-totals";
+import { grow, merge, noTotals, spanOf, sum, type Totals } from "../server/numbers-totals";
 import { serveTowns } from "../server/town";
 import {
   EDGES,
   type HuntReport,
   KILLERS,
+  LONGEST_START,
   MOVES,
   type PlaceReport,
   REPORT_LIMIT,
@@ -135,6 +136,8 @@ const report = (more: Partial<Report> = {}): Report => ({
   tag: "",
   steps: 1,
   seconds: 30,
+  ready: 0,
+  entering: 0,
   hunts: [],
   places: [],
   errors: [],
@@ -346,6 +349,8 @@ test("wrong data in any shape is refused and nothing of it is kept", async () =>
     r({ steps: 2 ** STEPS.length }),
     r({ seconds: 12.5 }),
     r({ seconds: 1e7 }),
+    r({ ready: 2.5 }),
+    r({ entering: LONGEST_START + 1 }),
     r({ hunts: {} }),
     r({ hunts: [null] }),
     r({ hunts: [hunt(), hunt()] }),
@@ -513,6 +518,25 @@ test("only the family of the browser is kept, and machines never count as people
   const bytes = readFileSync(file).toString("latin1");
   for (const secret of ["curl", "203.0.113.9", "Mozilla", "Windows"])
     expect(bytes).not.toContain(secret);
+});
+
+test("hunts from our own links never count as players, also when we come back without the link", async () => {
+  const n = open();
+  const seen = async (n: Numbers) => [
+    (await totals(n)).visits,
+    (await n.totalsOf(today(), "computer", ""))!.visits,
+  ];
+  await send(n, report({ visit: 1, tag: "test" }), "t5");
+  await send(n, report({ visit: 2 }), "t5");
+  await send(n, report({ visit: 3, tag: "check" }));
+  await send(n, report({ visit: 4, tag: "x1" }), "t6");
+  await send(n, report({ visit: 5 }));
+  expect(await seen(n)).toEqual([2, 3]);
+  n.stop();
+  // A file from before this rule is sorted as the server opens it.
+  change("UPDATE visits SET kind = 0");
+  const later = open();
+  expect(await seen(later)).toEqual([2, 3]);
 });
 
 test("browsers that ask not to be tracked are answered and forgotten", async () => {
@@ -721,6 +745,53 @@ test("hunts, moves and steps are added up as the page needs them", async () => {
   expect(t.moves[MOVES.indexOf("quick")]).toBe(20);
 });
 
+test("the page says how long the start took, and a tab from before it was timed still counts", async () => {
+  const n = open();
+  expect(await read(n)).toContain("No start measured yet.");
+  const { ready: _, entering: __, ...old } = report({ visit: 50 });
+  expect(await send(n, old, "t50")).toBe(204);
+  for (let i = 1; i <= 9; i++)
+    await send(n, report({ visit: i, ready: 1800, entering: i === 9 ? 9000 : 120 }), `t${i}`);
+  await send(n, report({ visit: 10, ready: 70_000 }), "t10");
+  // A late report from before the picture takes nothing away.
+  await send(n, report({ visit: 10 }), "t10");
+  const t = await totals(n);
+  expect([sum(t.ready), sum(t.entering)]).toEqual([10, 9]);
+  const text = await read(n);
+  expect(text).toContain("within 2 seconds");
+  expect(text).toContain("within 0.3 seconds");
+  expect(text).toContain("within 10 seconds");
+  n.stop();
+  // An earlier version of the server never knew this table.
+  change("DROP TABLE starts");
+  const again = open();
+  expect((await totals(again)).visits).toBe(11);
+  expect(await send(again, report({ visit: 11, ready: 900 }), "t11")).toBe(204);
+  expect(sum((await totals(again)).ready)).toBe(1);
+});
+
+test("the page says after how long people stopped, and how often a picture was late", async () => {
+  const n = open();
+  const hooked = bits("opened", "hunt", "hook");
+  for (const [i, seconds] of [25, 28, 200].entries())
+    await send(n, report({ visit: i + 1, steps: hooked, seconds }), `t${i + 1}`);
+  const gaps = at(EDGES.length + 1, {
+    [EDGES.indexOf(16.8)]: 90,
+    [EDGES.indexOf(50)]: 4,
+    [EDGES.indexOf(100)]: 5,
+    [EDGES.length]: 1,
+  });
+  await send(n, report({ visit: 9, seconds: 100, places: [place({ pictures: 100, gaps })] }), "t9");
+  const t = await totals(n);
+  expect(t.stoppedAfter[2][spanOf(25)]).toBe(2);
+  expect(t.stoppedAfter[2][spanOf(200)]).toBe(1);
+  const text = await read(n);
+  expect(text).toContain("within 30 seconds");
+  expect(text).toContain("6 (6%)");
+  // A day closed before this was counted has nothing to say about it.
+  expect(merge(t, grow({ stopped: [0, 0, 2] })).stoppedAfter[2][spanOf(25)]).toBe(2);
+});
+
 test("totals written before a list grew can still be added", () => {
   const old = grow({ players: 2, moves: [1, 2], lands: { 0: { started: 3, deaths: [1] } } });
   expect(old.moves).toHaveLength(MOVES.length);
@@ -920,7 +991,9 @@ test("the page tells in plain words how people play", async () => {
   ];
   const places = order.map((o) => page.indexOf(o));
   expect(places).toEqual([...places].sort((a, b) => a - b));
-  expect(await read(n, "?who=computer")).toContain("TEST DATA: computer players, not people");
+  expect(await read(n, "?who=computer")).toContain(
+    "TEST DATA: computer players and our own hunts, not players",
+  );
 });
 
 test("two versions stand side by side", async () => {

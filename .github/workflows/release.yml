@@ -124,6 +124,9 @@ jobs:
           role-to-assume: ${{ secrets.TOWN_ROLE }}
           aws-region: ${{ secrets.TOWN_REGION }}
           mask-aws-account-id: true
+      # Before the page that names them goes online.
+      - name: Put the game's files close to the players
+        run: bash deploy/files.sh town.tar.gz
       - name: Point the name at the server
         run: |
           aws route53 change-resource-record-sets --hosted-zone-id "$ZONE" --output text --query ChangeInfo.Status \

@@ -734,6 +734,19 @@ export class World {
     if (held) this.kickOff(f, held);
   }
 
+  /** Where a body was, taken along by `box` since the last step. */
+  private takenAlong(p: Vector3, box: Box, to: Vector3) {
+    to.copy(p).sub(box.prevPos).applyQuaternion(undo.copy(box.prevQuat).invert());
+    return box.toWorld(to, to);
+  }
+
+  /** The limb has moved on in this step. Whoever lets go of it now goes along first. */
+  private goAlong(f: Fighter, box: Box, dt: number) {
+    began.copy(f.pos);
+    this.takenAlong(began, box, f.pos);
+    this.solid.move(began, f.pos, null, dt, met);
+  }
+
   private throwOff(f: Fighter, damage: number) {
     const held = f.on;
     const face = f.on ? faceNormal(f.on.face, f.on.box, n) : n.set(0, 0, 1);
@@ -2010,6 +2023,34 @@ export class World {
       this.keepOff(f);
       return;
     }
+    if (this.offLimbs(f)) return;
+    const { walls } = this.giant;
+    // Off a wall against a limb, and off that against the wall again: they close in from two sides.
+    for (let i = 0; i < 4; i++) {
+      if (!this.solid.aside(f.pos, walls, tried)) return;
+      f.pos.copy(tried);
+      if (this.offLimbs(f)) return;
+    }
+    if (this.solid.aside(f.pos, walls, tried)) this.squeezeOut(f);
+  }
+
+  /** Between walls and limbs that close in, out to the nearest free spot. */
+  private squeezeOut(f: Fighter) {
+    const { solids, walls } = this.giant;
+    const all = [...solids, ...walls];
+    const { x, z } = f.pos;
+    for (let far = 0.25; far < SQUEEZED; far += 0.25)
+      for (let i = 0; i < 16; i++) {
+        const turn = (i / 16) * Math.PI * 2;
+        b.set(x + Math.sin(turn) * far, 0, z + Math.cos(turn) * far);
+        if (this.solid.aside(b, all, tried)) continue;
+        f.pos.copy(b);
+        return;
+      }
+  }
+
+  /** Hands, feet and shins push aside whoever stands there. True for whoever runs up one. */
+  private offLimbs(f: Fighter) {
     for (const box of this.giant.solids) {
       box.toLocal(b.copy(f.pos).setY(1), c);
       if (
@@ -2019,7 +2060,7 @@ export class World {
       )
         continue;
       if (this.giant.ramp(box) && f.driver === "person" && f.dodge <= 0 && this.board(f, box, c))
-        return;
+        return true;
       // Out through the nearest side.
       const x = box.half.x + 0.6 - Math.abs(c.x);
       const z = box.half.z + 0.6 - Math.abs(c.z);
@@ -2029,6 +2070,7 @@ export class World {
       f.pos.x = b.x;
       f.pos.z = b.z;
     }
+    return false;
   }
 
   /** The body is one big obstacle. Slide along it, or hook it to get up. */
@@ -2627,6 +2669,7 @@ export class World {
     if (this.isWiped(f, input)) return;
     const flatTop = n.y > 0.55;
     if (leap) {
+      this.goAlong(f, on.box, dt);
       const isFleeing = this.cuts && this.giant.threatens(f);
       if (this.cuts) {
         f.moves.leapt(true, isFleeing);
@@ -2665,6 +2708,7 @@ export class World {
     } else {
       f.grip = Math.min(F.grip, f.grip + dt * 1.5);
       if (shaking) {
+        this.goAlong(f, on.box, dt);
         this.throwOff(f, this.cuts ? T.hit.thrown : 10);
         return;
       }
@@ -2696,6 +2740,7 @@ export class World {
       if (box === hand && this.along(input, n, a).dot(way) < -0.3 && this.mount(f, hand))
         return true;
       const out = n.clone();
+      this.goAlong(f, on.box, T.step);
       // One wipe hurts once, also when you caught hold again right in front of it.
       this.throwOff(f, f.sinceHurt < T.wipe.slide ? 0 : T.hit.wiped);
       // Thrown by the hand, you do not land on it again at once.
@@ -2772,8 +2817,7 @@ export class World {
     const via = f.route?.via;
     if (via?.length) {
       // Still on the way up, and taken along by what it leads over.
-      carried.copy(f.pos).sub(box.prevPos).applyQuaternion(undo.copy(box.prevQuat).invert());
-      box.toWorld(carried, f.pos);
+      this.takenAlong(f.pos, box, f.pos);
       const p = via[0].box.toWorld(via[0].local, passed);
       p.y = Math.max(0, p.y);
       const gap = p.distanceTo(f.pos);
@@ -2794,8 +2838,7 @@ export class World {
       }
     }
     // Where the body was, carried along by the limb.
-    carried.copy(f.pos).sub(box.prevPos).applyQuaternion(undo.copy(box.prevQuat).invert());
-    box.toWorld(carried, carried);
+    this.takenAlong(f.pos, box, carried);
     const gap = carried.distanceTo(goal);
     const most = Math.max(T.fighter.settle, f.vel.length() * 1.5) * dt;
     if (gap <= most) {
@@ -2898,6 +2941,7 @@ export class World {
       this.flow(f, "vault");
       return false;
     }
+    this.goAlong(f, on.box, T.step);
     f.vel.add(this.toss(on.box, on.local, c)).addScaledVector(n, 5);
     f.vel.y += 6;
     f.left = on.box;
@@ -3092,6 +3136,8 @@ export class World {
   }
 }
 
+/** As far as it looks for a free spot between closing limbs: further than any of them is wide. */
+const SQUEEZED = 40;
 const b2 = new Vector3();
 const met = contact();
 const swung = new Vector3();

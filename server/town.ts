@@ -61,6 +61,8 @@ interface Body {
   id?: unknown;
   name?: unknown;
   dye?: unknown;
+  /** Which hunt a page tells about. Pages from before this do not say. */
+  number?: unknown;
   plates?: unknown;
   ending?: unknown;
   /** How many small monsters of each kind fell, by id. */
@@ -148,6 +150,8 @@ export function serveTowns({
       WHERE camp = ? AND town <> ? AND seen > ? ORDER BY town`,
   );
   const made = new Map<string, number[]>();
+  /** The number of each town's last hunt. */
+  const setOuts = new Map<number, number>();
 
   function create(who: string) {
     const t = now();
@@ -208,9 +212,14 @@ export function serveTowns({
       error = improve(town, body.id as PartId, t);
     } else if (action === "hunter") error = setHunter(town, String(body.name), String(body.dye));
     else if (action === "hunt") {
-      error = setOut(town, t);
-      hunt = t;
-      fallen = null;
+      // A page repeats this until it gets an answer. A repeated one must not start the hunt again.
+      const { number } = body;
+      if (!number || setOuts.get(row.id) !== number) {
+        error = setOut(town, t);
+        hunt = t;
+        fallen = null;
+        if (typeof number === "number") setOuts.set(row.id, number);
+      }
     } else if (action === "finish") {
       // A page from before there were small monsters says nothing about them.
       const { plates, ending, felled = {} } = body;
@@ -275,7 +284,13 @@ export function serveTowns({
     if (!file.startsWith(root + sep)) return new Response("Not found", { status: 404 });
     const found = Bun.file(file);
     if (!(await found.exists())) return new Response("Not found", { status: 404 });
-    if (!file.endsWith(".html")) return new Response(found);
+    if (!file.endsWith(".html")) {
+      // The name of a built file changes with what is in it, so a browser never has to ask again.
+      const isBuilt = path.startsWith("/assets/");
+      return new Response(found, {
+        headers: { "cache-control": isBuilt ? "public, max-age=31536000, immutable" : "no-cache" },
+      });
+    }
     // This mark is what tells the pages that their town lives here and not in the browser.
     const html = (await found.text()).replace(
       "<head>",
