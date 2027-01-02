@@ -2,7 +2,6 @@ import { Vector3 } from "three";
 import type { Box } from "../sim/boxes";
 import type { Fighter } from "../sim/fighter";
 import type { Giant } from "../sim/giant";
-import { T } from "../sim/tuning";
 import { UP } from "./shapes";
 
 const c = new Vector3();
@@ -62,11 +61,6 @@ function struckHand(g: Giant) {
     Math.abs(at.x) < half.x + 2 && Math.abs(at.y) < half.y + 4 && Math.abs(at.z) < half.z + 2;
   return isOnHand ? resting : null;
 }
-
-/** From the moment it strikes at its own hand until that hand has let go. */
-export const strikesItself = (g: Giant) =>
-  !!struckHand(g) ||
-  (T.guard.reel - g.bareFor < HOLD && g.bareFor <= T.guard.reel && g.arms.some((a) => a.isLeaving));
 
 /** What the lens shows of the moment: everything the choice of its place needs. */
 export interface Shot {

@@ -161,6 +161,9 @@ export abstract class Colossus {
   }
   protected remember() {
     for (const p of this.parts) p.remember();
-    for (const p of this.plates) p.box.remember();
+    for (const p of this.plates) {
+      p.box.remember();
+      p.wasPressed = p.pressed;
+    }
   }
 }
