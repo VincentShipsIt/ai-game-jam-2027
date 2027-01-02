@@ -14,7 +14,7 @@ export interface Hunt {
   draw(ms: number): void;
 }
 
-export type Moment = "start" | "company" | "rip" | "fall" | "guards" | "loose";
+export type Moment = "start" | "company" | "rip" | "blow" | "fall" | "guards" | "loose";
 export interface Found {
   step: number;
   what: string;
@@ -242,6 +242,8 @@ function find(moments: Moment[], limit: number): Search {
     }
     if (world.outcome === "won") hit("fall", step, "the hunt is won");
     if (world.events.some((e) => e.type === "rip")) hit("rip", step, "first plate torn off");
+    if (world.events.some((e) => e.type === "blow" && e.who === hunt.me.id && e.seam))
+      hit("blow", step, "first blow of the hunter into an open seam");
     if (open.has("company")) {
       let hanging = 0;
       for (const f of world.fighters) if (f.state === "tether" && f.hook?.plate) hanging++;
