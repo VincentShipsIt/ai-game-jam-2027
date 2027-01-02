@@ -1,0 +1,72 @@
+# Everything that must be green before a version goes online. Release runs it on the commit it
+# releases. A change of the browser tests runs it too, so that they never break a release.
+name: Suite
+on:
+  workflow_call:
+    inputs:
+      commit: { type: string, required: true }
+    secrets:
+      SOUNDS_ROLE: { required: true }
+  pull_request:
+    paths: [.github/workflows/suite.yml, playwright.config.ts, e2e/*.spec.ts, zip/**]
+permissions:
+  contents: read
+concurrency:
+  group: suite-${{ inputs.commit || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  rules:
+    name: Rules, types and style, all
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with: { ref: "${{ inputs.commit }}" }
+      - uses: oven-sh/setup-bun@v2
+        with: { bun-version: 1.4.5 }
+      - run: bun install --frozen-lockfile
+      - run: bun run lint
+      - run: bun run typecheck
+      - run: bun run test
+  windows:
+    name: Plays on Windows, part ${{ matrix.part }} of 2
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix: { part: [1, 2] }
+    steps:
+      - uses: actions/checkout@v7
+        with: { ref: "${{ inputs.commit }}" }
+      - uses: oven-sh/setup-bun@v2
+        with: { bun-version: 1.4.5 }
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+      - run: bunx playwright install chromium
+      - run: bun run e2e --shard=${{ matrix.part }}/2
+  zip:
+    name: The ZIP plays on Windows in ${{ matrix.browser }}
+    runs-on: windows-latest
+    timeout-minutes: 20
+    # The ZIP holds our private sounds, and GitHub gives a fork no login to read them.
+    if: github.event.pull_request.head.repo.fork != true
+    permissions:
+      contents: read
+      id-token: write # the short-lived login that reads the sounds
+    strategy:
+      fail-fast: false
+      matrix: { browser: [chromium, firefox] }
+    steps:
+      - uses: actions/checkout@v7
+        with: { ref: "${{ inputs.commit }}" }
+      - uses: oven-sh/setup-bun@v2
+        with: { bun-version: 1.4.5 }
+      - run: bun install --frozen-lockfile
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.SOUNDS_ROLE }}
+          aws-region: us-east-1
+          mask-aws-account-id: true
+      - run: bunx playwright install ${{ matrix.browser }}
+      - run: bun run zip:play
+        env: { GAME_BROWSER: "${{ matrix.browser }}" }
