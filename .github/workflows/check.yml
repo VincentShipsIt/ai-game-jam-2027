@@ -22,10 +22,13 @@ jobs:
       - run: bun run lint
       - run: bun run typecheck
       - run: bun run test
-  windows:
-    name: Plays on Windows
+  play:
+    name: Browser tests on Windows, part ${{ matrix.part }} of 2
     runs-on: windows-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix: { part: [1, 2] }
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
@@ -33,12 +36,22 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run build
       - run: bunx playwright install chromium
-      - run: bun run e2e
+      - run: bun run e2e --shard=${{ matrix.part }}/2
       - uses: actions/upload-artifact@v7
-        if: always()
+        if: always() && matrix.part == 1
         with:
           name: windows-build
           path: dist
+  # The one name that guards main. It is green only when every part is.
+  windows:
+    name: Plays on Windows
+    needs: play
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: test "$RESULT" = success
+        env: { RESULT: "${{ needs.play.result }}" }
   zip:
     name: The ZIP plays on Windows in ${{ matrix.browser }}
     runs-on: windows-latest
