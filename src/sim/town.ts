@@ -175,6 +175,12 @@ export const villageStage = (t: Town) =>
 /** How many different giants ever fell, with those that only a later version knows. */
 export const giantsFallen = (t: Town) => fell(t).filter(isGiantId).length;
 
+/** How big the village is at its stage, from 0 to 9: all its steps in the goods it is built of. */
+export const villageSize = (t: Town) => {
+  const steps = progressOf(t);
+  return COST_GOODS.reduce((sum, good) => sum + steps[good], 0);
+};
+
 /** Goods come in. Everything that does passes here, so nothing is missing from `ever`. */
 function bringIn(t: Town, more: Partial<Goods>) {
   addGoods(t.goods, more);

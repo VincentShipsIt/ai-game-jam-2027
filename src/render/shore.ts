@@ -168,7 +168,8 @@ export function shore(scene: Scene, sea?: ShaderMaterial, detail = !!sea) {
   for (let i = 0; i < 46; i++) {
     const h = 7 + rand() * 15;
     const x = (rand() - 0.5) * 300;
-    const z = T.field.town + 48 + rand() * 90;
+    // Inland of the hand that the village stands on.
+    const z = T.field.town + 104 + rand() * 90;
     o.position.set(x, h / 2, z);
     o.scale.set(9 + rand() * 6, h, 9);
     o.updateMatrix();

@@ -270,10 +270,29 @@ Asked for on January 1, 2027: an online part where you gather and build in a web
 - A trip into the body brings mostly the good of its giant: about three fifths, with one fifth lamp oil and one fifth of something else. Hushbill's body is four fifths lamp oil. A giant you spared keeps a quarter of its own good. _Changed on January 2, 2027: every body held the same timber, stone and bronze. The sum is the same as before._
 - Timber and stone also come in by themselves, also while you are away.
 - Hide and lamp oil buy nothing yet. Buildings, the hook and the portal ask for timber, stone and bronze only, at the same prices as before.
-- The town remembers which giants fell for it, by id, and how much of each good it ever brought home. Spending takes nothing off that. `progressOf` in `src/sim/town.ts` turns it into 0 to 3 steps for each good, and the look of the village will follow those steps, never the number of a giant. What the town makes by itself counts too, but an unspent store ends below the first step.
+- The town remembers which giants and small monsters fell for it, by id, also in a lost hunt, and how much of each good it ever brought home. Spending takes nothing off that.
 - A town from before this gets both lists when it is read: the giants from its map and its won hunts, and the goods from all that is in it, with its won hunts once more as if every plate had come off. So no village starts poorer than what stands in it. When an older version has played on with a town in between, the next read makes up for the giants and goods it did not write down.
 - Six buildings with five levels each. Sawmill, quarry and storehouse feed the town. The longhouse adds hunters to the reserve, the forge tears plates faster, and the bell tower lets you call the company sooner.
 - Buildings stand on the shore that the giant walks toward. One finished during a hunt appears in it and helps at once.
+
+#### The village grows with what fell
+
+Chosen on January 2, 2027. The shapes and colours below are stand-ins until the final drawing.
+
+- The village stands on the back of a giant's fallen hand, with its knuckles toward the sea. The hand is picture only and stays behind the line that the giant must not cross.
+- It has three stages. Each adds new buildings and a new outline, not only other materials.
+
+| Stage  | Begins when something has fallen that gives | Adds                                                                                |
+| ------ | ------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Wood   | timber                                      | low houses and plank walks                                                          |
+| Stone  | stone                                       | a wall with a gate, a bell tower of stone, a second row of houses on a terrace      |
+| Bronze | bronze                                      | a tall hall, bronze roofs and bands, a large lamp                                   |
+
+- The best that ever fell decides, so a stage can be skipped and never goes back. `villageStage` in `src/sim/town.ts` works it out from the list of what fell, never from amounts: plates pay bronze from the first hunt on.
+- Within a stage the village gets more houses, in nine steps, with the timber, stone and bronze it ever brought home (`villageSize`). Waiting alone never gets to the first step.
+- The six buildings keep their places and five levels, and what a level adds can be counted at every stage.
+- `src/render/village.ts` is the plan: a table that says which part stands where, from which stage on and until which. `src/render/parts.ts` holds the shapes and the one set of materials. A new drawing changes these two and no other code. All still parts of one material are drawn in one call.
+- `?stage=0` to `?stage=3` shows a stage in the hunt and on the town page, without touching the saved town.
 - There is one hunter for now, with a name and four coat colours.
 - `src/sim/town.ts` holds the rules. The browser, the tests and the server run the same file.
 

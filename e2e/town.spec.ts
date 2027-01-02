@@ -3,7 +3,7 @@ import { TOWNS } from "../playwright.config";
 
 interface Hunt {
   world: { reserves: number };
-  view: { town: { shown: Map<string, string> } };
+  view: { town: { shown: Map<string, string>; stage: number } };
   skip(seconds: number): void;
 }
 const online = `http://localhost:${TOWNS}`;
@@ -186,6 +186,25 @@ test("the town works when the browser blocks storage", async ({ page }) => {
   await expect(page.locator("#queue li")).toHaveCount(1);
   const kept = await page.evaluate(() => JSON.parse(window.name.slice("hunt-save:".length)).town);
   expect(JSON.parse(kept).fallen).toEqual({ hushbill: 1, "giant-of-later": 2 });
+});
+
+test("the village shows its stage, and a link can show another one", async ({ page }) => {
+  const stage = () =>
+    page.evaluate(() => (window as unknown as { hunt?: Hunt }).hunt?.view.town.stage);
+  await page.goto("/");
+  await join(page, "Ren");
+  await expect.poll(stage, slow).toBe(0);
+  await page.evaluate(() => {
+    const town = JSON.parse(localStorage.getItem("town")!);
+    Object.assign(town, { fallen: { breakpalm: 1 }, hunts: 1, taken: 1 });
+    localStorage.setItem("town", JSON.stringify(town));
+  });
+  await page.goto("/?stage=3");
+  await expect.poll(stage, slow).toBe(3);
+  await page.goto("/");
+  await expect.poll(stage, slow).toBe(2);
+  const kept = await page.evaluate(() => JSON.parse(localStorage.getItem("town")!).fallen);
+  expect(kept).toEqual({ breakpalm: 1 });
 });
 
 test("a full goal opens the portal, and it leads to the next map", async ({ page }) => {
