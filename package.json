@@ -18,6 +18,8 @@
     "format": "biome check --write .",
     "test": "bun test --timeout 30000 tests",
     "e2e": "playwright test",
+    "faults": "bun e2e/faults/cli.ts",
+    "faults:guard": "bun e2e/faults/guard.ts",
     "perf": "bun e2e/perf.ts",
     "perf:guard": "bun e2e/perf/guard.ts"
   },
