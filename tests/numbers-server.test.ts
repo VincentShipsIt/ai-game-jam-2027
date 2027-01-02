@@ -1,14 +1,7 @@
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { createHash, createHmac } from "node:crypto";
-import {
-  chmodSync,
-  existsSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type NumbersOptions, numbersBeside, openNumbers } from "../server/numbers";
@@ -817,6 +810,15 @@ test("a tab from before an update, which knows fewer moves, still counts", async
   expect(totals.moves[2]).toBe(7);
   expect(totals.moves).toHaveLength(MOVES.length);
   expect(JSON.stringify(totals)).not.toContain("null");
+});
+
+test("the share of quick taps leaves cable pulls out", async () => {
+  const n = open();
+  const moves = MOVES.map((m) => ({ quick: 30, heavy: 10, haul: 60 })[m as string] ?? 0);
+  await send(n, report({ hunts: [hunt({ moves })] }));
+  const page = await read(n, "?days=1");
+  expect(page).toContain("75% of all blows are quick taps");
+  expect(page).toContain("out of 40 blows");
 });
 
 test("ten tries a minute are all one address gets", async () => {

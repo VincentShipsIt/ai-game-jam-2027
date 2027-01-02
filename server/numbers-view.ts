@@ -114,7 +114,7 @@ ${
 }
 ${fact(played === FEW ? FEW : capital(played.replace("at least ", "")), "How long they play", played === FEW ? "" : played.startsWith("at least") ? "half of the players play at least this long in a day" : "half of the players, in one day")}
 ${fact(n(totals.hunts), "Hunts started", rangeName(c).toLowerCase())}
-</dl>${sum(totals.moves) >= ENOUGH && html`<p class="lead"><a href="#fight">${taps(totals)}</a></p>`}`;
+</dl>${blowsOf(totals) >= ENOUGH && html`<p class="lead"><a href="#fight">${taps(totals)}</a></p>`}`;
 }
 const capital = (s: string) => s[0].toUpperCase() + s.slice(1);
 
@@ -122,15 +122,18 @@ function chart(days: Day[]) {
   const top = Math.max(...days.map((d) => d.players));
   const step = 10;
   const h = 100;
+  // A few days stand in the middle instead of filling the chart.
+  const slots = Math.max(days.length, 7);
+  const left = ((slots - days.length) / 2) * step;
   const bars = days.map((d, i) => {
     const all = (d.players / top) * h;
     const fresh = (d.fresh / top) * h;
     const r = (x: number) => Math.round(x * 100) / 100;
-    return html`<g><title>${dayName(d.day)}: ${n(d.fresh)} new, ${n(d.players - d.fresh)} returning</title><rect class="b" x="${i * step + 1}" width="${step - 2}" y="${r(h - all)}" height="${r(all - fresh)}"/><rect class="a" x="${i * step + 1}" width="${step - 2}" y="${r(h - fresh)}" height="${r(fresh)}"/></g>`;
+    return html`<g><title>${dayName(d.day)}: ${n(d.fresh)} new, ${n(d.players - d.fresh)} returning</title><rect class="b" x="${left + i * step + 1}" width="${step - 2}" y="${r(h - all)}" height="${r(all - fresh)}"/><rect class="a" x="${left + i * step + 1}" width="${step - 2}" y="${r(h - fresh)}" height="${r(fresh)}"/></g>`;
   });
   return html`<figure class="chart">
-<div class="plot"><span class="top">${n(top)}</span><svg viewBox="0 0 ${days.length * step} ${h}" preserveAspectRatio="none" role="img" aria-label="Players per day. The table below has the numbers.">${bars}</svg></div>
-<figcaption><span>${dayName(days[0].day)}</span><span class="key"><i class="a"></i>New <i class="b"></i>Returning</span><span>${dayName(days.at(-1)!.day)}</span></figcaption>
+<div class="plot"><span class="top">${n(top)}</span><svg viewBox="0 0 ${slots * step} ${h}" preserveAspectRatio="none" role="img" aria-label="Players per day. The table below has the numbers.">${bars}</svg></div>
+<figcaption><span>${days.length > 1 && dayName(days[0].day)}</span><span class="key"><i class="a"></i>New <i class="b"></i>Returning</span><span>${dayName(days.at(-1)!.day)}</span></figcaption>
 </figure>`;
 }
 
@@ -170,27 +173,31 @@ ${at >= 0 && html`<p class="callout"><strong>Largest loss:</strong> ${many(worst
 const TAPS = new Set<string>(["quick", "strike"]);
 const ORDER = Object.keys(MOVE_WORDS) as (typeof MOVES)[number][];
 
+/** Pulling a plate off with the cable is a move, but no blow. */
+const blowsOf = (t: Totals) => sum(t.moves) - t.moves[MOVES.indexOf("haul")];
 function taps(t: Totals) {
   const quick = sum(MOVES.map((m, i) => (TAPS.has(m) ? t.moves[i] : 0)));
-  return `${percent(quick, sum(t.moves))} of all blows are quick taps`;
+  return `${percent(quick, blowsOf(t))} of all blows are quick taps`;
 }
 
 function fight({ totals: t }: Period) {
   if (!t.hunts) return quiet("No hunts in these days.");
-  const all = sum(t.moves);
-  const moves: Line[] = ORDER.map((m) => ({
+  const blows = blowsOf(t);
+  const pulls = sum(t.moves) - blows;
+  const moves: Line[] = ORDER.filter((m) => m !== "haul").map((m) => ({
     name: MOVE_WORDS[m],
     count: t.moves[MOVES.indexOf(m)],
     tone: TAPS.has(m) ? "a" : "b",
   }));
   const time = t.outside + t.within;
-  return html`<p class="big">${all >= ENOUGH ? taps(t) : `Quick taps: ${FEW}`}</p>
-<p class="quiet">Quick taps and plain strikes, out of ${many(all, "move")}.</p>
+  return html`<p class="big">${blows >= ENOUGH ? taps(t) : `Quick taps: ${FEW}`}</p>
+<p class="quiet">Quick taps and plain strikes, out of ${many(blows, "blow")}.</p>
 <dl class="facts small">
 ${fact(t.hunts >= ENOUGH && t.outside >= 60 ? n(t.plates / (t.outside / 60)) : FEW, "Plates torn off per minute", "in the fight outside")}
 ${fact(t.hunts >= ENOUGH && time > 0 ? percent(Math.min(t.idle, time), time) : FEW, "Time doing nothing", "of the whole fight")}
 </dl>
-${shares("Moves", "Times", moves, all)}
+${shares("Blows", "Times", moves, blows)}
+${pulls > 0 && quiet(`Beside these, ${many(pulls, "pull")} on the cable.`)}
 ${shares("Weapons", "Hunts", lines(words(WEAPONS, WEAPON_WORDS), t.weapons))}`;
 }
 
