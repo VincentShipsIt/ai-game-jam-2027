@@ -182,7 +182,7 @@ if (fitted) {
     for (let col = 0; col < (row === 3 ? 4 : 6); col++) page.add(rear(row, col, dummy));
 } else if (ring) {
   for (const [i, name] of ["Back", "Left", "Right", "Front"].entries()) {
-    label(name, ((i % 2) + 0.5) / 2, Math.floor(i / 2) * 0.5 + 0.01);
+    label(name, ((i % 2) + 0.4) / 2, Math.floor(i / 2) * 0.5 + 0.01);
     belt(i % 2, Math.floor(i / 2), false);
   }
 } else if (upgrades) {
@@ -190,7 +190,7 @@ if (fitted) {
     label(String(col), (col + 0.5) / 4, 0);
     for (let row = 0; row < 3; row++) belt(col, row, true);
   }
-  for (const [i, name] of ["Winch", "Cable", "Reel"].entries()) label(name, 0.066, (i + 0.12) / 3);
+  for (const [i, name] of ["Winch", "Cable", "Reel"].entries()) label(name, 0.04, i / 3);
 } else {
   const levels = mode === "steps" ? [1, 2, 4] : [0, 3, 5];
   for (const [i, level] of levels.entries()) {

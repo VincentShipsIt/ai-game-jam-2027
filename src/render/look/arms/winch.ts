@@ -1,8 +1,12 @@
-import { Group, type Material } from "three";
+import { Group, type Material, MathUtils, Vector3 } from "three";
 import { type Sculpt, tau } from "../sculpt";
 import { brass, bronze, glint, iron, leather, part, patina, sea, socket } from "./forge";
 
 const back = 0.17;
+// The belt seam remains the rig origin. The casing and rotating drum share the left mounting plate.
+const mountX = 0.165,
+  mountY = 0.068,
+  mountZ = -0.032;
 const cord = ["#97603c", "#bb7844", "#d19a58", "#e5ac5c"];
 
 // Cylindrical sections seen from the back (-Z). Increasing depth faces the viewer.
@@ -29,6 +33,21 @@ function eye(s: Sculpt, x: number, y: number, r: number, gauge: number, color: s
   });
 }
 
+const hip = 0.69;
+const approach = 0.53,
+  cross = 0.84;
+
+// The cable leaves the channel on two short guides and runs along the static rim between them.
+function outlet(at: Vector3, level: number, sn: number, c: number, over: number) {
+  const arc = Math.PI * MathUtils.smoothstep(sn, 0.12, 0.68);
+  const rim = 0.13 + 0.0025 * level;
+  at.set(
+    MathUtils.lerp(0.317 * sn, mountX - rim * Math.cos(arc), over),
+    over * (mountY + rim * Math.sin(arc)) + 0.2 * (1 - c) * over * (1 - over),
+    MathUtils.lerp(back - 0.206 * c, mountZ - 0.078, over),
+  );
+}
+
 const housing = part((s, variant) => {
   const level = Math.floor(variant / 4),
     cable = variant % 4;
@@ -41,7 +60,11 @@ const housing = part((s, variant) => {
     const inset = [0.03, 0.008, 0, 0, 0, 0, 0, 0.008, 0.03, 0.03][j];
     const y = h * [-0.76, -1, -0.92, -0.8, 0, 0.8, 0.92, 1, 0.76, -0.76][j];
     return [
-      [(0.311 - inset) * Math.sin(a), y, back - (0.2 - inset) * Math.cos(a)],
+      [
+        (0.311 - inset) * Math.sin(a) - mountX,
+        y - mountY,
+        back - (0.2 - inset) * Math.cos(a) - mountZ,
+      ],
       [
         leather,
         bronze,
@@ -59,13 +82,26 @@ const housing = part((s, variant) => {
   const gauge = 0.007 + cable * 0.0017;
   s.grid(96, 6, (u, v, i, j) => [
     [
-      (0.317 + gauge * Math.cos(v * tau)) * Math.sin(u * tau),
-      gauge * Math.sin(v * tau),
-      back - (0.206 + gauge * Math.cos(v * tau)) * Math.cos(u * tau),
+      (0.317 + gauge * Math.cos(v * tau)) * Math.sin(u * tau) - mountX,
+      gauge * Math.sin(v * tau) - mountY,
+      back - (0.206 + gauge * Math.cos(v * tau)) * Math.cos(u * tau) - mountZ,
     ],
     cord[cable],
     (i + j) % 3 === 0 ? 0.34 : 1.04,
   ]);
+  const at = new Vector3();
+  for (const side of [-1, 1]) {
+    const path: [number, number, number, number][] = [];
+    for (let i = 0; i <= 10; i++) {
+      const sector = MathUtils.lerp(approach, cross, i / 10);
+      const a = hip + side * Math.acos(sector);
+      outlet(at, level, Math.sin(a), Math.cos(a), MathUtils.smoothstep(sector, approach, cross));
+      path.push([at.x - mountX, at.y - mountY, at.z - mountZ, 0.01]);
+    }
+    s.sweep(bronze, path);
+  }
+  // Leather saddle bridges the curve of the belt and the flat back of the casing.
+  s.oval(leather, [0, -0.045, 0.025], 0.118, 0.081, 0.063, 12);
   turn(s, 32, [
     [0, 0.013, leather],
     [r - 0.009, 0.013, bronze],
@@ -169,6 +205,17 @@ const guide = part((s, level) => {
   s.oval(groundMetal(level), [0, -0.031, 0.021], 0.024, 0.019, 0.027);
 });
 
+// The free span changes length independently as the guide passes the casing.
+const feed = part((s, level) => {
+  const radius = 0.007 + level * 0.0017;
+  s.grid(6, 18, (u, v, i, j) => [
+    [radius * Math.sin(u * tau), v, radius * Math.cos(u * tau)],
+    cord[level],
+    (i + j) % 3 === 0 ? 0.34 : 1.04,
+  ]);
+});
+const up = new Vector3(0, 1, 0);
+
 const tackle = part((s, level) => {
   const wire = 0.007 + 0.0012 * level;
   s.sweep(cord[level], [
@@ -221,8 +268,11 @@ export type WinchLevels = { winch: number; cable: number; reel: number };
 /** Place the origin at the back seam of the belt. Angle in radians from -Z toward +X. */
 export function winch({ winch, cable, reel }: WinchLevels, material?: Material) {
   const root = new Group();
-  root.add(housing(winch * 4 + cable, material));
-  const drum = socket(root, "drum", 0, -0.06);
+  const frame = housing(winch * 4 + cable, material);
+  frame.position.set(mountX, mountY, mountZ);
+  root.add(frame);
+  const drum = socket(root, "drum", mountY, mountZ - 0.06);
+  drum.position.x = mountX;
   drum.add(spool(reel, material));
   const ring = socket(root, "ring");
   ring.add(guide(winch, material));
@@ -230,13 +280,26 @@ export function winch({ winch, cable, reel }: WinchLevels, material?: Material) 
   const hook = tackle(cable, material);
   rest.add(hook);
 
+  const line = feed(cable, material);
+  const direction = new Vector3();
+  root.add(line);
+
   function setGuide(angle: number) {
     const c = Math.cos(angle),
       sn = Math.sin(angle);
-    // Lift the traveller over the proud axle as it passes dead astern.
-    const lift = 0.104 * Math.max(0, Math.min(1, (c - 0.77) / 0.15));
-    ring.position.set((0.336 + lift) * sn, 0, back - (0.228 + lift) * c);
+    // The guide travels outboard of the drum and rises clear of the lantern bail.
+    const over = MathUtils.smoothstep(Math.cos(angle - hip), approach, cross);
+    ring.position.set((0.336 + 0.156 * over) * sn, 0.129 * over, back - (0.228 + 0.232 * over) * c);
     ring.rotation.y = -angle;
+    // Pick up the line from the belt channel, following the fixed upper rim past the moving wheel.
+    outlet(line.position, winch, sn, c, over);
+    direction.subVectors(ring.position, line.position);
+    line.scale.y = direction.length();
+    line.quaternion.setFromUnitVectors(up, direction.normalize());
+    // Pivot the stowed hook about the eye, keeping the barb clear of the bail.
+    const swing = 1.05 * over;
+    rest.rotation.x = swing;
+    rest.position.set(0, -0.119 * Math.cos(swing), -0.119 * Math.sin(swing));
   }
   setGuide(-0.77);
   return { root, drum, ring, rest, hook, setGuide };

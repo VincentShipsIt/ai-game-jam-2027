@@ -23,8 +23,8 @@ import {
 
 const guard = 0.115;
 const length = [1.25, 1.38, 1.48, 1.57, 1.7, 1.85];
-const width = [0.176, 0.252, 0.32, 0.38, 0.453, 0.51];
-const shoulder = [0.39, 0.5, 0.64, 0.77, 0.81, 0.76];
+const width = [0.357, 0.373, 0.402, 0.435, 0.453, 0.51];
+const shoulder = [0.46, 0.59, 0.68, 0.77, 0.81, 0.76];
 
 function outline(level: number, t: number) {
   const heavy = level >= 2;
@@ -33,13 +33,15 @@ function outline(level: number, t: number) {
   const end = Math.min(1, (1 - t) / (1 - corner));
   const belly = heavy
     ? 0.28 + 0.31 * Math.sin(u * 1.52) + 0.087 * Math.exp(-t * 32)
-    : 0.41 + 0.15 * Math.sin(Math.PI * u);
+    : 0.405 + (level === 0 ? 0.05 : 0.115) * Math.sin(Math.PI * u);
   const arch =
     level >= 4
       ? 0.25 + 0.17 * Math.sin(u * Math.PI) - 0.23 * u ** 4 + 0.15 * Math.exp(-t * 25)
       : heavy
         ? 0.4 - 0.38 * u ** 2
-        : 0.47 - 0.12 * u ** 2;
+        : level === 0
+          ? 0.48
+          : 0.465 - 0.1 * u ** 3;
   const w = width[level];
   const lip = heavy && t > corner + 0.05 ? 0.069 : 0;
   return {
@@ -56,17 +58,18 @@ function cutting(level: number, t: number): Mark {
 
 function crossguard(s: Sculpt, level: number) {
   if (level < 2) {
-    s.loft(bevel, [
+    const radius = 0.19 + level * 0.018;
+    s.loft(level === 0 ? "#424552" : bevel, [
       [0.085, 0, 0],
-      [0.09, 0.062, 0.105],
-      [0.105, 0.073, 0.107 + level * 0.04],
-      [0.125, 0.065, 0.1 + level * 0.04],
+      [0.09, 0.062, radius - 0.018],
+      [0.105, 0.073, radius],
+      [0.125, 0.065, radius - 0.005],
       [0.13, 0, 0],
     ]);
     return;
   }
   // Drawn out at the tips, curving back toward the hands.
-  const span = 0.145 + 0.021 * level;
+  const span = 0.19 + 0.012 * level;
   s.grid(14, 12, (u, v, _i, j) => {
     const t = 2 * v - 1,
       a = u * tau;
@@ -153,16 +156,30 @@ const plate = part((s, level) => {
       const w = edge - spine;
       const x = (0.031 + level * 0.003) * Math.min(1, (1 - t) / (1 - corner));
       const point = Math.max(0, (t - corner) / (1 - corner));
+      const highlight = 1 + 0.37 * Math.cos(21 * t);
       const seam =
         edge - w * (heavy ? 0.197 + 0.055 * (1 - t) + 0.37 * point : 0.46 + 0.13 * point);
+      if (level === 0) {
+        return [
+          y,
+          [
+            [spine, 0, iron],
+            [spine + 0.055 * w, x, patina],
+            [spine + 0.29 * w, x, sea, 1.15],
+            [seam, x, sea],
+            [seam, x, bevel],
+            [edge - w * 0.15, x * 0.31, steel, highlight],
+            [edge, 0, silver],
+          ],
+        ];
+      }
       const rich = level >= 4;
       const braid = spine + w * (0.23 + 0.085 * Math.exp(-((t - 0.15) ** 2) / 0.008));
-      const highlight = 1 + 0.37 * Math.cos(21 * t);
       const lip = level >= 3 ? brass : patina;
       return [
         y,
         [
-          [spine, 0, bronze],
+          [spine, 0, lip],
           [spine + 0.01 * w, x * 0.72, lip],
           [spine + 0.035 * w, x, level >= 3 ? glint : patina],
           [spine + 0.04 * w, x, sea, 0.68],
@@ -178,13 +195,12 @@ const plate = part((s, level) => {
           [seam, x, glint, 2.1],
           [seam, x, "#8595b0"],
           [edge - (edge - seam) * 0.35, x * 0.4, steel, highlight],
-          [edge - 0.018 * w, x * 0.1, silver, 1.28],
-          [edge, 0, bevel],
+          [edge, 0, silver, 1.12],
         ],
       ];
     }),
   );
-  const count = 6 + Math.floor(level / 2);
+  const count = level === 0 ? 5 : 6 + Math.floor(level / 2);
   for (let i = 0; i < count; i++) {
     const t = (level === 5 ? 0.09 : 0.055) + i * ((heavy ? corner - 0.1 : 0.61) / (count - 1));
     const { y, edge, spine } = outline(level, t);
