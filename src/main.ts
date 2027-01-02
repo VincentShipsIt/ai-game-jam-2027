@@ -1,3 +1,5 @@
+// First, so that the speed report sees when the script starts.
+import "./marks";
 import { type Camera, Vector3 } from "three";
 import {
   breathGuide,
@@ -14,6 +16,7 @@ import {
 } from "./guide";
 import { Controls } from "./input";
 import { load, whenLoaded } from "./loading";
+import { forSpeed, mark, withSpeed } from "./marks";
 import { openNumbers } from "./numbers/open";
 import { hasTools } from "./numbers/origin";
 import { Ahead } from "./render/ahead";
@@ -64,8 +67,8 @@ if (website) {
   $("more").append(about);
 }
 const town = openTown();
-const numbers = openNumbers(town);
-const query = new URLSearchParams(location.search);
+const numbers = withSpeed(openNumbers(town));
+const query = forSpeed(new URLSearchParams(location.search));
 /** Opened with a tool parameter: nobody is greeted, and nothing starts by itself. */
 const isTool = hasTools(query);
 /** A first visit begins with the opening. Built with `VITE_OPENING=off`, it begins at the camp. */
@@ -97,6 +100,7 @@ world.invite(
       : town.read().round.friends,
 );
 const outside = world.join()!;
+mark("world");
 tape.begin(world, seed);
 /** The hunter you control now. Going inside gives you a fresh one. */
 let me: Fighter = outside;
@@ -108,6 +112,7 @@ let spared = query.get("bot") === "spare" || query.has("spared");
 const spoils = noGoods();
 let visits = 0;
 const view = openView();
+mark("view");
 /** Makes the next hall ready while you are still outside. */
 const ahead = new Ahead(view.renderer, view.quality, () => new Forge());
 /** The country in this giant. How many can follow you in is known at the wound. */
