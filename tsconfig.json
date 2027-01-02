@@ -12,5 +12,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src", "tests", "e2e", "zip", "*.ts"]
+  "include": ["src", "tests", "e2e", "zip", "cdn", "*.ts"]
 }

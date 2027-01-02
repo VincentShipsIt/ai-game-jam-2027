@@ -43,6 +43,11 @@ jobs:
     name: The ZIP plays on Windows in ${{ matrix.browser }}
     runs-on: windows-latest
     timeout-minutes: 20
+    # The ZIP holds our private sounds, and GitHub gives a fork no login to read them.
+    if: github.event.pull_request.head.repo.fork != true
+    permissions:
+      contents: read
+      id-token: write # the short-lived login that reads the sounds
     strategy:
       fail-fast: false
       matrix: { browser: [chromium, firefox] }
@@ -51,6 +56,11 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with: { bun-version: 1.4.5 }
       - run: bun install --frozen-lockfile
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.SOUNDS_ROLE }}
+          aws-region: us-east-1
+          mask-aws-account-id: true
       - run: bunx playwright install ${{ matrix.browser }}
       - run: bun run zip:play
         env: { GAME_BROWSER: "${{ matrix.browser }}" }
