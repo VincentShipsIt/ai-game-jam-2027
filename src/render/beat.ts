@@ -11,6 +11,8 @@ const right = new Vector3();
 const up = new Vector3();
 const way = new Vector3();
 const arm = new Vector3();
+const held = new Vector3();
+const spot = new Vector3();
 
 /** Whoever is further from the blow than this has no part in it. */
 const CLOSE = 45;
@@ -19,9 +21,11 @@ const HOLD = 0.6;
 /** It reckons this far ahead with the way the hunter leaps off, in seconds. */
 const SOON = 0.25;
 /** Seconds between two looks for a better place. */
-const AGAIN = 0.1;
+const AGAIN = 0.05;
 /** Half of the hand that strikes. It comes level, fingertips first along +Z. */
 const HAND = new Vector3(12, 5, 16.5);
+/** Half of its head, which hangs in front of its chest, as it is drawn. */
+const HEAD = new Vector3(12, 15, 12);
 /** The places it tries: the arm of the lens turned, lifted, and how long. */
 const TURNS = [0, 0.2, -0.2, 0.4, -0.4, 0.6, -0.6];
 const LIFTS = [0, 0.2, 0.4, -0.2];
@@ -48,6 +52,8 @@ export interface Shot {
   /** Half the height of the picture at a distance of one, and its width by its height. */
   tall: number;
   aspect: number;
+  /** Where the lens is now. */
+  now: Vector3;
   isClear: (at: Vector3) => boolean;
   /** How far it is free from here this way, up to `far`. */
   free: (from: Vector3, way: Vector3, far: number) => number;
@@ -73,6 +79,7 @@ export class Beat {
   private readonly strikes = new Vector3();
   /** Where that one waits beside the spot until it comes down. */
   private readonly waits = new Vector3();
+  private readonly head = new Vector3();
 
   /** Is the blow coming, or are the fingers still letting go? */
   private isOn(g: Giant, me: Fighter, dt: number) {
@@ -115,6 +122,15 @@ export class Beat {
     return Math.min(2, Math.max(0, out - most));
   }
 
+  /** How far this point is from the arm that reaches from its shoulder to a hand here. */
+  private toArm(at: Vector3, hand: Vector3) {
+    if (!this.shoulder) return Number.POSITIVE_INFINITY;
+    way.copy(this.shoulder.pos).sub(hand);
+    c.copy(at).sub(hand);
+    const k = Math.max(0, Math.min(1, c.dot(way) / way.lengthSq()));
+    return way.multiplyScalar(k).distanceTo(c);
+  }
+
   /** What speaks against the place where `lens` is now. */
   private cost(shot: Shot) {
     let cost = 8 * this.beyond(hunter, shot, 0.72);
@@ -125,11 +141,20 @@ export class Beat {
       if (inside(this.lies, lens, hand, HAND) > 0.15) cost += 2;
       const { x, y, z } = c.copy(lens).sub(hand);
       if (Math.abs(x) < HAND.x + 4 && Math.abs(y) < HAND.y + 4 && z > -HAND.z - 4) cost += 8;
-      if (!this.shoulder) continue;
-      way.copy(this.shoulder.pos).sub(hand);
-      const k = Math.max(0, Math.min(1, c.dot(way) / way.lengthSq()));
-      if (way.multiplyScalar(k).distanceTo(c) < 13) cost += 6;
+      if (this.toArm(lens, hand) < 13) cost += 6;
+      for (const share of [0.25, 0.5, 0.75])
+        if (this.toArm(spot.copy(hunter).lerp(lens, share), hand) < 8) {
+          cost += 3;
+          break;
+        }
     }
+    // Its head must not fill the picture either, nor hang in front of what there is to see.
+    c.copy(this.head).sub(lens);
+    const deep = c.dot(shot.look);
+    if (deep > -HEAD.y && this.beyond(this.head, shot, 1.3) < 1)
+      cost += 2.5 * Math.min(2, HEAD.y / (Math.max(4, deep) * shot.tall)) ** 2;
+    for (const at of [hunter, this.lies, this.strikes])
+      if (inside(at, lens, this.head, HEAD) > 0.02) cost += 3;
     if (!shot.isClear(lens)) cost += 6;
     return cost;
   }
@@ -144,6 +169,7 @@ export class Beat {
     this.wait -= dt;
     if (wasOn && this.wait > 0) return true;
     this.wait = AGAIN;
+    this.head.copy(g.head.pos);
     right.crossVectors(look, UP).normalize();
     up.crossVectors(right, look);
     hunter.copy(me.pos).addScaledVector(me.vel, Math.min(SOON, g.slapIn ?? 0));
@@ -152,7 +178,8 @@ export class Beat {
       yaw = Math.atan2(-look.x, -look.z),
       pitch = Math.atan2(-look.y, level);
     let best = Number.POSITIVE_INFINITY;
-    const { far, turn, lift } = this;
+    const { far } = this;
+    held.copy(shot.now).sub(me.pos).normalize();
     for (const t of TURNS)
       for (const l of LIFTS) {
         const a = yaw + t,
@@ -164,8 +191,9 @@ export class Beat {
           let cost = this.cost(shot) + Math.abs(t) + Math.abs(l) + f * 0.04;
           // With stone in between the arm would not get there.
           if (f > free) cost += 5;
-          // Changing its mind would swing the picture about.
-          if (wasOn) cost += Math.abs(t - turn) + Math.abs(l - lift) + Math.abs(f - far) / 20;
+          // A long way from where it is now would swing the picture about.
+          cost += held.angleTo(arm) * 2.5;
+          if (wasOn && f !== far) cost += 0.3;
           if (cost >= best) continue;
           best = cost;
           this.far = f;

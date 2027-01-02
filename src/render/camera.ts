@@ -396,7 +396,7 @@ export class ChaseCamera {
     const isClear = (at: Vector3) => at.y > LOW && !near(world, at, LENS);
     const free = (from: Vector3, way: Vector3, most: number) =>
       world.aimAt(from, way, most, 0)?.distance ?? most;
-    const shot = { me, look, tall, aspect: lens.aspect, isClear, free };
+    const shot = { me, look, tall, aspect: lens.aspect, now: lens.position, isClear, free };
     const aside = fights && g instanceof Giant && this.beat.watch(g, shot, dt) ? this.beat : null;
     if (aside) far = aside.far;
     const asked = look;
