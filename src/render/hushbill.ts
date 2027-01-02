@@ -1,134 +1,286 @@
-import { type Object3D, type Scene, Vector3 } from "three";
+import { Matrix4, Mesh, Quaternion, type Scene, Vector3 } from "three";
 import type { Box } from "../sim/boxes";
 import type { Plate } from "../sim/giant";
 import type { Hushbill } from "../sim/hushbill";
-import { lung, shutterMetal, valve } from "./look/bellows";
-import { weathered } from "./look/hushbill-paint";
-import { rainCape, station } from "./look/pumping-station";
-import { mandible, mask, sails } from "./look/split-bill";
+import { T } from "../sim/tuning";
+import { body } from "./look/hushbill-body";
+import { frame, gill, HINGE, hingeOf, reed } from "./look/hushbill-gills";
+import { clamp, ease, Rig } from "./look/hushbill-rig";
+import { skin } from "./look/hushbill-skin";
+import { HushbillSpray } from "./look/hushbill-spray";
+import { head, restPose } from "./look/split-bill";
 import { reflect } from "./look/tide";
-import { roots, stilt, swan } from "./look/wader";
+import { foot, legFrame, shin, swan, thigh } from "./look/wader";
 
-type Valve = ReturnType<typeof valve>;
+const H = T.hushbill;
+const one = new Vector3(1, 1, 1);
+const m = new Matrix4(),
+  n = new Matrix4(),
+  k = new Matrix4(),
+  f = new Matrix4();
+const unmirror = new Matrix4().makeScale(1, 1, -1);
+const SPIN = new Vector3(1, 0, 0.4).normalize();
+const spin = new Quaternion();
+const top = new Vector3(),
+  bottom = new Vector3(),
+  at = new Vector3(),
+  knee = new Vector3(),
+  across = new Vector3();
 
+interface Cover {
+  plate: Plate;
+  bone: number;
+  flap: number;
+  slot: number;
+  seat: Matrix4;
+  hinge: Vector3;
+  reed: boolean;
+  mirrored: boolean;
+  open: number;
+  loose?: { pos: Vector3; quat: Quaternion; vel: Vector3; life: number };
+}
+
+/** How hard it gulps right now, 0 to 1. */
+function gulp(g: Hushbill) {
+  if (g.isPinned) return Math.max(0, Math.sin(((g.clock - H.fall) / H.heave) * Math.PI * 2));
+  if (g.breath !== "in") return 0;
+  const t = ((g.clock - H.whistle) % (H.gulp + H.between)) / H.gulp;
+  return t < 1.3 ? Math.sin((Math.PI * t) / 1.3) : 0;
+}
+
+/** Hushbill as one living animal in one skin. Every part of it follows a box of the rules. */
 export class HushbillLook {
-  private readonly skin = weathered("scale");
-  private readonly horn = weathered("horn");
-  private readonly metal = shutterMetal(weathered("shutter"));
-  private readonly face = mask(this.horn);
-  private readonly lining = sails(this.skin);
-  private readonly neck;
-  private readonly body = lung(this.skin);
-  private readonly town = station();
-  private readonly cape = rainCape();
-  private readonly parts: [Box, Object3D][] = [];
-  private readonly armour = new Map<Plate, Valve>();
-  private readonly exposed = new Set<Valve["light"]>();
-  private readonly fallen: { piece: Object3D; velocity: Vector3; life: number }[] = [];
+  private readonly rig = new Rig();
+  private readonly mesh: Mesh;
+  private readonly skin: ReturnType<typeof skin>;
+  private readonly trunk: number;
+  private readonly rigid: [Box, number][] = [];
+  private readonly legs: [Box, number][] = [];
+  private readonly neck: (origin: Vector3) => void;
+  private readonly covers: Cover[] = [];
+  private readonly spray = new HushbillSpray();
+  private readonly origin = new Vector3();
+  private time = 0;
+  private song = 0;
+  private pull = 0;
+
   constructor(
-    private readonly scene: Scene,
+    scene: Scene,
     private readonly g: Hushbill,
     private readonly onLand: (at: Vector3, size: number) => void,
   ) {
-    this.neck = swan(g.neck, g.head, this.skin);
-    this.face.group.add(this.lining.fan);
-    this.parts.push(
-      [g.head, this.face.group],
-      [g.bill, mandible(this.horn, true)],
-      [g.jaw, mandible(this.horn, false)],
-      [g.torso, this.body.group],
-      [g.rump, this.body.rump],
-      [g.cape, this.cape.group],
-      [g.deck, this.town.group],
-    );
+    const rig = this.rig;
+    this.trunk = rig.bone();
+    body(rig, g, this.trunk);
+    rig.dry.push([0, rig.mark]);
+    const skull = rig.bone(),
+      bill = rig.bone(restPose(g, true)),
+      jaw = rig.bone(restPose(g, false));
+    head(rig, skull, bill, jaw);
+    this.rigid.push([g.head, skull], [g.bill, bill], [g.jaw, jaw]);
+    this.neck = swan(rig, g);
     for (const i of [0, 1]) {
       const side = i ? 1 : -1;
-      this.parts.push(
-        [g.foot[i], roots(this.skin, side)],
-        [g.thigh[i], stilt(this.skin, false, side)],
-        [g.shin[i], stilt(this.skin, true, side)],
-      );
+      const t = rig.bone(),
+        s = rig.bone(),
+        f = rig.bone();
+      thigh(rig, g, t, side);
+      shin(rig, g, s, side);
+      foot(rig, g, f, side);
+      this.legs.push([g.thigh[i], t], [g.shin[i], s]);
+      this.rigid.push([g.foot[i], f]);
     }
-    scene.add(this.neck.mesh);
-    for (const [box, mesh] of this.parts) {
-      if (g.foot.includes(box) || box === g.head || box === g.bill || box === g.jaw) reflect(mesh);
-      scene.add(mesh);
-    }
-    for (const p of g.plates) {
-      const cover = valve(p === g.reed, this.metal);
-      cover.seat.position.copy(p.local);
-      cover.seat.rotation.y = p === g.reed ? 0 : p.side ? Math.PI / 2 : -Math.PI / 2;
-      this.body.group.add(cover.seat);
-      this.armour.set(p, cover);
-      scene.add(cover.group);
-    }
+    const from = rig.mark;
+    g.plates.forEach((plate, i) => {
+      const bone = rig.bone(),
+        isReed = plate === g.reed,
+        flap = isReed ? bone : rig.bone();
+      if (isReed) reed(rig, plate, this.trunk, bone, i + 1);
+      else gill(rig, plate, this.trunk, bone, flap, i + 1, i);
+      const seat = frame(plate, isReed);
+      this.covers.push({
+        plate,
+        bone,
+        flap,
+        slot: i + 1,
+        seat,
+        hinge: hingeOf(plate),
+        reed: isReed,
+        mirrored: seat.determinant() < 0,
+        open: 0,
+      });
+    });
+    rig.dry.push([from, rig.mark]);
+    this.skin = skin(rig.bones.length);
+    // Head, neck and legs are mirrored in the water; the trunk high above them is not.
+    const [low, high] = rig.geometry().map((shape) => {
+      const mesh = new Mesh(shape, this.skin.material);
+      mesh.customDepthMaterial = this.skin.depth;
+      mesh.frustumCulled = false;
+      mesh.castShadow = mesh.receiveShadow = true;
+      return mesh;
+    });
+    this.mesh = low;
+    low.add(high);
+    reflect(low);
+    high.layers.disable(1);
+    scene.add(low, this.spray.mesh);
+    this.draw(0, 0);
   }
 
   rip(p: Plate) {
-    const cover = this.armour.get(p);
-    if (!cover) return;
-    const piece = cover.group;
-    piece.position.copy(p.box.pos);
-    piece.quaternion.copy(p.box.quat);
-    piece.rotateY(cover.seat.rotation.y);
-    const velocity = new Vector3(0, 0, 16).applyQuaternion(piece.quaternion);
-    velocity.y += 10;
-    cover.cracks.visible = false;
-    this.fallen.push({ piece, velocity, life: 8 });
-    this.exposed.add(cover.light);
-    this.armour.delete(p);
+    const c = this.covers.find((c) => c.plate === p);
+    if (!c || c.loose) return;
+    const pos = new Vector3(),
+      quat = new Quaternion();
+    this.coverPose(c, m);
+    if (c.mirrored) m.multiply(unmirror);
+    m.decompose(pos, quat, at);
+    pos.add(this.origin);
+    const vel = c.reed
+      ? new Vector3(0, 0, 16).applyQuaternion(p.box.quat)
+      : new Vector3(p.side ? 16 : -16, 0, 0);
+    vel.y += 10;
+    c.loose = { pos, quat, vel, life: 8 };
+  }
+
+  private follow(box: Box, out: Matrix4) {
+    return out.compose(at.subVectors(box.pos, this.origin), box.quat, one);
+  }
+
+  private trunkPose(out: Matrix4) {
+    this.follow(this.g.torso, out);
+    return out.multiply(k.makeTranslation(0, 0, -10));
+  }
+
+  private coverPose(c: Cover, out: Matrix4) {
+    const tear = Math.min(1, c.plate.tear / c.plate.toughness),
+      peel = tear * tear;
+    const shake = peel * 0.025 * Math.sin(this.time * 31 + c.slot);
+    this.trunkPose(out).multiply(c.seat);
+    if (c.reed) {
+      const h = c.plate.box.half.y;
+      out.multiply(k.makeTranslation(0, -h, 0));
+      out.multiply(k.makeRotationX(0.18 * peel + shake));
+      return out.multiply(k.makeTranslation(0, h, 0));
+    }
+    // The rooted top lifts a little; strain levers the whole cover off the body.
+    const y = c.plate.box.half.y * 0.9;
+    out.multiply(k.makeTranslation(0, y + 0.8 * c.open, 0.6 * peel));
+    out.multiply(k.makeRotationX(-(0.12 * c.open + 0.25 * peel + shake)));
+    return out.multiply(k.makeTranslation(0, -y, 0));
+  }
+
+  private hang(c: Cover, base: Matrix4) {
+    this.rig.pose(c.bone, base);
+    if (c.reed) return;
+    const r = c.hinge,
+      o = c.loose ? 0.5 : c.open;
+    const tear = Math.min(1, c.plate.tear / c.plate.toughness);
+    f.copy(base)
+      .multiply(k.makeTranslation(r.x - 2.6 * o, r.y + 4 * o, r.z + 0.8 * o))
+      .multiply(k.makeRotationAxis(HINGE, 1.2 * o + 0.15 * tear * tear))
+      .multiply(k.makeTranslation(-r.x, -r.y, -r.z));
+    this.rig.pose(c.flap, f);
   }
 
   draw(dt: number, time: number) {
+    this.time = time;
     const g = this.g,
-      dead = g.mood === "dead";
-    for (const [box, mesh] of this.parts) {
-      mesh.position.copy(box.pos);
-      mesh.quaternion.copy(box.quat);
+      dead = g.mood === "dead",
+      asleep = g.mood === "asleep";
+    const { state, breath, alive, clock } = this.skin.uniforms;
+    const toward = (now: number, goal: number, rate: number) =>
+      now + (goal - now) * (1 - Math.exp(-rate * dt));
+    this.origin.set(g.body.x, 0, g.body.z);
+    this.mesh.position.copy(this.origin);
+    this.rig.pose(this.trunk, this.trunkPose(m));
+    for (const [box, bone] of this.rigid) this.rig.pose(bone, this.follow(box, m));
+    for (let i = 0; i < 4; i += 2) {
+      const [up, upper] = this.legs[i],
+        [low, lower] = this.legs[i + 1];
+      up.toWorld(top.set(0, up.half.y, 0), top).sub(this.origin);
+      up.toWorld(knee.set(0, -up.half.y, 0), knee).sub(this.origin);
+      low.toWorld(bottom.set(0, -low.half.y, 0), bottom).sub(this.origin);
+      // Across the plane in which the leg bends, so that the heel always points back.
+      across.subVectors(bottom, knee).cross(at.subVectors(knee, top));
+      if (across.lengthSq() < 1) across.set(1, 0, 0);
+      across.normalize();
+      this.rig.pose(upper, legFrame(top, knee, across, m));
+      this.rig.pose(lower, legFrame(knee, bottom, across, m));
     }
-    this.neck.draw();
-    this.lining.open(g.gape);
-    this.face.light.visible = !dead;
-    this.face.light.material.color.setScalar(g.lying ? 0.44 : 1.16);
-    this.body.draw(g.air, dead);
-    this.metal.emissiveIntensity = dead ? 0 : 0.29;
-    this.town.draw(time, dead);
-    this.cape.draw(time);
+    this.neck(this.origin);
 
-    for (const [p, { group, seat, cracks, light }] of this.armour) {
-      const tear = Math.min(1, p.tear / p.toughness);
-      group.visible = !p.broken;
-      group.position.copy(p.box.pos);
-      group.quaternion.copy(p.box.quat);
-      group.rotateY(seat.rotation.y);
-      // The bottom hinge stays put as the louvers are pulled towards the hunter.
-      group.translateY(-p.box.half.y);
-      group.rotateX(0.18 * tear * tear);
-      group.translateY(p.box.half.y);
-      cracks.visible = tear > 0;
-      cracks.geometry.setDrawRange(0, 6 * Math.floor((cracks.geometry.index!.count * tear) / 6));
-      light.material.color.setScalar(dead ? 0.1 : p.broken ? 1.46 : 0.51 + tear);
-    }
-    for (const light of this.exposed) light.material.color.setScalar(dead ? 0.08 : 1.55);
-    for (let i = this.fallen.length - 1; i >= 0; i--) {
-      const scrap = this.fallen[i],
-        { piece, velocity } = scrap;
-      scrap.life -= dt;
-      velocity.y -= 26 * dt;
-      piece.position.addScaledVector(velocity, dt);
-      if (piece.position.y > 1.5) {
-        piece.rotateX(dt);
-        piece.rotateZ(dt * 0.42);
+    this.song = toward(this.song, g.breath === "whistle" ? 1 : 0, 6);
+    this.pull = toward(this.pull, gulp(g), 12);
+    this.spray.draw(g, this.pull, dt, time);
+    const idle = dead
+      ? 0
+      : asleep
+        ? 0.15 * (1 - Math.cos(g.clock * 0.8))
+        : 0.05 * Math.sin(time * 1.3);
+    const shiver = this.song * (0.5 + 0.5 * Math.sin(time * 38));
+    // x fills the chest, y the throat, z shuts the eyes.
+    breath.value.set(
+      dead ? -0.25 : g.air + idle + 0.18 * this.pull,
+      dead ? -0.3 : g.air * 0.8 + 0.5 * this.pull + 0.5 * this.song + 0.12 * shiver,
+      dead || asleep ? 1 : 0,
+      0,
+    );
+    const gape = clamp((g.gape - 0.1) / 0.45);
+    state.value[0].set(0, dead ? 0 : asleep ? 0.1 : 0.15 + 0.4 * gape + 0.2 * this.pull, 0, 0);
+    alive.value = dead ? 0 : asleep ? 0.6 : 1;
+    clock.value = time;
+
+    const drawing = g.breath === "in" || g.isPinned;
+    // The covers stir just before the first gulp.
+    const ready = g.breath === "whistle" ? 0.15 * ease(H.whistle - 0.8, H.whistle, g.clock) : 0;
+    for (const c of this.covers) {
+      const p = c.plate,
+        tear = Math.min(1, p.tear / p.toughness);
+      const s = state.value[c.slot];
+      const life = dead ? 0.04 : asleep ? 0.35 : 1;
+      if (c.reed) {
+        const gasp = g.low ? 0.5 + 0.5 * Math.sin(g.clock * 2.1) : 0;
+        const glow = p.broken
+          ? 1.5
+          : 0.35 + 0.6 * this.song + 0.2 * shiver + 0.45 * gasp + 0.6 * tear;
+        s.set(
+          p.broken ? 0 : tear,
+          glow * life,
+          dead ? 0 : this.song * 0.8 + shiver * 0.3 + gasp + this.pull * 0.6,
+          0,
+        );
       } else {
-        if (velocity.y < -12) this.onLand(piece.position.clone().setY(0), 18);
-        piece.position.y = 1.5;
-        velocity.set(0, 0, 0);
+        const want = drawing ? 0.85 + 0.25 * this.pull : ready;
+        c.open = toward(c.open, want, want > c.open ? 9 : 6);
+        s.set(
+          p.broken ? 0 : tear,
+          (p.broken ? 1.5 + 0.15 * Math.sin(time * 2 + c.slot) : tear * 1.1) * life,
+          c.open,
+          0,
+        );
       }
-      if (scrap.life < 2) piece.position.y -= 12 * (2 - scrap.life);
-      if (scrap.life <= 0) {
-        this.scene.remove(piece);
-        this.fallen.splice(i, 1);
-      }
+      if (c.loose) {
+        const l = c.loose;
+        l.life -= dt;
+        l.vel.y -= 26 * dt;
+        l.pos.addScaledVector(l.vel, dt);
+        if (l.pos.y > 1.5) l.quat.multiply(spin.setFromAxisAngle(SPIN, dt));
+        else {
+          if (l.vel.y < -12) this.onLand(l.pos.clone().setY(0), 18);
+          l.pos.y = 1.5;
+          l.vel.set(0, 0, 0);
+        }
+        at.subVectors(l.pos, this.origin);
+        if (l.life < 2) at.y -= 6 * (2 - l.life);
+        n.compose(at, l.quat, one);
+        if (c.mirrored) n.multiply(unmirror);
+        if (l.life <= 0) c.loose = undefined;
+        this.hang(c, n);
+      } else if (p.broken) this.hang(c, n.makeScale(0, 0, 0));
+      else this.hang(c, this.coverPose(c, m));
     }
+    this.skin.send(this.rig.bones);
   }
 }
