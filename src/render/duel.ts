@@ -253,6 +253,11 @@ export class DuelView {
     this.chase.size(innerWidth / innerHeight);
   }
 
+  /** Whether the hunter with the new motion is drawn. */
+  get rigged() {
+    return this.hunters.rigged;
+  }
+
   /** A new fight: the camera jumps into place. */
   reset(duel: Duel) {
     this.company.fighters = duel.fighters;
@@ -349,6 +354,7 @@ export class DuelView {
     this.hunters.isThrown = wounds.kind === "thrown";
     this.hunters.isAiling = wounds.isLow;
     this.wounds?.draw(me.health, wounds.isLow || !me.alive, dt, time, this.reduced);
+    this.hunters.duel = duel;
     this.hunters.draw(this.company, me, v, this.camera.position, dt, time);
     this.beast.draw(beast, dt, time);
 

@@ -47,6 +47,7 @@ const sweep = (page: Page) =>
 test("the duel begins at once and each key does one thing", async ({ page }) => {
   await open(page);
   await expect(page.locator("#menu")).toBeHidden();
+  expect(await page.evaluate(() => (window as unknown as Duelled).duel.view.rigged)).toBe(false);
   await expect(page.locator("#hint")).toContainText("E: parry");
   expect((await state(page)).locked).toBe(true);
 
@@ -141,4 +142,46 @@ test.describe("on a phone", () => {
     await skip(page);
     expect((await state(page)).clock).toBeLessThan(0.5);
   });
+});
+
+test("the duel plays with the hunter's new motion", async ({ page }) => {
+  const faults: string[] = [];
+  page.on("pageerror", (e) => faults.push(e.message));
+  page.on("console", (m) => {
+    if (m.text().includes("Could not load hunter")) faults.push(m.text());
+  });
+  await page.goto("/?duel&hunter=new&manual&seed=3&picture=light");
+  await page.waitForFunction(() => "duel" in window);
+  await page.waitForFunction(() => (window as unknown as Duelled).duel.view.rigged);
+  await page.evaluate(() => {
+    const { duel } = window as unknown as Duelled;
+    const { me, beast } = duel.rules;
+    me.pos.set(0, 0, 0);
+    beast.pos.set(0, 0, -3);
+    beast.set("drift");
+    beast.patience = 1e9;
+    duel.draw(100);
+  });
+  await sweep(page);
+  await page.keyboard.press("KeyE");
+  await skip(page, 0.2);
+  expect((await state(page)).reply).toBe("parry");
+  await page.evaluate(() => (window as unknown as Duelled).duel.draw(50));
+  await page.keyboard.press("ShiftLeft");
+  await skip(page);
+  expect((await state(page)).dodging).toBe(true);
+  await page.evaluate(() => (window as unknown as Duelled).duel.draw(50));
+
+  // A stretch of a whole fight, drawn.
+  await page.goto("/?duel&hunter=new&manual&seed=7&bot&picture=light");
+  await page.waitForFunction(() => "duel" in window);
+  await page.waitForFunction(() => (window as unknown as Duelled).duel.view.rigged);
+  await page.evaluate(() => {
+    const { duel } = window as unknown as Duelled;
+    for (let i = 0; i < 60; i++) {
+      duel.skip(0.15);
+      duel.draw(20);
+    }
+  });
+  expect(faults).toEqual([]);
 });
