@@ -23,7 +23,7 @@ export interface Round {
 
 const RULES = {
   /**
-   * What one person brings on the first map. The best hunt pays 360 bronze, so the rest has to
+   * What one person brings on the first map. The best hunt pays 420 bronze, so the rest has to
    * come out of the body.
    */
   share: { timber: 400, stone: 400, bronze: 500 } as Goods,

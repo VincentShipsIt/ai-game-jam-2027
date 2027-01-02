@@ -15,6 +15,7 @@ import {
   finishHunt,
   giveAll,
   improve,
+  MOST_PLATES,
   newTown,
   readTown,
   setHunter,
@@ -196,7 +197,7 @@ export function serveTowns({
     } else if (action === "finish") {
       const { plates, ending } = body;
       if (!["take", "spare", "lost"].includes(ending as string)) return no("Unknown ending");
-      if (!Number.isInteger(plates) || (plates as number) < 0 || (plates as number) > 7)
+      if (!Number.isInteger(plates) || (plates as number) < 0 || (plates as number) > MOST_PLATES)
         return no("Unknown plates");
       if (hunt === null) return no("No hunt is under way", 409);
       const took = t - hunt;
