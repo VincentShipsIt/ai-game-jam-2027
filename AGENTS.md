@@ -54,6 +54,7 @@ No game design document, prompts, art, music, story, levels, code or prototype f
 - A change is checked by "Rules, types and style" and a short fight in a browser (the tests tagged `@quick`). Merging puts nothing of the game online.
 - A release runs every check on one commit of main, puts it online only when all are green, and publishes it: `gh workflow run release.yml -f version=v0.1.0`. Add `-f commit=<full commit>` for an earlier one. https://play.goliathfalls.com/api/health shows what runs.
 - To put an earlier version online again: `gh workflow run release.yml -f version=v0.1.0 -f what="go back"`. Never start a release from your computer in another way.
+- When a check of a release fails, read why first. `gh run rerun <run> --failed` starts only the failed jobs again, and both results stay visible. Never add automatic retries.
 - To check two copies at once on one computer, set `GAME_PORT` and `TOWN_PORT` for `bun run e2e`.
 - `bun run perf [old] [new]` measures what one frame of a built game costs. `--full` adds other screen sizes and growth with the company. `bun run perf:guard` checks draw calls, triangles, memory and the growth of a rule step against `e2e/perf/limits.json`. When it fails, find the cause rather than raise the limit. If something was added on purpose, run `bun run perf:guard --write`, commit the new limits, and write in the pull request what was added and what it costs.
 - `src/sim/tuning.ts` holds the numbers that decide how the fight feels.

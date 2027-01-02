@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Runs host.sh on a throwaway machine with Docker, next to a gateway with one other site.
+# Runs host.sh on a throwaway machine with Docker, next to a gateway with one other site:
+# rehearse.sh <packed town> <its commit>
 set -euo pipefail
-pack="$(realpath "$1")"
+pack="$(realpath "$1")" commit="$2"
 cd "$(dirname "$0")"
 site=play.goliathfalls.com
 mkdir -p /etc/caddy
@@ -21,7 +22,15 @@ running() { docker inspect -f '{{.Config.Image}} {{.State.Running}}' goliath-fal
 
 put one "$pack"
 must "the town answers through the gateway" "$(ask $site /api/health)" '"ok":true'
-must "it says which version runs" "$(ask $site /api/health)" '"version":"rehearsal","commit":"'
+# The last question of a release, asked here first, so that it is known to say yes and no.
+outside() { bash outside.sh "$site" "$1" "$commit" "$2" -k --resolve "$site:443:127.0.0.1"; }
+must "a release sees its own version" "$(outside rehearsal "$pack")" "runs rehearsal"
+other="$(mktemp -d)"
+tar -xzf "$pack" -C "$other"
+echo "<!-- other -->" >>"$other/dist/index.html"
+tar -C "$other" -czf "$other.tar.gz" .
+if TRIES=1 outside v9.9.9 "$pack"; then echo "FAILED: took another version for its own" >&2; exit 1; fi
+if TRIES=1 outside rehearsal "$other.tar.gz"; then echo "FAILED: took another page for its own" >&2; exit 1; fi
 must "the page knows its server" "$(ask $site /town.html)" town-server
 must "the other site is still there" "$(ask other.test /)" other
 key="$(ask $site /api/new -X POST | jq -r .key)"

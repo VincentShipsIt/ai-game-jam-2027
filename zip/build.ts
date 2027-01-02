@@ -53,9 +53,15 @@ for (const page of PAGES)
     },
   });
 writeFileSync(join(GAME, "HOW TO PLAY.txt"), readFileSync("zip/how-to-play.txt"));
+const list = readList();
+const hasSounds = Object.keys(list).some((name) => name.startsWith("sound/"));
 writeFileSync(
   join(GAME, "LICENSES.txt"),
-  `Goliath Falls\n\n${readFileSync("LICENSE", "utf8")}\n\nThree.js\n\n${readFileSync("node_modules/three/LICENSE", "utf8")}`,
+  [
+    `Goliath Falls\n\n${readFileSync("LICENSE", "utf8")}`,
+    ...(hasSounds ? [readFileSync("zip/sound-licence.txt", "utf8")] : []),
+    `Three.js\n\n${readFileSync("node_modules/three/LICENSE", "utf8")}`,
+  ].join("\n\n"),
 );
 
 const files = readdirSync(GAME, { recursive: true, withFileTypes: true })
@@ -70,7 +76,7 @@ for (const { name, data } of files)
   if (name.endsWith(".html") && /type="module"|crossorigin|https?:\/\//.test(data.toString()))
     throw new Error(`${name} would not start from a folder, or links to a website`);
 const scripts = files.filter((f) => f.name.endsWith(".js")).map((f) => f.data.toString());
-const lost = missing(readList(), scripts);
+const lost = missing(list, scripts);
 if (lost.length)
   throw new Error(`In assets.json, but not in the ZIP. Does a page import it?\n${lost.join("\n")}`);
 

@@ -34,4 +34,4 @@ jobs:
       - run: bun run assets --release
         if: env.IS_OURS == 'true'
       - run: bash deploy/pack.sh rehearsal "$GITHUB_SHA"
-      - run: sudo bash deploy/rehearse.sh town.tar.gz
+      - run: sudo bash deploy/rehearse.sh town.tar.gz "$GITHUB_SHA"
