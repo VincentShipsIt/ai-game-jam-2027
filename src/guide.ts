@@ -126,7 +126,11 @@ export interface Sight {
 export function huntGuide(g: Giant, me: Fighter, near: Plate | null, done: Lessons, sight: Sight) {
   // The way off, between the first cuts and the moves that begin with it.
   const cuts = (done.quick ?? 0) + (done.arrive ?? 0) + (done.heavy ?? 0);
-  const canLeave = me.state === "climb" && !g.low && !g.threatens(me);
+  // It waits for everything that is only there for a moment, and so is worth more.
+  const isPlain =
+    !near || (near.kind === "leg" && !near.seam && stageOf(near) !== "loose" && !me.hook?.plate);
+  const isIdle = isPlain && me.moves.charge <= 0 && !me.moves.isClose;
+  const canLeave = me.state === "climb" && isIdle && !g.low && !g.threatens(me);
   if (canLeave && cuts >= OPENING.blows && !knows(done, "quick") && !knows(done, "off"))
     return "Space to get off";
   return (g.chest.broken ? "" : fightGuide(g, me, near, done)) || wayGuide(g, me, done, sight);
