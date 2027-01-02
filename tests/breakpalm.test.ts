@@ -137,7 +137,8 @@ test("it walks on its knuckles: a hand comes down, carries weight and stays wher
     const was = giant.hands.map((hand) => hand.clone());
     play(T.step, () => ({}));
     expect(giant.mood).toBe("walk");
-    for (const e of giant.events) if (e.type === "impact" && e.kind === "knuckle") landings++;
+    for (const e of world.events)
+      if (e.type === "impact" && e.size === T.hit.knuckle.ring) landings++;
     // One of them always stands still on the water.
     const firm = giant.hands.filter(
       (hand, n) => hand.y < giant.hand[n].half.y + 0.2 && hand.distanceTo(was[n]) < 0.01,

@@ -449,6 +449,8 @@ export class World {
     this.remind();
     this.giant.feel(this.fighters, this.callLeft > 0);
     this.decide(dt);
+    // Again, for what the hunters and its own decision made the giant do.
+    this.hearGiant();
     if (this.giant.mood === "arrived") this.finish("lost", "town");
   }
 
@@ -458,8 +460,9 @@ export class World {
     this.events.push(outcome === "won" ? { type: "won" } : { type: "lost", why });
   }
 
+  /** Takes what the giant has said since the last time, so that each call is heard once. */
   private hearGiant() {
-    for (const e of this.giant.events) {
+    for (const e of this.giant.events.splice(0)) {
       if (e.type === "roar") this.events.push({ type: "roar" });
       else if (e.type === "fall") this.events.push({ type: "knees" });
       else if (e.type === "mend" || e.type === "breath" || e.type === "warn") this.events.push(e);
