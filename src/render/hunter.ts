@@ -158,6 +158,8 @@ export class HunterLook {
   /** The duel view supplies its live state here, alongside the shared company. */
   duel?: Duel;
   private rig?: Player;
+  /** Settles once the hunter that will be drawn is there. */
+  ready: Promise<void> = Promise.resolve();
   get rigged() {
     return !!this.rig;
   }
@@ -329,13 +331,14 @@ export class HunterLook {
     for (const m of solid) m.renderOrder = 4;
     this.outline = ghost(solid);
     scene.add(this.coats, this.lanterns, this.hero, this.outline.mesh, this.arcs);
-    player(scene, owner, this.cable, this.isSheathed, this.splash)
+    const coming = player(scene, owner, this.cable, this.isSheathed, this.splash)
       ?.then((rig) => {
         if (this.color) rig.dye(this.color);
         this.rig = rig;
         this.hero.visible = this.arcs.visible = this.outline.mesh.visible = false;
       })
       .catch((error) => console.warn("Could not load hunter", error));
+    this.ready = Promise.resolve(coming);
   }
 
   /** Colours the cloth of the player's own coat. */

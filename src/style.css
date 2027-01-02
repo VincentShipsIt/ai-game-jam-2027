@@ -679,3 +679,15 @@ form#menu:has(#numbers) > #status:empty {
     background: linear-gradient(0deg, #0d1720f2 55%, #0d172000 85%);
   }
 }
+/* The duel gets ready behind the title alone. */
+body.waits {
+  background: #0d1720;
+}
+body.waits #menu > :not(h1),
+body.waits #hud {
+  display: none !important;
+}
+body.waits #menu {
+  z-index: 1;
+  background: #0d1720;
+}

@@ -32,11 +32,24 @@ export class Sound {
   private heart?: ReturnType<typeof setInterval>;
   private cable!: { gain: GainNode; osc: OscillatorNode };
 
+  /** Built ahead and not started yet. */
+  private sleeps = false;
   start() {
-    if (this.ctx) {
-      void this.ctx.resume();
-      return;
+    this.sleeps = false;
+    if (!this.ctx) this.build();
+    else void this.ctx.resume();
+  }
+  /** Makes everything sound needs ahead of time. It stays silent until `start`. */
+  prepare() {
+    if (this.ctx || typeof AudioContext === "undefined") return;
+    try {
+      this.build();
+      this.sleeps = true;
+    } catch {
+      this.ctx = null;
     }
+  }
+  private build() {
     const ctx = new AudioContext();
     this.ctx = ctx;
     const squash = ctx.createDynamicsCompressor();
@@ -102,7 +115,7 @@ export class Sound {
 
   private burst(freq: number, time: number, volume: number, type: BiquadFilterType = "lowpass") {
     const ctx = this.ctx;
-    if (!ctx || volume < 0.01) return;
+    if (!ctx || this.sleeps || volume < 0.01) return;
     const s = ctx.createBufferSource();
     s.buffer = this.noise;
     const f = ctx.createBiquadFilter();
@@ -124,7 +137,7 @@ export class Sound {
     type: OscillatorType = "sine",
   ) {
     const ctx = this.ctx;
-    if (!ctx || volume < 0.01) return;
+    if (!ctx || this.sleeps || volume < 0.01) return;
     const o = ctx.createOscillator();
     o.type = type;
     o.frequency.setValueAtTime(from, ctx.currentTime);

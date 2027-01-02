@@ -31,7 +31,6 @@ view.effects = query.get("effects") !== "off";
 const sound = new Sound();
 
 document.body.classList.add("duel");
-$("menu").hidden = true;
 $("hud").hidden = false;
 for (const id of ["cross", "town", "call", "company"]) $(id).hidden = true;
 $("foe").hidden = false;
@@ -48,7 +47,7 @@ function restart() {
   view.reset(tape.duel);
   said = "";
 }
-controls.again = restart;
+
 window.addEventListener("keydown", (e) => {
   sound.start();
   if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
@@ -68,6 +67,14 @@ const againKey = () =>
 
 function hear(e: DuelEvent) {
   view.hear(e);
+  voice(e);
+  if (e.type === "won") said = `Beaten in ${e.seconds.toFixed(1)} s`;
+  else if (e.type === "next") said = "";
+  else if (e.type === "lost")
+    said = `You fell after ${e.seconds.toFixed(1)} s. ${againKey()} to start over`;
+}
+
+function voice(e: DuelEvent) {
   switch (e.type) {
     case "warn":
       sound.threat(e.attack);
@@ -123,13 +130,6 @@ function hear(e: DuelEvent) {
     case "won":
       sound.crack(e.finish ? 2 : 1);
       if (e.finish) sound.impact(0.8);
-      said = `Beaten in ${e.seconds.toFixed(1)} s`;
-      break;
-    case "next":
-      said = "";
-      break;
-    case "lost":
-      said = `You fell after ${e.seconds.toFixed(1)} s. ${againKey()} to start over`;
       break;
   }
 }
@@ -208,6 +208,23 @@ function loop(now: number) {
   frame(Math.min(0.1, Math.max(0, now - last) / 1000));
   last = now;
 }
+
+// The fight begins only once everything is there and has been drawn once.
+sound.prepare();
+try {
+  await view.prepare(tape.duel);
+} catch (error) {
+  console.warn("Could not prepare the duel", error);
+  view.reset(tape.duel);
+}
+controls.again = restart;
+// Presses made while waiting do not count.
+controls.read(0);
+controls.turned(turn);
+frame(0);
+document.body.classList.remove("waits");
+$("menu").hidden = true;
+last = performance.now();
 if (!manual) requestAnimationFrame(loop);
 Object.assign(window, {
   duel: {
