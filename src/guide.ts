@@ -195,12 +195,13 @@ function guardHint(
 
 /** How to fight the guards inside, one thing after another. Each stays until it was done. */
 export function guardLesson(
-  { hits, dodges, hooks }: { hits: number; dodges: number; hooks: number },
+  { hits, hurts, dodges, hooks }: Record<"hits" | "hurts" | "dodges" | "hooks", number>,
   area: number,
 ) {
   if (area !== 0) return "";
+  // Who was struck needs to know that first, also before the first hit of their own.
+  if (!dodges && (hurts || hits >= 3)) return "A mask glows before it strikes. Space to dodge";
   if (hits < 3) return "Left mouse to hit";
-  if (!dodges) return "A mask glows before it strikes. Space to dodge";
   return hooks ? "" : "Right mouse on a guard pulls it close";
 }
 

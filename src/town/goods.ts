@@ -14,7 +14,7 @@ export function nextStep(t: Town): { text: string; go: string } {
   const shore = "Go to the shore";
   if (round.phase === "gather")
     return {
-      text: `${giant} lies on the shore. Go into its body once to open the portal${next ? ` to ${next}` : ""}. Or give these goods.`,
+      text: `${giant} lies on the shore. Go into its body once to open the portal${next ? ` to ${next}` : ""}.`,
       go: shore,
     };
   if (round.phase === "portal")

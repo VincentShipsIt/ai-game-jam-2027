@@ -26,6 +26,14 @@ html:has(.page) {
 #bar .button {
   margin-left: auto;
 }
+/* The one thing to do next, in sight before anybody scrolls. */
+#next {
+  order: 2;
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
 #goods {
   display: flex;
   flex-wrap: wrap;
