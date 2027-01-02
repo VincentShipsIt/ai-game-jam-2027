@@ -40,6 +40,7 @@ const outside = (name: string, about: string, map: number, moment: Moment): Scen
 export const SCENES: Scene[] = [
   ...GIANTS.map((g, map) => outside(g, `the company around ${g} in the storm`, map, "company")),
   outside("rip", "a plate comes off breakpalm", 0, "rip"),
+  outside("blow", "a chain of blows and the cut through the seam it opens", 0, "blow"),
   outside("fall", "breakpalm falls", 0, "fall"),
   ...GIANTS.map(
     (g, map): Scene => ({

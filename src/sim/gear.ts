@@ -1,5 +1,5 @@
 /** What a hunter carries: a hook on a cable, and up to two weapons to cut with. Neither depends on the other. */
-import type { Goods } from "./goods";
+import type { Cost } from "./goods";
 import { T } from "./tuning";
 import { CUTTERS, type WeaponId } from "./weapons";
 
@@ -58,7 +58,7 @@ export const newGear = (): Gear => ({
   weapons: [{ id: "knives" }, null],
 });
 
-export const partPrice = (level: number): Goods => {
+export const partPrice = (level: number): Cost => {
   const k = 2 ** level;
   return { timber: 30 * k, stone: 30 * k, bronze: 30 * k };
 };

@@ -1,8 +1,8 @@
-# Tries a change of the server's setup on a throwaway machine.
+# Tries a change of the server, its setup or the rules of saved towns on a throwaway machine.
 name: Rehearse
 on:
   pull_request:
-    paths: [deploy/**, cdn/**, .github/workflows/rehearse.yml]
+    paths: [deploy/**, cdn/**, server/**, src/sim/**, .github/workflows/rehearse.yml]
 permissions:
   contents: read
 concurrency:

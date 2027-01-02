@@ -59,6 +59,11 @@
       "calls": 188,
       "triangles": 530396,
       "memory": 179
+    },
+    "blow": {
+      "calls": 140,
+      "triangles": 300321,
+      "memory": 206
     }
   },
   "growth": {
