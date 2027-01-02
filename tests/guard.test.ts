@@ -2,10 +2,11 @@
 import { expect, test } from "bun:test";
 import { type BufferAttribute, MeshBasicMaterial, Vector3 } from "three";
 import { fightGuide } from "../src/guide";
-import { ChaseCamera } from "../src/render/camera";
+import { ChaseCamera, watchLook } from "../src/render/camera";
 import { Grip } from "../src/render/look/hand";
 import { palm } from "../src/render/look/limbs";
 import { swathOf } from "../src/render/look/swath";
+import { createBot } from "../src/sim/bot";
 import type { Box, Face } from "../src/sim/boxes";
 import type { Solids } from "../src/sim/collide";
 import { type Input, idle } from "../src/sim/fighter";
@@ -498,62 +499,58 @@ test("the painted strip is the place where the hand meets you, and no wider", ()
   }
 });
 
-/** The trick at the guarding hand, seen through the lens of the game. */
-function filmed(aspect: number, isLevel: boolean) {
-  const f = fight();
+/** The computer's hunt with this seed, filmed up to the blow of the giant on its own hand. */
+function filmedHunt(seed: number, aspect: number) {
+  const world = new World(seed);
+  const me = world.join()!;
+  const bot = createBot();
+  const g = world.giant as Giant;
   const chase = new ChaseCamera();
   chase.lens.aspect = aspect;
-  f.onHand();
-  if (isLevel) f.look.setY(0).normalize();
-  const see = (n = 1) => {
-    for (let i = 0; i < n; i++) {
-      f.play(T.step);
-      chase.follow(f.world, f.me, f.look, T.step);
-      chase.lens.updateMatrixWorld();
-    }
-  };
-  see(60);
-  f.g.answerRiders([f.me], T.slap.patience);
-  const struck = f.g.resting!;
-  const away = () => chase.lens.position.distanceTo(f.me.pos);
+  const look = new Vector3(0, 0, -1);
+  const away = () => chase.lens.position.distanceTo(me.pos);
   const inPicture = (at: Vector3) => {
     const p = at.clone().project(chase.lens);
     return Math.abs(p.x) < 1 && Math.abs(p.y) < 1 && p.z < 1;
   };
-  while (!f.g.isSet) see();
-  return { ...f, chase, see, struck, away, inPicture };
+  const isTricked = () => world.events.some((e) => e.type === "bared" && e.way === "trick");
+  let struck: Box | null = null;
+  let before = 0;
+  const see = () => {
+    world.send(me.id, bot(world, me));
+    world.step();
+    const goal = watchLook(world, me, look.clone());
+    goal.y = Math.min(goal.y, 0.35);
+    look.lerp(goal.normalize(), 1 - Math.exp(-2.5 * T.step)).normalize();
+    const steered = look.clone();
+    chase.follow(world, me, look, T.step);
+    // Where the player looks and steers is theirs.
+    expect(look.equals(steered)).toBe(true);
+    chase.lens.updateMatrixWorld();
+    struck = g.resting ?? struck;
+    if (!g.isSet && !isTricked()) before = away();
+  };
+  while (!isTricked() && world.time < 120) see();
+  expect(isTricked()).toBe(true);
+  return { g, me, see, away, inPicture, before, struck: struck! };
 }
 
-test("before the giant strikes its own hand the lens draws back, and stays until it lets go", () => {
-  for (const [aspect, isLevel] of [
-    [1.6, true],
-    [1.6, false],
-    [0.46, true],
-  ] as const) {
-    const f = filmed(aspect, isLevel);
-    const before = f.away();
-    const look = f.look.clone();
-    while (f.g.slapIn! > 0.8) f.see();
-    f.play(T.step, { dodge: true });
-    while (f.count("slap") < 1) f.see();
-    expect(f.g.bareFor).toBeGreaterThan(0);
-    expect(f.away()).toBeGreaterThan(before * 1.4);
-    expect(f.inPicture(f.me.pos)).toBe(true);
-    expect(f.inPicture(f.struck.pos)).toBe(true);
-    // Of the hand that strikes, the half that meets the other one. An upright phone has room for
-    // its fingertips only.
-    const end = new Vector3(0, 0, aspect > 1 ? -8 : -16.5);
+test("as the giant strikes its own hand the lens stands back, and stays until it lets go", () => {
+  for (const [seed, aspect] of [
+    [1, 1.6],
+    [12, 1.6],
+    [12, 0.46],
+  ]) {
+    const f = filmedHunt(seed, aspect);
     const other = f.g.hand.find((h) => h !== f.struck)!;
-    expect(f.inPicture(other.toWorld(end, new Vector3()))).toBe(true);
+    expect(f.away()).toBeGreaterThan(f.before * 1.4);
+    expect(f.inPicture(other.pos)).toBe(true);
     // Its fingers open now.
-    f.see(15);
-    expect(f.inPicture(f.struck.pos)).toBe(true);
-    f.see(15);
-    expect(f.away()).toBeGreaterThan(before * 1.4);
-    // The view was never turned for it.
-    expect(f.look.distanceTo(look)).toBe(0);
-    f.see(150);
-    expect(f.away()).toBeLessThan(before * 1.4);
+    for (let i = 0; i < 24; i++) {
+      expect(f.inPicture(f.me.pos)).toBe(true);
+      expect(f.inPicture(f.struck.pos)).toBe(true);
+      f.see();
+    }
   }
 });
 

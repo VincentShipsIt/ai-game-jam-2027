@@ -4,7 +4,7 @@ import type { Fighter } from "../sim/fighter";
 import { Giant, type Plate } from "../sim/giant";
 import { Keelpicker } from "../sim/keelpicker";
 import type { World } from "../sim/world";
-import { Beat } from "./beat";
+import { Beat, strikesItself } from "./beat";
 import { Boom } from "./boom";
 import { UP } from "./shapes";
 
@@ -177,6 +177,8 @@ const STEEP = 15 * deg;
 export function watchLook(world: World, me: Fighter, out: Vector3) {
   const last = w.copy(out).setY(0).normalize();
   const g = world.giant;
+  // It watches the giant strike its own hand away, as a player does who has just left that hand.
+  if (g instanceof Giant && g.slapIn === null && strikesItself(g)) return out;
   if (bestLook(me, out)) return out;
   if (g.isDirect && world.outcome === "fighting") {
     const isRunning = Math.hypot(me.vel.x, me.vel.z) > 14;

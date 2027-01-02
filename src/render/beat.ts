@@ -2,6 +2,7 @@ import { Vector3 } from "three";
 import type { Box } from "../sim/boxes";
 import type { Fighter } from "../sim/fighter";
 import type { Giant } from "../sim/giant";
+import { T } from "../sim/tuning";
 import { UP } from "./shapes";
 
 const c = new Vector3();
@@ -29,7 +30,15 @@ const HEAD = new Vector3(12, 15, 12);
 /** The places it tries: the arm of the lens turned, lifted, and how long. */
 const TURNS = [0, 0.2, -0.2, 0.4, -0.4, 0.6, -0.6];
 const LIFTS = [0, 0.2, 0.4, -0.2];
-const FARS = [16, 20, 25, 30];
+const FARS = [11, 14, 17, 20, 25, 30];
+/** The arm that reaches for the hand is this thick, with the air the lens needs. */
+const ARM = 9;
+/**
+ * A place with more than this against it hides the hunter or the blow. Then the lens stays where it
+ * always is. Found by playing seeded hunts: with more, the hunter is out of sight for longer than
+ * without all this; with less, it hardly ever draws back.
+ */
+const WORTH = 11;
 
 /** How much of the way from `a` to `b` lies inside a level box of half `h` around `at`. */
 function inside(a: Vector3, b: Vector3, at: Vector3, h: Vector3) {
@@ -44,6 +53,22 @@ function inside(a: Vector3, b: Vector3, at: Vector3, h: Vector3) {
   }
   return Math.max(0, to - from);
 }
+
+/** The hand on the wound, when the other one has made up its mind to strike that very place. */
+function struckHand(g: Giant) {
+  const { resting } = g;
+  if (!resting || g.slapIn === null || !g.isSet || !g.hand.some((h) => g.strikes(h))) return null;
+  const { half } = resting;
+  const at = resting.toLocal(g.slapAt, c);
+  const isOnHand =
+    Math.abs(at.x) < half.x + 2 && Math.abs(at.y) < half.y + 4 && Math.abs(at.z) < half.z + 2;
+  return isOnHand ? resting : null;
+}
+
+/** From the moment it strikes at its own hand until that hand has let go. */
+export const strikesItself = (g: Giant) =>
+  !!struckHand(g) ||
+  (T.guard.reel - g.bareFor < HOLD && g.bareFor <= T.guard.reel && g.arms.some((a) => a.isLeaving));
 
 /** What the lens shows of the moment: everything the choice of its place needs. */
 export interface Shot {
@@ -72,6 +97,8 @@ export class Beat {
   private after = HOLD;
   private wait = 0;
   private was = false;
+  /** There was no fit place when it last looked. */
+  private isLost = false;
   private struck: Box | null = null;
   private shoulder: Box | null = null;
   /** The middle of the hand that lies on the chest, and of the other one as it strikes. */
@@ -83,17 +110,12 @@ export class Beat {
 
   /** Is the blow coming, or are the fingers still letting go? */
   private isOn(g: Giant, me: Fighter, dt: number) {
-    const { resting } = g;
-    if (resting && g.slapIn !== null && g.isSet) {
+    const resting = struckHand(g);
+    if (resting) {
       const at = g.slapAt;
-      const local = resting.toLocal(at, c);
-      const { half } = resting;
-      const isOnHand =
-        Math.abs(local.x) < half.x + 2 &&
-        Math.abs(local.y) < half.y + 4 &&
-        Math.abs(local.z) < half.z + 2;
       const side = g.hand.findIndex((h) => g.strikes(h));
-      this.was = isOnHand && side >= 0 && at.distanceTo(me.pos) < CLOSE;
+      // Whoever still holds that hand leaps in a moment, and would drag a lens that is far out along.
+      this.was = at.distanceTo(me.pos) < CLOSE && me.on?.box !== resting;
       if (!this.was) return false;
       this.struck = resting;
       this.shoulder = g.shoulders[side];
@@ -131,35 +153,43 @@ export class Beat {
     return way.multiplyScalar(k).distanceTo(c);
   }
 
-  /** What speaks against the place where `lens` is now. */
-  private cost(shot: Shot) {
-    let cost = 8 * this.beyond(hunter, shot, 0.72);
-    cost += 3 * this.beyond(this.lies, shot, 0.8) + 3.5 * this.beyond(this.strikes, shot, 0.85);
-    // The way of the hand and of its arm is no place to be, nor behind it.
+  /** Could the lens stand where it is now? Nothing may sweep over it. */
+  private isFit(shot: Shot) {
+    if (!shot.isClear(lens) || this.beyond(hunter, shot, 0.72) > 0) return false;
     for (const hand of [this.strikes, this.waits]) {
-      if (inside(hunter, lens, hand, HAND) > 0.02) cost += 4;
-      if (inside(this.lies, lens, hand, HAND) > 0.15) cost += 2;
       const { x, y, z } = c.copy(lens).sub(hand);
-      if (Math.abs(x) < HAND.x + 4 && Math.abs(y) < HAND.y + 4 && z > -HAND.z - 4) cost += 8;
-      if (this.toArm(lens, hand) < 13) cost += 6;
+      if (Math.abs(x) < HAND.x + 2 && Math.abs(y) < HAND.y + 2 && z > -HAND.z - 2) return false;
+      if (this.toArm(lens, hand) < ARM) return false;
+    }
+    return true;
+  }
+
+  /** What speaks against the place where `lens` is now: how little it shows of both hands. */
+  private cost(shot: Shot) {
+    let cost = 3 * this.beyond(this.lies, shot, 0.8) + 5 * this.beyond(this.strikes, shot, 0.85);
+    if (inside(this.lies, lens, this.strikes, HAND) > 0.15) cost += 2;
+    for (const hand of [this.strikes, this.waits]) {
+      if (inside(hunter, lens, hand, HAND) > 0.02) cost += 3;
       for (const share of [0.25, 0.5, 0.75])
-        if (this.toArm(spot.copy(hunter).lerp(lens, share), hand) < 8) {
-          cost += 3;
+        if (this.toArm(spot.copy(hunter).lerp(lens, share), hand) < 7) {
+          cost += 2;
           break;
         }
     }
-    // Its head must not fill the picture either, nor hang in front of what there is to see.
+    // Its head must not fill the picture, nor hang in front of what there is to see.
     c.copy(this.head).sub(lens);
     const deep = c.dot(shot.look);
     if (deep > -HEAD.y && this.beyond(this.head, shot, 1.3) < 1)
       cost += 2.5 * Math.min(2, HEAD.y / (Math.max(4, deep) * shot.tall)) ** 2;
-    for (const at of [hunter, this.lies, this.strikes])
+    for (const at of [this.lies, this.strikes])
       if (inside(at, lens, this.head, HEAD) > 0.02) cost += 3;
-    if (!shot.isClear(lens)) cost += 6;
     return cost;
   }
 
-  /** Looks for the best place. False when there is nothing to show. */
+  /**
+   * Looks for the best place. False when there is nothing to show, or no place to show it from:
+   * then the lens does what it always does.
+   */
   watch(g: Giant, shot: Shot, dt: number) {
     const { me, look } = shot;
     const wasOn = this.was;
@@ -167,7 +197,8 @@ export class Beat {
     // Looking away from it, no place would bring it into the picture.
     if (c.copy(this.lies).sub(me.pos).dot(look) < -0.3 * c.length()) return false;
     this.wait -= dt;
-    if (wasOn && this.wait > 0) return true;
+    // Once it has struck the lens holds still around the hunter, until the fingers have let go.
+    if (this.after > 0 || (wasOn && this.wait > 0)) return !this.isLost;
     this.wait = AGAIN;
     this.head.copy(g.head.pos);
     right.crossVectors(look, UP).normalize();
@@ -188,9 +219,8 @@ export class Beat {
         const free = shot.free(hunter, arm, FARS[FARS.length - 1]);
         for (const f of FARS) {
           lens.copy(hunter).addScaledVector(arm, f);
-          let cost = this.cost(shot) + Math.abs(t) + Math.abs(l) + f * 0.04;
-          // With stone in between the arm would not get there.
-          if (f > free) cost += 5;
+          if (f > free || !this.isFit(shot)) continue;
+          let cost = this.cost(shot) + Math.abs(t) + Math.abs(l) + f * 0.015;
           // A long way from where it is now would swing the picture about.
           cost += held.angleTo(arm) * 2.5;
           if (wasOn && f !== far) cost += 0.3;
@@ -201,6 +231,7 @@ export class Beat {
           this.lift = l;
         }
       }
-    return true;
+    this.isLost = best > WORTH;
+    return !this.isLost;
   }
 }
