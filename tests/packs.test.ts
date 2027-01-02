@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,11 +15,19 @@ const NAMES = ["core", "breakpalm", "town", "music"];
 const empty = new Uint8Array([2, 0, 0, 0, 123, 125]);
 /** The packs that do not come. */
 let lost: string[] = [];
-Object.assign(globalThis, {
-  AudioContext: class {},
-  OfflineAudioContext: class {},
-  fetch: async (name: string) =>
-    lost.includes(name) ? new Response("", { status: 404 }) : new Response(empty),
+// All test files share one page, so what stands in for the browser's own goes away again.
+const { AudioContext, OfflineAudioContext, fetch } = globalThis;
+beforeAll(() => {
+  Object.assign(globalThis, {
+    AudioContext: class {},
+    OfflineAudioContext: class {},
+    fetch: async (name: string) =>
+      lost.includes(name) ? new Response("", { status: 404 }) : new Response(empty),
+  });
+});
+afterAll(() => {
+  Object.assign(globalThis, { AudioContext, OfflineAudioContext, fetch });
+  for (const name of NAMES) delete PACKS[name];
 });
 const fill = () => Object.assign(PACKS, Object.fromEntries(NAMES.map((n) => [n, n])));
 
