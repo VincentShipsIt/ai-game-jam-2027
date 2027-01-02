@@ -2,7 +2,6 @@ import type { Color } from "three";
 import {
   blend,
   clamp,
-  crease,
   type Form,
   mix,
   noise,
@@ -11,18 +10,7 @@ import {
   type Stuff,
   ss,
 } from "./breakpalm-form";
-import {
-  BONE,
-  GAP,
-  GUM,
-  KELP,
-  KELP2,
-  OLD_BONE,
-  SCAR,
-  SLATE,
-  SLATE2,
-  TOOTH,
-} from "./breakpalm-hide";
+import { BONE, GAP, KELP, KELP2, OLD_BONE, SCAR, SLATE, SLATE2 } from "./breakpalm-hide";
 
 export const add = (a: P, b: P, k = 1): P => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
 export const sub = (a: P, b: P): P => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -279,110 +267,6 @@ export function hang(root: P, out: P, len: number, rand: () => number, fall: P =
   });
 }
 
-/** One tooth. `dir` is where it points, `back` the way its tip hooks. */
-export function tooth(
-  f: Form,
-  root: P,
-  dir: P,
-  back: P,
-  len: number,
-  r: number,
-  rand: () => number,
-  broken = false,
-) {
-  const D = unit(dir),
-    B = unit(back);
-  const hook = len * (0.12 + rand() * 0.2);
-  const tone = 0.65 + rand() * 0.4;
-  const L = broken ? len * 0.45 : len;
-  const at = (t: number, k: number) => [
-    ...add(add(root, D, L * t), B, hook * Math.max(0, t) ** 2),
-    r * k,
-    r * k * 0.8,
-  ];
-  f.tube(
-    broken
-      ? [at(-0.3, 1.05), at(0.3, 0.95), at(0.9, 0.7), at(1, 0.3)]
-      : [at(-0.25, 1.1), at(0.15, 1), at(0.5, 0.72), at(0.8, 0.38), at(1, 0.03)],
-    7,
-    5,
-    (t) => ({
-      c: blend(blend(GUM, "#5e4a38", ss(0.1, 0.35, t)), TOOTH, ss(0.35, 0.85, t)),
-      l: tone,
-      bone: 1,
-      ao: mix(0.35, 1.1, ss(0.15, 0.7, t)),
-      wet: 0.8,
-    }),
-    { up: B },
-  );
-}
-
-/** A row of uneven teeth along a gum line. `at(t)` gives root, direction and hook. */
-export function teeth(
-  f: Form,
-  n: number,
-  at: (t: number) => { root: P; dir: P; back: P; size: number },
-  rand: () => number,
-  r = 0.27,
-) {
-  for (let i = 0; i < n; i++) {
-    const t = clamp((i + 0.5 + (rand() - 0.5) * 0.5) / n);
-    const q = at(t);
-    const roll = rand();
-    const len = q.size * (0.6 + rand() ** 1.3 * 0.9);
-    const lean: P = [(rand() - 0.5) * 0.5, (rand() - 0.5) * 0.2, (rand() - 0.5) * 0.5];
-    tooth(
-      f,
-      q.root,
-      add(unit(q.dir), lean),
-      q.back,
-      len,
-      len * r * (0.85 + rand() * 0.3),
-      rand,
-      roll < 0.2,
-    );
-  }
-}
-
-/** A heavy ridge of bone along a path, with a sharp crest. */
-export function ridge(
-  f: Form,
-  pts: number[][],
-  up: P,
-  o: { sides?: number; steps?: number; seed?: number; dark?: number; box?: number } = {},
-) {
-  const seed = o.seed ?? 1;
-  f.tube(
-    pts,
-    o.sides ?? 10,
-    o.steps ?? 14,
-    (t, a) => {
-      const top = Math.cos(a);
-      const n = noise(t * 6 + seed, a, seed);
-      return {
-        c: blend(
-          blend(OLD_BONE, "#3c3d3f", (o.dark ?? 0.4) + 0.2 + n * 0.3),
-          BONE,
-          ss(0.5, 1, top) * 0.55 + t * 0.15,
-        ),
-        bone: 1,
-        ao: mix(0.35, 1.15, ss(-0.6, 0.9, top)),
-        wear: 0.1 + 0.3 * Math.max(0, top),
-        wet: 0.4,
-      };
-    },
-    {
-      up,
-      box: o.box ?? 3.2,
-      shape: (t, a) =>
-        1 +
-        0.3 * crease(Math.sin(a / 2) * 2, 0.8) +
-        0.08 * noise(t * 9 + seed, Math.cos(a) * 2, seed) +
-        0.06 * ((t * 7 + seed) % 1),
-    },
-  );
-}
-
 /** A raised, pale scar across skin. */
 export function scar(f: Form, pts: P[], w: number, face: P) {
   const n = pts.length - 1;
@@ -415,6 +299,7 @@ export function blade(
     wear?: number;
     keel?: number;
     jag?: number;
+    rounded?: boolean;
     l?: number;
   } = {},
 ) {
@@ -499,7 +384,7 @@ export function blade(
       ];
     },
     {
-      hard: [2, 3, 5, 7, 8],
+      hard: o.rounded ? [2, 3, 7, 8] : [2, 3, 5, 7, 8],
       inside: (p) => {
         let best = frames[0].c,
           d = 1e9;

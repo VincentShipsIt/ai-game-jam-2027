@@ -12,8 +12,8 @@ import {
   type Stuff,
   ss,
 } from "./breakpalm-form";
-import { BACK, DEEP, GUM, HIDE } from "./breakpalm-hide";
-import { hang, kelp, type Surf, shingle, teeth, tooth, unit } from "./breakpalm-kit";
+import { BACK, DEEP, GUM, HIDE, OLD_BONE, TOOTH } from "./breakpalm-hide";
+import { hang, kelp, type Surf, shingle } from "./breakpalm-kit";
 import { folds } from "./breakpalm-limbs";
 
 /** Bones of a head. */
@@ -58,14 +58,7 @@ interface MawSpec {
   /** Relief and paint of the outside. a = 0 on the midline, 1.57 at the gum. */
   upper: (z: number, a: number, p: P) => [number, Stuff];
   lower: (z: number, a: number, p: P) => [number, Stuff];
-  teeth: number;
-  /** Length of teeth along the jaw, t 0 at the back, 1 at the front. */
-  size: (t: number, upper: boolean) => number;
-  /** Great fangs: t, length, upper. */
-  fangs: [number, number, boolean][];
-  from: number;
   glow: number;
-  rand: () => number;
   /** How far the cheek skin reaches forward. */
   cheek?: number;
   detail?: number;
@@ -152,7 +145,7 @@ export function maw(f: Form, m: MawSpec) {
           s.ao = (s.ao ?? 1) * (1 - 0.96 * hole);
           s.l = 1 - 0.94 * hole;
         }
-        return [p, { uv: [mix(a * 8, p[0], turn), z + turn * (6 - Math.abs(p[1] + 1.2))], ...s }];
+        return [p, { uv: [mix(a * 8, p[0], turn), z + turn * (isUp ? 6 - p[1] : 8 + p[1])], ...s }];
       },
       { inside: (p) => [0, at(p[2]).y + (isUp ? -3 : 3), Math.min(p[2], z1 - 3)] },
     );
@@ -175,74 +168,62 @@ export function maw(f: Form, m: MawSpec) {
       },
       { inside: (p) => [0, at(p[2]).y + (isUp ? 10 : -10), p[2]] },
     );
-    // Short, worn teeth across the flat front of the mouth.
-    for (const x of [-3.3, -1.2, 0.9, 3.1]) {
-      const t = isUp ? 1 : -1;
-      tooth(
-        f,
-        [x, -2.52 + t * 0.35, z1 - 1],
-        [0.04, -t, 0.14],
-        [0, 0, -1],
-        1.7 + 0.32 * Math.sin(x * 4),
-        0.58,
-        m.rand,
-      );
-    }
-    // Teeth, spaced evenly along the gum so that the front is as full as the sides.
-    const line: [number, number][] = [[m.from, 0]];
-    let run = 0;
-    for (let i = 1; i <= 60; i++) {
-      const za = mix(m.from, z1 - 0.15, (i - 1) / 60),
-        zb = mix(m.from, z1 - 0.15, i / 60);
-      run += Math.hypot(zb - za, at(zb).w - at(za).w);
-      line.push([zb, run]);
-    }
-    const gumAt = (t: number, side: number) => {
-      const want = t * run;
-      let i = 1;
-      while (i < 60 && line[i][1] < want) i++;
-      const z = mix(
-        line[i - 1][0],
-        line[i][0],
-        clamp((want - line[i - 1][1]) / (line[i][1] - line[i - 1][1] || 1)),
-      );
-      const s = at(z),
-        s0 = at(z - 0.4),
-        s2 = at(z + 0.4);
-      const o = unit([side * 0.8, 0, -(s2.w - s0.w)]);
-      const inset = isUp ? 0.7 : 1.5;
-      return {
-        root: [side * s.w - o[0] * inset, s.y + (isUp ? 0.4 : -0.4), z - o[2] * inset] as P,
-        o,
-      };
-    };
+    // The short upper stumps sit well inside the lip. The lower jaw
+    // grinds against a single chipped ridge instead of a row of fangs.
     for (const side of [-1, 1]) {
-      teeth(
-        f,
-        m.teeth,
-        (t) => {
-          const { root, o } = gumAt(t * 0.97, side);
-          return {
-            root,
-            dir: [o[0] * 0.2, isUp ? -1 : 1, o[2] * 0.2],
-            back: [-o[0] * 0.6, 0, -0.8],
-            size: m.size(t, isUp),
-          };
-        },
-        m.rand,
-      );
-      for (const [t, len, up] of m.fangs) {
-        if (up !== isUp) continue;
-        const { root, o } = gumAt(t, side);
-        const l = len * (side < 0 ? 0.8 + m.rand() * 0.15 : 1);
-        tooth(
-          f,
-          root,
-          [o[0] * 0.28, isUp ? -1 : 1, o[2] * 0.28 + 0.05],
-          [-o[0] * 0.5, 0, -0.8],
-          l,
-          l * 0.21,
-          m.rand,
+      if (isUp) {
+        for (const z of [3.7, 7.3, 10.6]) {
+          const { w, y } = at(z);
+          const x = side * (w - 2.4);
+          const len = 1.28 + 0.57 * noise(z, side);
+          f.tube(
+            [
+              [x, y + 0.8, z, 1.14],
+              [x, y - 0.45, z, 0.99],
+              [x, y - len, z - 0.18, 0.81],
+              [x, y - len - 0.23, z - 0.26, 0],
+            ],
+            8,
+            5,
+            (t) => ({
+              c: blend(GUM, TOOTH, ss(0.12, 0.7, t)),
+              bone: 1,
+              ao: 0.46 + 0.5 * t,
+              wet: 0.35,
+            }),
+            {
+              box: 3.5,
+              up: [0, 0, 1],
+              shape: (t, a) => 1 + 0.12 * noise(Math.cos(a) * 3, t * 4, z),
+            },
+          );
+        }
+      } else {
+        const ridge = [1, 4, 8, 11, 14, 16, 17.1].map((z) => {
+          const { w, y } = at(z);
+          return [side * (w - 1.6) * ss(17.2, 15, z), y - 0.21, z, 0.84, z < 2 ? 0.08 : 1.04];
+        });
+        f.tube(
+          ridge,
+          10,
+          25,
+          (t, a) => ({
+            c: blend(GUM, OLD_BONE, ss(-0.3, 0.51, Math.cos(a))),
+            bone: 0.82,
+            ao: 0.62 + 0.24 * Math.cos(a),
+            wet: 0.45,
+            uv: [a, t * 17],
+          }),
+          {
+            up: [0, 1, 0],
+            box: 3.4,
+            shape: (t, a) =>
+              1 +
+              Math.max(0, Math.cos(a)) *
+                (0.36 * noise(t * 14, side) -
+                  0.68 * bell(t - 0.52, 0.044) +
+                  0.51 * bell(t - 0.27, 0.06)),
+          },
         );
       }
     }
@@ -279,18 +260,22 @@ export function maw(f: Form, m: MawSpec) {
     (u, v) => {
       const k = u * 2 - 1,
         c = v * 2 - 1;
-      const r = Math.hypot(k * 1.5, c * 0.85);
+      const r = Math.hypot(k * 1.4, c * 1.14 + 0.3 * noise(k * 5, c * 2));
       const hole = ss(0.9, 0.1, r);
       const ring = Math.sin(r * 18 + noise(k * 3, c * 3) * 2) * 0.5 + 0.5;
       const w = g0.w * 0.9 * (1 - 0.25 * Math.abs(c) ** 2);
       return [
-        [k * w, g0.y - c * 1.2, gz - hole * L * 0.07 - (1 - k * k) * 0.6 + ring * 0.3],
+        [k * w, g0.y - c * 1.2, gz - hole * L * 0.17 - (1 - k * k) * 0.6 + ring * 0.65],
         {
           c: blend(blend(GUM, "#5e2c2a", ring * 0.5), DEEP, 0.3 + hole * 0.7),
           raw: 0.7,
           wet: 1,
           ao: 0.55 - hole * 0.3 + ring * 0.15,
-          glow: m.glow * hole ** 2.5 * (0.7 + ring * 0.9) * (0.75 + 0.5 * noise(k * 5, c * 5, 3)),
+          glow:
+            m.glow *
+            hole ** 1.5 *
+            (0.12 + (1 - ring) * 0.85) *
+            (0.75 + 0.5 * noise(k * 5, c * 5, 3)),
           bind: [LOWER, v],
         },
       ];

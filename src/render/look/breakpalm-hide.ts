@@ -415,6 +415,10 @@ if(HAS_slate && !HAS_shellK && glowU.w<.5){
   col=mix(col,grey*vec3(.96,.88,.79),hide*.72);
   rough=mix(rough,max(rough,.64-.16*wear*slate),hide);
 }
+if(glowU.w>.5){
+  float cheek=(1.-saturate(bone+raw+kelp))*smoothstep(.15,.55,glowU.w);
+  rough=mix(rough,.76-.34*smoothstep(.68,.84,hC.z),cheek);
+}
 if(glowK<0. && glowK>=-1.2){
   float charred=smoothstep(.15,.95,-glowK)*stateU.y;
   col*=1.-.8*charred;
