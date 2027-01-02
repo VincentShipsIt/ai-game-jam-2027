@@ -1,9 +1,10 @@
 import { beforeEach, expect, test } from "bun:test";
 import { Vector3 } from "three";
 import { Ears } from "../src/render/ears";
+import { SOUNDS } from "../src/render/names";
 import { Recorded } from "../src/render/recorded";
 import { hasRecordings, loadSounds } from "../src/render/recordings";
-import { Shelf } from "../src/render/samples";
+import { type Samples, Shelf } from "../src/render/samples";
 import { createBot } from "../src/sim/bot";
 import type { Fighter } from "../src/sim/fighter";
 import type { Plate } from "../src/sim/giant";
@@ -12,14 +13,7 @@ import { Inside, type InsideEvent } from "../src/sim/inside";
 import { World, type WorldEvent } from "../src/sim/world";
 
 /** The recordings of Breakpalm's hunt by name. The files themselves are not needed to test this. */
-const KINDS =
-  `arrive bell-heard bite-bronze bite-stone bloom build collapse counter dive-land dull-clink evaded
-  fall-water falls-loop flight-wind-loop flood foot-salt foot-stone foot-water gone give guard-warn guardian-warn hand-land
-  hand-warn heart-loop heavy-bronze heavy-hide heavy-shell hook-throw horn hurt inside-giant-loop
-  knees-breakpalm leap mend music-approach music-fall music-fight music-heart music-inside
-  music-lost music-torn music-town pass-cut plate-crack plate-loose quick-bronze quick-hide quick-shell
-  rise-cut roar-breakpalm rope-load-loop rope-snap salt-hall-loop sea-storm-loop seam shudder
-  step-far step-near stomp-warn tear-off tile-give whiff winch-haul windup wrench`.split(/\s+/);
+const KINDS = [...SOUNDS.core, ...SOUNDS.breakpalm, ...SOUNDS.town, ...SOUNDS.music];
 
 const NOW = 100;
 /** What was started in this test: the recording, and how long after it was asked for. */
@@ -129,6 +123,18 @@ const blow = (over: object = {}): WorldEvent => ({
   speed: 0,
   seam: false,
   ...over,
+});
+
+test("music and sea step back when it shakes itself", () => {
+  const ears = listen();
+  const held: number[][] = [];
+  const { samples } = playOf(ears) as unknown as { samples: Samples };
+  samples.hold = (...how) => void held.push(how);
+  world.giant.mood = "shake";
+  world.events = [{ type: "roar" }];
+  ears.outside(world, me, here());
+  expect(names()).toEqual(["roar-breakpalm", "shudder"]);
+  expect(held).toEqual([[0.4, 1.2]]);
 });
 
 test("the opening has its recordings", () => {
