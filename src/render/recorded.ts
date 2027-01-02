@@ -1,0 +1,286 @@
+import type { Warning } from "../sim/giant";
+import type { Kind } from "../sim/inside";
+import type { Feel } from "../sim/stages";
+import { T } from "../sim/tuning";
+import type { Move } from "../sim/weapons";
+import { load, save } from "../town/save";
+import { type Piece, Samples } from "./samples";
+import type { Ground, Landing, Mood, Voices } from "./voices";
+
+const KEPT = "music";
+const MUSIC = 0.55;
+/** As far as a step is heard, in metres, and how fast its sound travels. */
+const FAR = 230;
+const SPEED = 343;
+/** One step of a walking hunter, in metres. */
+const STRIDE = 2.1;
+
+const PIECES: Record<Mood, Piece | null> = {
+  approach: "approach",
+  hunt: "fight",
+  fall: null,
+  inside: "inside",
+  heart: "heart",
+  body: "inside",
+  calm: "town",
+  portal: "town",
+  lost: null,
+};
+const MOVES: Record<Exclude<Move, "quick" | "heavy">, string> = {
+  arrive: "arrive",
+  pass: "pass-cut",
+  dive: "dive-land",
+  rise: "rise-cut",
+  counter: "counter",
+  wrench: "wrench",
+};
+const NAMES = ["breakpalm", "keelpicker", "hushbill"];
+
+export interface Pack {
+  name: string;
+  address: string;
+}
+
+/** The recorded sounds. The levels between them are in the recordings; here is only distance. */
+export class Recorded implements Voices {
+  style = load(KEPT) === "off" ? "off" : "voices";
+  private samples: Samples | null = null;
+  private ctx: BaseAudioContext | null = null;
+  private was: Mood | null = null;
+  private isIndoors = false;
+  private isAlive = false;
+  private way = 0;
+
+  constructor(
+    private map: number,
+    private packs: Pack[],
+  ) {}
+
+  start() {
+    if (this.ctx) {
+      if (this.ctx instanceof AudioContext) void this.ctx.resume();
+      return;
+    }
+    void this.open(new AudioContext());
+  }
+  /** Loads the packs one after the other, the ones needed first. */
+  async open(ctx: BaseAudioContext) {
+    this.ctx = ctx;
+    const out = ctx.createGain();
+    out.gain.value = 0.8;
+    // Catches the moments when much happens at once. A single sound passes as it is.
+    const top = ctx.createDynamicsCompressor();
+    top.threshold.value = -8;
+    top.knee.value = 6;
+    top.ratio.value = 8;
+    top.attack.value = 0.002;
+    top.release.value = 0.18;
+    out.connect(top).connect(ctx.destination);
+    this.samples = new Samples(ctx, out);
+    this.samples.loud(this.style === "off" ? 0 : MUSIC);
+    for (const { name, address } of this.packs) {
+      await this.samples.load(name, address);
+      this.places();
+    }
+  }
+  swap() {
+    this.style = this.style === "off" ? "voices" : "off";
+    save(KEPT, this.style);
+    this.samples?.loud(this.style === "off" ? 0 : MUSIC);
+  }
+
+  mood(now: Mood) {
+    const s = this.samples;
+    if (!s) return;
+    // A piece whose pack is still on its way is asked for again with the next picture.
+    const piece = PIECES[now];
+    if (piece) s.music(piece);
+    if (now === this.was) return;
+    this.was = now;
+    if (piece) return;
+    s.silence();
+    if (now === "fall" || now === "lost") s.accent(now);
+  }
+
+  impact(near: number, what: Landing) {
+    const s = this.samples;
+    if (!s || near <= 0) return;
+    const metres = (1 - near) * FAR;
+    const loud = near ** 1.3;
+    if (what === "step") {
+      // Only a step may come late. A blow that can hit you must be heard when it lands.
+      const late = metres / SPEED;
+      const close = Math.max(0, Math.min(1, (90 - metres) / 60));
+      s.play("step-near", { gain: loud * Math.sqrt(close), late, dull: metres / FAR / 2 });
+      s.play("step-far", { gain: Math.sqrt(near * (1 - close)), late });
+      return;
+    }
+    const kind = what === "stab" ? "hushbill-stab" : what === "stomp" ? "" : "hand-land";
+    // Each pack has the blows of one giant.
+    if (!s.has(kind) || !s.play(kind, { gain: loud })) s.play("step-near", { gain: 1.15 * loud });
+  }
+  roar() {
+    this.samples?.play(`roar-${NAMES[this.map]}`, { bend: 0.03 });
+  }
+  knees() {
+    this.samples?.play(`knees-${NAMES[this.map]}`, { bend: 0.02 });
+  }
+  breath(part: "whistle" | "gulp" | "hush") {
+    const s = this.samples;
+    if (!s) return;
+    const { whistle, gulp, hush } = T.hushbill;
+    if (part === "whistle") s.warn("hushbill-whistle", whistle);
+    else if (part === "gulp") s.warn("hushbill-gulp", gulp, 0.7);
+    else s.warn("hushbill-hush", hush, 0.06);
+  }
+  heard() {
+    this.samples?.warn("bell-heard", 0.8, 0.7);
+  }
+  foretell(kind: Warning, near: number, isMine: boolean) {
+    const s = this.samples;
+    // What is meant for you is always heard in full.
+    const gain = isMine ? 1 : near ** 1.3;
+    if (!s || gain < 0.05) return;
+    if (kind === "stomp") s.warn("stomp-warn", 1, 0.65, gain);
+    else if (kind === "shudder") s.warn("shudder", 1.2, 0.65, gain);
+    else if (kind !== "set") s.warn("hand-warn", 1.4, 0.6, gain);
+  }
+  mend() {
+    this.samples?.play("mend");
+  }
+  falls() {
+    this.samples?.play("tear-off");
+    this.samples?.play("collapse", { late: 0.5 });
+  }
+
+  throwing() {
+    this.samples?.play("hook-throw");
+  }
+  hook(plate: boolean) {
+    this.samples?.play(plate ? "bite-bronze" : "bite-stone");
+  }
+  haul(caught: boolean) {
+    this.samples?.play("winch-haul", { gain: caught ? 1.2 : 0.7 });
+  }
+  strain(amount: number) {
+    this.samples?.loop("rope-load-loop", amount, 0.05);
+  }
+  snap() {
+    this.samples?.play("rope-snap");
+  }
+
+  strike(hit: boolean) {
+    this.samples?.play(hit ? "quick-hide" : "whiff");
+  }
+  windup() {
+    this.samples?.play("windup");
+  }
+  wound() {
+    this.samples?.play("seam", { gain: 0.35, bend: 0 });
+  }
+  blow(move: Move, hit: boolean, weight: number, feel: Feel, on: "armour" | "stone") {
+    const s = this.samples;
+    if (!s) return;
+    if (!hit) {
+      s.play("whiff", { gain: 0.8 + 0.5 * weight });
+      return;
+    }
+    if (feel === "dull") {
+      s.play("dull-clink");
+      return;
+    }
+    const gain = feel === "deep" ? 1.1 : 0.85;
+    const ground = on === "armour" ? "bronze" : "hide";
+    if (move === "quick" || move === "heavy") s.play(`${move}-${ground}`, { gain });
+    else s.play(MOVES[move], { gain });
+  }
+  seam() {
+    this.samples?.play("seam");
+  }
+  evaded() {
+    this.samples?.play("evaded");
+  }
+  crack(stage: number) {
+    this.samples?.play(stage > 1 ? "plate-loose" : "plate-crack");
+  }
+  rip() {
+    this.samples?.play("tear-off");
+    if (!this.isIndoors) this.samples?.accent("torn");
+  }
+  hurt() {
+    this.samples?.play("hurt");
+  }
+  horn() {
+    this.samples?.play("horn", { bend: 0 });
+  }
+  leap() {
+    this.samples?.play("leap");
+  }
+  rush(speed: number) {
+    const air = Math.max(0, Math.min(1, (speed - 15) / 45));
+    this.samples?.loop("flight-wind-loop", 1.4 * air * air, 0.09);
+  }
+  walk(way: number, ground: Ground) {
+    this.way += way;
+    if (this.way < STRIDE) return;
+    this.way %= STRIDE;
+    this.samples?.play(`foot-${ground}`, { bend: 0.08 });
+  }
+
+  inside(isAlive: boolean) {
+    this.isIndoors = true;
+    this.isAlive = isAlive;
+    this.samples?.play("bloom");
+    this.places();
+  }
+  outside() {
+    this.isIndoors = false;
+    this.places();
+  }
+  /** The air around you: the sea, or the body and what fills it. */
+  private places() {
+    const s = this.samples;
+    if (!s) return;
+    const indoors = this.isIndoors ? 1 : 0;
+    s.loop("sea-storm-loop", 1 - 0.92 * indoors, 0.6);
+    s.loop("inside-giant-loop", indoors, 0.6);
+    s.loop("salt-hall-loop", indoors, 0.6);
+    s.loop("street-water-loop", indoors, 0.6);
+    s.loop("heart-loop", this.isIndoors && this.isAlive ? 0.8 : 0, 0.3);
+  }
+  warn(kind: Kind) {
+    this.samples?.warn("guard-warn", 0.7, 0.7, kind === "guardian" ? 1.2 : 0.8);
+  }
+  gone() {
+    this.samples?.play("gone");
+  }
+  bloom() {
+    this.samples?.play("bloom");
+  }
+  flood() {
+    this.samples?.play("flood");
+  }
+  groan() {
+    const s = this.samples;
+    if (this.map === 1) s?.warn("street-groan", 2, 0.6);
+    else if (this.map === 2) s?.warn("lung-fold", 1.6, 0.6, 1.3);
+    else s?.play("roar-breakpalm", { gain: 0.6 });
+  }
+  turn() {
+    this.samples?.play("street-turn");
+  }
+  lung(isIn: boolean) {
+    this.samples?.play(isIn ? "lung-in" : "lung-out");
+  }
+  give() {
+    this.samples?.warn("tile-give", 0.5, 0.75);
+  }
+  land() {
+    this.samples?.play("step-near", { gain: 0.7 });
+  }
+  cut() {
+    this.samples?.play("heavy-hide");
+    this.samples?.play("winch-haul");
+    this.roar();
+  }
+}

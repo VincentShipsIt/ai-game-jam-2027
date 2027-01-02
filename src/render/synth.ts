@@ -1,7 +1,10 @@
+import type { Warning } from "../sim/giant";
+import type { Kind } from "../sim/inside";
 import type { Feel } from "../sim/stages";
 import type { Move } from "../sim/weapons";
 import { load, save } from "../town/save";
-import { type Mood, Music, type Style } from "./music";
+import { type Mood as Bars, Music, type Style } from "./music";
+import type { Mood, Voices } from "./voices";
 
 const STYLES: (Style | "off")[] = ["voices", "strings", "horns", "off"];
 const KEPT = "music";
@@ -18,8 +21,21 @@ const VOICES: Record<Move, [number, number, number]> = {
   wrench: [200, 60, 0.7],
 };
 
-/** All sound is made in code for now, so nothing has to be downloaded or licensed. */
-export class Sound {
+/** This music has fewer states than the recorded one. */
+const BARS: Record<Mood, Bars> = {
+  approach: "hunt",
+  hunt: "hunt",
+  fall: "calm",
+  inside: "inside",
+  heart: "inside",
+  body: "body",
+  calm: "calm",
+  portal: "portal",
+  lost: "calm",
+};
+
+/** Every sound made in code, for a build without the recordings. */
+export class Synth implements Voices {
   private ctx: AudioContext | null = null;
   private out!: GainNode;
   private wind!: GainNode;
@@ -86,7 +102,8 @@ export class Sound {
 
   /** What the music should follow. Call it with every picture. */
   mood(now: Mood) {
-    if (this.ctx?.state === "running" && this.style !== "off") this.music.play(now);
+    const bars = BARS[now];
+    if (this.ctx?.state === "running" && this.style !== "off") this.music.play(bars);
   }
   /** Who plays: voices, strings, horns, or nobody. The choice is remembered. */
   swap() {
@@ -231,8 +248,15 @@ export class Sound {
   heard() {
     this.tone(523, 494, 0.7, 0.035, "triangle");
   }
+  foretell(kind: Warning, _near: number, isMine: boolean) {
+    // A shudder has its roar.
+    if (isMine && kind !== "shudder") this.alarm(kind !== "set");
+  }
+  warn(kind: Kind) {
+    this.alarm(kind === "guardian");
+  }
   /** A defender or a giant is about to attack. */
-  warn(big: boolean) {
+  private alarm(big: boolean) {
     this.tone(big ? 330 : 660, big ? 495 : 990, big ? 0.6 : 0.4, big ? 0.2 : 0.07, "triangle");
   }
   gone() {
@@ -283,5 +307,44 @@ export class Sound {
     if (!ctx) return;
     this.cable.gain.gain.setTargetAtTime(amount * 0.16, ctx.currentTime, 0.05);
     this.cable.osc.frequency.setTargetAtTime(70 + amount * 130, ctx.currentTime, 0.05);
+  }
+
+  // What has a recording of its own, but is made from the sounds above here.
+  knees() {
+    this.roar();
+  }
+  mend() {
+    this.rip();
+  }
+  falls() {
+    this.rip();
+    this.roar();
+  }
+  leap() {
+    this.throwing();
+  }
+  windup() {}
+  walk() {}
+  flood() {
+    this.roar();
+  }
+  groan() {
+    this.roar();
+  }
+  turn() {
+    this.impact(0.8);
+  }
+  lung(isIn: boolean) {
+    this.impact(isIn ? 0.2 : 0.7);
+  }
+  give() {
+    this.impact(0.3);
+  }
+  land() {
+    this.impact(0.7);
+  }
+  cut() {
+    this.haul(true);
+    this.roar();
   }
 }

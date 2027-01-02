@@ -207,9 +207,13 @@ export class View {
     if (this.quality.frame(seconds)) this.resize();
   }
 
+  /** 1 at the camera, 0 where nothing is seen or heard of it any more. */
+  near(at: Vector3) {
+    return Math.max(0, 1 - at.distanceTo(this.camera.position) / 230);
+  }
   /** Something heavy landed. Returns how close it was, 0 to 1. */
   kick(at: Vector3, size: number, plate = false) {
-    const near = Math.max(0, 1 - at.distanceTo(this.camera.position) / 230);
+    const near = this.near(at);
     this.chase.bump(near * size * 0.022);
     this.breakers.burst(at, size, this.world.time, plate);
     this.impacts.burst(at, 5, 10 + size * 0.24, 0.31, 9);

@@ -11,10 +11,10 @@ import {
   STAGE_NAMES,
 } from "./guide";
 import { Controls } from "./input";
-import { Sound } from "./render/audio";
 import { bestLook, watchLook } from "./render/camera";
 import { InsideView } from "./render/inside";
 import { View } from "./render/scene";
+import { type Ground, type Mood, openVoices } from "./render/voices";
 import { createBot } from "./sim/bot";
 import { calmBot } from "./sim/calm-bot";
 import type { Colossus } from "./sim/colossus";
@@ -86,7 +86,7 @@ const spoils: Haul = { timber: 0, stone: 0, bronze: 0 };
 let visits = 0;
 const view = openView();
 const controls = new Controls($("view"));
-const sound = new Sound();
+const sound = openVoices(world.map);
 const bot =
   query.get("bot") === "swing"
     ? createSwingBot()
@@ -238,7 +238,7 @@ function react() {
   for (const e of world.events) {
     switch (e.type) {
       case "impact":
-        sound.impact(view.kick(e.at, e.size));
+        sound.impact(view.kick(e.at, e.size), e.kind);
         break;
       case "hook":
         if (me.hook) sound.hook(e.plate);
@@ -249,12 +249,12 @@ function react() {
       case "flow":
         if (e.who === me.id) {
           view.flow(e.part, e.speed);
-          if (e.part !== "run") sound.throwing();
+          if (e.part !== "run") sound.leap();
         }
         break;
       case "mend":
         view.mend(e.plate);
-        sound.rip();
+        sound.mend();
         break;
       case "rip":
         view.rip(e.plate);
@@ -275,12 +275,12 @@ function react() {
         sound.strike(e.hit);
         break;
       case "whiff":
-        if (e.who === me.id && e.move !== "pass") sound.blow(e.move, false, 0, "fair");
+        if (e.who === me.id && e.move !== "pass") sound.blow(e.move, false, 0, "fair", "stone");
         break;
       case "blow": {
         if (e.who !== me.id) break;
         const { move, weight, feel } = e;
-        sound.blow(move, true, weight, feel);
+        sound.blow(move, true, weight, feel, e.on);
         if (e.seam) learn("seam");
         if (move === "arrive") {
           view.arrive(e.at, feel, me);
@@ -300,14 +300,16 @@ function react() {
         break;
       }
       case "warn":
-        // A shudder has its roar.
-        if (e.who === me.id && e.kind !== "shudder") sound.warn(e.kind !== "set");
+        sound.foretell(e.kind, view.near(e.at), e.who === me.id);
         break;
       case "seam":
         if (e.who === me.id) {
           view.seam(e.at);
           sound.seam();
         }
+        break;
+      case "windup":
+        if (e.who === me.id) sound.windup();
         break;
       case "wound":
         if (e.who === me.id) sound.wound();
@@ -326,7 +328,7 @@ function react() {
         break;
       }
       case "slap":
-        sound.impact(view.slap(e.at));
+        sound.impact(view.slap(e.at), "slap");
         break;
       case "haul":
         if (e.who !== me.id) break;
@@ -338,7 +340,7 @@ function react() {
         sound.roar();
         break;
       case "knees":
-        sound.roar();
+        sound.knees();
         break;
       case "breath":
         sound.breath(e.part);
@@ -349,7 +351,7 @@ function react() {
       case "friend":
         if (e.part === "rests") break;
         sound.roar();
-        if (e.part === "helps") sound.impact(view.kick(e.at, 60));
+        if (e.part === "helps") sound.impact(view.kick(e.at, 60), "stomp");
         break;
       case "heard":
         view.heard(e.at, e.loud);
@@ -362,8 +364,7 @@ function react() {
         if (e.who === me.id && !ended) void walkOn();
         return;
       case "won":
-        sound.rip();
-        sound.roar();
+        sound.falls();
         falling = T.fall;
         announce(true);
         world.giant.setMood("dead");
@@ -390,7 +391,7 @@ function enter() {
   announce(false);
   const standing = world.fighters.filter((f) => f.alive).length;
   goInto(new Inside(seed, 1, Math.max(1, standing + world.reserves), WAYS[world.map]));
-  sound.inside();
+  sound.inside(true);
   const { take, spare } = choices(world.map);
   $("take-text").textContent = take;
   $("spare-text").textContent = spare;
@@ -497,7 +498,7 @@ function reactInside(hall: Inside, view: InsideView) {
         sound.throwing();
         break;
       case "warn":
-        sound.warn(e.spirit.kind === "guardian");
+        sound.warn(e.spirit.kind);
         break;
       case "loose":
         view.burst(e.at, 30);
@@ -505,7 +506,7 @@ function reactInside(hall: Inside, view: InsideView) {
         freeze = 0.05;
         break;
       case "flood":
-        sound.roar();
+        sound.flood();
         view.rumble(0.5);
         break;
       case "out":
@@ -533,31 +534,30 @@ function reactInside(hall: Inside, view: InsideView) {
         sound.bloom();
         break;
       case "groan":
-        sound.roar();
+        sound.groan();
         view.rumble(0.45);
         break;
       case "turn":
         view.rumble(0.6);
-        sound.impact(0.8);
+        sound.turn();
         break;
       case "breath":
         view.rumble(e.isIn ? 0.25 : 0.6);
-        sound.impact(e.isIn ? 0.2 : 0.7);
+        sound.lung(e.isIn);
         break;
       case "give":
         view.burst(e.at, 8);
-        sound.impact(0.3);
+        sound.give();
         break;
       case "land":
         view.land(e.at);
-        sound.impact(0.7);
+        sound.land();
         break;
       case "kneel":
         sound.bloom();
         break;
       case "cut":
-        sound.haul(true);
-        sound.roar();
+        sound.cut();
         light = 0.35;
         view.rumble(0.8);
         break;
@@ -1024,6 +1024,24 @@ function advance(computer: boolean) {
   sound.bloom();
 }
 
+/** What you walk on inside each giant. */
+const GROUNDS: Ground[] = ["salt", "stone", "stone"];
+/** The fight music begins this near to the giant, and ends only farther away. */
+const NEAR = { in: 75, out: 110 };
+let isClose = false;
+function moodNow(): Mood {
+  if (hall) {
+    if (hall.outcome === "lost") return "lost";
+    return hall instanceof Hollow ? "body" : hall.area === 2 ? "heart" : "inside";
+  }
+  if (falling > 0) return "fall";
+  if (world.outcome === "lost") return "lost";
+  if (world.portalOpen) return "portal";
+  if (world.outcome !== "fighting" || ended) return "calm";
+  const { x, z } = world.giant.torso.pos;
+  isClose = Math.hypot(me.pos.x - x, me.pos.z - z) < (isClose ? NEAR.out : NEAR.in);
+  return isClose ? "hunt" : "approach";
+}
 function frame(now: number) {
   if (!manual) next = requestAnimationFrame(frame);
   if (!manual) view.pace((now - last) / 1000);
@@ -1079,17 +1097,9 @@ function frame(now: number) {
   $("flash").style.opacity = String(flash);
   sound.rush(live ? me.vel.length() : 0);
   sound.strain(me.state === "tether" ? me.strain : 0);
-  sound.mood(
-    hall
-      ? hall instanceof Hollow
-        ? "body"
-        : "inside"
-      : world.portalOpen
-        ? "portal"
-        : world.outcome === "fighting" && !ended
-          ? "hunt"
-          : "calm",
-  );
+  sound.mood(moodNow());
+  if (live && me.state === "ground")
+    sound.walk(Math.hypot(me.vel.x, me.vel.z) * dt, hall ? GROUNDS[world.map] : "water");
 }
 
 $("play").onclick = () => {
@@ -1164,6 +1174,7 @@ Object.assign(window, {
     hold,
     onward: () => $("play").click(),
     spoils,
+    sound,
     skip,
     draw: (ms: number) => frame(last + ms),
     get me() {
