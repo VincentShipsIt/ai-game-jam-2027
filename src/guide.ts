@@ -50,17 +50,18 @@ export function openingGuide(
       if (done.cuts >= OPENING.blows || opening.clung > OPENING.stays) return "Space to get off";
       return near ? "Left mouse to cut" : fightGuide(opening.giant, me, near, lessons);
     }
-    if (me.hook || me.state !== "ground") return me.hook ? "Left mouse to cut as you arrive" : "";
+    if (me.hook || me.state !== "ground") return me.hook ? "Left mouse to cut" : "";
     const { plate } = opening;
-    if (aimed) return "Tap right mouse to fly to the plate";
+    if (aimed) return "Right mouse to fly in";
     return plate && plate.box.pos.distanceTo(me.pos) > me.rig.range
-      ? "Run to the shining plate"
-      : "Aim at the shining plate";
+      ? "Run to the light"
+      : "Aim at the light";
   }
   const isNear = runts.standing.some((r) => r.pos.distanceTo(me.pos) < 18);
-  if (!isNear) return done.ran ? "" : "Run to the giant. W to move";
-  if (done.struck < 3) return "Left mouse to hit them";
-  return done.heavy < 1 ? "Hold left mouse, then let go" : "";
+  if (!isNear) return done.ran ? "" : "W to move";
+  if (done.struck < 3) return "Left mouse to hit";
+  if (done.heavy) return "";
+  return me.moves.charge >= 1 ? "Let go!" : "Hold left mouse";
 }
 
 /** What to do against Breakpalm right now: the move that fits this moment, until it is known. */

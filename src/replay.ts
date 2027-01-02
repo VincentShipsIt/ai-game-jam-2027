@@ -25,7 +25,7 @@
  *   portal  true or false                 `world.portalOpen`
  *   inside  null                          `new Inside(seed, 1, company, WAYS[map])`, where company
  *                                         is who stands outside plus the reserves, at least 1
- *   hollow  { spared }                    `new Hollow(seed + 977 * visit, 1, 1, spared)`, visits
+ *   hollow  { spared }                    `new Hollow(seed + 977 * visit, 1, 1, spared, bodyGood(map))`, visits
  *                                         count from 1
  *   out     { spared, fill }              `world.stepOut` when calm, else `world.rest(spared)`,
  *                                         then `world.fillPortal()` when `fill`
@@ -38,7 +38,7 @@ import { type Fighter, type Input, idle } from "./sim/fighter";
 import { type Gear, isGear, newGear, rig } from "./sim/gear";
 import { Hollow } from "./sim/hollow";
 import { Inside, WAYS } from "./sim/inside";
-import { LANDS } from "./sim/round";
+import { bodyGood, LANDS } from "./sim/round";
 import { NO_PERKS, type Perks } from "./sim/town";
 import { T } from "./sim/tuning";
 import { CUTTERS } from "./sim/weapons";
@@ -440,7 +440,9 @@ export class Bare implements Stage {
     this.into(new Inside(this.start.seed, 1, company, WAYS[world.map]));
   }
   descend(spared: boolean) {
-    this.into(new Hollow(this.start.seed + 977 * ++this.visits, 1, 1, spared));
+    this.into(
+      new Hollow(this.start.seed + 977 * ++this.visits, 1, 1, spared, bodyGood(this.world.map)),
+    );
   }
   out(spared: boolean, fill: boolean) {
     this.hall = null;

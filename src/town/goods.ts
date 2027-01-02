@@ -1,5 +1,5 @@
-import { GOODS, type Goods } from "../sim/goods";
-import { goal, type Phase, type Round } from "../sim/round";
+import { COST_GOODS, type Cost, GOOD_NAMES, GOODS, type Goods } from "../sim/goods";
+import { bulkOf, goal, type Phase, type Round } from "../sim/round";
 
 /** What to do next on this map. */
 export const WAY: Record<Phase, string> = {
@@ -16,19 +16,24 @@ export const DONE =
 /** What the portal has and needs, in one sentence. */
 export const needText = (round: Round) => {
   const whole = goal(round);
-  const parts = GOODS.map((g) => `${Math.min(round.given[g], whole[g])} of ${whole[g]} ${g}`);
+  const parts = COST_GOODS.map((g) => `${Math.min(round.given[g], whole[g])} of ${whole[g]} ${g}`);
   return `The portal to the next map has ${parts.join(", ")}.`;
 };
 /** True when something in stock is still needed. */
-export const canGive = ({ phase, ...round }: Round, stock: Goods) =>
+export const canGive = ({ phase, ...round }: Round, stock: Cost) =>
   phase === "gather" &&
-  GOODS.some((g) => stock[g] >= 1 && round.given[g] < goal({ phase, ...round })[g]);
+  COST_GOODS.some((g) => stock[g] >= 1 && round.given[g] < goal({ phase, ...round })[g]);
 
-/** "150 bronze and 250 stone", without what is zero. */
-export const goodsText = (goods: Goods) =>
-  GOODS.filter((g) => goods[g] > 0)
-    .map((g) => `${Math.floor(goods[g])} ${g}`)
-    .join(" and ");
+/** "250 timber, 250 stone and 150 bronze", without what is zero. */
+export function goodsText(goods: Partial<Goods>) {
+  const parts = GOODS.filter((g) => (goods[g] ?? 0) > 0).map(
+    (g) => `${Math.floor(goods[g] ?? 0)} ${GOOD_NAMES[g]}`,
+  );
+  const last = parts.pop() ?? "";
+  return parts.length ? `${parts.join(", ")} and ${last}` : last;
+}
+/** What the giant of this map gives in bulk. */
+export const bulkText = (map: number) => goodsText(bulkOf(map));
 
 /** Who fills this goal with you. */
 export const together = (mates: readonly string[]) =>

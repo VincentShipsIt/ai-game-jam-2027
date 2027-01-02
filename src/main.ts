@@ -25,7 +25,8 @@ import type { Colossus } from "./sim/colossus";
 import { type Fighter, type Input, idle } from "./sim/fighter";
 import { rig } from "./sim/gear";
 import { Giant, type Plate } from "./sim/giant";
-import { type Haul, Hollow } from "./sim/hollow";
+import { addGoods, type Goods, noGoods } from "./sim/goods";
+import { Hollow } from "./sim/hollow";
 import { createHollowBot } from "./sim/hollow-bot";
 import { Hushbill } from "./sim/hushbill";
 import { createHushbillBot } from "./sim/hushbill-bot";
@@ -33,14 +34,14 @@ import { HEART, Inside, WAYS } from "./sim/inside";
 import { createInsideBot } from "./sim/inside-bot";
 import { Keelpicker } from "./sim/keelpicker";
 import { createKeelpickerBot } from "./sim/keelpicker-bot";
-import { isDone, LANDS } from "./sim/round";
+import { bodyGood, isDone, LANDS } from "./sim/round";
 import { stageOf, WORN, worn } from "./sim/stages";
 import { createSwingBot } from "./sim/swing-bot";
 import { DYES, type Ending, isUntried, perks } from "./sim/town";
 import { T } from "./sim/tuning";
 import { CUTTERS } from "./sim/weapons";
 import { eye, World } from "./sim/world";
-import { canGive, DONE, goodsText, needText, WAY } from "./town/goods";
+import { bulkText, canGive, DONE, goodsText, needText, WAY } from "./town/goods";
 import { openTown } from "./town/store";
 import { choices, hollowStep, insideStep, type Mark, type Step, shoreStep } from "./way";
 import { forThumbs, INTRO_TIME, INTROS, lineFor } from "./words";
@@ -95,7 +96,7 @@ let hallView: InsideView | null = null;
 /** The heart was left in place, so the giant sleeps on the shore instead of lying dead. */
 let spared = query.get("bot") === "spare" || query.has("spared");
 /** What you carried out of the body so far. The shared goal of a map takes it from here. */
-const spoils: Haul = { timber: 0, stone: 0, bronze: 0 };
+const spoils = noGoods();
 let visits = 0;
 const view = openView();
 const controls = new Controls($("view"));
@@ -448,7 +449,7 @@ function announce(isFalling: boolean) {
 }
 /** Through the split on its back: a small dungeon in the body. */
 function descend() {
-  goInto(new Hollow(seed + 977 * ++visits, 1, 1, spared));
+  goInto(new Hollow(seed + 977 * ++visits, 1, 1, spared, bodyGood(world.map)));
   sound.inside(spared);
   $("town").hidden = false;
 }
@@ -477,7 +478,7 @@ async function walkOn() {
   const next = () => location.reload();
   if (round.map === LANDS.length - 1)
     end(
-      "The three lands are free",
+      "Every land is free",
       farewell(round.spared ? [...round.friends, round.map] : round.friends),
       "Home",
       next,
@@ -640,16 +641,12 @@ function reactInside(hall: Inside, view: InsideView) {
   }
 }
 
-const list = (goods: Haul) =>
-  (["timber", "stone", "bronze"] as const)
-    .filter((g) => goods[g] > 0)
-    .map((g) => `${goods[g]} ${g}`)
-    .join(", ") || "nothing";
+const list = (goods: Goods) => goodsText(goods) || "nothing";
 
 /** The end of a small dungeon: its goods, and the way back to the body. */
 function bring(title: string, lead: string) {
   const { carried } = hall as Hollow;
-  for (const g of ["timber", "stone", "bronze"] as const) spoils[g] += carried[g];
+  addGoods(spoils, carried);
   isFirstTrip = !watching && town.read().round.phase === "gather";
   if (!watching) void bringHome(town.haul({ ...carried }));
   const isLast = world.map === LANDS.length - 1;
@@ -859,13 +856,16 @@ function showMenu() {
 let paid: Promise<void> = Promise.resolve();
 /** Sends what was earned to the town. What the computer plays earns nothing. */
 function pay(ending: Ending) {
-  if (!watching)
-    paid = bringHome(town.finish(world.giant.plates.filter((p) => p.broken).length, ending));
+  if (watching) return;
+  const { map } = town.read().round;
+  const torn = world.giant.plates.filter((p) => p.broken).length;
+  const bulk = ending === "lost" ? "" : ` ${LANDS[map]} itself gave ${bulkText(map)}.`;
+  paid = bringHome(town.finish(torn, ending), bulk);
 }
-async function bringHome(sent: ReturnType<typeof town.finish>) {
+async function bringHome(sent: ReturnType<typeof town.finish>, bulk = "") {
   const { won, error } = await sent;
   const text = won && goodsText(won);
-  $("spoils").textContent = error || `You bring home ${text || "nothing"}.`;
+  $("spoils").textContent = error || `You bring home ${text || "nothing"}.${bulk}`;
   $("spoils").hidden = false;
   drawWay();
 }

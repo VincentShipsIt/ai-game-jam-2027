@@ -226,7 +226,7 @@ Every fighter is the same kind of object with a slot for whoever controls it: a 
 Direction given on January 1, 2027. Built for one person and for people online, with three giants. Keelpicker walks on map two in plain shapes. Hushbill walks on map three in plain shapes too. After the third there is a plain end: it says what you chose, and the town can begin again with all that it built.
 
 1. A giant walks toward the town. The big fight is an event for everyone: online, people hunt it together; alone, the computer fills the company.
-2. It falls, and its body stays on the map. Take the heart and the body is dead. Spare it and the giant lies down alive and lets people in: the same dungeons and portal, less bronze, and it may help in the last battle.
+2. It falls, and its body stays on the map. Take the heart and the body is dead. Spare it and the giant lies down alive and lets people in: the same dungeons and portal, less of its own good, and it may help in the last battle.
 3. The body holds small dungeons of a few minutes each, for one person or a small group. They give the goods that the town and the way onward need.
 4. Everyone fills one shared goal. It grows with the number of people, so one person can fill it alone. Online, up to eight towns on the same map gather in one camp. Only people seen in the last ten minutes count, so nobody waits for someone who left, and what they gave stays.
 5. Full, it opens a portal behind the falls. It stands there dark while it fills, and a pointer leads to it. _Changed: people used to search for it, and a first player did not know what to do after the fight._
@@ -271,7 +271,26 @@ Nothing comes back to life. The same steps work alone and online, and the entry 
 Asked for on January 1, 2027: an online part where you gather and build in a web page, and the buildings then stand in the game.
 
 - The loop: create your hunter, hunt, bring home what you tore off, build, and go into the next hunt stronger.
-- Timber and stone come in by themselves, also while you are away. Bronze only comes from giants: 30 for each plate, and 150 more for a heart you take. Sparing it brings 250 timber and 250 stone instead. The small dungeons in its body bring some of each.
+- Every monster is a source of goods, and there are five: timber, stone, bronze, hide and lamp oil. `src/sim/monsters.ts` is the one list of who gives what.
+
+| Source                   | Gives                               |
+| ------------------------ | ----------------------------------- |
+| Breakpalm                | 400 stone when it goes down         |
+| Keelpicker               | 400 bronze when it goes down        |
+| Hushbill                 | 400 lamp oil when it goes down      |
+| First small kind         | 5 timber each, 40 in a hunt at most |
+| Second small kind        | 5 hide each, 40 in a hunt at most   |
+| Every plate of any giant | 30 bronze                           |
+| A heart you take         | 150 bronze                          |
+| A heart you leave        | 250 timber and 250 stone            |
+
+- The small kinds are not in the hunt yet, so hide cannot be had yet. Nothing in the game speaks of them before they are.
+- Why 400: it pays the stone of the first portal, or the bronze of a forge up to its third level, and is worth about as much as the best plates and heart together (420).
+- A trip into the body brings mostly the good of its giant: about three fifths, with one fifth lamp oil and one fifth of something else. Hushbill's body is four fifths lamp oil. A giant you spared keeps a quarter of its own good. _Changed on January 2, 2027: every body held the same timber, stone and bronze. The sum is the same as before._
+- Timber and stone also come in by themselves, also while you are away.
+- Hide and lamp oil buy nothing yet. Buildings, the hook and the portal ask for timber, stone and bronze only, at the same prices as before.
+- The town remembers which giants fell for it, by id, and how much of each good it ever brought home. Spending takes nothing off that. `progressOf` in `src/sim/town.ts` turns it into 0 to 3 steps for each good, and the look of the village will follow those steps, never the number of a giant. What the town makes by itself counts too, but an unspent store ends below the first step.
+- A town from before this gets both lists when it is read: the giants from its map and its won hunts, and the goods from all that is in it, with its won hunts once more as if every plate had come off. So no village starts poorer than what stands in it. When an older version has played on with a town in between, the next read makes up for the giants and goods it did not write down.
 - Six buildings with five levels each. Sawmill, quarry and storehouse feed the town. The longhouse adds hunters to the reserve, the forge tears plates faster, and the bell tower lets you call the company sooner.
 - Buildings stand on the shore that the giant walks toward. One finished during a hunt appears in it and helps at once.
 - There is one hunter for now, with a name and four coat colours. The first hunt needs neither.
@@ -291,7 +310,7 @@ Chosen on January 1, 2027, and changed on January 2.
 
 - The entry keeps the town in the browser and needs no server.
 - `bun run online` starts the same game with a small server (`server/town.ts`, one SQLite file). The town then opens on any device with its secret link, and other towns on the shore are listed.
-- The browser only sends wishes. Goods, building times and rewards are worked out on the server, and a hunt that ended faster than it can be played pays nothing. It does not prove that a person played it.
+- The browser only sends wishes. Goods, building times and rewards are worked out on the server, and a hunt that ended faster than it can be played pays nothing. Of small monsters it sends how many of which kind fell. The server refuses more than come in one hunt, or more than blows can bring down in the time. Both limits come from the list of monsters and the weapons. Each refused hunt or trip is counted, and the server writes the counts to its log, one line a minute at most: the reason, the land and the number of plates, and nothing that tells one town or person apart (`server/refusals.ts`). It does not prove that a person played it.
 - The server runs as one small container next to other services on a machine we already have, so it adds no cost. `.github/workflows/release.yml` puts a version there after all checks, and nothing else does. `/api/health` tells which one runs. Its data is one file on that machine. A version that cannot read every saved town does not go online.
 - `deploy/backup.sh` copies all towns and the finished daily totals of the player numbers to another computer once a day and keeps the last 14 copies there. They hold hunter names, so they stay private: never in a repository, a log or a workflow. To restore one, stop the server, unpack the copy as `towns.sqlite` in its data folder, delete `towns.sqlite-wal` and `towns.sqlite-shm` there, and start it again. Keys keep working. Whatever happened after the copy is gone.
 - A town opens with the key its browser keeps, or with its secret link. An update changes neither. Whoever clears the browser without having the link loses the way in, because there is no account to ask.

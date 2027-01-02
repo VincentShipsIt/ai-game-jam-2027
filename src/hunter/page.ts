@@ -1,7 +1,7 @@
 import { openNumbers } from "../numbers/open";
 import { HunterScene } from "../render/hunter-scene";
 import { MAX_PART, PART_IDS, PARTS, partPrice } from "../sim/gear";
-import { GOODS } from "../sim/goods";
+import { COST_GOODS } from "../sim/goods";
 import { DYES, type Dye, partRefusal } from "../sim/town";
 import { CUTTERS } from "../sim/weapons";
 import { make, pips, write } from "../town/dom";
@@ -54,7 +54,7 @@ const parts = PART_IDS.map((id) => {
   const gives = make("span");
   const cost = make("p", "cost");
   cost.style.margin = "0";
-  const costs = GOODS.map(() => cost.appendChild(make("span")));
+  const costs = COST_GOODS.map(() => cost.appendChild(make("span")));
   const button = make("button") as HTMLButtonElement;
   button.type = "button";
   const part = { id, level, gives, cost, costs, button, busy: false };
@@ -79,7 +79,10 @@ function drawGear() {
     write(title, weapon ? CUTTERS[weapon.id].name : "Empty");
     write(about, weapon ? CUTTERS[weapon.id].about : "Room for a second weapon");
   }
-  write($("purse"), `You have ${GOODS.map((g) => `${Math.floor(town.goods[g])} ${g}`).join(", ")}`);
+  write(
+    $("purse"),
+    `You have ${COST_GOODS.map((g) => `${Math.floor(town.goods[g])} ${g}`).join(", ")}`,
+  );
   const { hook } = town.gear;
   for (const { id, level, gives, cost, costs, button, busy } of parts) {
     const now = hook[id];
@@ -88,7 +91,7 @@ function drawGear() {
     write(gives, full ? PARTS[id].gives(now) : `Level ${now + 1}: ${PARTS[id].gives(now + 1)}`);
     cost.hidden = full;
     const price = partPrice(now);
-    for (const [i, g] of GOODS.entries()) {
+    for (const [i, g] of COST_GOODS.entries()) {
       costs[i].className = town.goods[g] < price[g] ? "short" : "";
       write(costs[i], `${price[g]} ${g}`);
     }
