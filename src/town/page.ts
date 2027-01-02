@@ -34,7 +34,7 @@ const goods = GOODS.map((g) => {
   value.append(amount, rate);
   row.append(make("dt", "", title(g)), value);
   $("goods").append(row);
-  return { g, amount, rate };
+  return { g, row, amount, rate };
 });
 
 const cards = BUILDING_IDS.map((id) => {
@@ -175,16 +175,17 @@ function draw() {
   write($("title"), town.hunter ? `${town.hunter.name}'s town` : "Your town");
   const cap = capacity(town);
   const more = income(town);
-  for (const { g, amount, rate } of goods) {
+  for (const { g, row, amount, rate } of goods) {
+    const fromGiants = isFromGiants(g);
+    // Nothing tells of a good before there is a way to get it.
+    row.hidden = !more[g] && !fromGiants && !town.ever[g];
     write(amount, String(Math.floor(town.goods[g])));
     write(
       rate,
       !more[g]
-        ? isFromGiants(g)
+        ? fromGiants
           ? "from giants"
-          : town.ever[g]
-            ? "from the hunt"
-            : "none yet"
+          : "from the hunt"
         : town.goods[g] >= cap
           ? "store is full"
           : `+${more[g].toFixed(1)}/s`,

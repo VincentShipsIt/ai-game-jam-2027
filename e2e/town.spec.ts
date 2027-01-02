@@ -65,6 +65,11 @@ test("hunter, town, hunt, reward and a stronger town", { tag: "@journey" }, asyn
   await page.evaluate(() => (window as unknown as { hunt: Hunt }).hunt.skip(900));
   await expect(page.locator("#spoils")).toContainText("lamp oil", slow);
   await page.getByRole("link", { name: "Your town" }).click();
+  // Nobody can bring home hide yet, so the town does not speak of it.
+  await expect(page.locator("#goods dt:visible")).toHaveText(
+    ["Timber", "Stone", "Bronze", "Lamp oil"],
+    slow,
+  );
   await expect
     .poll(async () => Number(await bronze(page).textContent()), slow)
     .toBeGreaterThan(200);
