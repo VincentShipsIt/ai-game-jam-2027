@@ -128,15 +128,22 @@ export function spread(values: ArrayLike<number>): Spread {
   };
 }
 
+/** Times from one picture to the next. */
+export interface Pace extends Omit<Spread, "over16"> {
+  /** Longer than one and a half turns of the screen. */
+  missed: number;
+}
+
 export interface Summary {
   pictures: number;
   perSecond: number;
-  time: Spread;
+  time: Pace;
   work: Spread;
   card: Spread | null;
 }
 
-export function summarise(all: Pictures, part: number): Summary | null {
+/** `rate` is how many pictures a second the screen shows. */
+export function summarise(all: Pictures, part: number, rate = 60): Summary | null {
   const time: number[] = [];
   const work: number[] = [];
   const card: number[] = [];
@@ -149,10 +156,13 @@ export function summarise(all: Pictures, part: number): Summary | null {
     total += all.took[i];
   }
   if (!time.length) return null;
+  // A perfect picture on a screen with 60 a second takes 16.6 to 16.8 ms.
+  const turn = 1500 / (rate || 60);
+  const { over16: _, ...pace } = spread(time);
   return {
     pictures: time.length,
     perSecond: total > 0 ? round((time.length * 1000) / total) : 0,
-    time: spread(time),
+    time: { ...pace, missed: time.filter((t) => t > turn).length },
     work: spread(work),
     card: card.length ? spread(card) : null,
   };
@@ -202,6 +212,33 @@ export function playable(all: Pictures, limit: number) {
   return null;
 }
 
+type Times = Record<string, number | null>;
+interface Timed {
+  readonly name: string;
+  readonly startTime: number;
+  readonly duration: number;
+}
+
+/** Joins the marks that other scripts of the start left with `performance.mark` to our own. */
+export function allMarks(left: readonly Timed[], own: Times, html: number | null): Times {
+  const times: Times = { html };
+  for (const [i, e] of left.entries()) {
+    const name = e.name.slice(0, 30);
+    if (i < 20 || name === "playable" || name === "title") times[name] ??= e.startTime;
+  }
+  return Object.assign(times, own);
+}
+
+/** The longest task that began before `until`. */
+export function longestTask(
+  tasks: readonly Pick<Timed, "startTime" | "duration">[],
+  until: number,
+) {
+  let most = 0;
+  for (const t of tasks) if (t.startTime < until && t.duration > most) most = t.duration;
+  return most;
+}
+
 export interface Loaded {
   name: string;
   start: number;
@@ -225,7 +262,9 @@ export interface Facts {
   /** Why the way into the giant is missing. */
   stopped: string;
   firstByte: number | null;
-  marks: Record<string, number | null>;
+  marks: Times;
+  /** Long tasks of the page. Null where the browser does not tell them. */
+  tasks: Pick<Timed, "startTime" | "duration">[] | null;
   first: { work: number; shaders: number; shapes: number; textures: number } | null;
   files: Loaded[];
   /** Seconds of fight that were asked for. */
@@ -280,39 +319,45 @@ export function report(facts: Facts, all: Pictures): Report {
   const usual = commonest(gaps);
   const rate = screenRate(gaps);
   const limit = onTime(usual);
-  const ready = facts.marks.playable ?? playable(all, limit);
-  const marks: Record<string, number | null> = {};
+  const told = facts.marks.playable ?? null;
+  const ready = told ?? playable(all, limit);
+  const marks: Times = {};
   for (const [name, at] of Object.entries(facts.marks))
     marks[name] = at === null ? null : round(at);
   marks.playable = ready === null ? null : round(ready);
 
-  const sums = PARTS.map((_, i) => summarise(all, i));
+  let until = ready ?? 0;
+  if (ready === null)
+    for (let i = 0; i < all.count && all.part[i] === 0; i++) until = all.began[i] + all.took[i];
+  const blocked = facts.tasks ? round(longestTask(facts.tasks, until || Infinity)) : null;
+
+  const sums = PARTS.map((_, i) => summarise(all, i, rate));
   const shown = [0, 1, 2].filter((i) => sums[i]);
   const row = (name: string, cell: (s: Summary) => string) => [
     name,
     ...shown.map((i) => cell(sums[i]!)),
   ];
-  const spreadRows = (of: (s: Summary) => Spread | null, typical: string, prefix = "") => {
-    const cell = (name: string, show: (s: Spread) => string) =>
-      row(prefix + name, (s) => {
-        const v = of(s);
-        return v ? show(v) : "not known";
-      });
-    return [
-      ...(typical ? [cell(typical, (v) => ms(v.typical))] : []),
-      cell("Slowest 1%", (v) => ms(v.slowest)),
-      cell("Longest", (v) => ms(v.longest)),
-      cell("Over 16.7 ms", (v) => String(v.over16)),
-      cell("Over 50 ms", (v) => String(v.over50)),
-    ];
-  };
+  const cardRow = (name: string, show: (s: Spread) => string) =>
+    row(`Graphics card: ${name}`, (s) => (s.card ? show(s.card) : "not known"));
   const hasCard = sums.some((s) => s?.card);
   const rows = shown.length
     ? [
         row("Pictures a second", (s) => s.perSecond.toFixed(1)),
         row("Typical work", (s) => ms(s.work.typical)),
-        ...spreadRows((s) => s.time, ""),
-        ...(hasCard ? spreadRows((s) => s.card, "Typical", "Graphics card: ") : []),
+        row("Work over 16.7 ms", (s) => String(s.work.over16)),
+        row("Slowest 1%", (s) => ms(s.time.slowest)),
+        row("Longest", (s) => ms(s.time.longest)),
+        row("Missed a turn of the screen", (s) => String(s.time.missed)),
+        row("Over 50 ms", (s) => String(s.time.over50)),
+        ...(hasCard
+          ? [
+              cardRow("Typical", (v) => ms(v.typical)),
+              cardRow("Slowest 1%", (v) => ms(v.slowest)),
+              cardRow("Longest", (v) => ms(v.longest)),
+              cardRow("Over 16.7 ms", (v) => String(v.over16)),
+              cardRow("Over 50 ms", (v) => String(v.over50)),
+            ]
+          : []),
       ]
     : [];
   const head = ["", ...shown.map((i) => NAMES[i])];
@@ -334,6 +379,11 @@ export function report(facts: Facts, all: Pictures): Report {
     ["Opening to the title", seconds(marks.title)],
     ["Opening to first picture", seconds(marks.first)],
     ["Opening until the game can be played", seconds(ready)],
+    [
+      "Longest time the page could not react before that",
+      // Browsers only tell tasks of 50 ms and more.
+      blocked === null ? "not known" : blocked ? ms(blocked) : "under 50 ms",
+    ],
     [`Longest picture in the ${span}`, fought ? ms(fought.longest) : "not known"],
     [`Slowest 1% in the ${span}`, fought ? ms(fought.slowest) : "not known"],
     ["Picture in which the giant is entered", entry],
@@ -344,10 +394,13 @@ export function report(facts: Facts, all: Pictures): Report {
         `It jumps ahead to ${BEFORE} seconds before the hunter goes in.`
       : "";
   const about =
-    `Typical work is the time the script needs for a picture. The other times run from one ` +
-    `picture to the next. Slowest 1% is the average of the slowest hundredth. The very first ` +
-    `picture counts toward the start only. The game can be played once ten pictures in a row ` +
-    `each come within ${Math.round(limit)} ms.`;
+    `Work is the time the script needs for a picture. The other times run from one ` +
+    `picture to the next. Slowest 1% is the average of the slowest hundredth. A picture missed ` +
+    `a turn of the screen when it took over ${round(1500 / (rate || 60))} ms. The very first ` +
+    `picture counts toward the start only. ` +
+    (told === null
+      ? `The game can be played once ten pictures in a row each come within ${Math.round(limit)} ms.`
+      : "The game itself said when it could be played.");
   const known: [string, string][] = [
     ["Browser", facts.browser],
     ["Screen", rate ? `about ${rate} pictures a second` : "not known"],
@@ -414,6 +467,7 @@ export function report(facts: Facts, all: Pictures): Report {
     lowered: facts.lowered,
     firstByte: facts.firstByte === null ? null : round(facts.firstByte),
     marks,
+    blocked,
     first: facts.first,
     files: facts.files.map((f) => [f.name, round(f.start), round(f.end), f.bytes]),
     jump: facts.jump,
@@ -571,6 +625,7 @@ export function watch(
   for (const e of performance.getEntriesByType("visibility-state"))
     if (e.name === "hidden") hidden = true;
 
+  const longTasks = watchTasks();
   const line = element("p");
   line.id = "speed-line";
   document.head.append(element("style", STYLE));
@@ -683,13 +738,11 @@ export function watch(
         | PerformanceNavigationTiming
         | undefined;
       const built: unknown = import.meta.env?.VITE_GAME_VERSION;
-      const times: Record<string, number | null> = {
-        html: page && page.responseEnd > 0 ? page.responseEnd : null,
-      };
-      // Other scripts of the start may leave marks of their own.
-      for (const e of performance.getEntriesByType("mark").slice(0, 20))
-        times[e.name.slice(0, 30)] = e.startTime;
-      Object.assign(times, marks);
+      const times = allMarks(
+        performance.getEntriesByType("mark"),
+        marks,
+        page && page.responseEnd > 0 ? page.responseEnd : null,
+      );
       times.title ??= titleAt(marks.first);
       line.remove();
       show(
@@ -709,6 +762,7 @@ export function watch(
             stopped,
             firstByte: page && page.responseStart > 0 ? page.responseStart : null,
             marks: times,
+            tasks: longTasks(),
             first,
             files: loaded(),
             length: fight,
@@ -789,6 +843,26 @@ export function watch(
       else countdown(Math.max(0, (fallSteps - fallen) * T.step) + inside);
     },
   };
+}
+
+/** Collects the long tasks since the page opened. Returns how to read them and stop. */
+function watchTasks() {
+  if (!globalThis.PerformanceObserver?.supportedEntryTypes?.includes("longtask")) return () => null;
+  const tasks: { startTime: number; duration: number }[] = [];
+  const add = (list: PerformanceEntryList) => {
+    for (const { startTime, duration } of list) tasks.push({ startTime, duration });
+  };
+  try {
+    const observer = new PerformanceObserver((list) => add(list.getEntries()));
+    observer.observe({ type: "longtask", buffered: true });
+    return () => {
+      add(observer.takeRecords());
+      observer.disconnect();
+      return tasks;
+    };
+  } catch {
+    return () => null;
+  }
 }
 
 /**

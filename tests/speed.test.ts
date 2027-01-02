@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { playerOf } from "../src/numbers/origin";
 import {
+  allMarks,
   commonest,
   type Facts,
   Pictures,
@@ -41,6 +42,7 @@ const facts: Facts = {
   stopped: "",
   firstByte: 40,
   marks: { html: 50, title: 120, script: 200, world: 210, view: 400, first: 900, second: 1010 },
+  tasks: [{ startTime: 400, duration: 480 }],
   first: { work: 480, shaders: 90, shapes: 300, textures: 20 },
   files: [{ name: "index.js", start: 60, end: 180, bytes: 250_000 }],
   length: 60,
@@ -72,9 +74,18 @@ test("each part has its own summary", () => {
   expect(fight.card).toBeNull();
   const entry = summarise(all, 1)!;
   expect(entry.perSecond).toBe(10);
-  expect(entry.time).toEqual({ typical: 100, slowest: 100, longest: 100, over16: 4, over50: 4 });
+  expect(entry.time).toEqual({ typical: 100, slowest: 100, longest: 100, missed: 4, over50: 4 });
   expect(entry.card?.typical).toBe(10);
   expect(summarise(all, 2)).toBeNull();
+});
+
+test("only a picture over one and a half turns of the screen missed one", () => {
+  const all = record([16.6, 16.8, 16.7, 24, 33.3]);
+  all.work[0] = 20;
+  const sum = summarise(all, 0, 60)!;
+  expect(sum.time.missed).toBe(1);
+  expect(sum.work.over16).toBe(1);
+  expect(summarise(record([8.3, 8.4, 16.7]), 0, 120)!.time.missed).toBe(1);
 });
 
 test("the game is playable before ten pictures in a row on time", () => {
@@ -109,6 +120,9 @@ test("the text holds the table and one line of data", () => {
     "Picture in which the giant is entered: 400.0 ms (script 4.0 ms, 30 new shaders)",
     "so a short second part was added",
     "Pictures a second | 62.5 | 4.8 | 62.5",
+    "Longest time the page could not react before that: 480.0 ms",
+    "Work over 16.7 ms | 0 | 0 | 0",
+    "Missed a turn of the screen | 0 | 1 | 0",
     "Over 50 ms | 0 | 1 | 0",
     "Browser: Some browser",
     "Graphics card: Some card",
@@ -124,6 +138,31 @@ test("the text holds the table and one line of data", () => {
   expect(d.entered).toEqual(d.slowest[0]);
   expect(d.counts).toBe(true);
   expect(d.lowered).toBe(1);
+});
+
+test("a playable mark of the loading screen wins over the computed moment", () => {
+  const all = record(Array(50).fill(16));
+  const tasks = [
+    { startTime: 300, duration: 200 },
+    { startTime: 950, duration: 60 },
+    { startTime: 1200, duration: 900 },
+  ];
+  const own = { script: 200, first: 900 };
+  const left = [{ name: "playable", startTime: 800, duration: 0 }];
+  const told = report({ ...facts, tasks, marks: allMarks(left, own, 50) }, all).text;
+  expect(told).toContain("Opening until the game can be played: 0.80 s");
+  expect(told).toContain("could not react before that: 200.0 ms");
+  expect(data(told).marks.playable).toBe(800);
+
+  const computed = report({ ...facts, tasks, marks: allMarks([], own, 50) }, all).text;
+  expect(computed).toContain("Opening until the game can be played: 1.00 s");
+  expect(data(computed).marks.playable).toBe(1000);
+});
+
+test("without long tasks the wait is short, and unknown where the browser is silent", () => {
+  const all = record(Array(50).fill(16));
+  expect(report({ ...facts, tasks: [] }, all).text).toContain("before that: under 50 ms");
+  expect(report({ ...facts, tasks: null }, all).text).toContain("before that: not known");
 });
 
 test("a hidden page and an endless hunt are told", () => {
