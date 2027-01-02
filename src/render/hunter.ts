@@ -32,12 +32,13 @@ import {
   ghost,
   head,
   lantern,
+  lanternShapes,
   limb,
   noOutline,
   oilskin,
   tail,
 } from "./look/outfit";
-import { Sculpt } from "./look/sculpt";
+import { geometryOf, Sculpt, solid } from "./look/sculpt";
 import { Arc, FAINT, Slash } from "./look/slash";
 import { along, CHAIN, STROKES, strokeOf, takesPart } from "./look/strokes";
 import { reflect } from "./look/tide";
@@ -125,14 +126,40 @@ function soldier() {
     ],
     5,
   );
-  return s.geometry();
+  return s.cast();
+}
+
+/** Each piece is made apart, left and right too: dyeing the coat changes the colours of a piece. */
+const reachShapes = (leg: boolean) => ({
+  upper: limb(leg, false),
+  lower: limb(leg, true),
+  tip: extremity(leg),
+});
+export function hunterShapes() {
+  return {
+    soldier: soldier(),
+    coat: coat(),
+    head: head(),
+    lantern: lanternShapes(),
+    sides: [-1, 1].map((side) => ({
+      side,
+      arm: reachShapes(false),
+      leg: reachShapes(true),
+      skirt: tail(side),
+    })),
+  };
 }
 
 /** One rigid mesh between each pair of animated joints. */
-function reach(parent: Group, material: Material, leg: boolean) {
-  const upper = limb(leg, false, material),
-    lower = limb(leg, true, material),
-    tip = extremity(leg, material);
+function reach(
+  parent: Group,
+  material: Material,
+  leg: boolean,
+  shapes: ReturnType<typeof reachShapes>,
+) {
+  const upper = solid(shapes.upper, material),
+    lower = solid(shapes.lower, material),
+    tip = solid(shapes.tip, material);
   parent.add(upper, lower, tip);
   function segment(m: Object3D, a: Vector3, b: Vector3) {
     m.position.copy(a);
@@ -209,16 +236,9 @@ export class HunterLook {
   /** Follows the hunter without turning with a spin, so that arcs stay where they were cut. */
   private readonly arcs = new Group();
   private readonly flare = halo(glow(), 1, "#ffb347");
-  private readonly hair = head(this.material);
-  private readonly lamp = lantern(this.material, glow());
-  private readonly sides = [-1, 1].map((side) => ({
-    side,
-    arm: reach(this.hero, this.material, false),
-    leg: reach(this.hero, this.material, true),
-    skirt: tail(side, this.material),
-    foot: new Vector3(side * 0.15, -0.8, 0),
-    hand: new Vector3(side * 0.35, 0.1, 0.2),
-  }));
+  private readonly hair;
+  private readonly lamp;
+  private readonly sides;
   private stride = 0;
   private swing = 0;
   private pace = 0;
@@ -238,12 +258,23 @@ export class HunterLook {
     scene: Scene,
     world: Company,
     private readonly splash?: (at: Vector3, speed: number) => void,
+    shapes = hunterShapes(),
   ) {
+    this.hair = solid(shapes.head, this.material);
+    this.lamp = lantern(shapes.lantern, this.material, glow());
+    this.sides = shapes.sides.map(({ side, arm, leg, skirt }) => ({
+      side,
+      arm: reach(this.hero, this.material, false, arm),
+      leg: reach(this.hero, this.material, true, leg),
+      skirt: solid(skirt, this.material),
+      foot: new Vector3(side * 0.15, -0.8, 0),
+      hand: new Vector3(side * 0.35, 0.1, 0.2),
+    }));
     this.cable = new Cable(scene, !world.giant);
     this.loads = new Loads(scene);
     const count = world.fighters.length;
     this.coats = new InstancedMesh(
-      soldier(),
+      geometryOf(shapes.soldier),
       // Someone who runs past in front is no stone to see the player through.
       noOutline(new MeshStandardMaterial({ vertexColors: true, flatShading: true })),
       count,
@@ -268,7 +299,7 @@ export class HunterLook {
     (this.lanterns.material as PointsMaterial).color.multiplyScalar(2.75);
     this.lanterns.frustumCulled = false;
     this.hair.position.y = 0.6;
-    this.torso.add(coat(this.material), this.hair, this.lamp);
+    this.torso.add(solid(shapes.coat, this.material), this.hair, this.lamp);
     // On the hips, so that leaning the chest does not swing the cable around.
     this.hero.add(this.belt.group);
     const owner = world.fighters.find((f) => f.driver === "person") ?? world.fighters[0];
@@ -309,13 +340,13 @@ export class HunterLook {
     reflect(this.coats);
     reflect(this.lanterns);
     reflect(this.hero);
-    const solid: Mesh[] = [];
+    const cloth: Mesh[] = [];
     this.hero.traverse((m) => {
-      if (m instanceof Mesh && m.material === this.material) solid.push(m);
+      if (m instanceof Mesh && m.material === this.material) cloth.push(m);
     });
     // After all the stone, so that stone in front has already won its pixels.
-    for (const m of solid) m.renderOrder = 4;
-    this.outline = ghost(solid);
+    for (const m of cloth) m.renderOrder = 4;
+    this.outline = ghost(cloth);
     scene.add(this.coats, this.lanterns, this.hero, this.outline.mesh, this.arcs);
   }
 

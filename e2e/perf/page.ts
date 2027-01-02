@@ -6,6 +6,7 @@ import type { Inside } from "../../src/sim/inside";
 import type { World } from "../../src/sim/world";
 
 export interface Hunt {
+  ahead: { isReady: boolean };
   world: World;
   view: View;
   me: Fighter;
@@ -14,7 +15,7 @@ export interface Hunt {
   draw(ms: number): void;
 }
 
-export type Moment = "start" | "company" | "rip" | "blow" | "fall" | "guards" | "loose";
+export type Moment = "start" | "company" | "rip" | "blow" | "fall" | "enter" | "guards" | "loose";
 export interface Found {
   step: number;
   what: string;
@@ -65,7 +66,7 @@ export interface Played extends Counts {
 export interface Probe {
   ready(): boolean;
   find(moments: Moment[], limit: number): Search;
-  prepare(plan: Plan): void;
+  prepare(plan: Plan): Promise<void>;
   play(plan: Plan, pattern: number[]): Played;
   company(): number;
 }
@@ -221,10 +222,13 @@ function find(moments: Moment[], limit: number): Search {
   let most = 0;
   let best = 0;
   let step = 0;
-  while (open.size > 0 && step < limit && place.outcome === "fighting") {
+  while (open.size > 0 && step < limit && (place.outcome === "fighting" || open.has("enter"))) {
     hunt.skip(1 / 60);
     step++;
-    if (!!hunt.hall !== inside) break;
+    if (!!hunt.hall !== inside) {
+      hit("enter", step, "the step through the wound");
+      break;
+    }
     if (hunt.hall) {
       const { hall } = hunt;
       if (hall.events.some((e) => e.type === "loose"))
@@ -284,12 +288,22 @@ function skipPixels(gl: WebGL2RenderingContext) {
     });
 }
 
-function prepare(plan: Plan) {
+/** In a hunt the next hall is made ready meanwhile, for a few seconds. Measure what comes after. */
+async function awaitHall({ ahead }: Hunt) {
+  for (let i = 0; i < 20000 && !ahead.isReady; i++) {
+    drawFrame(0);
+    await new Promise((done) => setTimeout(done));
+  }
+  if (!ahead.isReady) throw new Error("the next hall never got ready");
+}
+
+async function prepare(plan: Plan) {
   const renderer = rendererOf();
   if (!wrapped.has(renderer)) watchUploads(renderer.getContext() as WebGL2RenderingContext);
   watchRender(renderer);
   if (plan.countOnly) skipPixels(renderer.getContext() as WebGL2RenderingContext);
   skip(plan.skip);
+  if (page.hunt && !page.hunt.hall && location.search.includes("bot")) await awaitHall(page.hunt);
   watchRules(page.hunt?.world ?? null);
   watchRules(page.hunt?.hall ?? null);
   for (let i = 0; i < plan.warm; i++) drawFrame(plan.warmMs);

@@ -1,9 +1,10 @@
 import { Color, Group, type MeshBasicMaterial, type Scene, type Vector3 } from "three";
 import { type Street, TUBE } from "../sim/street";
 import { T } from "../sim/tuning";
-import { lanterns } from "./look/axle";
-import { harbour } from "./look/fronts";
-import { paint, Sculpt, tau } from "./look/sculpt";
+import { lanternShapes, lanterns } from "./look/axle";
+import { harbour, harbourShapes } from "./look/fronts";
+import { type Cast, paint, Sculpt, solid, tau } from "./look/sculpt";
+import type { Made, Steps } from "./steps";
 
 const evening = new Color("#435c70");
 const gold = new Color("#ffb856");
@@ -39,11 +40,11 @@ function wheel() {
   // Every second spoke goes on to a corner of the street and carries the houses.
   for (let i = 0; i < 8; i++)
     ray((i / 8) * tau, 3, i % 2 ? TUBE.half * Math.SQRT2 : RIM, 0.5, 0.36, "#548179");
-  return s.mesh(paint());
+  return s.cast();
 }
 
 /** Falls between two teeth and holds the wheel. Lifts when the wheel is about to slip. */
-function latch() {
+function latchShape() {
   const s = new Sculpt();
   s.sweep(
     "#ffc46b",
@@ -54,13 +55,28 @@ function latch() {
     ],
     6,
   );
-  const mesh = s.mesh(paint());
+  return s.cast();
+}
+
+function latch(shape: Cast) {
+  const mesh = solid(shape, paint());
   mesh.position.set(-6.6, TUBE.y + RIM + 2.6, END + 0.9);
   return mesh;
 }
 
+export function* streetShapes(street: Street) {
+  const walls = yield* harbourShapes(street.walls.length);
+  yield;
+  return {
+    walls,
+    wheel: wheel(),
+    latch: latchShape(),
+    lanterns: lanternShapes(street),
+  };
+}
+
 export class StreetLook {
-  private readonly latch = latch();
+  private readonly latch;
   private lifted = 0;
   private readonly still = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)");
   private readonly houses = new Group();
@@ -68,13 +84,23 @@ export class StreetLook {
   private readonly lit = [0, 0, 0, 0];
   private readonly fixtures;
 
-  constructor(
+  static *build(
+    scene: Scene,
+    street: Street,
+    shapes: Made<typeof streetShapes>,
+  ): Steps<StreetLook> {
+    return new StreetLook(scene, street, shapes, yield* harbour());
+  }
+
+  private constructor(
     scene: Scene,
     private readonly street: Street,
+    shapes: Made<typeof streetShapes>,
+    build: Made<typeof harbour>,
   ) {
-    const build = harbour();
+    this.latch = latch(shapes.latch);
     for (let i = 0; i < street.walls.length; i++) {
-      const { homes, trim, glass } = build(i);
+      const { homes, trim, glass } = build(shapes.walls[i]);
       const wall = new Group();
       wall.rotation.z = (-i * Math.PI) / 2;
       wall.add(homes, trim, glass);
@@ -82,9 +108,9 @@ export class StreetLook {
       this.houses.add(wall);
     }
     this.houses.position.y = TUBE.y;
-    this.houses.add(wheel());
+    this.houses.add(solid(shapes.wheel, paint()));
     scene.add(this.houses, this.latch);
-    this.fixtures = lanterns(scene, street);
+    this.fixtures = lanterns(scene, street, shapes.lanterns);
   }
 
   draw(time: number, dt: number, me: Vector3, detail: boolean) {
