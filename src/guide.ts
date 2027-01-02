@@ -1,3 +1,4 @@
+import { CAMP } from "./sim/camp";
 import type { Colossus } from "./sim/colossus";
 import type { Fighter } from "./sim/fighter";
 import type { Friend } from "./sim/friend";
@@ -40,42 +41,104 @@ export const STAGE_NAMES: Record<Stage, string> = {
   gone: "",
 };
 
-/** The one thing to learn now, in the first minute of a first visit. Empty once it is done. */
+/** The words for the hook on a plate, the same everywhere. Held from the ground it does not fly. */
+export const FLY = "Tap right mouse to fly in";
+/** For whoever pressed too long for a tap and let go. Held, there is time for the second key. */
+const HOLD = "Hold right mouse, then left mouse to fly in";
+
+/**
+ * Where to go in the opening. Nothing shines at the camp before it stands, and still that is the way.
+ * Whoever has reached it is not sent back to it.
+ */
+export function wayOf(opening: Opening, me: Fighter) {
+  if (!opening.isPrelude) return opening.light;
+  return me.pos.z - CAMP.at.z > CAMP.near ? CAMP.at : null;
+}
+
+/**
+ * The one thing to learn now, in the first minute of a first visit. Empty once it is done.
+ * `isLost`: the place to go is out of the picture. `hasSlipped`: a hook in a plate was let go of
+ * without a flight.
+ */
 export function openingGuide(
   opening: Opening,
   me: Fighter,
   near: Plate | null,
   aimed: Plate | null | undefined,
-  lessons: Lessons,
+  isLost = false,
+  hasSlipped = false,
 ) {
-  const { done, phase } = opening;
-  if (phase === "plate") {
-    if (me.state === "climb") {
-      if (done.cuts >= OPENING.blows || opening.clung > OPENING.stays) return "Space to get off";
-      return near ? "Left mouse to cut" : fightGuide(opening.giant, me, near, lessons);
-    }
-    if (me.hook || me.state !== "ground") return me.hook ? "Left mouse to cut" : "";
-    const { plate } = opening;
-    if (opening.isAttacked) return "";
-    if (aimed) return "Right mouse to fly in";
-    return plate && plate.box.pos.distanceTo(me.pos) > me.rig.range
-      ? "Run to the light"
-      : "Aim at the light";
+  const fly = hasSlipped ? HOLD : FLY;
+  const { done, phase, light } = opening;
+  if (phase !== "plate") {
+    // Before anything else, also while the first small ones come. The hunter soon stops by itself.
+    if (!done.ran) return "W to move";
+    const strike = opening.isAttacked ? strikeGuide(opening, me) : "";
+    // Who ran off the other way would strike small ones there until the time is up.
+    return strike || (isLost ? "Move the mouse to look around" : "");
   }
-  if (!opening.isAttacked) {
-    if (phase !== "run") return "";
-    return done.ran ? "" : "W to move";
+  if (me.state === "climb") {
+    if (done.cuts >= OPENING.blows || (done.cuts && opening.clung > OPENING.stays))
+      return "Space to get off";
+    if (near) return "Left mouse to cut";
+    // Out of reach of every plate, but one glance and one tap away.
+    return aimed ? fly : "Look at a plate";
   }
+  const { hook } = me;
+  if (hook && hook.flight <= 0) {
+    if (!hook.plate) return me.state === "swing" ? "Let go to fly" : "";
+    return near || me.state === "zip" ? "Left mouse to cut" : "Left mouse to fly in";
+  }
+  if (aimed) return fly;
+  if (me.state !== "ground" || !light) return "";
+  // Small ones only matter on the way. Under the plate they never take the place of its hint.
+  const isFar = light.distanceTo(me.pos) > me.rig.range;
+  const isAttacked = isFar && opening.isAttacked;
+  const strike = isAttacked ? strikeGuide(opening, me) : "";
+  if (strike) return strike;
+  if (isLost) return "Move the mouse to look around";
+  if (isAttacked) return "";
+  return isFar ? "Run to the light" : "Aim at the light";
+}
+
+/** How to strike the small ones: three quick blows, then a heavy one. */
+function strikeGuide({ done }: Opening, me: Fighter) {
   if (done.struck < 3) return "Left mouse to hit";
   if (done.heavy) return "";
   if (me.moves.charge >= 1) return "Let go!";
   return done.taught < OPENING.teach ? "Hold left mouse" : "";
 }
 
+/**
+ * On the way to a plate, until somebody has clung to one a few times. For a hunt without the opening
+ * these are the first words. `isBehind`: the giant is out of sight.
+ */
+export function wayGuide(
+  g: Giant,
+  me: Fighter,
+  aimed: Plate | null | undefined,
+  done: Lessons,
+  isBehind: boolean,
+  hasSlipped = false,
+) {
+  const isNew = !knows(done, "stick");
+  if (isNew && me.state === "tether" && me.hook?.plate && me.hook.flight <= 0)
+    return "Left mouse to fly in";
+  if (me.state !== "ground") return "";
+  if (isBehind) return "It is behind you. Turn around";
+  if (!isNew) return "";
+  if (aimed) return hasSlipped ? HOLD : FLY;
+  return me.pos.distanceTo(g.body) > 95
+    ? "Run with the company. W to move"
+    : "Aim at a green plate";
+}
+
 /** What to do against Breakpalm right now: the move that fits this moment, until it is known. */
 export function fightGuide(g: Giant, me: Fighter, near: Plate | null, done: Lessons) {
   const teach = (what: keyof Lessons, hint: string) => (knows(done, what) ? "" : hint);
   const { moves } = me;
+  // The moves through the air come after the plain cut. Before it they only flash by.
+  const canCut = knows(done, "quick");
   if (me.state === "down") return "Another hunter takes your place";
   const isOnGuard = !!g.resting && me.on?.box === g.resting;
   if (me.state === "climb" && g.threatens(me)) {
@@ -109,7 +172,7 @@ export function fightGuide(g: Giant, me: Fighter, near: Plate | null, done: Less
         : "Space: fly in and wrench it off",
     );
   if (held && feelOf(bite(held, "arrive", me.cutter.bite)) === "deep") {
-    if (me.state === "tether" && !near) return teach("arrive", "Left mouse: fly in and cut");
+    if (me.state === "tether" && !near) return teach("arrive", "Left mouse to fly in and cut");
     if (me.state === "zip" && !moves.isDrawn && !moves.isFetching)
       return teach("arrive", "Left mouse to cut as you arrive");
   }
@@ -121,7 +184,7 @@ export function fightGuide(g: Giant, me: Fighter, near: Plate | null, done: Less
   }
   if (me.state === "air" || me.state === "swing") {
     // Leapt clear of a blow that is still coming: the answer is to wait for it.
-    if (moves.act || (moves.isFleeing && g.threatens(me))) return "";
+    if (!canCut || moves.act || (moves.isFleeing && g.threatens(me))) return "";
     const isNear = g.plates.some(
       (p) => !p.broken && p.box.pos.distanceTo(me.pos) < me.cutter.pass.far,
     );
@@ -135,34 +198,28 @@ export function fightGuide(g: Giant, me: Fighter, near: Plate | null, done: Less
         : "";
   }
   if (!near)
-    return me.state === "climb"
-      ? teach("stick", "Climb to a plate, or hook one with right mouse")
-      : "";
+    return me.state === "climb" ? teach("stick", "Look at a plate, then tap right mouse") : "";
   const stage = stageOf(near);
   if (near.seam && stage !== "loose") {
     const next =
-      me.state !== "climb"
+      me.state !== "climb" || !canCut
         ? "Hold left mouse, then let go"
         : stage === "cracked"
           ? "Space, then hold left mouse to dive"
           : "Leap sideways, then left mouse";
     return teach("seam", `Seam open! ${next}`);
   }
-  if (stage === "whole")
-    return teach(
-      "quick",
-      me.state === "climb"
-        ? "Three quick taps of left mouse, then leap and cut"
-        : "Three quick taps of left mouse, then a heavy blow",
-    );
+  if (stage === "whole") return teach("quick", "Three quick taps of left mouse");
   if (stage === "cracked")
     return (
       teach("heavy", "Cracked. Hold left mouse, then let go") ||
-      (me.state === "climb" ? teach("dive", "Space, then hold left mouse: rise and dive") : "")
+      (me.state === "climb" && canCut
+        ? teach("dive", "Space, then hold left mouse: rise and dive")
+        : "")
     );
   if (stage === "loose") {
-    const wrench = teach("wrench", "Loose! Right mouse, then Space: wrench");
-    const rise = teach("rise", "Loose. Space, then left mouse at once");
+    const wrench = teach("wrench", "Loose! Tap right mouse, then Space: wrench");
+    const rise = canCut ? teach("rise", "Loose. Space, then left mouse at once") : "";
     if (me.state !== "climb") return "";
     return (done.wrench ?? 0) > (done.rise ?? 0) ? rise || wrench : wrench || rise;
   }
@@ -179,6 +236,18 @@ function guardHint(
   if (!g.resting || g.low) return null;
   if (isOnGuard) return ["hand", "Cut this hand, or stay until the other one strikes at you"];
   return near === g.chest ? ["hand", "Cut the open half, or land on the hand that guards"] : null;
+}
+
+/** How to fight the guards inside, one thing after another. Each stays until it was done. */
+export function guardLesson(
+  { hits, hurts, dodges, hooks }: Record<"hits" | "hurts" | "dodges" | "hooks", number>,
+  area: number,
+) {
+  if (area !== 0) return "";
+  // Who was struck needs to know that first, also before the first hit of their own.
+  if (!dodges && (hurts || hits >= 3)) return "A mask glows before it strikes. Space to dodge";
+  if (hits < 3) return "Left mouse to hit";
+  return hooks ? "" : "Right mouse on a guard pulls it close";
 }
 
 /** What the screen says on foot about a giant that hunts by sound. Empty when nothing is urgent. */

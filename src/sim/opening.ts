@@ -216,7 +216,7 @@ export class Opening {
     this.shine();
     for (const e of world.events)
       if (e.type === "blow" && e.who === me.id && e.on === "armour") done.cuts++;
-    const hasLeft = this.clung >= OPENING.clung && !me.onGiant;
+    const hasLeft = this.clung >= OPENING.clung && done.cuts > 0 && !me.onGiant;
     if (!hasLeft && this.time < OPENING.patience) return;
     this.phase = "over";
     this.runts.leave();
@@ -231,8 +231,10 @@ export class Opening {
   private shine() {
     const far = (p: Plate) => p.box.pos.distanceTo(this.me.pos);
     const [near] = this.giant.holds.filter((p) => !p.broken).sort((p, q) => far(p) - far(q));
-    if (this.clung > 0 || !near) this.plate = null;
-    else if (!this.plate || far(near) < far(this.plate) - OPENING.sways) this.plate = near;
+    // Who left without a cut is shown the way again.
+    if (this.me.onGiant || this.done.cuts > 0 || !near) this.plate = null;
+    else if (!this.plate || this.plate.broken || far(near) < far(this.plate) - OPENING.sways)
+      this.plate = near;
   }
 
   /** Small ones that the hunter has to deal with first. */

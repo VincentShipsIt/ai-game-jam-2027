@@ -377,11 +377,10 @@ test("a first visitor sees the switch before anything is sent, and one choice ho
   await expect(toggle(page)).not.toBeChecked();
   const sent = await sentFrom();
   await page.getByRole("button", { name: "Click to meet the village" }).click();
-  await arrive(page, /hunter\.html/);
+  await arrive(page, /town\.html/);
   // They saw it on the first screen, after the hunt.
   await expect(page.locator("#numbers")).toHaveCount(0);
-  await page.getByLabel("Name").fill("Ren");
-  await page.getByRole("button", { name: "Join the company" }).click();
+  await page.getByRole("link", { name: "Go to the shore" }).click();
   await arrive(page, /index\.html/);
   await open(page);
   await expect(toggle(page)).not.toBeChecked();
@@ -391,12 +390,12 @@ test("a first visitor sees the switch before anything is sent, and one choice ho
 
   await page.getByRole("link", { name: "Town", exact: true }).click();
   await arrive(page, /town\.html/);
-  await expect(page.locator("#title")).toHaveText("Ren's town", slow);
+  await expect(page.locator("#title")).toHaveText("Your town", slow);
   await expect(page.locator("#numbers")).toHaveCount(0);
   await leave(page);
   expect(await sentFrom()).toBe(sent);
 
-  await page.getByRole("link", { name: "Go to the hunt" }).click();
+  await page.getByRole("link", { name: "Go to the shore" }).click();
   await arrive(page, /index\.html/);
   await open(page);
   await expect(toggle(page)).not.toBeChecked();
