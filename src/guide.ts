@@ -153,9 +153,7 @@ export function fightGuide(g: Giant, me: Fighter, near: Plate | null, done: Less
         : "";
   }
   if (!near)
-    return me.state === "climb"
-      ? teach("stick", "Look at a plate, then tap right mouse")
-      : "";
+    return me.state === "climb" ? teach("stick", "Look at a plate, then tap right mouse") : "";
   const stage = stageOf(near);
   if (near.seam && stage !== "loose") {
     const next =
@@ -166,12 +164,13 @@ export function fightGuide(g: Giant, me: Fighter, near: Plate | null, done: Less
           : "Leap sideways, then left mouse";
     return teach("seam", `Seam open! ${next}`);
   }
-  if (stage === "whole")
-    return teach("quick", "Three quick taps of left mouse");
+  if (stage === "whole") return teach("quick", "Three quick taps of left mouse");
   if (stage === "cracked")
     return (
       teach("heavy", "Cracked. Hold left mouse, then let go") ||
-      (me.state === "climb" && canCut ? teach("dive", "Space, then hold left mouse: rise and dive") : "")
+      (me.state === "climb" && canCut
+        ? teach("dive", "Space, then hold left mouse: rise and dive")
+        : "")
     );
   if (stage === "loose") {
     const wrench = teach("wrench", "Loose! Tap right mouse, then Space: wrench");

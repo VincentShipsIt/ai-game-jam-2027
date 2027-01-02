@@ -1231,6 +1231,7 @@ function frame(now: number) {
     !!hall || !!world.opening || world.outcome !== "fighting" || world.time > INTRO_TIME;
   document.body.classList.toggle("opening", !hall && view.isAway);
   document.body.classList.toggle("learning", !hall && !!world.opening && !world.opening.isOver);
+  $("pause").hidden = !live || watching || ended || falling > 0;
   $("skip").hidden = !live || watching || !world.opening?.isPrelude;
   light = Math.max(0, light - dt * 0.55);
   $("light").style.opacity = String(light);
@@ -1350,6 +1351,7 @@ function pause() {
   ask("go on");
   showMenu();
 }
+$("pause").onclick = pause;
 window.addEventListener("keydown", (e) => {
   if (e.code === "Escape") pause();
 });

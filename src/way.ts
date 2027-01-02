@@ -150,9 +150,7 @@ export function hollowStep(hall: Hollow, me: Fighter, land: number): Step {
     return {
       where,
       goal: `Break loose what shines: ${rest.length} left`,
-      hint: d.high
-        ? "This one is high up. Look at it and tap right mouse"
-        : "Left mouse to hit",
+      hint: d.high ? "This one is high up. Look at it and tap right mouse" : "Left mouse to hit",
       marks: [{ at: d.box.pos.clone(), label: GOOD_NAMES[d.good] }],
     };
   }

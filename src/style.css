@@ -212,6 +212,33 @@ body {
   padding: 6px 12px;
   font-size: 15px;
 }
+/* Only where there is no key for it: for thumbs. In the corner, clear of both of them. */
+#pause {
+  position: fixed;
+  z-index: 2;
+  left: max(14px, env(safe-area-inset-left));
+  top: max(14px, env(safe-area-inset-top));
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  background: #0b141c80;
+  touch-action: manipulation;
+}
+#pause i {
+  width: 5px;
+  height: 18px;
+  background: var(--paper);
+}
+body:not(.touched) #pause {
+  display: none;
+}
+.touched #wood {
+  left: 78px;
+}
 /* The first seconds of the opening have no words, also not on touch buttons. Any touch ends them. */
 .opening #hud > *,
 .falling #hud > :not(#banner) {

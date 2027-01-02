@@ -24,6 +24,8 @@ export class Controls {
   private readonly tapped = new Set<"hook" | "strike" | "dodge">();
   /** -1 or 1 while the mouse stands at that side of the window. */
   private edge = 0;
+  /** The browser was asked for the mouse and said no. */
+  private isRefused = false;
   /** What the player used last, so that hints name the right keys. */
   private usesPad = false;
   /** The name a controller gives itself. */
@@ -59,8 +61,13 @@ export class Controls {
       const x = e.clientX / innerWidth;
       this.edge = x < EDGE ? -1 : x > 1 - EDGE ? 1 : 0;
     });
+    // Older browsers answer with this event alone.
+    document.addEventListener("pointerlockerror", () => {
+      this.isRefused = true;
+    });
     document.addEventListener("pointerlockchange", () => {
       this.locked = document.pointerLockElement === target;
+      if (this.locked) this.isRefused = false;
       if (!this.locked) {
         this.active = false;
         this.clear();
@@ -72,7 +79,9 @@ export class Controls {
     this.active = true;
     // When a browser refuses, the game still plays: the mouse then works until the window edge.
     // Phones have no mouse to capture at all.
-    Promise.resolve(this.target.requestPointerLock?.()).catch(() => {});
+    Promise.resolve(this.target.requestPointerLock?.()).catch(() => {
+      this.isRefused = true;
+    });
   }
   /** Stops listening while the menu is open. A captured mouse is let go too. */
   rest() {
@@ -146,8 +155,10 @@ export class Controls {
   read(dt: number): Input {
     const input = idle();
     this.still += dt;
-    // Without a captured mouse nobody could turn round: it stops at the edge. So the view goes on.
-    if (!this.locked && this.edge && this.hands === "keys") this.turn(this.edge * EDGE_TURN * dt, 0);
+    // Where the browser refuses the mouse it stops at the edge, and nobody could turn round. So the
+    // view goes on there.
+    if (this.isRefused && this.hands === "keys" && document.hasFocus())
+      this.turn(this.edge * EDGE_TURN * dt, 0);
     const key = (...codes: string[]) => codes.some((c) => this.keys.has(c));
     input.x = Number(key("KeyD", "ArrowRight")) - Number(key("KeyA", "ArrowLeft"));
     input.y = Number(key("KeyW", "ArrowUp")) - Number(key("KeyS", "ArrowDown"));

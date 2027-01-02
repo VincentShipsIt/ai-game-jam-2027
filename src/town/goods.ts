@@ -1,13 +1,6 @@
 import { COST_GOODS, type Cost, GOOD_NAMES, GOODS, type Goods } from "../sim/goods";
 import { bulkOf, goal, isDone, LANDS, type Round } from "../sim/round";
-import {
-  BUILDING_IDS,
-  BUILDINGS,
-  type BuildingId,
-  planned,
-  refusal,
-  type Town,
-} from "../sim/town";
+import { BUILDING_IDS, BUILDINGS, type BuildingId, planned, refusal, type Town } from "../sim/town";
 
 /** Buildings that help in the very next hunt, the best first. */
 const FIRST: readonly BuildingId[] = ["longhouse", "forge", "bell", "sawmill", "quarry", "store"];

@@ -229,7 +229,8 @@ export class Opening {
     const [near] = this.giant.holds.filter((p) => !p.broken).sort((p, q) => far(p) - far(q));
     // Who left without a cut is shown the way again.
     if (this.me.onGiant || this.done.cuts > 0 || !near) this.plate = null;
-    else if (!this.plate || this.plate.broken || far(near) < far(this.plate) - OPENING.sways) this.plate = near;
+    else if (!this.plate || this.plate.broken || far(near) < far(this.plate) - OPENING.sways)
+      this.plate = near;
   }
 
   /** Small ones that the hunter has to deal with first. */
