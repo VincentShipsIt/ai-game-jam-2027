@@ -10,6 +10,8 @@ import { eye, World } from "../src/sim/world";
 const rich = () => {
   const t = newTown(0);
   Object.assign(t.goods, { timber: 5000, stone: 5000, bronze: 5000 });
+  // The forge below is a gift, and a town always counts for what stands in it.
+  Object.assign(t.ever, { timber: 9000, stone: 9000, bronze: 9000 });
   t.levels.forge = 1;
   return t;
 };

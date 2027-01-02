@@ -5,7 +5,6 @@ import { COST_GOODS, GOODS, type Good, noGoods } from "../src/sim/goods";
 import { Hollow } from "../src/sim/hollow";
 import { fellSeconds, isSmall, mainGood, SOURCES, sourceOf } from "../src/sim/monsters";
 import { bodyGood, bulkOf, GIANTS, goal, isDone, LANDS, newRound } from "../src/sim/round";
-import { T } from "../src/sim/tuning";
 import {
   bringHaul,
   build,
@@ -18,10 +17,12 @@ import {
   progressOf,
   readTown,
   reward,
+  setHunter,
   settle,
   type Town,
   walkOn,
 } from "../src/sim/town";
+import { T } from "../src/sim/tuning";
 import { bulkText, goodsText } from "../src/town/goods";
 import { INTROS, LINES } from "../src/words";
 
@@ -233,12 +234,25 @@ for (const [name, old] of Object.entries(SHAPES))
       price("forge", 0)[g] +
       ("gear" in old ? 2 * partPrice(0)[g] + partPrice(1)[g] : 0);
     for (const g of COST_GOODS)
-      expect(t.ever[g]).toBeGreaterThanOrEqual(old.goods[g] + cost(g) + (g === "bronze" ? 390 : 250));
+      expect(t.ever[g]).toBeGreaterThanOrEqual(
+        old.goods[g] + cost(g) + (g === "bronze" ? 390 : 250),
+      );
     expect(t.ever.stone).toBeGreaterThanOrEqual(400);
     expect(t.ever.oil).toBe(t.fallen.hushbill ? 400 : 0);
     // Reading it again changes nothing more.
     expect(readTown(JSON.stringify(t))).toEqual(t);
   });
+
+test("the biggest town still fits in the name of a tab", () => {
+  const t = newTown(1_800_000_000_000);
+  for (const g of GOODS) t.ever[g] = t.goods[g] = 123_456.7890123456;
+  for (const id of Object.keys(t.levels) as (keyof Town["levels"])[]) t.levels[id] = 5;
+  t.queue = [0, 1, 2].map(() => ({ id: "longhouse", starts: t.at, ends: t.at + 480_000 }));
+  for (let i = 0; i < 20; i++) t.fallen[`giant-of-later-${i}`] = 1000;
+  setHunter(t, "Abcdefgh Ijklmno", "storm");
+  // Browsers take a tab name of several megabytes.
+  expect(JSON.stringify(t).length).toBeLessThan(2000);
+});
 
 test("a town is only refused for what is broken, and keeps what it does not know", () => {
   const t = newTown(0);

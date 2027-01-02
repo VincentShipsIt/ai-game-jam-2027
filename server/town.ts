@@ -216,7 +216,7 @@ export function serveTowns({
       }
     } else if (action === "haul") {
       // A page from before there were five goods only knows the first three.
-      const goods: Goods = { hide: 0, oil: 0, ...(body.goods as Goods) };
+      const goods = Object.assign({ hide: 0, oil: 0 }, body.goods as Goods | null);
       if (!GOODS.every((g) => Number.isInteger(goods[g]) && goods[g] >= 0))
         return no("Unknown goods");
       if (fallen === null) return no("No giant lies on your shore", 409);
