@@ -51,8 +51,9 @@ const CHOICE = "numbers";
 const KEPT = "numbers-visit";
 /** This browser has shown the first screen, where the switch always is. */
 const SEEN = "numbers-seen";
-/** Milliseconds that the switch has to stand on the screen without a break. */
-const READ = 2000;
+/** Milliseconds that the switch has to be in sight, all together, and how often that is looked at. */
+const READ = 1000;
+const GLANCE = 250;
 const ABOUT =
   "We count how you play, how well it runs, your kind of device and the site you came from. It stays on our own server without your name or address, only with a code made from your town. After 90 days only daily totals stay.";
 const REFUSED = "Your browser asks not to be counted, so you are not.";
@@ -132,10 +133,7 @@ function count(server: string, home: Home, isTown: boolean): Numbers {
     show(counter.isOn);
   };
   setInterval(
-    safe(() => {
-      look();
-      counter.tick();
-    }),
+    safe(() => counter.tick()),
     1000,
   );
   const touch = safe(() => counter.touch());
@@ -152,22 +150,25 @@ function count(server: string, home: Home, isTown: boolean): Numbers {
   let stays = !isHunt;
   if (stays) counter.stay();
   // A first visit meets the menu while the game loads, on a pause, or after its hunt. Nothing is sent
-  // before the switch stood there long enough to be read and pressed. Once is enough.
+  // before the switch was in sight long enough to be read and pressed, however fast the game loads.
   let isSeen = !isNew;
+  let inSight = 0;
+  /** When it was in sight at the last look, or -1. */
   let since = -1;
   const look = () => {
-    if (isSeen) return;
-    if (document.hidden || !actions?.getClientRects().length) {
-      since = -1;
-      return;
-    }
     const now = performance.now();
-    if (since < 0) since = now;
-    if (now - since < READ) return;
+    const was = since;
+    since = !document.hidden && actions?.getClientRects().length ? now : -1;
+    if (was < 0 || since < 0) return;
+    // While the page stands still, nobody can press anything.
+    inSight += Math.min(now - was, 2 * GLANCE);
+    if (inSight < READ) return;
+    clearInterval(glances);
     isSeen = true;
     remember();
     reveal();
   };
+  const glances = isSeen || !actions ? undefined : setInterval(safe(look), GLANCE);
   let isShown = false;
   // A page that leads on at once shows the switch too briefly for anyone to find it there.
   const remember = () => {
@@ -190,10 +191,7 @@ function count(server: string, home: Home, isTown: boolean): Numbers {
   const stay = () => {
     if (isShown) return;
     stays = true;
-    safe(() => {
-      counter.stay();
-      look();
-    })();
+    safe(() => counter.stay())();
     reveal();
   };
   reveal();

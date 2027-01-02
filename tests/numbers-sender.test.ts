@@ -1028,6 +1028,7 @@ async function inBrowser(
     matchMedia: () => ({ matches: true }),
     performance: { now: () => performance.now() + passed },
     setInterval: timer,
+    clearInterval: () => {},
     setTimeout: timer,
     clearTimeout: () => {},
     requestAnimationFrame: (run: () => void) => {
@@ -1046,11 +1047,11 @@ async function inBrowser(
   fire = (type) => {
     for (const [name, run] of listeners) if (name === type) run({ type });
     if (type === "tick") for (const run of timers) run();
-    // Three seconds in front of the same page.
-    if (type === "read")
-      for (let i = 0; i < 3; i++) {
+    // In front of the same page for half a second, or for a whole one.
+    if (type === "glance" || type === "read")
+      for (let i = 0; i <= (type === "read" ? 4 : 2); i++) {
         fire("tick");
-        passed += 1000;
+        passed += 250;
       }
     if (type === "paint") while (paints.length) paints.shift()!();
   };
@@ -1166,17 +1167,16 @@ test("a first visit that plays before it sees the menu sends nothing until the m
     expect(sent()).toBe(0);
     // A loading screen that flashes by has shown nothing to anyone.
     actions.rects = [{}];
-    fire("tick");
-    fire("paint");
-    fire("pagehide");
+    fire("glance");
     actions.rects = [];
     fire("read");
+    numbers.stay();
     fire("paint");
     fire("pagehide");
     expect(sent()).toBe(0);
+    // On a pause the word is there again, and both times add up.
     actions.rects = [{}];
-    numbers.stay();
-    fire("read");
+    fire("glance");
     // The menu may be gone again by now. It was there to be read.
     actions.rects = [];
     fire("paint");
