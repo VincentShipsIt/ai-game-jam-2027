@@ -123,6 +123,14 @@ export class DuelCamera {
       const k = ease(16, dt);
       this.pivot.x += (me.pos.x - this.pivot.x) * k;
       this.pivot.z += (me.pos.z - this.pivot.z) * k;
+      // Never far behind, however fast the hunter goes.
+      const lx = this.pivot.x - me.pos.x;
+      const lz = this.pivot.z - me.pos.z;
+      const lag = Math.hypot(lx, lz);
+      if (lag > 0.5) {
+        this.pivot.x = me.pos.x + (lx / lag) * 0.5;
+        this.pivot.z = me.pos.z + (lz / lag) * 0.5;
+      }
       this.pivot.y += (me.pos.y * 0.7 - this.pivot.y) * ease(6, dt);
     }
 

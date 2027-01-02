@@ -73,9 +73,14 @@ test("the camera stands close behind the shoulder and holds both whole", () => {
 });
 
 test("through a whole fight both stay in the picture", () => {
-  for (const aspect of [1.6, 390 / 844]) {
-    const d = new Duel(3);
-    const bot = createDuelBot("dodges", 3);
+  for (const [aspect, style, seed] of [
+    [1.6, "dodges", 3],
+    [390 / 844, "dodges", 3],
+    [1.6, "parries", 7],
+    [390 / 844, "parries", 4],
+  ] as const) {
+    const d = new Duel(seed);
+    const bot = createDuelBot(style, seed);
     const cam = new DuelCamera();
     cam.size(aspect);
     let out = 0;

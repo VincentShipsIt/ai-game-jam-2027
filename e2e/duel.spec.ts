@@ -127,7 +127,9 @@ test.describe("on a phone", () => {
     await skip(page, 1.5);
     await page.evaluate(() => {
       const { duel } = window as unknown as Duelled;
-      duel.rules.me.health = 1;
+      const { me, beast } = duel.rules;
+      me.health = 1;
+      me.pos.set(beast.pos.x, 0, beast.pos.z + 3);
       duel.rules.provoke("slam");
       duel.skip(2.5);
       duel.draw(20);

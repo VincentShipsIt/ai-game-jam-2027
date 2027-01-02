@@ -531,6 +531,7 @@ export class HunterLook {
       if (this.isSheathed) break;
       group.localToWorld(end.copy(this.model.root));
       group.localToWorld(at.copy(this.model.tip));
+      if (this.isCalm) end.lerp(at, 0.7);
       at.sub(end).multiplyScalar(wide).add(end);
       slash.draw(at, end, travels ? shine * this.edge : 0, dt);
       arc.draw(this.blow.age > this.blow.time ? 1 : this.through(this.armAge), dt);
