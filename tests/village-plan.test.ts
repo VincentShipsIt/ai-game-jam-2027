@@ -165,3 +165,10 @@ test("a part is where its row says", () => {
   expect(g.boundingBox).toEqual(new Box3(new Vector3(8, 4, 18), new Vector3(16, 16, 34)));
   expect(join([], "wood", g)).toBe(false);
 });
+
+test("a row stands from its first stage until the end of its last one", () => {
+  const row: Row = { part: "wall", of: "wood", at: [0, 0, 0], size: [1, 1, 1], from: 1, until: 2 };
+  expect(STAGES.map((stage) => standing([row], { stage }).length)).toEqual([0, 1, 1, 0]);
+  const { from: _, until: __, ...always } = row;
+  expect(STAGES.map((stage) => standing([always], { stage }).length)).toEqual([1, 1, 1, 1]);
+});
