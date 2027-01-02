@@ -59,6 +59,19 @@ export function finish(mesh: SkinnedMesh) {
    `,
      )
      .join("")}
+   // Keep neighbouring folds on the same side of each fitting, even
+   // upside down. In the belt frame +X runs from the lamp to the drum.
+   mat3 belt=mat3(bindMatrixInverse*getBoneMatrix(${id("belt")}.0));
+   vec3 seam=${jointAt("belt")};
+   vec3 local=transpose(belt)*(cloth-seam);
+   vec3 hinge=transpose(belt)*(${jointAt("lamp")}-seam);
+   // Let the seam flare with the outward swing below the hinge.
+   float drop=length(local.yz-hinge.yz);
+   float right=1.-smoothstep(.36,.72,drop);
+   local.x+=right*max(0.,hinge.x+.102-.32*drop-local.x);
+   float left=1.-smoothstep(.215,.32,length(local.xz-vec2(.165,-.083)));
+   local.y-=left*max(0.,local.y+.11);
+   cloth=seam+belt*local;
    float below=min(0.,(modelMatrix*vec4(cloth,1.)).y-.018);
    cloth-=transpose(mat3(modelMatrix))*vec3(0.,below,0.);
    transformed=mix(transformed,cloth,hem);

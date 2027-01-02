@@ -62,7 +62,8 @@ function shell(s: Sculpt, level: number) {
 const blade = part((s, level) => {
   const rich = level >= 3;
   const bend = (y: number) => (rich ? 0.02 * (y / 0.11) ** 2 : 0);
-  binding(s, -0.105, 0.096, 0.022, rich ? 8 : 13, rich ? "#304562" : "#c89a64", bend);
+  // The glove covers most of the wrap. Keep the raised seam visible at each end.
+  binding(s, -0.105, 0.096, 0.022, 6, rich ? "#304562" : "#c89a64", bend);
   collar(s, -0.108, 0.024, 0.016, rich ? brass : leather, bend(-0.108));
   collar(s, 0.104, 0.028, 0.026, rich ? brass : patina, bend(0.104));
   if (rich) {
