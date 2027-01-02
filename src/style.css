@@ -104,6 +104,10 @@ body {
   text-align: center;
   font-size: clamp(17px, 1.7vw, 24px);
   font-weight: 600;
+  transition: opacity 0.15s;
+}
+#goal.behind {
+  opacity: 0.15;
 }
 #where {
   position: absolute;
