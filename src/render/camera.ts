@@ -96,6 +96,8 @@ const PULL = 30;
 const CLOSEST = 1.3;
 /** Stone brings it no nearer than this: closer by, the hunter would not fit into the picture. */
 const NEAREST = 2.6;
+/** The frame that holds the hunter is never made for a lens nearer than this. */
+const FITS_FROM = 4.5;
 /** With this much room behind the hunter the lens stays where it is. */
 const ROOMY = 5;
 /** Places in the picture the hunter may have, as shares of the frame that keeps them inside. */
@@ -504,14 +506,15 @@ export class ChaseCamera {
     const ahead = w.dot(view);
     const ax = Math.atan2(w.dot(side), ahead),
       ay = Math.atan2(w.dot(upward), Math.hypot(ahead, w.dot(side)));
-    // Judged by where the arm has the lens. Judged by a lens that came nearer, where the hunter
-    // takes more of the picture, it would have to come nearer still and never get away again.
-    const rx = roomy(tall * lens.aspect, far),
-      ry = roomy(tall, far);
+    // Whether they leave it is judged by where the arm has the lens. Judged by a lens that came
+    // nearer, where the hunter takes more of the picture, it would never get away again.
+    const isOut = Math.abs(ax) > roomy(tall * lens.aspect, far) || Math.abs(ay) > roomy(tall, far);
+    const near = Math.min(far, Math.max(FITS_FROM, this.reach));
+    const rx = roomy(tall * lens.aspect, near),
+      ry = roomy(tall, near);
     const x = Math.max(-rx, Math.min(rx, ax)),
       y = Math.max(-ry, Math.min(ry, ay));
     const { spare } = this;
-    const isOut = x !== ax || y !== ay;
     const isMoved = isOut || this.isSpare;
     if (isMoved) {
       let gx = x,
@@ -547,7 +550,7 @@ export class ChaseCamera {
     let free = isMoved || this.reach < far ? Math.max(NEAREST, boom.free(body, w, far)) : far;
     // Looking up from the ground it comes close and low instead of losing the hunter below.
     const deep = body.y - LOW;
-    if (isMoved && w.y < 0 && -w.y * free > deep) free = deep / -w.y;
+    if (isOut && w.y < 0 && -w.y * free > deep) free = deep / -w.y;
     // The arm shortens at once where the ground cuts it off. The lens takes its time.
     const last = Math.min(this.reach, isMoved ? Math.max(far, this.off) : far);
     this.reach = Math.max(CLOSEST, last - PULL * dt, Math.min(free, last * (1 + 4 * dt) + 0.01));
