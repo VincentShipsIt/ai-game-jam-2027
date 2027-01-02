@@ -160,6 +160,10 @@ export class Giant extends Colossus {
   private stepsLeft: number = T.giant.stepsBetweenAttacks;
   attackSide: 0 | 1 = 0;
   readonly aim = new Vector3();
+  /** The share of a full stride it walks with. */
+  pace = 1;
+  /** Its next blow comes from a hand, also against someone on or near a leg. */
+  lendsHand = false;
   readonly front = T.body.out;
 
   constructor() {
@@ -243,6 +247,13 @@ export class Giant extends Colossus {
     this.remember();
   }
 
+  /** Stands this far under its usual height, before its first step. */
+  sink(drop: number) {
+    this.drop = drop;
+    this.body.y = T.giant.hip - drop;
+    this.solve();
+    this.remember();
+  }
   get chest() {
     return this.plates[6];
   }
@@ -272,8 +283,9 @@ export class Giant extends Colossus {
   answer(target: Vector3, rand: () => number) {
     const near = Math.min(flat(target, this.feet[0]), flat(target, this.feet[1]));
     const ahead = target.z > this.body.z + 12 && flat(target, this.body) < 72;
-    if (near < 30 && !(ahead && this.heard.call)) this.attack("stomp", target);
-    else if (ahead && !this.isSore(target.x > this.body.x ? 1 : 0)) {
+    if (near < 30 && !(ahead && this.heard.call)) {
+      if (!this.lendsHand) this.attack("stomp", target);
+    } else if (ahead && !this.isSore(target.x > this.body.x ? 1 : 0)) {
       // It sweeps after running feet and brings its whole hand down on the horn.
       const mood = this.heard.call || rand() < 0.25 ? "slam" : "sweep";
       const x = Math.min(this.body.x + 50, Math.max(this.body.x - 50, target.x));
@@ -401,7 +413,8 @@ export class Giant extends Colossus {
   }
   /** It feels you cut. The hand comes for you, or the leg you hold on to comes down hard. */
   override answerRiders(people: Fighter[], patience: number) {
-    if (patience < T.slap.patience || this.mood !== "walk" || this.rebuff) return false;
+    if ((patience < T.slap.patience && !this.lendsHand) || this.mood !== "walk" || this.rebuff)
+      return false;
     const rider = people.find((p) => p.state === "climb" && p.on);
     if (!rider?.on) return false;
     const part = rider.on.box;
@@ -415,7 +428,7 @@ export class Giant extends Colossus {
     };
     // Every fourth answer it shudders, and that gets everybody off.
     const shudders = this.rebuffs % 4 === 3;
-    if (leg !== undefined && !shudders) {
+    if (leg !== undefined && !shudders && !this.lendsHand) {
       // As soon as both feet are down. In its turn the stomp is the next step, otherwise on the spot.
       if (!this.landed) return false;
       this.stepsLeft = Math.max(this.stepsLeft, 2);
@@ -437,6 +450,7 @@ export class Giant extends Colossus {
     const first = (arm === undefined ? near : 1 - arm) as 0 | 1;
     const side = [first, (1 - first) as 0 | 1].find((i) => i !== arm && !this.isSore(i));
     if (side === undefined) return begin("shudder", 0);
+    this.lendsHand = false;
     this.mark(rider);
     return begin("slap", side);
   }
@@ -471,6 +485,7 @@ export class Giant extends Colossus {
   }
 
   attack(mood: "stomp" | "slam" | "sweep", at: Vector3) {
+    this.lendsHand = false;
     this.attackSide = at.x > this.body.x ? 1 : 0;
     this.aim.copy(at);
     this.stepFrom.copy(this.feet[this.attackSide]);
@@ -482,7 +497,7 @@ export class Giant extends Colossus {
     this.stepFoot = this.stepFoot ? 0 : 1;
     this.stepFrom.copy(this.feet[this.stepFoot]);
     const other = this.feet[this.stepFoot ? 0 : 1];
-    const stride = T.giant.stride * (1 - 0.22 * this.legsBroken);
+    const stride = T.giant.stride * this.pace * (1 - 0.22 * this.legsBroken);
     this.stepTo.set(this.stepFoot ? T.giant.stance : -T.giant.stance, 0, other.z + stride);
     this.clock = 0;
     this.landed = this.reachLanded = false;

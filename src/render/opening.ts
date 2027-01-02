@@ -107,6 +107,8 @@ export class OpeningLook {
   private readonly quay = new Group();
   private readonly lanterns: Group[] = [];
   private readonly runts: RuntsLook;
+  /** Shows the first plate to fly to, also through the limb it lies on. */
+  private readonly beacon = halo(glow(), 1, "#ff9a2e");
   private readonly isCalm =
     globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
   /** How much of the way down to the hunter the lens has gone, 0 to 1. */
@@ -143,7 +145,9 @@ export class OpeningLook {
         this.quay.add(hung);
       }
     this.quay.add(posts.mesh(paint()));
-    scene.add(this.quay);
+    this.beacon.material.depthTest = false;
+    this.beacon.visible = false;
+    scene.add(this.quay, this.beacon);
     this.runts = new RuntsLook(scene, (at, isBig) =>
       this.spray.burst(at, isBig ? 54 : 9, isBig ? 11 : 6, isBig ? 1.1 : 0.4),
     );
@@ -160,6 +164,14 @@ export class OpeningLook {
   draw(world: World, opening: Opening, lens: PerspectiveCamera, time: number) {
     const t = opening.time;
     this.runts.draw(opening.runts.all);
+    const { plate } = opening;
+    this.beacon.visible = !!plate && !this.isAway;
+    if (plate) {
+      const pulse = this.isCalm ? 0.5 : 0.5 + 0.5 * Math.sin(time * 4.2);
+      this.beacon.position.copy(plate.box.pos);
+      this.beacon.scale.setScalar(19 + 4 * pulse);
+      this.beacon.material.opacity = 0.35 + 0.25 * pulse;
+    }
     const fog = this.scene.fog as FogExp2 & { color: Color };
     fog.density = this.clear + 0.0062 * (1 - smooth(t / 3.3));
     // The water draws back from the posts, and the blow of the hand sends it in again.

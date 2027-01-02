@@ -176,6 +176,25 @@ One button does everything, and what the hook bites decides what it is for.
 - `?bot=swing` circles the giant like this, to look at or to record.
 - With reduced motion switched on in the system, the picture does not widen with speed and hardly shakes. In the fight with Breakpalm it does not shake at all.
 
+## The first minute
+
+Built on January 2, 2027. Whoever comes for the first time starts in the hunt, in a plain coat and without a name. The village asks for both after that hunt. Whoever has hunted before starts straight in the hunt, and "Play the opening" in the menu shows it again.
+
+| Second   | What happens                                                                                                                         | What the player can do                     |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------ |
+| 0 to 3   | Low tide at a wooden quay. The water draws back from the posts and Breakpalm rises out of the fog                                     | Any key, click or touch skips the view     |
+| 3 to 6   | One hand comes down in the surf and the bell rings once. The lens comes down behind the hunter, who already runs                      | Run. The first key takes over the hunter   |
+| 6 to 10  | Nine small monsters come out of the water across the way. They fall in two or three blows and hurt nobody yet                         | Strike, quick or heavy                     |
+| After it | The nearest plate on a leg shines. Breakpalm walks with half its stride and strikes at nobody                                         | Aim, hook, cut, leap off                   |
+| The leap | Breakpalm strikes back. Its first blow comes from a hand, which is seen best. From here it is the hunt with all its rules             | Everything                                 |
+
+- It is the same hunt in the same world, with no film and nothing to load afterwards. The rules are in `src/sim/opening.ts`, the small monsters in `src/sim/runts.ts`, and the lens and the quay in `src/render/opening.ts`.
+- Nobody gets stuck. Whoever passes the small ones goes on without them after 28 seconds, and after 75 seconds the giant strikes back in any case.
+- One short line at a time says what to do, and it goes once it is done.
+- With reduced motion the lens starts behind the hunter and nothing shakes.
+- Counting for the player numbers starts after the run, so the opening is never counted as a short or lost hunt.
+- `?opening` plays it. Links with a tool such as `?seed`, `?bot` or `?manual` leave it out.
+
 ## Rules of a hunt
 
 1. The giant walks toward the town. If it arrives, the hunt is lost.
@@ -255,7 +274,7 @@ Asked for on January 1, 2027: an online part where you gather and build in a web
 - Timber and stone come in by themselves, also while you are away. Bronze only comes from giants: 30 for each plate, and 150 more for a heart you take. Sparing it brings 250 timber and 250 stone instead. The small dungeons in its body bring some of each.
 - Six buildings with five levels each. Sawmill, quarry and storehouse feed the town. The longhouse adds hunters to the reserve, the forge tears plates faster, and the bell tower lets you call the company sooner.
 - Buildings stand on the shore that the giant walks toward. One finished during a hunt appears in it and helps at once.
-- There is one hunter for now, with a name and four coat colours.
+- There is one hunter for now, with a name and four coat colours. The first hunt needs neither.
 - `src/sim/town.ts` holds the rules. The browser, the tests and the server run the same file.
 
 ### What a hunter carries

@@ -4,7 +4,7 @@ import type { Friend } from "./sim/friend";
 import type { Giant, Plate } from "./sim/giant";
 import type { Hushbill } from "./sim/hushbill";
 import type { Keelpicker } from "./sim/keelpicker";
-import type { Opening } from "./sim/opening";
+import { OPENING, type Opening } from "./sim/opening";
 import { LANDS } from "./sim/round";
 import { bite, canWrench, feelOf, type Stage, stageOf } from "./sim/stages";
 import { T } from "./sim/tuning";
@@ -37,10 +37,29 @@ export const STAGE_NAMES: Record<Stage, string> = {
 };
 
 /** The one thing to learn now, in the first minute of a first visit. Empty once it is done. */
-export function openingGuide({ runts, done }: Opening, me: Fighter) {
+export function openingGuide(
+  opening: Opening,
+  me: Fighter,
+  near: Plate | null,
+  aimed: Plate | null | undefined,
+  lessons: Lessons,
+) {
+  const { runts, done, phase } = opening;
+  if (phase === "plate") {
+    if (me.state === "climb") {
+      if (done.cuts >= OPENING.blows || opening.clung > OPENING.stays) return "Space to get off";
+      return near ? "Left mouse to cut" : fightGuide(opening.giant, me, near, lessons);
+    }
+    if (me.hook || me.state !== "ground") return me.hook ? "Left mouse to cut as you arrive" : "";
+    const { plate } = opening;
+    if (aimed) return "Tap right mouse to fly to the plate";
+    return plate && plate.box.pos.distanceTo(me.pos) > me.rig.range
+      ? "Run to the shining plate"
+      : "Aim at the shining plate";
+  }
   const isNear = runts.standing.some((r) => r.pos.distanceTo(me.pos) < 18);
   if (!isNear) return done.ran ? "" : "Run to the giant. W to move";
-  if (done.struck < 3) return "Left mouse to strike";
+  if (done.struck < 3) return "Left mouse to hit them";
   return done.heavy < 1 ? "Hold left mouse, then let go" : "";
 }
 

@@ -1,6 +1,6 @@
 import { Vector3 } from "three";
 import type { Fighter, Input } from "./fighter";
-import type { Giant } from "./giant";
+import type { Giant, Plate } from "./giant";
 import { Runts } from "./runts";
 import type { Move } from "./weapons";
 import type { World } from "./world";
@@ -21,6 +21,17 @@ export const OPENING = {
   runts: 5.2,
   /** Whoever has not met them by then goes on without them. */
   past: 28,
+  /** On the giant this long counts as having been there. */
+  clung: 0.4,
+  /** Blows on the first plate before the way off is shown, or seconds. */
+  blows: 3,
+  stays: 6,
+  /** Another plate has to be this much nearer before the light moves over to it. */
+  sways: 14,
+  /** The first blow after it was left comes from a hand. After this the feet strike too. */
+  hand: 15,
+  /** At the latest then it strikes back, also at someone who never came. */
+  patience: 75,
 } as const;
 
 export type OpeningEvent =
@@ -43,11 +54,16 @@ export class Opening {
   time = 0;
   /** The player has taken over. Until then the hunter runs toward the giant. */
   isSteered = false;
-  /** First the run with the small ones, then the hunt with all its rules. */
-  phase: "run" | "over" = "run";
+  /**
+   * First the run with the small ones, then the first plate, until the player has left the giant
+   * once. After that it is the hunt with all its rules.
+   */
+  phase: "run" | "plate" | "over" = "run";
   readonly runts = new Runts();
   /** What the player has done so far, so that its hint can go away. */
-  readonly done = { ran: false, struck: 0, heavy: 0 };
+  readonly done = { ran: false, struck: 0, heavy: 0, cuts: 0 };
+  /** Seconds the player has clung to the giant. */
+  clung = 0;
   private readonly look = new Vector3(0, 0, -1);
   get isOver() {
     return this.phase === "over";
@@ -56,8 +72,15 @@ export class Opening {
   get isPrelude() {
     return this.phase === "run";
   }
+  /** It walks on, but strikes at nobody. */
+  get holdsBack() {
+    return this.phase !== "over";
+  }
+  /** The plate that shines: the nearest one on a leg, until the player has reached one. */
+  plate: Plate | null = null;
+  private left = 0;
   private hasLanded = false;
-  private readonly giant: Giant;
+  readonly giant: Giant;
 
   constructor(
     private readonly world: World,
@@ -66,7 +89,9 @@ export class Opening {
     this.giant = world.giant as Giant;
     me.pos.set(-7, 0, OPENING.start);
     me.facing = Math.PI;
-    this.giant.drop = OPENING.under;
+    this.giant.sink(OPENING.under);
+    // Half its stride, so that learning costs the town nothing.
+    this.giant.pace = 0.5;
   }
 
   /** Before the giant moves. */
@@ -104,6 +129,32 @@ export class Opening {
     if (this.time < OPENING.runts) return;
     this.runts.step(this.me, this.look, dt);
     if (this.phase === "run") this.meet();
+    else if (this.phase === "plate") this.learn(dt);
+    else if (this.time > this.left + OPENING.hand) this.giant.lendsHand = false;
+  }
+
+  /** The first plate. Whoever has been on the giant and leaves it has learned enough. */
+  private learn(dt: number) {
+    const { me, done, world } = this;
+    if (me.state === "climb") this.clung += dt;
+    this.shine();
+    for (const e of world.events)
+      if (e.type === "blow" && e.who === me.id && e.on === "armour") done.cuts++;
+    const hasLeft = this.clung >= OPENING.clung && !me.onGiant;
+    if (!hasLeft && this.time < OPENING.patience) return;
+    this.phase = "over";
+    this.giant.pace = 1;
+    this.plate = null;
+    // The first warning is the one that is seen best: it lifts its hand.
+    this.giant.lendsHand = hasLeft;
+    this.left = this.time;
+  }
+
+  private shine() {
+    const far = (p: Plate) => p.box.pos.distanceTo(this.me.pos);
+    const [near] = this.giant.holds.filter((p) => !p.broken).sort((p, q) => far(p) - far(q));
+    if (this.clung > 0 || !near) this.plate = null;
+    else if (!this.plate || far(near) < far(this.plate) - OPENING.sways) this.plate = near;
   }
 
   /** The blows of the hunter meet the small ones, until the giant is what matters. */
@@ -130,7 +181,8 @@ export class Opening {
       break;
     }
     if (!runts.isDone && !me.onGiant && !me.hook?.plate && this.time < OPENING.past) return;
-    this.phase = "over";
+    this.phase = "plate";
+    this.shine();
     runts.leave();
   }
 }

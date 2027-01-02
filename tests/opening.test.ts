@@ -5,6 +5,7 @@ import { Spray } from "../src/render/effects";
 import { OpeningLook } from "../src/render/opening";
 import { Bare, Recorder, readReplay, replayBare } from "../src/replay";
 import { idle } from "../src/sim/fighter";
+import { OPENING } from "../src/sim/opening";
 import { createOpeningBot } from "../src/sim/opening-bot";
 import { RUNTS } from "../src/sim/runts";
 import { T } from "../src/sim/tuning";
@@ -59,6 +60,8 @@ function picture(world: World) {
 
 test("the giant rises, one knuckle comes down and the bell rings once", () => {
   const { world, until, first, heard } = visit();
+  // Also in the picture that is drawn before the first step.
+  expect(Math.max(...world.giant.plates.map((p) => p.box.pos.y))).toBeLessThan(20);
   until(0.1);
   expect(world.giant.body.y).toBeLessThan(0);
   until(7);
@@ -208,4 +211,47 @@ test("doing nothing and running away both end in the normal hunt", () => {
     expect(opening!.isOver).toBe(true);
     expect(opening!.runts.standing).toHaveLength(0);
   }
+});
+
+test("the giant strikes back only once the player has left its body", () => {
+  for (const seed of [1, 2, 3, 4]) {
+    const { world, me, until, heard } = visit(seed);
+    const bot = createOpeningBot();
+    let left = 0;
+    let wasOn = 0;
+    until(90, (i) => {
+      if (world.time > 4) Object.assign(i, bot(world, me));
+      if (me.state === "climb") wasOn += T.step;
+      else if (wasOn > 0.5 && !me.onGiant) left ||= world.time;
+    });
+    expect(left).toBeGreaterThan(10);
+    const blows = heard.filter(
+      (h) => h.event.type === "warn" || h.event.type === "slap" || h.event.type === "roar",
+    );
+    expect(blows[0].time).toBeGreaterThanOrEqual(left);
+    // A hand, never a foot.
+    expect(blows[0].event).toMatchObject({
+      type: "warn",
+      kind: expect.stringMatching(/slap|sweep|slam/),
+    });
+    expect(blows[0].time).toBeLessThan(left + 30);
+  }
+});
+
+test("who clings and stays is not struck either, until patience ends", () => {
+  const { world, me, until, heard } = visit();
+  const bot = createOpeningBot();
+  until(OPENING.patience + 12, (i) => {
+    if (world.time > 4 && me.state !== "climb") Object.assign(i, bot(world, me));
+  });
+  const warn = heard.find((h) => h.event.type === "warn");
+  expect(warn!.time).toBeGreaterThan(OPENING.patience);
+});
+
+test("a hunt without the opening has nothing of it", () => {
+  const { world, me, until, first } = visit(1, false);
+  expect(me.pos.z).toBeLessThan(-470);
+  until(20, (i) => (i.y = 1));
+  expect(world.opening).toBeNull();
+  for (const type of ["surf", "bell", "swat"] as const) expect(first(type)).toBeUndefined();
 });

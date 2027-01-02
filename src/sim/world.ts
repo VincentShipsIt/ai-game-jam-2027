@@ -642,6 +642,10 @@ export class World {
       g.setMood("kneel");
       return;
     }
+    if (this.opening?.holdsBack) {
+      this.onBody = 0;
+      return;
+    }
     // Whoever cuts it is answered in mid stride, without waiting for its turn to attack.
     if (g.isDirect && g.answerRiders(people, this.onBody)) this.onBody = 0;
     if (!g.canAct) return;

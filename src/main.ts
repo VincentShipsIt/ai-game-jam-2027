@@ -982,7 +982,9 @@ function hud() {
   }
   const pace = Math.hypot(me.vel.x, me.vel.z);
   if (me.state === "ground" && pace > 2 && pace < T.fighter.quiet + 1) crept++;
-  const words = first ? openingGuide(first, me) : hint || swing || hearing(g, me, crept > 90);
+  const words = first
+    ? openingGuide(first, me, near, aim?.plate, lessons)
+    : hint || swing || hearing(g, me, crept > 90);
   $("hint").textContent = document.body.classList.contains("touched") ? forThumbs(words) : words;
 }
 let wasThere = false;

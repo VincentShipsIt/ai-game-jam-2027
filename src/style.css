@@ -182,8 +182,8 @@ body {
 .learning :is(#goal, #town, #call, #company) {
   visibility: hidden;
 }
-/* The first seconds of the opening have no words. Touch buttons stay, because they work. */
-.opening #hud > :not(#touch),
+/* The first seconds of the opening have no words, also not on touch buttons. Any touch ends them. */
+.opening #hud > *,
 .falling #hud > :not(#banner) {
   visibility: hidden;
 }
@@ -589,6 +589,13 @@ a:focus-visible {
 }
 .touched #call {
   display: none;
+}
+/* On a narrow screen the thumb buttons take the place of the hint. */
+@media (max-width: 620px) {
+  .touched #hint {
+    top: 132px;
+    bottom: auto;
+  }
 }
 /* On a low, wide screen the introduction stands at the left, so the bar keeps to the right of it. */
 @media (max-height: 500px) and (min-width: 621px) {
