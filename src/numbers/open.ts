@@ -146,23 +146,41 @@ function count(server: string, home: Home, isTown: boolean): Numbers {
   const isHunt = !isTool && !!actions;
   let stays = !isHunt;
   if (stays) counter.stay();
+  // A first visit sees the menu while the game loads, or not before its hunt is over. Nothing is sent
+  // before the switch was in sight, and once is enough.
+  let isSeen = false;
   let isShown = false;
+  // A page that leads on at once shows the switch too briefly for anyone to find it there.
+  const remember = () => {
+    if (isSeen && isShown) save(SEEN, "yes");
+  };
   const reveal = safe(() => {
-    if (!stays || isShown || document.hidden || (isNew && !place)) return;
-    // A first visit plays before it meets the menu. Nothing is sent before the switch was in sight.
-    if (isHunt && !actions.getClientRects().length) return;
+    if (!stays || isShown || (isHunt && !isSeen) || document.hidden || (isNew && !place)) return;
     // The second picture comes after the first one was on the screen.
     requestAnimationFrame(() =>
       requestAnimationFrame(
         safe(() => {
           if (isShown || document.hidden) return;
           isShown = true;
-          if (actions?.getClientRects().length) save(SEEN, "yes");
+          remember();
           counter.shown();
         }),
       ),
     );
   });
+  const box = actions && document.querySelector("#numbers");
+  if (box) {
+    const eye = new IntersectionObserver(
+      safe((sights: IntersectionObserverEntry[]) => {
+        if (!sights.some((sight) => sight.isIntersecting)) return;
+        eye.disconnect();
+        isSeen = true;
+        remember();
+        reveal();
+      }),
+    );
+    eye.observe(box);
+  }
   const stay = () => {
     if (isShown) return;
     stays = true;
