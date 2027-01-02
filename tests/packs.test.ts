@@ -1,5 +1,9 @@
-import { expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Vector3 } from "three";
+import { missingSounds } from "../cdn/packs";
 import { Sound } from "../src/render/audio";
 import { PageSound } from "../src/render/ears";
 import { PACKS } from "../src/render/packs";
@@ -11,11 +15,19 @@ const NAMES = ["core", "breakpalm", "town", "music"];
 const empty = new Uint8Array([2, 0, 0, 0, 123, 125]);
 /** The packs that do not come. */
 let lost: string[] = [];
-Object.assign(globalThis, {
-  AudioContext: class {},
-  OfflineAudioContext: class {},
-  fetch: async (name: string) =>
-    lost.includes(name) ? new Response("", { status: 404 }) : new Response(empty),
+// All test files share one page, so what stands in for the browser's own goes away again.
+const { AudioContext, OfflineAudioContext, fetch } = globalThis;
+beforeAll(() => {
+  Object.assign(globalThis, {
+    AudioContext: class {},
+    OfflineAudioContext: class {},
+    fetch: async (name: string) =>
+      lost.includes(name) ? new Response("", { status: 404 }) : new Response(empty),
+  });
+});
+afterAll(() => {
+  Object.assign(globalThis, { AudioContext, OfflineAudioContext, fetch });
+  for (const name of NAMES) delete PACKS[name];
 });
 const fill = () => Object.assign(PACKS, Object.fromEntries(NAMES.map((n) => [n, n])));
 
@@ -66,5 +78,38 @@ test("without the music the sounds made in code come back, also inside a giant",
   } finally {
     Object.assign(Sound.prototype, old);
     Object.assign(Recorded.prototype, { start, stop });
+  }
+});
+
+/** A pack with these recordings, each one byte long. */
+function pack(names: string[], size = names.length) {
+  const head = new TextEncoder().encode(
+    JSON.stringify(Object.fromEntries(names.map((name, i) => [name, [i, 1]]))),
+  );
+  const data = new Uint8Array(4 + head.length + size);
+  new DataView(data.buffer).setUint32(0, head.length, true);
+  data.set(head, 4);
+  return data;
+}
+
+test("a build with recordings says what is missing in the packs", () => {
+  const folder = mkdtempSync(join(tmpdir(), "goliath-falls-"));
+  const put = (name: string, data: Uint8Array) => writeFileSync(join(folder, name), data);
+  const wanted = { core: ["whiff", "sea-loop", "seam"], music: ["music-fight"] };
+  try {
+    put("core.pack", pack(["whiff-1", "whiff-2", "sea-loop", "seam"]));
+    expect(missingSounds(folder, wanted)).toEqual(["music.pack is missing"]);
+    put("music.pack", pack(["music-fight"]));
+    expect(missingSounds(folder, wanted)).toEqual([]);
+    // The game asks for a loop by its whole name.
+    put("core.pack", pack(["whiff-1", "sea-loop-1"]));
+    expect(missingSounds(folder, wanted)).toEqual(["core.pack has no sea-loop, seam"]);
+    // Cut off on its way.
+    put("core.pack", pack(["whiff-1", "sea-loop", "seam"], 2));
+    expect(missingSounds(folder, wanted)).toEqual(["core.pack has no seam"]);
+    put("core.pack", new Uint8Array([9, 9]));
+    expect(missingSounds(folder, wanted)).toEqual(["core.pack is broken"]);
+  } finally {
+    rmSync(folder, { recursive: true });
   }
 });
