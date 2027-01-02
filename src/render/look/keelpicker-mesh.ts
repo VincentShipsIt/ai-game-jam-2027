@@ -4,6 +4,7 @@ import {
   Float32BufferAttribute,
   type Matrix4,
   type Mesh,
+  MeshDepthMaterial,
   Uint16BufferAttribute,
   Vector3,
 } from "three";
@@ -446,6 +447,10 @@ export function coarseShadow(mesh: Mesh) {
     n = g.userData.fine as number,
     all = g.index!.count;
   mesh.castShadow = true;
+  // Three.js shares one depth material among all casters. Going from a skinned to a plain one
+  // makes it look up its shader again, under a key that counts the lights of the scene. A
+  // material of its own keeps the shader built at the start, however many lights come on later.
+  mesh.customDepthMaterial = new MeshDepthMaterial();
   mesh.onBeforeShadow = () => g.setDrawRange(n, all - n);
   mesh.onAfterShadow = () => g.setDrawRange(0, n);
 }

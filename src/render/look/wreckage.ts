@@ -53,7 +53,7 @@ function outside(x: number, y: number, z: number) {
 }
 
 /** How far out the wheel may reach at `x` across it: round, with rounded shoulders. */
-const reach = (x: number) => R + 0.3 - 5 * ease(6, 13.5, Math.abs(x)) ** 1.6;
+const reach = (x: number) => R + 0.6 - 3 * ease(8, 13.5, Math.abs(x)) ** 1.5;
 
 /** Draw every corner that strays out of the boxes of the rim back toward the heart of the wheel. */
 function contain(h: Hide, room: number) {
@@ -195,9 +195,9 @@ export function wreckage(strands: Strand[] = [], holder = 0) {
   // A spar lies across its broken ribs.
   yard.beam(
     [
-      [-10, R - 6, at(0) - 22],
-      [-1, R - 2.8, at(0) - 6],
-      [10, R - 6, at(0) + 12],
+      [-10.5, R - 4, at(0) - 22],
+      [-1, R - 2.4, at(0) - 6],
+      [10.5, R - 4, at(0) + 12],
     ],
     {
       w: 2,
@@ -276,41 +276,41 @@ export function wreckage(strands: Strand[] = [], holder = 0) {
  * Under the plates it fills the rim. Between them it winds from side to side, and gaps open
  * beside it. Halfway along each stretch it swells across the wheel and binds both edges.
  */
-const FULL = [0, 0, 0.8, 11.5, 7];
+const FULL = [0, 0, 0.5, 12, 7.3];
 const hearts = [
   [
     FULL,
-    [0.2, -1, 0.2, 10.5, 6.4],
+    [0.2, -1, 0.4, 11.5, 7],
     [0.28, -6, -4, 5.5, 3.5],
-    [0.4, -5, -4, 6, 3.5],
+    [0.4, -4.0, -2.8, 7.2, 4.3],
     [0.5, 0, -2.4, 11, 4.2],
-    [0.6, 5, -4, 6, 3.5],
-    [0.71, 6, -4, 5.5, 3.5],
-    [0.8, 1, 0.2, 10.5, 6.4],
+    [0.6, 4.0, -2.8, 7.2, 4.3],
+    [0.71, 4.8, -2.8, 6.7, 4.3],
+    [0.8, 1, 0.4, 11.5, 7],
   ],
   [
     FULL,
-    [0.2, 1, 0.2, 10.5, 6.4],
-    [0.34, 5, -2, 6.5, 5],
+    [0.2, 1, 0.4, 11.5, 7],
+    [0.34, 4.0, -0.8, 7.7, 5.8],
     [0.5, 0.5, -1.2, 11, 5.2],
-    [0.67, -5, -2, 6.5, 5],
-    [0.8, -1, 0.2, 10.5, 6.4],
+    [0.67, -4.0, -0.8, 7.7, 5.8],
+    [0.8, -1, 0.4, 11.5, 7],
   ],
   [
     FULL,
-    [0.2, 0, 0.2, 10.5, 6.4],
-    [0.35, -5, -2.5, 6.5, 4.8],
+    [0.2, 0, 0.4, 11.5, 7],
+    [0.35, -4.0, -1.3, 7.7, 5.6],
     [0.5, -0.5, -1.4, 11, 5],
-    [0.66, 5, -2.5, 6.5, 4.8],
-    [0.8, 1, 0.2, 10.5, 6.4],
+    [0.66, 4.0, -1.3, 7.7, 5.6],
+    [0.8, 1, 0.4, 11.5, 7],
   ],
   [
     FULL,
-    [0.2, 1, 0.2, 10.5, 6.4],
-    [0.33, 5, -2.5, 6.5, 4.6],
+    [0.2, 1, 0.4, 11.5, 7],
+    [0.33, 4.0, -1.3, 7.7, 5.4],
     [0.5, 0, -1.4, 11, 4.8],
-    [0.67, -5, -2.5, 6, 4.6],
-    [0.8, -1, 0.2, 10.5, 6.4],
+    [0.67, -4.0, -1.3, 7.2, 5.4],
+    [0.8, -1, 0.4, 11.5, 7],
   ],
 ];
 const heartRows = curve([
@@ -707,7 +707,7 @@ function flotsam(y: Yard, c: number) {
       r1 = MID - rr(1, 6);
     beam(
       [0, 0.33, 0.66, 1].map((k) => [
-        side * (9.5 + 1.8 * Math.sin(Math.PI * k)),
+        side * (10.6 + 0.8 * Math.sin(Math.PI * k)),
         mix(r0, r1, k),
         mix(s0, s1, k),
       ]),
@@ -718,9 +718,9 @@ function flotsam(y: Yard, c: number) {
       tilt = rr(9, 15) * (rand() < 0.5 ? 1 : -1);
     beam(
       [
-        [side * 9.5, MID - 6.5, cs - tilt],
-        [side * 11.3, MID - 0.5, cs],
-        [side * 9.6, MID + 5, cs + tilt],
+        [side * 10.8, MID - 6.5, cs - tilt],
+        [side * 11.5, MID - 0.5, cs],
+        [side * 10.6, MID + 5.5, cs + tilt],
       ],
       {
         w: 2,
@@ -738,9 +738,9 @@ function flotsam(y: Yard, c: number) {
     const ps = c + (cs > c ? -1 : 1) * rr(6, 13),
       pr = MID + rr(-1.5, 1.5),
       dir = rr(-0.6, 0.6),
-      px = rr(10.6, 11.6);
+      px = rr(11.8, 12.3);
     const col = pick(woods.wet);
-    const count = 3 + Math.floor(rand() * 2);
+    const count = 4;
     for (let k = 0; k < count; k++) {
       const off = (k - (count - 1) / 2) * 3.1;
       const a = -rr(6, 12),
@@ -760,17 +760,17 @@ function flotsam(y: Yard, c: number) {
       });
     }
     // A bent frame timber near each plate.
-    for (const e of [-1, 1]) {
-      const s = c + e * rr(13, 19);
+    for (const e of [-1, 0, 1]) {
+      const s = c + e * rr(13, 19) + rr(-3, 3);
       const lean = rr(-8, 8);
-      const x = rr(10.5, 11.5);
+      const x = rr(11, 11.6);
       const round = rand() < 0.5;
       const g = rr(1.6, 2.1);
       beam(
         [
-          [side * (x - 2), MID - 7, s - lean],
+          [side * (x - 0.8), MID - 6.5, s - lean],
           [side * x, MID - 1.5, s],
-          [side * (x - rr(1, 2.5)), MID + rr(3.5, 5.5), s + lean],
+          [side * (x - rr(0.3, 1.2)), MID + rr(4.5, 6), s + lean],
         ],
         {
           w: g,
@@ -783,6 +783,20 @@ function flotsam(y: Yard, c: number) {
         },
       );
     }
+  }
+  // Two heavy timbers lie across the tread, one toward each end of the stretch.
+  for (const e of [-1, 1]) {
+    const s = c + e * rr(12, 16),
+      ds = rr(5, 10) * (rand() < 0.5 ? 1 : -1),
+      g = rr(1.7, 2.1);
+    beam(
+      [
+        [-11.5, R - 3, s - ds],
+        [rr(-3, 3), R - 2.1, s],
+        [11.5, R - rr(2.8, 3.6), s + ds],
+      ],
+      { w: g, t: g, round: true, sides: 8, taper: 0.8, steps: 5, ends: [2, 2.5] },
+    );
   }
   // A beam driven right through the wheel.
   const s = c + rr(-14, 14),

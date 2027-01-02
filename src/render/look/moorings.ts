@@ -47,13 +47,29 @@ function fit(h: Hide, half: Vector3, below = 0, round = 0) {
     const d = Math.abs(v);
     if (d > knee) h.pos[i] = Math.sign(v) * (knee + ((d - knee) * (top - knee)) / (m - knee));
   }
+  // At an edge or a corner the overhang of two axes adds up.
+  const lims = [half.x, half.y, half.z];
+  for (let i = 0; i < h.pos.length; i += 3) {
+    let sum = 0;
+    for (let a = 0; a < 3; a++) {
+      const l = lims[a] + (a === 1 && h.pos[i + a] < 0 ? below : 0);
+      sum += Math.max(0, Math.abs(h.pos[i + a]) - l) ** 2;
+    }
+    if (sum <= ROOM * ROOM) continue;
+    const f = ROOM / Math.sqrt(sum);
+    for (let a = 0; a < 3; a++) {
+      const v = h.pos[i + a],
+        l = lims[a] + (a === 1 && v < 0 ? below : 0);
+      if (Math.abs(v) > l) h.pos[i + a] = Math.sign(v) * (l + (Math.abs(v) - l) * f);
+    }
+  }
   // Round off the shoulders, so that the wheel has an arched crown seen from ahead.
   if (round)
     for (let i = 0; i < h.pos.length; i += 3) {
       const u = Math.abs(h.pos[i]) / half.x,
         v = h.pos[i + 1] / half.y;
       if (v <= 0) continue;
-      const k = Math.hypot(u, v);
+      const k = (u ** 3 + v ** 3) ** (1 / 3);
       if (k > 1) {
         const f = mix(1, 1 / k, round);
         h.pos[i] *= f;
@@ -389,14 +405,14 @@ export function shield(half: Vector3, variant = 0) {
   const h = new Hide();
   const rand = random(122 + variant * 31);
   const bend = (z: number) => -(z * z) / 110;
-  const w = half.x - 2.6;
+  const w = half.x - 2.1;
   const f = variant % 2 ? -1 : 1;
-  saddle(h, w + 2.2, half.y - 0.5, half.z - 0.5, bronze, bend, variant, false, 4);
-  saddle(h, w + 1.6, half.y - 2.2, half.z - 2, deep, bend, variant + 3, true);
+  saddle(h, w + 1.9, half.y - 0.3, half.z - 0.3, bronze, bend, variant, false, 2.5);
+  saddle(h, w + 1.6, half.y - 1, half.z - 1, deep, bend, variant + 3, true);
   for (const side of [-1, 1]) {
     roots(h, side, w, half.z - 1.8, half.y, bronze, rand, bend);
     fans(h, side, w, half, bronze, bend, variant * 5 + side * 1.3, f);
-    hold(h, side, w + 0.4, 1.08, bronze, variant ? -0.2 : 0.12, f);
+    hold(h, side, w - 0.1, 1.08, bronze, variant ? -0.2 : 0.12, f);
   }
   return fit(h, half, 0, 1);
 }
@@ -502,9 +518,32 @@ export function patch(half: Vector3) {
 export function seal(half: Vector3) {
   const h = new Hide();
   const flat = () => 0;
-  const w = half.x - 2.8;
-  saddle(h, w + 2, half.y - 0.8, half.z - 1.5, bronze, flat, 7);
-  saddle(h, w + 2, half.y - 0.8, half.z - 1.5, bronze, flat, 8, true);
+  const w = half.x - 2.2;
+  saddle(h, w + 1.9, half.y - 0.4, half.z - 0.4, bronze, flat, 7);
+  saddle(h, w + 1.9, half.y - 0.4, half.z - 0.4, bronze, flat, 8, true);
+  // Shell closes both ends between the two faces.
+  for (const end of [-1, 1])
+    h.sheet(
+      12,
+      8,
+      (u, v, d) => {
+        const a = u * 2 - 1,
+          b = v * 2 - 1;
+        const bulge = (1 - a ** 4) * (1 - b ** 4);
+        const ridge = 0.5 * Math.abs(Math.sin(v * 9 + a * 1.5 + end));
+        d.set(
+          a * (w + 1.5),
+          b * (half.y - 0.8),
+          end * (half.z - 2.6 + 2.4 * bulge + ridge * bulge),
+        );
+        d.kind = SHELL;
+        d.c.copy(bronze).lerp(deep, 0.5 + 0.3 * (1 - bulge));
+        d.wear = 0.5 * ridge * bulge;
+        d.open = 0.6 + 0.4 * bulge;
+        d.uv(u * 24, v * 16);
+      },
+      (_p, o) => o.set(0, 0, end),
+    );
   const tilt = 0.45,
     ct = Math.cos(tilt),
     st = Math.sin(tilt);
@@ -598,7 +637,7 @@ export function seal(half: Vector3) {
           put(
             a + 0.08 * Math.sin(curl * 3),
             seam(a) + gap(a) + 0.16 + 0.25 * curl * curl,
-            mix(0.6, 2.6, ease(0, 0.35, t)),
+            mix(0.4, 1.8, ease(0, 0.35, t)),
             q,
           );
           pts.push([q.x, q.y, q.z, mix(2.3, 0.3, t ** 1.5)]);
@@ -633,12 +672,15 @@ export function wound(half: Vector3) {
     (u, v, d) => {
       const b = u * tau;
       const c = v * 2 - 1;
-      const k = Math.sqrt(Math.max(0, 1 - Math.abs(c) ** 4 * 0.75));
+      const k = Math.sqrt(Math.max(0, 1 - Math.abs(c) ** 6 * 0.4));
       const fold =
         1 + 0.06 * Math.sin(b * 9 + c * 3) + 0.05 * noise(c * 3, Math.cos(b) * 2, Math.sin(b) * 2);
-      const y = Math.sin(b) * half.y * 1.05 * k * fold,
-        z = Math.cos(b) * half.z * 1.02 * k * fold;
-      d.set(c * (half.x - 0.5), y - (y < 0 ? 3 * (1 - Math.abs(c)) * -Math.sin(b) : 0), z);
+      const sb = Math.sin(b),
+        cb = Math.cos(b);
+      const y = Math.sign(sb) * Math.abs(sb) ** 0.7 * half.y * k * fold,
+        z = Math.sign(cb) * Math.abs(cb) ** 0.7 * half.z * k * fold;
+      // Below, its box reaches on down into the rim, and the flesh fills that too.
+      d.set(c * (half.x - 0.5), y < 0 ? y * (1 + 4.5 / half.y) : y, z);
       d.kind = mix(HIDE, HORN, 0.6 + 0.4 * Math.sin(b * 9));
       d.c.copy(tones.shell).lerp(tones.hide, 0.5);
       d.wear = 0.2;
@@ -704,5 +746,5 @@ export function wound(half: Vector3) {
     );
   }
   // Below, its box reaches on down into the rim.
-  return fit(h, half, 4);
+  return fit(h, half, 4.5);
 }
