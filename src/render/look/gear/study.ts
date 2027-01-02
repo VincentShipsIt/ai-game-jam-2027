@@ -14,6 +14,7 @@ import { sky } from "../../storm";
 import { coat, extremity, head, limb, oilskin, tail } from "../outfit";
 import { shelf } from "../reef";
 import { paint, Sculpt } from "../sculpt";
+import { coat as armour } from "./coats";
 import { kinds } from "./kinds";
 import { knives } from "./knives";
 import { sword } from "./sword";
@@ -21,6 +22,9 @@ import { sword } from "./sword";
 // /gear.html?piece=knives&view=side&kind=salt&level=5 or view=mist|full|sky|rock|swing&phase=0.5
 const query = new URLSearchParams(location.search);
 const view = query.get("view") ?? "mist";
+const dressed = query.get("piece") === "coat";
+const raised = dressed && view === "raised";
+const showSword = !dressed || query.has("sword");
 const paired = query.get("piece") === "knives";
 const level = Number(query.get("level") ?? 5);
 const phase = Number(query.get("phase") ?? 0);
@@ -49,7 +53,7 @@ if (view === "sky") {
 const material = oilskin();
 const up = new Vector3(0, 1, 0);
 type Equipment = ReturnType<typeof sword> | ReturnType<typeof knives>;
-function hunter(item: Equipment) {
+function hunter(item: Equipment, kit?: ReturnType<typeof armour>) {
   const body = new Group();
   const torso = coat(material);
   torso.position.y = 0.87;
@@ -59,7 +63,7 @@ function hunter(item: Equipment) {
   hair.position.y = 1.432;
   hair.rotation.y = Math.PI;
   body.add(hair);
-  if ("root" in item) {
+  if (showSword && "root" in item) {
     const held = item.root;
     held.rotation.set(0, Math.PI / 2, -0.49, "ZXY");
     held.position.set(0.447, 1.08, -0.13);
@@ -68,6 +72,12 @@ function hunter(item: Equipment) {
       held.position.set(0.18 - 0.26 * phase, 1.64 - 0.48 * phase, -0.42 - 0.2 * phase);
     }
     body.add(held);
+  }
+  function fit(piece: Group, a: Vector3, b: Vector3) {
+    piece.position.copy(a);
+    piece.scale.y = -a.distanceTo(b);
+    piece.quaternion.setFromUnitVectors(up, a.clone().sub(b).normalize());
+    body.add(piece);
   }
   function segment(leg: boolean, lower: boolean, a: Vector3, b: Vector3) {
     const mesh = limb(leg, lower, material);
@@ -80,10 +90,12 @@ function hunter(item: Equipment) {
     const skirt = tail(sign, material);
     skirt.position.y = 0.87;
     skirt.rotation.y = Math.PI;
+    if (kit) skirt.rotation.set(view === "stride" ? 0.7 : 0.12, Math.PI, sign * 0.04, "YXZ");
     body.add(skirt);
-    const knee = new Vector3(0.162 * sign, 0.514, -0.055);
+    const plates = sign === 1 ? kit?.right : kit?.left;
+    const knee = new Vector3((kit ? 0.214 : 0.162) * sign, 0.514, -0.055);
     const foot = extremity(true, material);
-    foot.position.set(0.213 * sign, 0.126, 0);
+    foot.position.set((kit ? 0.263 : 0.213) * sign, 0.126, 0);
     foot.rotation.y = Math.PI - 0.18 * sign;
     body.add(foot);
     segment(true, false, new Vector3(0.115 * sign, 0.87, 0), knee);
@@ -101,7 +113,9 @@ function hunter(item: Equipment) {
         "ZXY",
       );
       body.add(blade);
-    } else if (sign === 1) hand.position.copy(item.root.position);
+    } else if (raised) hand.position.set(0.426 * sign, 1.959, -0.264);
+    else if (!showSword) hand.position.set(0.41 * sign, 0.832, -0.061);
+    else if (sign === 1) hand.position.copy(item.root.position);
     else if (view === "swing") item.root.localToWorld(hand.position.copy(item.grip2.position));
     else hand.position.set(-0.347, 0.844, -0.061);
     const shoulder = new Vector3(0.24 * sign, 1.34, 0);
@@ -109,6 +123,18 @@ function hunter(item: Equipment) {
     elbow.x += sign * 0.097;
     elbow.y -= view === "swing" ? 0.156 : sign === 1 ? 0.193 : 0.038;
     elbow.z += 0.105;
+    if (!showSword) elbow.set(0.407 * sign, 1.116, 0.044);
+    if (raised) elbow.set(0.484 * sign, 1.604, -0.19);
+    if (plates) {
+      plates.shoulder.position.copy(shoulder);
+      if (raised) {
+        plates.shoulder.position.z = 0.131;
+        plates.shoulder.rotation.x = 0.39;
+      }
+      body.add(plates.shoulder);
+      fit(plates.shin, knee, foot.position);
+      fit(plates.forearm, elbow, hand.position);
+    }
     segment(false, false, shoulder, elbow);
     segment(false, true, elbow, hand.position);
     body.add(hand);
@@ -119,7 +145,7 @@ function hunter(item: Equipment) {
 for (const [i, kind] of selected.entries()) {
   const item = paired ? knives(kind.id, level, material) : sword(kind.id, level, material);
   const offset = i - (selected.length - 1) / 2;
-  if (view === "side") {
+  if (view === "side" && !dressed) {
     const models = "left" in item ? [item.left, item.right] : [item];
     for (const [j, model] of models.entries()) {
       model.root.rotation.set(0, Math.PI / 2, -Math.PI / 2, "ZXY");
@@ -131,10 +157,14 @@ for (const [i, kind] of selected.entries()) {
       scene.add(model.root);
     }
   } else {
-    const figure = hunter(item);
+    const figure = hunter(item, dressed ? armour(kind.id, level, material) : undefined);
     figure.position.x = paired
       ? offset * (view === "swing" ? 3.06 : 2.78)
       : offset * 1.94 - (view === "swing" ? 0 : 0.49);
+    if (!showSword) {
+      figure.position.x = offset * 1.52;
+      if (view === "side") figure.rotation.y = Math.PI / 2;
+    }
     scene.add(figure);
   }
 }
@@ -146,20 +176,22 @@ function render() {
   const b = Math.max(0.38 * selected.length, ((paired ? 0.685 : 1.34) * h) / w),
     a = (b * w) / h;
   const swinging = view === "swing";
-  const [fov, height] = paired
-    ? swinging
-      ? [31, 1.32]
-      : [27, 0.93]
-    : swinging
-      ? [29, 1.8]
-      : view === "full"
-        ? [24, 1.56]
-        : [22, 1.45];
+  const [fov, height] = !showSword
+    ? [17, 1.04]
+    : paired
+      ? swinging
+        ? [31, 1.32]
+        : [27, 0.93]
+      : swinging
+        ? [29, 1.8]
+        : view === "full"
+          ? [24, 1.56]
+          : [22, 1.45];
   const camera =
-    view === "side"
+    view === "side" && !dressed
       ? new OrthographicCamera(-a, a, b, -b, 0.1, 20)
       : new PerspectiveCamera(Number(query.get("fov") ?? fov), w / h, 0.1, 2600);
-  camera.position.set(0, view === "side" ? 0 : height, 8);
+  camera.position.set(0, view === "side" && !dressed ? 0 : height, 8);
   renderer.render(scene, camera);
   canvas.dataset.ready = "true";
 }

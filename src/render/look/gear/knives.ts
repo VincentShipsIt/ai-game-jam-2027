@@ -28,11 +28,11 @@ function edge(level: number, t: number): Mark {
 function plug(s: Sculpt, kind: Kind) {
   for (const side of [-1, 1])
     s.grid(14, 6, (u, _v, _i, j) => {
-      const r = [0.072, 0.072, 0.062, 0.047, 0.042, 0.038, 0][j];
+      const r = 1.5 * [0.072, 0.072, 0.062, 0.047, 0.042, 0.038, 0][j];
       return [
         [
           side * [0, 0.031, 0.045, 0.045, 0.037, 0.039, 0.043][j],
-          0.147 + r * Math.cos(tau * u),
+          0.184 + r * Math.cos(tau * u),
           -0.014 + r * Math.sin(tau * u),
         ],
         [bronze, bronze, glint, brass, iron, kind.crest, kind.face][j],
@@ -41,25 +41,22 @@ function plug(s: Sculpt, kind: Kind) {
 }
 
 function salt(s: Sculpt, kind: Kind, level: number) {
-  for (const [start, end, peak] of [
-    [0.013, 0.29, 0.097],
-    [0.195, 0.48, 0.06],
-    [0.406, 0.68, 0.038],
-  ]) {
-    for (const side of [-1, 1])
-      s.grid(4, 3, (_u, _v, i, j) => {
-        const t = start + (end - start) * [0, 0.21, 0.53, 0.74, 1][i];
-        const [y, z] = edge(level, t);
-        const back = z - width(level, t);
-        const height = peak * [0.06, 0.43, 1, 0.32, 0.08][i];
-        const x = [0, 0.03, 0.035, 0][j] * [0, 1, 0.94, 0.75, 0][i];
-        return [
-          [side * x, y + 0.014 * (j - 1), back + [0.017, 0.012, -height * 0.5, -height][j]],
-          ["#524b50", "#b8b2ae", kind.crest, "#fffdf9"][j],
-          i === 3 ? 0.69 : 1.04,
-        ];
-      });
-  }
+  const start = 0.013,
+    end = 0.318,
+    peak = 0.192;
+  for (const side of [-1, 1])
+    s.grid(4, 3, (_u, _v, i, j) => {
+      const t = start + (end - start) * [0, 0.21, 0.53, 0.74, 1][i];
+      const [y, z] = edge(level, t);
+      const back = z - width(level, t);
+      const height = peak * [0.06, 0.43, 1, 0.32, 0.08][i];
+      const x = [0, 0.03, 0.035, 0][j] * [0, 1, 0.94, 0.75, 0][i];
+      return [
+        [side * x, y + 0.014 * (j - 1), back + [0.017, 0.012, -height * 0.5, -height][j]],
+        ["#524b50", "#b8b2ae", kind.crest, "#fffdf9"][j],
+        i === 3 ? 0.69 : 1.04,
+      ];
+    });
 }
 
 function width(level: number, t: number) {
@@ -76,15 +73,13 @@ function profile(kind: Kind, level: number, t: number): Profile {
     [back + 0.055 * w, x, kind.face],
   ];
   if (kind.id === "reed") {
-    for (const offset of [0.28, 0.57]) {
-      const lip = back + w * (offset + 0.088 * Math.sin(t * 7 + offset * 6));
-      p.push(
-        [lip - 0.08 * w, x * 1.08, kind.crest],
-        [lip - 0.036 * w, x * 1.22, brass],
-        [lip, x * 1.2, glint],
-        [lip + 0.02 * w, x * 0.77, "#0b3846"],
-      );
-    }
+    const lip = back + w * (0.57 + 0.043 * Math.sin(t * 7));
+    p.push(
+      [back + 0.12 * w, x, kind.crest],
+      [lip - 0.06 * w, x * 1.14, kind.crest, 1.34],
+      [lip, x * 1.22, brass],
+      [lip + 0.02 * w, x * 0.77, "#0b3846"],
+    );
   } else {
     p.push(
       [back + 0.21 * w, x * 1.06, kind.id === "timber" ? kind.crest : kind.face],
@@ -119,7 +114,7 @@ function forge(kind: Kind) {
     if (kind.id === "timber") plug(s, kind);
     if (kind.id === "salt") salt(s, kind, level);
     if (kind.id !== "reed")
-      for (const t of [0.18, 0.34, 0.49]) {
+      for (const t of [0.245, 0.37, 0.49]) {
         const [y, z] = edge(level, t);
         rivet(
           s,

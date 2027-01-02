@@ -1,3 +1,4 @@
+export const swordLength = 2.5;
 export const kinds = [
   {
     id: "salt",

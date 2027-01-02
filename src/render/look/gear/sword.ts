@@ -13,7 +13,7 @@ import {
   weapon,
 } from "../arms/forge";
 import { type Sculpt, tau } from "../sculpt";
-import { type Kind, kinds } from "./kinds";
+import { type Kind, kinds, swordLength } from "./kinds";
 
 const heel = 0.115;
 const pommel = -0.374;
@@ -129,7 +129,7 @@ function wheel(s: Sculpt) {
 }
 
 function point(z: number): Section {
-  return [Math.sqrt(2.5 ** 2 - z * z) + pommel, z, z];
+  return [Math.sqrt(swordLength ** 2 - z * z) + pommel, z, z];
 }
 const blades: Record<Kind["id"], Blade> = {
   salt: {
