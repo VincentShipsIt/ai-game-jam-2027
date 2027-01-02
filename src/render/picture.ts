@@ -10,6 +10,7 @@ import {
   UnsignedInt248Type,
   Vector2,
   Vector3,
+  Vector4,
   type WebGLRenderer,
   WebGLRenderTarget,
 } from "three";
@@ -37,6 +38,13 @@ const grades = {
   outside: { exposure: 0.79, warmth: 0.0, glow: 0.42 },
   inside: { exposure: 1, warmth: 1, glow: 0.24 },
 };
+
+/** Leaves the time of one call for whoever measures the loading. */
+function timed(name: string, work: () => void) {
+  const start = performance.now();
+  work();
+  performance.measure(`loading part: ${name}`, { start });
+}
 
 class Picture {
   private readonly size = new Vector2();
@@ -212,11 +220,11 @@ class Picture {
   }
 
   /** Asks for the shaders of the passes over the scene, and makes their buffers. */
-  *passes(): Generator<"work", void> {
+  *passes(): Generator<"work" | "rest", void> {
     if (this.isDirect) return;
     const { renderer, quad } = this;
-    const was = renderer.getRenderTarget();
     const ask = (material: ShaderMaterial, target: WebGLRenderTarget | null) => {
+      const was = renderer.getRenderTarget();
       quad.material = material;
       try {
         renderer.setRenderTarget(target);
@@ -229,17 +237,59 @@ class Picture {
       }
     };
     const glow = this.quality.bloom;
+    for (const target of glow ? [this.bright, this.soft, this.haze, this.wide] : []) {
+      timed("buffer", () => renderer.initRenderTarget(target));
+      yield "rest";
+    }
     if (glow) {
-      ask(this.extract, this.bright);
+      timed("ask extract", () => ask(this.extract, this.bright));
+      yield "rest";
+      timed("ask blur", () => ask(this.blur, this.soft));
+      yield "rest";
+    }
+    timed("ask finish", () => ask(this.finish, null));
+    yield "rest";
+  }
+
+  /** Each pass over the scene once, into one pixel. One step for each. */
+  *warm(): Generator<"work", void> {
+    if (this.isDirect) return;
+    const { renderer } = this;
+    const one = (material: ShaderMaterial, target: WebGLRenderTarget | null) => {
+      const viewport = renderer.getViewport(new Vector4());
+      const was = target?.viewport.clone();
+      try {
+        if (target) target.viewport.set(0, 0, 1, 1);
+        else renderer.setViewport(0, 0, 1, 1);
+        this.pass(material, target);
+      } finally {
+        if (target && was) target.viewport.copy(was);
+        renderer.setViewport(viewport);
+        renderer.setRenderTarget(null);
+      }
+    };
+    if (this.quality.bloom) {
+      one(this.extract, this.bright);
       yield "work";
-      ask(this.blur, this.soft);
+      this.blur.uniforms.source.value = this.bright.texture;
+      one(this.blur, this.soft);
       yield "work";
     }
-    ask(this.finish, null);
+    one(this.finish, null);
     yield "work";
-    for (const target of glow ? [this.bright, this.soft, this.haze, this.wide] : []) {
-      renderer.initRenderTarget(target);
-      yield "work";
+  }
+
+  /** While set, `render` only tells what it would draw. */
+  instead: ((scene: Scene, camera: PerspectiveCamera) => void) | null = null;
+
+  /** Draws a part of a scene at full size, without the passes. */
+  part(scene: Scene, camera: PerspectiveCamera) {
+    const { renderer } = this;
+    try {
+      renderer.setRenderTarget(this.isDirect ? null : this.frame);
+      renderer.render(scene, camera);
+    } finally {
+      renderer.setRenderTarget(null);
     }
   }
 
@@ -280,6 +330,7 @@ class Picture {
   }
 
   render(scene: Scene, camera: PerspectiveCamera, mood: keyof typeof grades) {
+    if (this.instead) return this.instead(scene, camera);
     const { renderer, quality } = this;
     if (this.isDirect) {
       this.prepare(scene, camera);

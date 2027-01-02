@@ -43,11 +43,13 @@ test("work pauses after about 8 ms, waits when told to, and rests after a heavy 
       yield "work";
     }
     yield "wait";
+    yield "wait";
+    yield "wait";
     yield "rest";
   }
   await run(work(), clock, () => {});
-  expect(seen.pauses).toBe(6);
-  expect(seen.waits).toBe(1);
+  expect(seen.pauses).toBe(7);
+  expect(seen.waits).toBe(2);
 });
 
 test("stopped work cleans up after itself", async () => {

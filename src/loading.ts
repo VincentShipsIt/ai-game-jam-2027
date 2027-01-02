@@ -5,7 +5,7 @@ import type { InsideView } from "./render/inside";
 import { picture } from "./render/picture";
 import { type Opened, planFor, type Tally } from "./render/prepare";
 import type { View } from "./render/scene";
-import { askShadows, send } from "./render/send";
+import { askShadows, drawPaced, inParts, send, settled } from "./render/send";
 import type { Fighter } from "./sim/fighter";
 import type { Inside } from "./sim/inside";
 import type { World } from "./sim/world";
@@ -23,25 +23,26 @@ export type Turn = "work" | "wait" | "rest";
 type Work = Generator<Turn, void>;
 
 /**
- * What each kind of work costs, in milliseconds on a first visit with a graphics card. On such a
- * visit the first picture of the shore took 3.7 s, 3.1 s of them for shaders, and the inside of a
- * giant about 0.4 s without its shaders. The page keeps the real times as `performance` measures
- * named "loading: ...".
+ * What each kind of work costs, in milliseconds on a first visit with a graphics card, measured on
+ * a busy computer: 0.8 s until the shaders were asked for, 2.7 s for the driver to build them,
+ * 7.4 s for the first draws and 2.6 s for the first whole picture. How the first two and the draws
+ * divide between shore and inside is an estimate. The page keeps the real times as `performance`
+ * measures named "loading: ...".
  */
 export const COST = {
   /** Sounds and models, where the game fetches any. */
   downloads: 600,
   town: 30,
-  askShore: 150,
-  forge: 150,
-  build: 200,
+  askShore: 300,
+  forge: 100,
+  build: 150,
   askHall: 100,
   sendShore: 100,
-  sendHall: 80,
-  shaders: 3000,
-  drawShore: 250,
-  drawHall: 150,
-  pictures: 150,
+  sendHall: 50,
+  shaders: 2700,
+  drawShore: 5000,
+  drawHall: 2400,
+  pictures: 2600,
 };
 export type Kind = keyof typeof COST;
 
@@ -91,12 +92,15 @@ export interface Clock {
 export async function run(work: Work, clock: Clock, between: () => void) {
   try {
     let end = clock.now() + SLICE;
+    let waits = 0;
     for (;;) {
       const { done, value } = work.next();
       if (done) return;
       if (value === "work" && clock.now() < end) continue;
       between();
-      await (value === "wait" ? clock.wait() : clock.pause());
+      // Often the answer is there at once. Only who has to ask again gives it more time.
+      waits = value === "wait" ? waits + 1 : 0;
+      await (waits > 1 ? clock.wait() : clock.pause());
       between();
       end = clock.now() + SLICE;
     }
@@ -263,6 +267,7 @@ class Place {
               yield "wait";
             },
             shadows: askShadows,
+            draw: (stage) => drawPaced(stage, place.drawn),
           });
           place.work = ahead(of.scene, of.camera);
         } else if (place.isAll || !place.work) return;
@@ -331,18 +336,6 @@ function* once(work: () => void): Work {
   yield "rest";
 }
 
-/** Waits until the graphics card has done all it was given, without stopping the page. */
-function* settled(gl: WebGL2RenderingContext): Work {
-  const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-  if (!fence) return;
-  gl.flush();
-  try {
-    while (gl.clientWaitSync(fence, 0, 0) === gl.TIMEOUT_EXPIRED) yield "wait";
-  } finally {
-    gl.deleteSync(fence);
-  }
-}
-
 function* prepare(game: Game, progress: Progress, isWatched: boolean): Work {
   const { view, ahead, world, me, controls } = game;
   const { renderer } = view;
@@ -355,6 +348,9 @@ function* prepare(game: Game, progress: Progress, isWatched: boolean): Work {
     { ask: "askHall", send: "sendHall", draw: "drawHall", more: ["forge", "build"] },
     () => ahead.giveUp(),
   );
+  // Whatever the View sent to the graphics card is still queued. The first question to the driver
+  // would stop the page until all of that is done.
+  yield* guarded(progress, "town", settled(gl), false);
   const shaders = new Shaders(renderer, renderer.extensions.has("KHR_parallel_shader_compile"));
   const count = () => {
     shaders.look();
@@ -381,6 +377,7 @@ function* prepare(game: Game, progress: Progress, isWatched: boolean): Work {
         if (game.mayOpen || world.opening) view.stockOpening();
       }),
     );
+    yield* guarded(progress, "town", settled(gl), false);
     // First the shaders are asked for, in the order in which they are needed: the opening and the
     // hunt, the inside, and last the time after the fall. The driver builds them meanwhile.
     yield* guarded(progress, "askShore", frame.passes(), false);
@@ -434,6 +431,18 @@ function* prepare(game: Game, progress: Progress, isWatched: boolean): Work {
       })(),
     );
 
+    performance.mark("loading: asked");
+    yield* guarded(
+      progress,
+      "drawShore",
+      (function* () {
+        for (const _ of frame.warm()) {
+          yield* settled(gl);
+          yield "work";
+        }
+      })(),
+      false,
+    );
     if (shore.isOpen) yield* shore.draw();
     if (hall.isOpen) {
       yield* hall.draw();
@@ -474,10 +483,35 @@ function* prepare(game: Game, progress: Progress, isWatched: boolean): Work {
     progress,
     "pictures",
     (function* () {
+      // The first one in parts, so that whatever the driver still builds does not stop the page.
+      let posed: [Scene, PerspectiveCamera] | null = null;
+      frame.instead = (scene, camera) => {
+        posed = [scene, camera];
+      };
+      try {
+        pictures[0]();
+      } finally {
+        frame.instead = null;
+      }
+      const parts = tally();
+      const tell = (share: number) => progress.tell("pictures", { done: share * 100, all: 100 });
+      if (posed) {
+        const [scene, camera] = posed as [Scene, PerspectiveCamera];
+        for (const turn of inParts(
+          renderer,
+          scene,
+          camera,
+          () => frame.part(scene, camera),
+          parts,
+        )) {
+          if (parts.all) tell((0.8 * parts.done) / parts.all);
+          yield turn;
+        }
+      }
       for (const [i, one] of pictures.entries()) {
         one();
         yield* settled(gl);
-        progress.tell("pictures", { done: i + 1, all: pictures.length });
+        tell(0.8 + (0.2 * (i + 1)) / pictures.length);
         yield "rest";
       }
     })(),

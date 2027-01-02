@@ -480,8 +480,8 @@ function watch(drawsPixels: boolean) {
   function loaded(): Loaded {
     const times = performance
       .getEntriesByType("measure")
-      .filter((m) => m.name.startsWith("loading: "))
-      .map((m) => `${m.name.slice(9)} ${Math.round(m.duration)} ms`);
+      .filter((m) => m.name.startsWith("loading"))
+      .map((m) => `${m.name.slice(8)} ${Math.round(m.duration)} ms`);
     const playable = performance.getEntriesByName("playable", "mark").length;
     return { numbers, wasEarly, before, made, hasty, isParallel, playable, ms, times };
   }

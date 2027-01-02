@@ -14,7 +14,7 @@ import {
   type WebGLRenderer,
   type WebGLRenderTarget,
 } from "three";
-import type { Opened, Tally } from "./prepare";
+import { followsLights, type Opened, oneOfEach, type Stage, type Tally } from "./prepare";
 
 type Drawn = Object3D & {
   isLight?: boolean;
@@ -80,6 +80,10 @@ function dry(
   }
 }
 
+/** An InstancedMesh and a BatchedMesh call themselves "Mesh" too. */
+const kindOf = (o: Drawn) =>
+  `${o.type} ${!!o.isInstancedMesh} ${!!o.isBatchedMesh} ${!!(o as unknown as InstancedMesh).instanceColor}`;
+
 /** What decides which shader a thing gets in the shadow map. */
 function shadowKey(o: Drawn, depth: MeshDepthMaterial) {
   const g = o.geometry;
@@ -124,7 +128,7 @@ export function* askShadows(opened: Opened): Work {
       return `${m.side} ${m.shadowSide} ${!!cut.map} ${cut.alphaTest > 0 ? m.uuid : ""}`;
     });
     const key = [
-      o.type,
+      kindOf(o),
       !!g.attributes.normal,
       g.morphAttributes.position?.length,
       ...looks,
@@ -222,3 +226,145 @@ export function* send(opened: Opened, tally: Tally): Work {
     yield "work";
   }
 }
+
+type Paced = Generator<"work" | "wait", void>;
+
+/** Waits until the graphics card has done all it was given, without stopping the page. */
+export function* settled(gl: WebGL2RenderingContext): Paced {
+  const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  if (!fence) return;
+  gl.flush();
+  try {
+    // The answer only comes in a later turn of the page.
+    yield "wait";
+    while (gl.clientWaitSync(fence, 0, 0) === gl.TIMEOUT_EXPIRED) yield "wait";
+  } finally {
+    gl.deleteSync(fence);
+  }
+}
+
+/** Things in one piece once every shader has drawn. */
+const REST = 24;
+
+/** What the driver builds anew at the first draw: a shader, its target and how it blends. */
+function pipelineOf(renderer: WebGLRenderer, m: Material, target: number) {
+  const kept = renderer.properties.get(m) as { currentProgram?: { id: number } };
+  const blend = m.transparent
+    ? [m.blending, m.blendSrc, m.blendDst, m.blendSrcAlpha, m.blendDstAlpha, m.premultipliedAlpha]
+    : [];
+  return [kept.currentProgram?.id, target, m.colorWrite, ...blend].join();
+}
+
+/**
+ * Draws each thing once. The first draw with a shader makes the driver build more, so one thing
+ * for each shader and target goes first, alone, and the page waits for the graphics card after
+ * each. The rest follows in larger pieces.
+ */
+export function* drawPaced(stage: Stage, tally: Tally): Paced {
+  const { renderer, scene, views, waters } = stage;
+  const gl = renderer.getContext() as WebGL2RenderingContext;
+  const all = stage.all as Drawn[];
+  const known = new Set<string>();
+  const rounds: { draw: (some: Object3D[]) => void; first: Drawn[]; rest: Drawn[][] }[] = [];
+  // The water draws along with everything, so it goes first by itself.
+  const sorted = [
+    ...all.filter((o) => waters.includes(o)),
+    ...all.filter((o) => !waters.includes(o)),
+  ];
+  for (const set of stage.sets) {
+    set.shine();
+    const first: Drawn[] = [];
+    const rest: Drawn[] = [];
+    const fresh = new Set<Drawn>();
+    for (const [k, view] of views.entries()) {
+      const was = renderer.getRenderTarget();
+      renderer.setRenderTarget(view.target);
+      try {
+        for (const o of oneOfEach(sorted.filter((o) => o.layers.test(view.camera.layers)))) {
+          // Others keep the shader they got first.
+          if (rounds.length === 0 || [o.material].flat().some(followsLights))
+            renderer.compile(only([o]), view.camera, scene);
+          for (const m of [o.material].flat()) {
+            const key = pipelineOf(renderer, m, k);
+            if (known.has(key)) continue;
+            known.add(key);
+            fresh.add(o);
+          }
+        }
+      } finally {
+        renderer.setRenderTarget(was);
+      }
+      yield "work";
+    }
+    // Each kind of shadow under these lights.
+    if (renderer.shadowMap.enabled)
+      for (const o of sorted) {
+        if (!o.castShadow || !o.layers.test(stage.camera.layers)) continue;
+        const cut = [o.material].flat()[0] as MeshDepthMaterial;
+        const key = `shadow ${rounds.length} ${kindOf(o)} ${cut.side} ${!!cut.map} ${cut.alphaTest > 0}`;
+        if (known.has(key)) continue;
+        known.add(key);
+        fresh.add(o);
+      }
+    for (const o of sorted) (fresh.has(o) ? first : rest).push(o);
+    const pieces: Drawn[][] = [];
+    for (let i = 0; i < rest.length; i += REST) pieces.push(rest.slice(i, i + REST));
+    rounds.push({ draw: set.draw, first, rest: pieces });
+  }
+  // A first draw costs far more than one of the rest.
+  const weight = 8;
+  tally.all = rounds.reduce((sum, r) => sum + r.first.length * weight + r.rest.length, 0);
+  for (const [i, set] of stage.sets.entries()) {
+    const { draw, first, rest } = rounds[i];
+    // The shadow map takes the number of lights counted last, so count those of this set.
+    set.shine();
+    renderer.compile(only([]), stage.camera, scene);
+    for (const o of first) {
+      draw([o]);
+      yield* settled(gl);
+      tally.done += weight;
+      yield "work";
+    }
+    for (const some of rest) {
+      draw(some);
+      yield* settled(gl);
+      tally.done++;
+      yield "work";
+    }
+  }
+}
+
+/** Draws what shows in a scene at full size, a few things at a time, waiting after each few. */
+export function* inParts(
+  renderer: WebGLRenderer,
+  scene: Scene,
+  camera: Camera,
+  draw: () => void,
+  tally: Tally,
+): Paced {
+  const gl = renderer.getContext() as WebGL2RenderingContext;
+  const shown: { o: Drawn; mask: number }[] = [];
+  scene.traverseVisible((thing) => {
+    const o = thing as Drawn;
+    if (o.geometry && o.material && o.layers.test(camera.layers))
+      shown.push({ o, mask: o.layers.mask });
+  });
+  // Water draws first, and its reflection with it.
+  shown.sort((a, b) => a.o.renderOrder - b.o.renderOrder);
+  tally.all = Math.ceil(shown.length / PART);
+  try {
+    for (const { o } of shown) o.layers.mask = 0;
+    for (let i = 0; i < shown.length; i += PART) {
+      const some = shown.slice(i, i + PART);
+      for (const { o, mask } of some) o.layers.mask = mask;
+      draw();
+      for (const { o } of some) o.layers.mask = 0;
+      yield* settled(gl);
+      tally.done++;
+      yield "work";
+    }
+  } finally {
+    for (const { o, mask } of shown) o.layers.mask = mask;
+  }
+}
+const PART = 16;
