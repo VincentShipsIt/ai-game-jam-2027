@@ -5,7 +5,6 @@ import {
   DoubleSide,
   type InstancedBufferGeometry,
   type InstancedMesh,
-  type Light,
   type Material,
   Object3D,
   type Scene,
@@ -28,23 +27,20 @@ interface View {
   target: WebGLRenderTarget | null;
 }
 
-/** With a `turn` a light comes on at that moment and stays. Without one it goes out briefly. */
-const switches = new WeakMap<Object3D, { turn?: number; fullOnly?: boolean }>();
+/** Lights that stay hidden until a later part of the game. */
+const later = new WeakSet<Object3D>();
 const mirrors = new WeakMap<Object3D, View>();
 
 /**
- * Three.js builds other shaders for each number of lights. Say when the lights in `holder` come
- * on, so that those shaders are built ahead. Lights of turn 1 come first, then turn 2 joins them.
- * With `fullOnly` they never shine in the light picture.
+ * Three.js builds every lit shader again for each number of lights, and a driver that sees them for
+ * the first time takes seconds. So a light that goes out keeps its place, with no strength. Only
+ * those of a later part of the game may hide until it begins. Name them here, and the shaders for
+ * that part are built ahead. All of them have to come on together.
  */
-export function comesOn(holder: Object3D, turn: number, fullOnly = false) {
+export function comesOn(holder: Object3D) {
   holder.traverse((o) => {
-    if ((o as Drawn).isLight) switches.set(o, { turn, fullOnly });
+    if ((o as Drawn).isLight) later.add(o);
   });
-}
-/** A light that goes out for a moment. Only one such light is out at a time. */
-export function goesOut(light: Light) {
-  switches.set(light, {});
 }
 /** Water that draws the scene a second time, through a camera of its own. */
 export function reflects(water: Object3D, camera: Camera, target: WebGLRenderTarget) {
@@ -66,42 +62,15 @@ function isShown(o: Object3D | null): boolean {
   return true;
 }
 
-/** Every set of lights that can shine in this scene. The one that shines now comes last. */
-function lightSets(scene: Scene, full: boolean) {
+/** The sets of lights that can shine in this scene from now on. The present one comes last. */
+function lightSets(scene: Scene) {
   const lights: Object3D[] = [];
   scene.traverse((o) => {
     if ((o as Drawn).isLight) lights.push(o);
   });
   const now = new Set(lights.filter(isShown));
-  const turns = new Set([0]);
-  let brief: Object3D | undefined;
-  for (const light of lights) {
-    const how = switches.get(light);
-    if (!how) continue;
-    if (how.turn === undefined) brief ??= light;
-    else if (full || !how.fullOnly) turns.add(how.turn);
-  }
-  // Only the number of lights of each kind counts, in the picture and in the reflection.
-  const key = (set: Set<Object3D>) =>
-    [...set]
-      .map((l) => `${l.type} ${l.castShadow} ${l.parent === scene || l.layers.isEnabled(1)}`)
-      .sort()
-      .join();
-  const sets = new Map<string, Set<Object3D>>();
-  for (const turn of turns)
-    for (const out of brief ? [undefined, brief] : [undefined]) {
-      const set = new Set<Object3D>();
-      for (const light of lights) {
-        const how = switches.get(light);
-        let on = now.has(light);
-        if (how)
-          on = how.turn === undefined ? light !== out : how.turn <= turn && (full || !how.fullOnly);
-        if (on) set.add(light);
-      }
-      sets.set(key(set), set);
-    }
-  sets.delete(key(now));
-  return { lights, sets: [...sets.values(), now] };
+  const then = new Set(lights.filter((l) => now.has(l) || later.has(l)));
+  return { lights, sets: then.size > now.size ? [then, now] : [now] };
 }
 
 function* pieces<T>(list: T[], size: number) {
@@ -138,9 +107,9 @@ function* built(renderer: WebGLRenderer): Generator<"work" | "wait", void> {
 }
 
 /** Draws everything in a scene once, all in one go. See `drawInPieces`. */
-export function drawAll(renderer: WebGLRenderer, scene: Scene, camera: Camera, full: boolean) {
+export function drawAll(renderer: WebGLRenderer, scene: Scene, camera: Camera) {
   const target = renderer.getRenderTarget();
-  for (const _ of drawInPieces(renderer, scene, camera, target, full, Number.POSITIVE_INFINITY));
+  for (const _ of drawInPieces(renderer, scene, camera, target, Number.POSITIVE_INFINITY));
 }
 
 /**
@@ -156,10 +125,9 @@ export function* drawInPieces(
   scene: Scene,
   camera: Camera,
   target: WebGLRenderTarget | null,
-  full: boolean,
   size: number,
 ): Generator<"work" | "wait", void> {
-  const { lights, sets } = lightSets(scene, full);
+  const { lights, sets } = lightSets(scene);
   const shine = (set: Set<Object3D>) => {
     for (const light of lights) light.visible = set.has(light);
   };
@@ -224,10 +192,9 @@ export function* drawInPieces(
     // The water only reflects while the sun casts shadows, and lends its lights to the mirror.
     const live = lights.some((l) => l.parent === scene && l.castShadow);
     if (!live) views.length = 1;
-    else if (views.length > 1) for (const l of lights) if (l.parent === scene) l.layers.enable(1);
+    else if (views.length > 1) for (const l of lights) l.layers.enable(1);
     // Asked for all at once, the driver builds the shaders side by side.
-    // A material that does not follow the lights keeps the shader of its first draw. That may be the
-    // one in the mirror, which sees fewer lights, so each view asks for its own.
+    // A material that does not follow the lights keeps the shader of its first draw.
     const asked = views.map(() => new Set<Material>());
     const plan = plans.get(scene);
     const opened = { renderer, scene, camera, target, views };
