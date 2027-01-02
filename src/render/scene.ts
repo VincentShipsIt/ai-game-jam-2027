@@ -257,7 +257,8 @@ export class View {
     );
     this.chase.bump((0.12 + 0.6 * weight) * k, 1);
     if (plate && this.giant instanceof GiantLook) this.giant.jolt(plate, weight * k);
-    if (weight > 0.5 && move !== "quick") this.burst(spot, 1.2 + 1.8 * weight, STROKES[move].tint);
+    // No wider than the hunter is tall: the blow is theirs, and the ring only marks it.
+    if (weight > 0.5 && move !== "quick") this.burst(spot, 0.6 + 0.7 * weight, STROKES[move].tint);
   }
   private burst(at: Vector3, size: number, tint: { r: number; g: number; b: number }) {
     let b = this.bursts.find((x) => x.age >= 1);
@@ -282,7 +283,7 @@ export class View {
     b.mesh.material.color.setRGB(tint.r * 1.6, tint.g * 1.6, tint.b * 1.6);
   }
   seam(at: Vector3) {
-    this.burst(at, 2.4, { r: 0.3, g: 0.8, b: 1 });
+    this.burst(at, 1.3, { r: 0.3, g: 0.8, b: 1 });
   }
   /** Cut while flying in on the cable. */
   arrive(at: Vector3, feel: Feel, me: Fighter) {
