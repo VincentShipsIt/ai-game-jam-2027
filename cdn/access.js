@@ -19,6 +19,10 @@ function handler(event) {
   const vary = response.headers.vary;
   response.headers.vary = { value: vary ? `${vary.value}, origin` : "origin" };
   response.headers["x-content-type-options"] = { value: "nosniff" };
-  if (isOurs) response.headers["access-control-allow-origin"] = { value: origin.value };
+  if (isOurs) {
+    response.headers["access-control-allow-origin"] = { value: origin.value };
+    // Lets the speed report of the game see how large a file was and how long it took.
+    response.headers["timing-allow-origin"] = { value: origin.value };
+  }
   return response;
 }

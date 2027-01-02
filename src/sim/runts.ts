@@ -9,9 +9,11 @@ import type { Move } from "./weapons";
  * fall is in this file, and how they look in `render/runts.ts`. They do not hurt anybody yet.
  */
 export const RUNTS = {
-  count: 15,
+  count: 16,
   /** So many cross the way first, then some attack the camp, and the rest wait on the way to the giant. */
-  waves: [9, 3, 3],
+  waves: [9, 3, 4],
+  /** The last one only comes when the way to the plate is longer than this, as it is after Skip. */
+  far: 155,
   /**
    * Where those of the second wave come up, before the fire, and how far from it they hop about.
    * Once one has seen the hunter it goes after them with leaps of `long`, faster than anybody runs.
@@ -275,8 +277,9 @@ export class Runts {
   get isBeaten() {
     return this.all.every((r) => r.wave !== 1 || r.health <= 0);
   }
-  /** The last ones come up after `wait` seconds. */
-  moveOn(wait: number) {
+  /** The last ones come up after `wait` seconds, on the way to a plate that is this `far`. */
+  moveOn(wait: number, far: number) {
+    if (far < RUNTS.far) this.set(this.all[this.all.length - 1], "gone");
     this.when[2] = this.time + wait;
   }
   /** Those up to this wave go back under. */

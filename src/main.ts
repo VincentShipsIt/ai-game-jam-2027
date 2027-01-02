@@ -1,24 +1,26 @@
+// First, so that the speed report sees when the script starts.
+import "./marks";
 import { type Camera, Vector3 } from "three";
 import {
   breathGuide,
   farewell,
-  fightGuide,
   friendGuide,
   guardLesson,
   hearing,
+  huntGuide,
   keelGuide,
   type Lessons,
   openingGuide,
   STAGE_NAMES,
-  wayGuide,
   wayOf,
 } from "./guide";
 import { Controls } from "./input";
+import { forSpeed, mark, withSpeed } from "./marks";
 import { openNumbers } from "./numbers/open";
 import { hasTools } from "./numbers/origin";
 import { Ahead } from "./render/ahead";
-import { Sound } from "./render/audio";
 import { bestLook, watchLook } from "./render/camera";
+import { PageSound } from "./render/ears";
 import Forge from "./render/forge.worker?worker&inline";
 import type { InsideView } from "./render/inside";
 import { View } from "./render/scene";
@@ -64,8 +66,8 @@ if (website) {
   $("more").append(about);
 }
 const town = openTown();
-const numbers = openNumbers(town);
-const query = new URLSearchParams(location.search);
+const numbers = withSpeed(openNumbers(town));
+const query = forSpeed(new URLSearchParams(location.search));
 /** Opened with a tool parameter: nobody is greeted, and nothing starts by itself. */
 const isTool = hasTools(query);
 /** A first visit begins with the opening. Built with `VITE_OPENING=off`, it begins at the camp. */
@@ -80,10 +82,13 @@ const mapOf = () => {
   const { round } = town.read();
   return isDone(round) ? 0 : round.map;
 };
+const map = tape.replay?.map ?? (query.has("map") ? Number(query.get("map")) || 0 : mapOf());
 const world = new World(
   seed,
-  tape.replay?.map ?? (query.has("map") ? Number(query.get("map")) || 0 : mapOf()),
+  map,
   tape.replay?.size ?? (Number(query.get("company")) || T.company.size),
+  // Milder until the village has beaten Breakpalm once.
+  tape.replay ? tape.replay.isFirst : map === 0 && !watching && !town.read().fallen.breakpalm,
 );
 /** The giants you spared come to help in the last hunt. `?friends=0,1` brings them for a look. */
 world.invite(
@@ -94,6 +99,7 @@ world.invite(
       : town.read().round.friends,
 );
 const outside = world.join()!;
+mark("world");
 tape.begin(world, seed);
 /** The hunter you control now. Going inside gives you a fresh one. */
 let me: Fighter = outside;
@@ -105,6 +111,7 @@ let spared = query.get("bot") === "spare" || query.has("spared");
 const spoils = noGoods();
 let visits = 0;
 const view = openView();
+mark("view");
 /** Makes the next hall ready while you are still outside. */
 const ahead = new Ahead(view.renderer, view.quality, () => new Forge());
 /** The country in this giant. How many can follow you in is known at the wound. */
@@ -112,7 +119,7 @@ const country = new Inside(seed, 1, 1, WAYS[world.map]);
 let den: Hollow | null = null;
 const controls = new Controls($("view"));
 numbers.watch(world, view, controls, () => hall);
-const sound = new Sound();
+const sound = new PageSound(world.map);
 const bot =
   query.get("bot") === "swing"
     ? createSwingBot()
@@ -1025,7 +1032,9 @@ function hud() {
               ? "Cut off the chest plate, or break the other leg"
               : loose
                 ? "That plate is loose. Cut it off!"
-                : "Cut both plates off one leg";
+                : g.isLate
+                  ? "It is close to the town! Cut its leg plates"
+                  : "Cut both plates off one leg";
   // Always something to fly to.
   const target = g.chest.broken
     ? null
@@ -1054,9 +1063,18 @@ function hud() {
   const hasArrived = isNear && me.state === "climb";
   if (hasArrived && !wasThere) learn("stick");
   wasThere = hasArrived;
-  const hint =
-    (g.chest.broken ? "" : fightGuide(g, me, near, lessons)) ||
-    wayGuide(g, me, aim?.plate, lessons, me.state === "ground" && lostSight(g), hasSlipped);
+  // Leapt off, not thrown off.
+  if (wasClimbing && me.state === "air" && me.sinceHurt > 0.5) learn("off");
+  wasClimbing = me.state === "climb";
+  const isFlying = me.state === "zip" || me.state === "swing";
+  if (isFlying && !wasFlying) learn("fly");
+  wasFlying = isFlying;
+  const hint = huntGuide(g, me, near, lessons, {
+    aimed: aim?.plate,
+    isBehind: me.state === "ground" && lostSight(g),
+    isLost: !!target && !isInPicture(target.middle(new Vector3()), view.camera),
+    hasSlipped,
+  });
   const pace = Math.hypot(me.vel.x, me.vel.z);
   if (me.state === "ground" && pace > 2 && pace < T.fighter.quiet + 1) crept++;
   const words = first
@@ -1065,6 +1083,8 @@ function hud() {
   $("hint").textContent = say(words);
 }
 let wasThere = false;
+let wasClimbing = false;
+let wasFlying = false;
 /** Pressed the hook too long for a tap, and let go again without a flight. */
 let hasSlipped = false;
 let wasTethered = false;
@@ -1157,6 +1177,7 @@ function advance(computer: boolean) {
     controls.keepsTaps = false;
     hall.send(me.id, numbers.hold(computer ? own() : aimed(controls.read(T.step))));
     hall.step();
+    sound.step(world, hall, me, hallView.camera.position);
     numbers.step(hall, me);
     reactInside(hall, hallView);
     return;
@@ -1165,6 +1186,7 @@ function advance(computer: boolean) {
   controls.keepsTaps = world.giant.isDirect;
   world.send(me.id, numbers.hold(computer ? own() : aimed(controls.read(T.step))));
   world.step();
+  sound.step(world, null, me, view.camera.position);
   numbers.step(world, me);
   react();
   if (world.outcome !== "calm" || hall) return;
@@ -1255,6 +1277,8 @@ function frame(now: number) {
           ? "hunt"
           : "calm",
   );
+  const seen = hallView ?? view;
+  sound.picture(world, hall, me, seen.camera.position, live ? seen.footfall : 0, time);
   numbers.end(live);
 }
 
@@ -1412,6 +1436,7 @@ Object.assign(window, {
     hold,
     onward: () => $("play").click(),
     spoils,
+    sound,
     skip,
     draw: (ms: number) => frame(last + ms),
     get me() {

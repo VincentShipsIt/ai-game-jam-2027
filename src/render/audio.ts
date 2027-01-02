@@ -84,6 +84,13 @@ export class Sound {
     this.tune();
   }
 
+  /** Falls silent for good, until `start` is called again. */
+  stop() {
+    clearInterval(this.heart);
+    void this.ctx?.close();
+    this.ctx = null;
+  }
+
   /** What the music should follow. Call it with every picture. */
   mood(now: Mood) {
     if (this.ctx?.state === "running" && this.style !== "off") this.music.play(now);

@@ -2,7 +2,7 @@ import { Euler, Quaternion, Vector3 } from "three";
 import { Box, joint } from "./boxes";
 import { Colossus } from "./colossus";
 import type { Fighter } from "./fighter";
-import { stageOf } from "./stages";
+import { type Stage, stageOf, worn } from "./stages";
 import { T } from "./tuning";
 import { Arm, type Stroke, smooth, strokeOf } from "./wipe";
 
@@ -120,7 +120,9 @@ export type GiantEvent =
   /** One part of a breath begins. */
   | { type: "breath"; part: "whistle" | "gulp" | "hush" }
   /** It put on new armour. */
-  | { type: "mend"; plate: Plate };
+  | { type: "mend"; plate: Plate }
+  /** The first hunt: it has come close to the town. */
+  | { type: "near" };
 
 /** How the hand came off its wound: cut off, struck by the other hand, or drawn over. */
 export type Way = "cut" | "trick" | "over";
@@ -217,7 +219,8 @@ export class Giant extends Colossus {
   lendsHand = false;
   readonly front = T.body.out;
 
-  constructor() {
+  /** `isFirst`: the first hunt of a village, with the rules in `T.first`. */
+  constructor(readonly isFirst = false) {
     super();
     this.body.y = T.giant.hip;
     // Leg plates wrap the whole leg, so they can be hooked from any side.
@@ -382,9 +385,21 @@ export class Giant extends Colossus {
     out.set(this.body.x + Math.sin(angle) * r, 0, this.body.z + z);
   }
   get legsBroken() {
-    return [0, 1].filter((i) =>
+    const bare = [0, 1].filter((i) =>
       this.plates.every((p) => p.kind !== "leg" || p.side !== i || p.broken),
     ).length;
+    if (!this.isFirst) return bare;
+    // Cuts all over its legs count together, so that nobody has to know which plate comes next.
+    const lost = this.holds.reduce((sum, p) => sum + (p.broken ? 1 : worn(p)), 0);
+    return Math.max(bare, Math.min(2, Math.floor(lost / T.first.knees)));
+  }
+  /** In the first hunt every wound costs it ground: it stops, and turns on whoever cuts it. */
+  override wounded(to: Stage) {
+    if (this.isFirst) this.stands = Math.max(this.stands, T.first.stands[to]);
+  }
+  /** On the last stretch to the town, where the first hunt gives a last chance. */
+  get isLate() {
+    return this.isFirst && T.field.town - this.body.z < T.first.near;
   }
   get canAct() {
     return this.mood === "walk" && this.stepsLeft <= 0 && !this.rebuff;
@@ -436,6 +451,9 @@ export class Giant extends Colossus {
   /** How long it has felt somebody at the open half. */
   private felt = 0;
   private hasRoared = false;
+  /** Seconds it still stands after its last wound, in the first hunt. */
+  private stands = 0;
+  private hasWarned = false;
 
   /** The hand that lies still on the chest. */
   get resting() {
@@ -677,8 +695,8 @@ export class Giant extends Colossus {
   }
   /** It feels you cut. The hand comes for you, or the leg you hold on to comes down hard. */
   override answerRiders(people: Fighter[], patience: number) {
-    if ((patience < T.slap.patience && !this.lendsHand) || this.mood !== "walk" || this.rebuff)
-      return false;
+    const most = this.isFirst ? T.first.patience : T.slap.patience;
+    if ((patience < most && !this.lendsHand) || this.mood !== "walk" || this.rebuff) return false;
     const rider = people.find((p) => p.state === "climb" && p.on);
     if (!rider?.on) return false;
     const part = rider.on.box;
@@ -805,8 +823,19 @@ export class Giant extends Colossus {
     this.events = [];
     this.guard(dt);
     // With a hand on its chest it limps along on the other one.
-    const limps = this.mood === "walk" && this.guarding !== null && !this.rebuff;
-    this.clock += limps ? dt * T.guard.pace : dt;
+    const isWalking = this.mood === "walk" && !this.rebuff;
+    let pace = isWalking && this.guarding !== null ? T.guard.pace : 1;
+    if (isWalking && this.isLate) pace *= T.first.late;
+    if (isWalking && this.landed && this.stands > 0) {
+      // Just wounded, it stays where it is as soon as both feet are down.
+      this.stands -= dt;
+      pace = 0;
+    }
+    this.clock += dt * pace;
+    if (this.isLate && !this.hasWarned) {
+      this.hasWarned = true;
+      this.events.push({ type: "roar" }, { type: "near" });
+    }
     const t = this.clock;
     const G = T.giant;
     let drop = 2;

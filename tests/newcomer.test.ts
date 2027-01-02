@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
 import { Vector3 } from "three";
-import { fightGuide, guardLesson, openingGuide, wayGuide, wayOf } from "../src/guide";
+import { guardLesson, huntGuide, type Lessons, openingGuide, wayOf } from "../src/guide";
 import { Bare } from "../src/replay";
 import { type Input, idle } from "../src/sim/fighter";
-import type { Giant } from "../src/sim/giant";
+import type { Giant, Plate } from "../src/sim/giant";
 import { newTown, refusal } from "../src/sim/town";
 import { T } from "../src/sim/tuning";
 import { eye } from "../src/sim/world";
@@ -61,10 +61,23 @@ const KNOWN = [
   "Three quick taps of left mouse",
   "Another hunter takes your place",
   "Look at a plate, then tap right mouse",
+  "It missed! Left mouse to strike back",
+  "Seam open! Hold left mouse, then let go",
+  "Cracked. Hold left mouse, then let go",
+  "It stomps with this leg. Space to get off",
+  "Its hand comes. Wait for the white ring",
+  "Now! Space to get off",
 ];
 
 function play(seed: number, who: Newcomer, hasOpening: boolean) {
-  const hunt = new Bare({ commit: "dev", map: 0, seed, size: T.company.size, friends: [] });
+  const hunt = new Bare({
+    commit: "dev",
+    map: 0,
+    seed,
+    size: T.company.size,
+    friends: [],
+    isFirst: true,
+  });
   const { world, me } = hunt;
   if (hasOpening) world.playOpening();
   else world.startAtCamp();
@@ -72,18 +85,33 @@ function play(seed: number, who: Newcomer, hasOpening: boolean) {
   const begins = hasOpening ? CONTROL : 0;
   const look = new Vector3(0, 0, -1).applyAxisAngle(UP, who.away ?? 0);
   const seen: { time: number; hint: string }[] = [];
-  const at = { hook: -1, fly: -1, cut: -1 };
+  const at = { hook: -1, fly: -1, cut: -1, off: -1 };
+  const done: Lessons = {};
+  const learn = (what: keyof Lessons) => {
+    done[what] = (done[what] ?? 0) + 1;
+  };
+  let was = me.state;
   const to = new Vector3();
   let pressed = -9;
   let [hasSlipped, wasTethered] = [false, false];
   let hint = "";
   let since = 0;
-  while (world.time < begins + 60 && at.cut < 0 && !world.opening?.isOver) {
+  while (
+    world.time < begins + 60 &&
+    Math.min(at.fly, at.cut, at.off) < 0 &&
+    !world.opening?.isOver
+  ) {
     const { opening } = world;
     const input: Input = idle();
     const from = eye(me, new Vector3());
     if (world.time >= begins) {
-      const light = opening ? wayOf(opening, me) : null;
+      // Without the opening: the plate that the arrow points at.
+      const [goal] = giant.plates
+        .filter((p) => p.kind === "leg" && !p.broken)
+        .sort(
+          (p, q) => q.tear - p.tear || p.box.pos.distanceTo(me.pos) - q.box.pos.distanceTo(me.pos),
+        );
+      const light = opening ? wayOf(opening, me) : goal.middle(new Vector3());
       const aimed = world.aimAt(from, look, me.rig.range)?.plate;
       const near = world.plateNear(me, look);
       const isLost = !!light && look.angleTo(to.copy(light).sub(from)) > 0.6;
@@ -92,11 +120,12 @@ function play(seed: number, who: Newcomer, hasOpening: boolean) {
         time: world.time,
         hint: opening
           ? openingGuide(opening, me, near, aimed, isLost, hasSlipped)
-          : fightGuide(giant, me, near, {}) || wayGuide(giant, me, aimed, {}, isBehind, hasSlipped),
+          : huntGuide(giant, me, near, done, { aimed, isBehind, isLost, hasSlipped }),
       });
       let now = hint;
       while (seen.length && seen[0].time <= world.time - who.late) now = seen.shift()!.hint;
-      expect(KNOWN).toContain(now);
+      // Who cut and got off is past the first steps, and the fight has words of its own.
+      if (at.off < 0) expect(KNOWN).toContain(now);
       if (now !== hint) {
         since = world.time;
         if (process.env.TELL === "all")
@@ -143,8 +172,9 @@ function play(seed: number, who: Newcomer, hasOpening: boolean) {
       if (/ap right/.test(hint) && world.time > pressed + who.press + 0.8) pressed = world.time;
       const isHeld = hasSlipped && /^Hold right|^Left mouse to fly in/.test(hint);
       input.hook = isHeld || (world.time < pressed + who.press && hint !== "Let go to fly");
-      if (/^Left mouse to (fly in|cut)|quick taps/.test(hint)) input.strike = isOn(0.35);
-      if (hint === "Space to get off") input.dodge = isOn(0.6);
+      if (/^Left mouse to (fly in|cut)|quick taps|strike back$/.test(hint))
+        input.strike = isOn(0.35);
+      if (hint.endsWith("Space to get off")) input.dodge = isOn(0.6);
     }
     input.look.copy(look);
     world.send(me.id, input);
@@ -155,10 +185,21 @@ function play(seed: number, who: Newcomer, hasOpening: boolean) {
     const isFlying = me.state === "zip" || me.state === "swing";
     if (at.hook < 0 && (isFlying || (me.hook && me.hook.flight <= 0)))
       at.hook = world.time - begins;
-    if (at.fly < 0 && isFlying) at.fly = world.time - begins;
+    if (at.fly < 0 && isFlying) {
+      learn("fly");
+      at.fly = world.time - begins;
+    }
     for (const e of world.events)
-      if (at.cut < 0 && e.type === "blow" && e.who === me.id && e.on === "armour")
-        at.cut = world.time - begins;
+      if (e.type === "blow" && e.who === me.id && e.on === "armour") {
+        learn(e.move);
+        if (at.cut < 0) at.cut = world.time - begins;
+      }
+    if (me.state === "climb" && was !== "climb") learn("stick");
+    if (was === "climb" && me.state === "air" && me.sinceHurt > 0.5) {
+      learn("off");
+      if (at.cut > 0 && at.off < 0) at.off = world.time - begins;
+    }
+    was = me.state;
   }
   return at;
 }
@@ -166,16 +207,54 @@ const UP = new Vector3(0, 1, 0);
 
 for (const hasOpening of [true, false])
   for (const who of NEWCOMERS)
-    test(`${hasOpening ? "after" : "without"} the opening, a newcomer who ${who.name} hooks, flies and cuts a plate within a minute`, () => {
+    test(`${hasOpening ? "after" : "without"} the opening, a newcomer who ${who.name} hooks, flies, cuts a plate and gets off within a minute`, () => {
       const failed: string[] = [];
       for (let seed = 1; seed <= 12; seed++) {
-        const { hook, fly, cut } = play(seed, who, hasOpening);
-        const told = `seed ${seed}: hook ${hook.toFixed(1)}, fly ${fly.toFixed(1)}, cut ${cut.toFixed(1)}`;
+        const { hook, fly, cut, off } = play(seed, who, hasOpening);
+        const told = `seed ${seed}: hook ${hook.toFixed(1)}, fly ${fly.toFixed(1)}, cut ${cut.toFixed(1)}, off ${off.toFixed(1)}`;
         if (process.env.TELL) console.info(hasOpening, who.name, told);
-        if (Math.min(hook, fly, cut) < 0 || cut > 60) failed.push(told);
+        if (Math.min(hook, fly, cut, off) < 0 || cut > 60) failed.push(told);
       }
       expect(failed).toEqual([]);
     });
+
+test("without the opening the first hints say where to look and how to get off, and only to newcomers", () => {
+  const { world, me } = new Bare({
+    commit: "dev",
+    map: 0,
+    seed: 1,
+    size: T.company.size,
+    friends: [],
+    isFirst: true,
+  });
+  world.startAtCamp();
+  const giant = world.giant as Giant;
+  const sight = { aimed: null, isBehind: false, isLost: false, hasSlipped: false };
+  const hint = (done: Lessons, now = {}, near: Plate | null = null) =>
+    huntGuide(giant, me, near, done, { ...sight, ...now });
+  const look = "Move the mouse to look around";
+  expect(hint({}, { isLost: true })).toBe(look);
+  expect(hint({}, { isLost: true, isBehind: true })).toBe(look);
+  expect(hint({})).not.toBe(look);
+  // Who has been on it a few times follows the arrow without a word.
+  expect(hint({ stick: 3, fly: 1 }, { isLost: true })).toBe("");
+  // Thrown onto it by the giant, and never flown.
+  expect(hint({ stick: 3 }, { aimed: giant.plates[0] })).toBe("Tap right mouse to fly in");
+  me.state = "climb";
+  const off = "Space to get off";
+  expect(hint({ quick: 2 })).not.toBe(off);
+  expect(hint({ quick: 2, arrive: 1 })).toBe(off);
+  expect(hint({ quick: 3, off: 1 })).not.toBe(off);
+  expect(hint({ quick: 9 })).not.toBe(off);
+  // An open seam or a loose plate is worth more than the way off.
+  const plate = giant.plates[0];
+  expect(hint({ quick: 3 }, {}, plate)).toBe(off);
+  plate.seam = true;
+  expect(hint({ quick: 3 }, {}, plate)).toStartWith("Seam open!");
+  plate.seam = false;
+  plate.tear = plate.toughness * 0.8;
+  expect(hint({ quick: 3 }, {}, plate)).toStartWith("Loose!");
+});
 
 test("inside, each thing about the guards stays until it was done, one at a time", () => {
   const none = { hits: 0, hurts: 0, dodges: 0, hooks: 0 };

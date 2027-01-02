@@ -15,6 +15,14 @@ import { Giant, type Plate } from "../../sim/giant";
 import { Hushbill } from "../../sim/hushbill";
 import type { World } from "../../sim/world";
 
+/** A fire on the shore: where its light stands, and the middle, radius and strength of its glow. */
+export interface Hearth {
+  readonly at: Vector3;
+  readonly heart: Vector3;
+  size: number;
+  power: number;
+}
+
 /** Keep one unshadowed source on the active seam. During the tear it
  * travels out of the wound, lighting the hunter as well as the stone.
  * The belt lamp and open seams share one depth-tested glow draw. */
@@ -27,7 +35,7 @@ export class Firelight {
   private readonly centres;
   private readonly levels;
   /** A fire on the shore. While the hunter is near it and no seam glows, the light stands there. */
-  hearth: Vector3 | null = null;
+  hearth: Hearth | null = null;
   private age = Infinity;
   private torn?: Plate;
   private count = 0;
@@ -111,9 +119,9 @@ export class Firelight {
         p.set(0, g instanceof Hushbill ? head.half.y + 4 : 0, head.half.z * 1.11 + 5);
         head.toWorld(p, this.light.position);
         this.light.intensity = g instanceof Giant ? 71 : 112;
-        const near = this.hearth ? 1 - this.hearth.distanceTo(me.pos) / 62 : 0;
+        const near = this.hearth ? 1 - this.hearth.at.distanceTo(me.pos) / 62 : 0;
         if (this.hearth && near > 0) {
-          this.light.position.copy(this.hearth);
+          this.light.position.copy(this.hearth.at);
           this.light.intensity = 70 * Math.min(1, near * 2.5);
         }
       }
@@ -137,6 +145,7 @@ export class Firelight {
     }
     const l = this.light;
     this.fire.set(l.position.x, l.position.y, l.position.z, l.intensity / 169);
+    if (this.hearth) this.glow(this.hearth.heart, this.hearth.size, this.hearth.power);
     this.glow(lamp, 0.59, detail ? 0.56 : 0.18);
     this.mesh.geometry.instanceCount = this.count;
     this.mesh.visible = true;
