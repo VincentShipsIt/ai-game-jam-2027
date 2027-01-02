@@ -151,6 +151,7 @@ export class Wear {
   /** Hangs the light on a plate, in the shapes that fit it, and returns each piece by name. */
   add(p: Plate, group: Object3D, body: Object3D, marks: Marks) {
     const splits = onPlate(marks.splits);
+    splits.material.vertexColors = true;
     const rim = onPlate(marks.rim);
     const seam = new Gash(marks.seam);
     group.add(splits, rim, seam.mesh);

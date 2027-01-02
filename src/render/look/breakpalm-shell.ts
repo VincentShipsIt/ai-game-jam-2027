@@ -213,11 +213,13 @@ function scuteShape(s: Scute, fr: Frame) {
   const chip = (u: number) => {
     const n = noise(u * 3.1 + s.seed * 7.1, s.seed);
     const n2 = noise(u * 8 + s.seed * 3.3, s.seed + 5);
-    return Math.max(0, n - 0.2) * 0.2 + Math.max(0, n2 - 0.35) * 0.1;
+    const corner = ss(0.58, 1, Math.abs(u)) * ss(-0.2, 0.55, noise(s.seed, u * 0.7));
+    return Math.max(0, n - 0.22) * 0.23 + Math.max(0, n2 - 0.27) * 0.14 + corner * 0.13;
   };
   const place = (u: number, v: number): [number, number] => {
     const vv = v - chip(u) * ss(0.6, 1, v);
-    const edgeBite = 1 - Math.max(0, noise(v * 5 + s.seed, u > 0 ? 3 : 9) - 0.3) * 0.25;
+    const nick = noise(v * 6 + s.seed, u > 0 ? 3 : 9);
+    const edgeBite = 1 - Math.max(0, nick - 0.14) * 0.3 * u * u;
     // The top row grows in separate scallops. The rim light uses this
     // same contour where a loose plate peels away from the hide.
     const bite =
@@ -232,7 +234,8 @@ function scuteShape(s: Scute, fr: Frame) {
     // Two lesser ribs beside the keel.
     const ribs = crease(Math.abs(u) - 0.55 - v * 0.1, 0.14) * 0.22 * ss(0.2, 0.6, v);
     const swell = Math.sin(Math.PI * Math.min(1, v * 1.05)) * 0.35;
-    const lip = ss(0.8, 0.97, v) * 0.25;
+    const turn = noise(u * 3.2, v * 3, s.seed);
+    const lip = ss(0.78, 0.97, v) * (0.32 + 0.38 * turn - 1.8 * chip(u));
     const rough = noise(u * 2 + s.seed, v * 3, s.seed) * 0.1;
     let hollow = 0;
     if (s.socket) {
@@ -282,16 +285,16 @@ function scute(
   for (let i = 0; i <= cols; i++) C.push([i / cols, 0]);
   C.push([1, 1], [1, 2]);
   const Rw: [number, number][] = [];
-  for (let j = 0; j <= rows; j++) Rw.push([(j / rows) * 0.965, 0]);
+  for (let j = 0; j <= rows; j++) Rw.push([(j / rows) * 0.948, 0]);
   Rw.push([1, 1], [1, 2], [0.55, 3]);
-  const bev = 0.3 * R;
+  const bev = 0.44 * R;
   const coordsFor = (ci: number, rj: number) => {
     const [cu, ck] = C[ci];
     const [rv, rk] = Rw[rj];
     const v = rv;
     const a = lo(v),
       b = hi(v);
-    const inset = 0.045 / Math.max(0.3, span);
+    const inset = (0.085 + 0.034 * noise(v * 5, s.seed)) / Math.max(0.3, span);
     let u = mix(a, b, cu);
     if (ck === 0) u = mix(a + inset, b - inset, cu);
     const k = Math.max(ck, rk === 3 ? 0 : rk);
@@ -301,7 +304,7 @@ function scute(
     // The underside spans several rows. Keep its long triangles beneath
     // the curled face even when the broken pieces spread apart.
     if (rk === 3) d = fr.kind === "hand" ? Math.min(-1.42, top - thick) : -2.5;
-    else if (k === 1) d = top - bev;
+    else if (k === 1) d = top - bev * (1 + 0.48 * noise(u * 5, v * 4, s.seed));
     else if (k === 2) d = Math.min(fr.kind === "hand" ? -1.32 : -2.05, top - thick);
     return { x, y, d, u, v, k: rk === 3 ? 3 : k, cu };
   };
@@ -316,16 +319,20 @@ function scute(
       const onCut = (cut0 && q.cu === 0) || (cut1 && q.cu === 1);
       const edge = Math.min((1 - Math.abs(u)) * s.w * 0.5, (1 - v) * s.len);
       const toCut = Math.min(cut0 ? (u - lo(v)) * s.w : 9, cut1 ? (hi(v) - u) * s.w : 9);
-      const rimWear = k === 1 ? 0.95 : k === 0 ? ss(0.7, 0.1, edge) * 0.55 : 0.2;
+      const rimWear = k === 1 ? 1 : k === 0 ? ss(0.9, 0.1, edge) * 0.73 : 0.2;
       const keelWear =
         k === 0 ? crease(u, 0.14) * 0.32 * ss(0.3, 0.8, v) * Math.min(1, s.keel * 1.5) : 0;
-      const patchy = 0.65 + 0.6 * noise(u * 2.5 + s.seed * 5, v * 4, 2.2);
+      const patchy = 0.66 + 0.82 * noise(u * 3.5 + s.seed * 5, v * 5, 2.2);
+      // The roots sit in the shadow of the row above. Keep the torn
+      // walls dark even where the open sky catches the worn bevel.
+      const shade = mix(0.12, 1, ss(0.13, 0.51, v)) * (onCut ? 0.32 : 1);
+      const wall = k >= 2 ? 0.08 : k === 1 ? 0.78 : 1;
       const st: Stuff = {
         c: tone,
         shell: 1,
-        l: 0.9 + 0.2 * noise(s.seed, 4.4),
+        l: (0.9 + 0.2 * noise(s.seed, 4.4)) * (k >= 2 ? 0.25 : 1),
         wear: onCut ? 0 : k >= 2 ? 0.25 * patchy : clamp((rimWear + keelWear) * patchy),
-        ao: k === 3 ? 0.09 : k === 2 ? 0.19 : mix(0.25, 1.0, ss(0.0, 0.55, v)),
+        ao: shade * wall,
         ring: Math.hypot(u * 0.8, (v - 0.15) * 1.1) * s.len * 0.9 + s.seed,
         uv: [q.x + s.seed * 3.1, q.y + s.seed * 1.7],
         // Heat from the split spills a little way over the shell beside it.
@@ -391,13 +398,16 @@ function hold(
   const spine = (t: number) => {
     // Starts buried above and to one side, sweeps down and winds inward.
     const ang = Math.PI * 0.55 + t * Math.PI * 1.95;
-    const R = mix(1.6, 0.5, t ** 0.8);
+    // Vary the arc and its cross section independently. The cable
+    // still aims at the same opening even where the lip has broken.
+    const warp = noise(t * 7, x + y);
+    const R = mix(1.6, 0.5, t ** 0.8) + 0.13 * warp;
     const r = mix(0.7, 0.05, t ** 1.0) * (0.7 + 0.3 * ss(0, 0.2, t));
     const lift = mix(-0.6, 0.6, ss(0, 0.4, t)) + 0.3 * Math.sin(t * Math.PI);
     return {
       x: Math.cos(ang) * R * turn * size,
       y: Math.sin(ang) * R * size * 1.08,
-      r: r * size,
+      r: r * size * (1 + 0.22 * noise(t * 12, y)),
       z: lift * size * 0.6 * flat,
     };
   };
@@ -422,17 +432,18 @@ function hold(
       const crest = Math.max(0, 1 - Math.abs(a) / 0.9);
       const w = c.r * (1 + collar);
       if (!hook) {
-        const ridge = crease(Math.abs(a) - 0.94, 0.67);
+        const ridge = crease(Math.abs(a) - 0.87 - 0.22 * noise(t * 11, x), 0.86);
         const chip = noise(t * 19, u * 3);
-        const lip = (0.33 + 0.14 * chip) * ridge;
+        const broken = ss(0.12, 0.69, noise(t * 16, y + 3));
+        const lip = (0.52 + 0.32 * chip - 0.68 * broken) * ridge;
         const z = c.z + lip + 0.12 * up + Math.min(up, 0) * 1.5;
         return [
           [x - ty * across * w + c.x, y + tx * across * w + c.y, d + z],
           {
             c: "#69472d",
             shell: 1,
-            wear: ridge * (0.62 + 0.35 * chip),
-            ao: 0.23 + ridge * 0.59 + Math.abs(across) * 0.18,
+            wear: ridge * (0.58 + 0.55 * chip) * (1 - broken),
+            ao: 0.14 + ridge * (0.78 - 0.5 * broken) + Math.abs(across) * 0.12,
             ring: ph / 1.6,
             uv: [t * 20, u * 6],
           },
@@ -461,7 +472,7 @@ function hold(
     3,
     (u, v) => {
       const a = u * tau;
-      const r = v * size * 1.15;
+      const r = v * size * (1.11 + 0.09 * Math.sin(3 * a + y) + 0.06 * Math.sin(5 * a));
       return [
         [
           x + Math.cos(a) * r,
@@ -813,7 +824,7 @@ function buildPanel(fr: Frame, pn: Panel, seed: number) {
       moves.push(pick(xm, midY));
       scute(out, fr, s, a, b, moves[i]);
     }
-    // Fire fills each split just under the surface, so that it reads from afar.
+    // Only the deepest part of a tear catches light. Leave dark bridges between embers.
     for (const [i, cut] of cuts.entries()) {
       const rec = recorder(fr);
       const first = out.f.count;
@@ -823,10 +834,11 @@ function buildPanel(fr: Frame, pn: Panel, seed: number) {
         (u, v) => {
           const c = clamp(cut(v), -0.98, 0.98);
           const [x, y] = place(c, v);
-          const inside = Math.abs(cut(v)) < 0.97 ? 1 : 0;
+          const deep = u === 0.5 && Math.abs(cut(v)) < 0.97;
+          const ember = deep ? ss(-0.55, 0.23, noise(v * 8, s.seed + i)) : 0;
           return [
             rec.at(x, y, height(c, v) - 0.55 * fr.relief - (u === 0.5 ? 0.25 : 0)),
-            { c: "#2a1008", glow: -(1.2 + inside * (u === 0.5 ? 1 : 0.03)), ao: 0.5 },
+            { c: "#150c09", glow: -(0.64 + 1.56 * ember), ao: 0.16 },
           ];
         },
         { inside: fr.at(s.x, midY, -8) },
@@ -1018,6 +1030,12 @@ function woundOf(fr: Frame, seed: number) {
           { up: [0, 1, 0] },
         );
       }
+    // The torn roots turn under the rim instead of jutting past the
+    // climbable seat when the hand closes the shell.
+    for (let i = 0; i < f.pos.length; i += 3) {
+      f.pos[i] = bevel(f.pos[i], W + 0.4, 1.65);
+      f.pos[i + 1] = bevel(f.pos[i + 1], H + 0.4, 1.45);
+    }
     return f;
   }
 
@@ -1246,7 +1264,7 @@ function marksOf(fr: Frame, panels: Panel[], seed: number): Marks {
         const s = (n ? -dir : dir) * (1.5 + r() * 1.5);
         const pts = Array.from({ length: 7 }, (_, i) => {
           const t = i / 6;
-          return [x0 + s * t, y0 - t * 2.2 + (i % 2 ? 0.25 : -0.1) * t];
+          return [x0 + s * t, y0 - t * 2.2 + noise(i, x0) * 0.31 * ss(0, 0.3, t)];
         });
         if (!pts.every(([x, y]) => o.has(x, y))) continue;
         if (
@@ -1256,9 +1274,11 @@ function marksOf(fr: Frame, panels: Panel[], seed: number): Marks {
           )
         )
           continue;
-        splits.strip(1, 6, (u, v) => {
+        splits.strip(2, 6, (u, v) => {
           const [x, y] = pts[Math.round(v * 6)];
-          return [on(x, y + (u - 0.5) * 0.14 * (1 - v)), 1];
+          const heat = ss(-0.6, 0.25, noise(v * 6, y0));
+          const width = (0.04 + 0.16 * heat) * (1 - v);
+          return [on(x, y + (u - 0.5) * width, lift * 0.3), u === 0.5 ? heat : 0];
         });
       }
     }
@@ -1269,10 +1289,11 @@ function marksOf(fr: Frame, panels: Panel[], seed: number): Marks {
       const ys: number[] = [];
       for (let y = fr.H * 0.85; y > -fr.H * 0.85; y -= 0.6) if (o.has(f(y), y)) ys.push(y);
       if (ys.length < 4) continue;
-      splits.strip(1, ys.length - 1, (u, v) => {
+      splits.strip(2, ys.length - 1, (u, v) => {
         const y = ys[Math.round(v * (ys.length - 1))];
-        const w = (u - 0.5) * 0.17 * Math.sin(Math.PI * v) ** 0.5;
-        return [on(f(y) + w, y, lift * 0.6), 1];
+        const heat = ss(-0.52, 0.1, noise(y * 1.4, seed));
+        const w = (u - 0.5) * (0.08 + 0.16 * heat) * Math.sin(Math.PI * v) ** 0.5;
+        return [on(f(y) + w + 0.13 * noise(y * 2, pn.x), y, lift * 0.35), u === 0.5 ? heat : 0];
       });
     }
 
@@ -1283,7 +1304,7 @@ function marksOf(fr: Frame, panels: Panel[], seed: number): Marks {
   for (const pn of panels)
     for (const s of pn.scutes) {
       const { place, height } = scuteShape(s, fr);
-      const band = fr.kind === "hand" ? 0.13 / s.len : 0.055;
+      const band = (fr.kind === "hand" ? 0.13 : 0.25) / s.len;
       const edge: [number, number][] = [];
       for (let i = 0; i <= 16; i++) edge.push([-1 + (i / 16) * 2, 0.97]);
       const out = edge.map(([u, v]) => {
@@ -1556,6 +1577,8 @@ export function shell(p: {
     group.visible = next !== "gone";
     wound.visible = next === "gone" || next === "loose" || (next === "soft" && t < 0.8);
     wmat.state.value.y = 0;
+    const pressure = chest && next === "loose" ? p.pressed : 0;
+    if (chest) wound.scale.set(1 - 0.09 * pressure, 1 - 0.07 * pressure, 1 - 0.24 * pressure);
     if (next === "whole") st.z = t;
     else if (next === "cracked") {
       st.z = 1;
@@ -1565,9 +1588,8 @@ export function shell(p: {
       st.z = 1;
       st.w = 0.6;
       heat = 0.45;
-      behind = 1.0 + 0.25 * t;
-      behind *= 1 - p.pressed;
-      if (chest) wmat.state.value.y = 1.4 * (1 - p.pressed);
+      behind = (1 + 0.25 * t) * (1 - pressure);
+      if (chest) wmat.state.value.y = 1.4 * (1 - pressure);
     } else if (next === "gone") {
       wmat.state.value.y = chest ? 0 : 1 - 0.6 * t;
     } else if (next === "soft") {

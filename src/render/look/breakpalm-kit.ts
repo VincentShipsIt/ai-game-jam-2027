@@ -104,7 +104,7 @@ export function shingle(f: Form, at: Surf, o: Shingle) {
   const bev = Math.min(0.16, (thick * 0.5) / o.w);
   const bevV = Math.min(0.12, (thick * 0.5) / o.len);
   const inner = ring.map(([u, v]) => P3(u * (1 - bev), v - bevV * v, h(v)));
-  const outer = ring.map(([u, v]) => P3(u, v, h(v) - thick * 0.4));
+  const outer = ring.map(([u, v], i) => P3(u, v, h(v) - thick * (0.43 + 0.24 * rnd(20 + i))));
   const foot = ring.map(([u, v]) => P3(u * 0.97, v, h(v) - thick));
   const k0 = P3(skew * 0.3, 0.15, h(0.15) + keel * 0.4);
   const k1 = P3(skew * 0.5, 0.62, h(0.62) + keel);
@@ -124,7 +124,7 @@ export function shingle(f: Form, at: Surf, o: Shingle) {
   const topS = (v: number, k = 1) =>
     S(tone, mix(0.55, 1.05, clamp(v)) * k, mix(0.3, 1.1, ss(0.1, 0.8, v)), wear * v, v);
   const uvOf = (u: number, v: number): [number, number] => [u * o.w + seed * 3, v * o.len + seed];
-  const rim = blend(tone, bone ? BONE : "#a4a599", 0.4);
+  const rim = blend(tone, bone ? BONE : "#a4a599", 0.23);
   const dark = blend(tone, GAP, 0.7);
   // Top: two long planes either side of the keel and a few at the tip.
   const face = (ids: number[], from: 0 | 1 | 2, k: number) => {
@@ -155,10 +155,10 @@ export function shingle(f: Form, at: Surf, o: Shingle) {
     f.facet(
       [outer[i], outer[j], foot[j], foot[i]],
       [
-        S(tone, 0.75, 0.75, 0, v),
-        S(tone, 0.75, 0.75, 0, v),
-        S(dark, 0.9, 0.4, 0, v),
-        S(dark, 0.9, 0.4, 0, v),
+        S(tone, 0.62, 0.58, 0, v),
+        S(tone, 0.62, 0.58, 0, v),
+        S(dark, 0.6, 0.15, 0, v),
+        S(dark, 0.6, 0.15, 0, v),
       ],
       core,
     );

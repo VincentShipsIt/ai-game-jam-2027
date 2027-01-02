@@ -338,18 +338,18 @@ if(HAS_slate&&slate>.01){
   float seam=(1.-smoothstep(0.,.1,leaf))*leafAA;
   vec3 qc=base*(.82+.36*q1.z)*(.9+.2*hB.w)*(1.+(leaf-.5)*.18*leafAA)*(1.-seam*.4);
   qc=mix(qc,qc*vec3(.85,.95,1.1),smoothstep(.55,.8,q2.z)*.6);
-  qc*=1.-.3*q2.w;
+  qc*=(1.-.3*q2.w)*(1.-.23*close*(1.-wear));
   qc=mix(qc,vec3(.5,.5,.47),salt*.5);
   col=mix(col,qc,slate);
   bump=mix(bump,(q1.xy-.5)*.6+(q2.xy-.5)*.3+vec2(0.,(leaf-.5)*.25*leafAA),slate);
-  rough=mix(rough,.42+(q1.z-.5)*.25-wet*.2,slate);
+  rough=mix(rough,.59+(q1.z-.5)*.25-wet*.1-.14*wear,slate);
   cav=mix(cav,.4+q1.z*.3,slate);
 }
 if(HAS_kelp&&kelp>.01){
-  vec3 kc=base*(.75+.5*hA.w)*(.85+.3*hC.z);
+  vec3 kc=base*(.56+.4*hA.w)*(.85+.3*hC.z);
   col=mix(col,kc,kelp);
   bump=mix(bump,(hA.xy-.5)*.5,kelp);
-  rough=mix(rough,.32,kelp);
+  rough=mix(rough,.61-.16*hA.w,kelp);
   cav=mix(cav,.55,kelp);
 }
 if(HAS_bone&&bone>.01){
@@ -376,7 +376,8 @@ if(HAS_shellK&&shellK>.01){
   // Growth rings: fine steps around the oldest point of each scute.
   float rp=vFlesh.w*1.6+(s2.z-.5)*1.6+(s1.z-.5)*.35;
   float rf=fract(rp);
-  float ringAA=1.-smoothstep(.25,.6,fwidth(rp));
+  float detail=smoothstep(.18,.62,wear-.54*min(glowK,0.)+1.15*(s2.z-.42)+.55*s1.w);
+  float ringAA=(1.-smoothstep(.25,.6,fwidth(rp)))*(.14+.86*detail);
   float stp=smoothstep(0.,.15,rf)*(1.-smoothstep(.15,1.,rf)*.8);
   float ringLine=(1.-smoothstep(0.,.12,rf))*ringAA;
   float verd=smoothstep(.52,.8,s1.z*.5+s2.z*.62+(1.-occ)*.5-wear*.6+ringLine*.1);
@@ -387,10 +388,12 @@ if(HAS_shellK&&shellK>.01){
   vec3 dark=base*(.55+.9*s2.z)*(.85+.3*stp*ringAA);
   vec3 green=mix(vec3(.027,.088,.071),vec3(.095,.244,.202),s1.z)*(.75+.45*hA.z);
   vec3 sc=mix(dark,green,verd*.85);
-  sc*=1.-ringLine*.45;
-  sc=mix(sc,vec3(.53,.285,.085)*(.8+.4*s1.z)*(1.+.55*distant),worn);
-  float sr=mix(mix(.53,.73,verd),.44,worn);
-  float sm=mix(mix(.34,.1,verd),.45,worn);
+  sc*=1.-ringLine*.36;
+  sc=mix(sc,vec3(.53,.285,.085)*(.8+.4*s1.z),worn);
+  // Exposed bronze reflects the storm. Oxide and dirt scatter its light.
+  float bare=mix((1.-smoothstep(.05,.46,verd))*smoothstep(.4,.96,occ),1.,worn);
+  float sr=mix(.76,mix(.51,.37,worn),bare);
+  float sm=mix(.06,.86,bare);
   // Young shell is thin, pale and wet; it darkens from the oldest growth outward.
   float soft=stateU.x<=0.?0.:stateU.x>=1.?1.:smoothstep(0.,1.,clamp(stateU.x*1.6-(1.-s2.z)*.6,0.,1.));
   float vein=smoothstep(.5,.8,hB.w)*.7+(1.-smoothstep(.25,.45,hA.z))*.5;
@@ -409,7 +412,7 @@ if(HAS_slate && !HAS_shellK && glowU.w<.5){
   float hide=(1.-saturate(bone+raw+kelp))*(1.-distant);
   float grey=dot(col,vec3(.3,.55,.15));
   col=mix(col,grey*vec3(.96,.88,.79),hide*.72);
-  rough=mix(rough,max(rough,.64),hide);
+  rough=mix(rough,max(rough,.64-.16*wear*slate),hide);
 }
 if(glowK<0. && glowK>=-1.2){
   float charred=smoothstep(.15,.95,-glowK)*stateU.y;
