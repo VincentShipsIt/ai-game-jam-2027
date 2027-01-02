@@ -209,8 +209,11 @@ button.quiet:hover {
   justify-items: start;
   margin: 8px clamp(16px, 3vw, 40px) 14px;
   padding: 18px;
+  max-width: 44ch;
   background: #20303c;
   border-radius: 4px;
+  font-size: 18px;
+  line-height: 1.5;
 }
 #way p {
   margin: 0;

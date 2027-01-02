@@ -1,51 +1,5 @@
 import { BUILDINGS } from "./sim/town";
 
-interface Line {
-  text: string;
-  /** The same for thumbs, when the line names a mouse button. */
-  thumbs?: string;
-  /** Only where you cut armour off yourself, or only where the cable still tears it. */
-  fight?: "cut" | "tear";
-}
-
-/** Shown where the game waits anyway: before a hunt, and between two lands. */
-export const LINES: readonly Line[] = [
-  { text: "The sea drowned everything. New land only comes from giants." },
-  { text: "Gold light in a giant means the country inside is ready to be born." },
-  { text: "All bronze comes from giants. Tear the plates, feed the forge." },
-  { text: "Nothing comes back to life. Every hunt costs something magnificent." },
-  {
-    text: "Hold right mouse on stone to swing, on green bronze to tear.",
-    thumbs: "Hold Hook on stone to swing, on green bronze to tear.",
-    fight: "tear",
-  },
-  {
-    text: "When the cable pulls tight, haul with left mouse. Ease off before it snaps.",
-    thumbs: "When the cable pulls tight, haul with Strike. Ease off before it snaps.",
-    fight: "tear",
-  },
-  {
-    text: "Tap right mouse on a plate to fly to it. Tap left mouse to cut, hold it for a heavy blow.",
-    thumbs: "Tap Hook on a plate to fly to it. Tap Strike to cut, hold it for a heavy blow.",
-    fight: "cut",
-  },
-  {
-    text: "Three quick cuts open a seam for a heavier move. Hook a loose plate and leap away with it.",
-    fight: "cut",
-  },
-  { text: "The company is your shared pool of lives. When you fall, another steps up." },
-  { text: "The sea returns to every hollow. Leave before the water closes over you." },
-];
-
-/** One line for the land you are about to hunt in. `pick` goes from 0 up to 1. */
-export function lineFor(land: number, isPhone: boolean, pick: number) {
-  // Only the first giant is fought with cuts so far.
-  const fight = land === 0 ? "cut" : "tear";
-  const fit = LINES.filter((l) => !l.fight || l.fight === fight);
-  const line = fit[Math.floor(pick * fit.length)];
-  return (isPhone && line.thumbs) || line.text;
-}
-
 /** The same hint for thumbs: the names on the buttons instead of keys and mouse. */
 export const forThumbs = (hint: string) =>
   hint

@@ -176,9 +176,17 @@ One button does everything, and what the hook bites decides what it is for.
 - `?bot=swing` circles the giant like this, to look at or to record.
 - With reduced motion switched on in the system, the picture does not widen with speed and hardly shakes. In the fight with Breakpalm it does not shake at all.
 
+## The title, the pause and the end of a hunt
+
+Built on January 2, 2027. All three are one picture with a few words in its lower part: a title, at most one line, one gold line to go on, and "Town", "Hunter" and "Controls" below it. They must never look like a website.
+
+- The title shows the giant of the next hunt, alive in the same scene. Where that giant is down already, it shows the town.
+- After a hunt it says what you bring home and how long it took. A lost hunt gives one short tip.
+- A click anywhere beside the words goes on, except in the first second, when somebody may still be striking.
+
 ## The first minute
 
-Built on January 2, 2027. Whoever comes for the first time starts in the hunt, in a plain coat and without a name. The village asks for both after that hunt. Whoever has hunted before starts straight in the hunt, and "Play the opening" in the menu shows it again.
+Built on January 2, 2027. Whoever comes for the first time starts in the hunt, in a plain coat and without a name. The village asks for both after that hunt. Whoever has hunted before starts straight in the hunt, and "Play the opening" behind "Controls" shows it again.
 
 | Second   | What happens                                                                                                                               | What the player can do                                          |
 | -------- | ------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------- |

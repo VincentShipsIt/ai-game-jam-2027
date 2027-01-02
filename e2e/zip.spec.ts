@@ -91,15 +91,15 @@ test("the unpacked ZIP plays from the first page to the end, without internet", 
     told.push(`${Math.floor(seconds / 60)} min ${Math.floor(seconds % 60)} s: ${now}`);
     if (now === "Every land is free") break;
     const next = (await page.locator("#play").textContent())!;
-    const isNewPage = /^(Hunt again|Step out)$/.test(next);
+    const isNewPage = / to (hunt again|step out)$/.test(next);
     if (part) await page.locator("#play").click();
     else await expect(page.locator("#menu")).toBeHidden();
-    if (next === "Meet the village") {
+    if (next.endsWith(" to meet the village")) {
       await expect(page).toHaveURL(/hunter\.html$/);
       await page.getByLabel("Name").fill("Ren");
       await page.getByRole("button", { name: "Join the company" }).click();
       await expect(page).toHaveURL(/index\.html$/);
-      await page.getByRole("link", { name: "Your town" }).click();
+      await page.getByRole("link", { name: "Town", exact: true }).click();
       await expect(page.locator("#title")).toHaveText("Ren's town");
       await page.getByRole("link", { name: "Go to the hunt" }).click();
       continue;

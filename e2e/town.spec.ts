@@ -56,11 +56,11 @@ test("first hunt, name, town, hunt, reward and a stronger town", { tag: "@journe
   await expect(page).not.toHaveURL(/hunter/);
   await play(page, 1500);
   await expect(page.locator("#spoils")).toContainText("bronze", slow);
-  await page.getByRole("button", { name: "Meet the village" }).click(slow);
+  await page.getByRole("button", { name: "Click to meet the village" }).click(slow);
   await expect(page.locator("#title")).toHaveText("The village greets you", slow);
   await join(page, "Ren");
   // The giant still lies on the shore. Its body comes next.
-  await expect(page.getByRole("button", { name: "Go to the shore" })).toBeVisible(slow);
+  await expect(page.getByRole("button", { name: "Click to go to the shore" })).toBeVisible(slow);
   // The rest begins with a hunter who has not hunted yet.
   await page.evaluate(() => {
     const town = JSON.parse(localStorage.getItem("town")!);
@@ -70,7 +70,7 @@ test("first hunt, name, town, hunt, reward and a stronger town", { tag: "@journe
     localStorage.setItem("town", JSON.stringify(town));
   });
   await page.goto("/");
-  await page.getByRole("link", { name: "Your town" }).click();
+  await page.getByRole("link", { name: "Town", exact: true }).click();
   await expect(page.locator("#title")).toHaveText("Ren's town", slow);
   await expect(page.getByRole("button", { name: /^Forge/ })).toBeDisabled();
   await page.getByRole("button", { name: "Sawmill: Build" }).click();
@@ -79,16 +79,16 @@ test("first hunt, name, town, hunt, reward and a stronger town", { tag: "@journe
   // The hunt shows the builders at work, and then the finished sawmill.
   await page.getByRole("link", { name: "Go to the hunt" }).click();
   await expect.poll(() => drawn(page, "sawmill"), slow).toBe("1 false");
-  await page.getByRole("button", { name: "Start the hunt" }).click();
+  await page.getByRole("button", { name: "Click to hunt" }).click();
   await page.evaluate(() => (window as unknown as { hunt: Hunt }).hunt.skip(1500));
   await expect(page.locator("#spoils")).toContainText("bronze", slow);
-  await expect(page.locator("#spoils")).toContainText("Breakpalm itself gave 400 stone");
+  await expect(page.locator("#spoils")).toContainText("+400 stone");
   // The giant lies on the shore now. What comes out of its body goes to the town as well.
-  await page.getByRole("button", { name: "Walk out to the body" }).click(slow);
+  await page.getByRole("button", { name: "Click to walk out" }).click(slow);
   await expect(page.locator("#spoils")).toBeHidden();
   await page.evaluate(() => (window as unknown as { hunt: Hunt }).hunt.skip(900));
   await expect(page.locator("#spoils")).toContainText("lamp oil", slow);
-  await page.getByRole("link", { name: "Your town" }).click();
+  await page.getByRole("link", { name: "Town", exact: true }).click();
   // Nobody can bring home hide yet, so the town does not speak of it.
   await expect(page.locator("#goods dt:visible")).toHaveText(
     ["Timber", "Stone", "Bronze", "Lamp oil"],
@@ -118,7 +118,7 @@ test("what you build on a phone appears in the hunt on the computer", async ({
   expect(joined.ok()).toBe(true);
   await page.addInitScript((key) => localStorage.setItem("town-key", key), key);
   await page.goto(`${online}/index.html`);
-  await page.getByRole("button", { name: "Start the hunt" }).click();
+  await page.getByRole("button", { name: "Click to hunt" }).click();
   // Two pages and the town server share one slow check machine here. One picture a second from the
   // hunt is enough to see the town change.
   await page.evaluate(() => {
@@ -199,7 +199,7 @@ test("the town works when the browser blocks storage", async ({ page }) => {
     Object.assign(town, { fallen: { hushbill: 1, "giant-of-later": 2 }, spared: 3 });
     window.name = `hunt-save:${JSON.stringify({ ...kept, town: JSON.stringify(town) })}`;
   });
-  await page.getByRole("link", { name: "Your town" }).click();
+  await page.getByRole("link", { name: "Town", exact: true }).click();
   await expect(page.locator("#title")).toHaveText("Zoë's town", slow);
   await expect(page.locator("#goods dt")).toHaveText(
     ["Timber", "Stone", "Bronze", "Hide", "Lamp oil"],
@@ -222,19 +222,18 @@ test("a full goal opens the portal, and it leads to the next map", async ({ page
     town.round.phase = "gather";
     localStorage.setItem("town", JSON.stringify(town));
   });
-  await page.getByRole("link", { name: "Your town" }).click();
+  await page.getByRole("link", { name: "Town", exact: true }).click();
   await expect(page.getByRole("button", { name: "Give what you have" })).toBeEnabled(slow);
   await page.getByRole("link", { name: "Go to the hunt" }).click();
   // The goods can also be given from the hunt, without a visit to the town.
-  await expect(page.locator("#way")).toContainText("0 of 500 bronze", slow);
-  await page.getByRole("button", { name: "Give what you have" }).click();
-  await expect(page.locator("#way")).toHaveText("The portal is open.", slow);
-  await page.getByRole("button", { name: "Go to the shore" }).click(slow);
+  await page.getByRole("button", { name: "Give to the portal" }).click(slow);
+  await expect(page.locator("#lead")).toHaveText("The portal is open.", slow);
+  await page.getByRole("button", { name: "Click to go to the shore" }).click(slow);
   await expect(page.locator("#goal")).toContainText("The portal to the next land is open", slow);
   await page.evaluate(() => (window as unknown as { hunt: Hunt }).hunt.skip(60));
-  await page.getByRole("button", { name: "Step out" }).click(slow);
-  await expect(page.getByRole("button", { name: "Start the hunt" })).toBeVisible(slow);
-  await page.getByRole("link", { name: "Your town" }).click();
+  await page.getByRole("button", { name: "Click to step out" }).click(slow);
+  await expect(page.getByRole("button", { name: "Click to hunt" })).toBeVisible(slow);
+  await page.getByRole("link", { name: "Town", exact: true }).click();
   await expect(page.locator("#way-title")).toHaveText("Map 2", slow);
 });
 
@@ -248,13 +247,13 @@ test("the last portal ends the game, and the town can begin again", async ({ pag
     localStorage.setItem("town", JSON.stringify(town));
   });
   await page.reload();
-  await page.getByRole("button", { name: "Go to the shore" }).click(slow);
+  await page.getByRole("button", { name: "Click to go to the shore" }).click(slow);
   await expect(page.locator("#goal")).toContainText("The portal is open. Walk through it", slow);
   await page.evaluate(() => (window as unknown as { hunt: Hunt }).hunt.skip(90));
   await expect(page.locator("#title")).toHaveText("Every land is free", slow);
   await expect(page.locator("#lead")).toContainText("You spared Breakpalm and Hushbill");
-  await page.getByRole("button", { name: "Home" }).click(slow);
-  await page.getByRole("button", { name: "Begin again" }).click(slow);
+  await page.getByRole("button", { name: "Click to go home" }).click(slow);
+  await page.getByRole("button", { name: "Click to begin again" }).click(slow);
   const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem("town")!));
   await expect.poll(async () => (await saved()).round.map, slow).toBe(0);
   expect((await saved()).levels.forge).toBe(1);
@@ -271,7 +270,7 @@ test("a better hook bought on the hunter page is in your hands in the hunt", asy
     town.levels.forge = 1;
     localStorage.setItem("town", JSON.stringify(town));
   });
-  await page.getByRole("link", { name: "Your hunter" }).click();
+  await page.getByRole("link", { name: "Hunter", exact: true }).click();
   await expect(page.locator("#weapons")).toContainText("Stripping knives", slow);
   await page.getByRole("button", { name: "Reel: Improve" }).click();
   await expect(page.locator("#purse")).toContainText("70 bronze", slow);

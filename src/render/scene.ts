@@ -55,6 +55,18 @@ import { TownLook } from "./town";
 const v = new Vector3();
 const w = new Vector3();
 
+const AHEAD = new Vector3(0, 0, -1);
+/** The lens of the title: low over the water, so far before each giant that its head is in view. */
+const LOOM = { far: [215, 165, 225], near: 165, low: 7, at: 24, wide: 50, narrow: 74 };
+function loom(lens: PerspectiveCamera, { map, giant: { body } }: World, time: number) {
+  const isNarrow = lens.aspect < 0.8;
+  const far = isNarrow ? LOOM.near : LOOM.far[map];
+  const sway = Math.sin(time * 0.24);
+  lens.position.set(body.x + 9 * sway, LOOM.low + 0.6 * Math.sin(time * 0.5), body.z + far);
+  lens.fov = isNarrow ? LOOM.narrow : LOOM.wide;
+  lens.lookAt(body.x, LOOM.at, body.z);
+}
+
 /** Draws one battle. It only reads the world and never changes it. */
 export class View {
   readonly renderer: WebGLRenderer;
@@ -378,31 +390,33 @@ export class View {
     lens.updateMatrixWorld();
   }
 
-  /** Before the hunt: your town, with the giant far behind it. */
-  overview(time: number) {
+  /** Before the hunt: the giant of this map stands over you. Where it is down, your town. */
+  title(world: World, me: Fighter, isDown: boolean, dt: number, time: number) {
     const lens = this.menuCamera;
     lens.aspect = innerWidth / innerHeight;
+    if (isDown) {
+      lens.fov = 46;
+      this.town.frame(lens, time, 0);
+    } else loom(lens, world, time);
     lens.updateProjectionMatrix();
-    this.town.frame(lens, time, 0.3);
-    this.giant.draw(0, time);
-    this.town.draw(time);
-    this.sea.uniforms.time.value = time;
-    this.sea.uniforms.eyeAt.value.copy(lens.position);
-    this.sun.target.position.copy(TownLook.centre);
-    this.sun.position.copy(TownLook.centre).addScaledVector(breakLight, 255);
-    this.sun.castShadow = this.quality.shadows;
-    this.clouds.material.uniforms.time.value = time;
-    this.bounce.intensity = 0;
-    this.fill.intensity = 2;
-    picture(this.renderer, this.quality).render(this.scene, lens, "outside");
+    lens.updateMatrixWorld();
+    this.draw(world, me, AHEAD, dt, time, lens, isDown);
   }
 
-  draw(world: World, me: Fighter, look: Vector3, dt: number, time: number) {
+  draw(
+    world: World,
+    me: Fighter,
+    look: Vector3,
+    dt: number,
+    time: number,
+    lens = this.camera,
+    isTown = false,
+  ) {
     this.giant.draw(dt, time);
     this.friends.draw(dt, time);
     this.ground?.draw(time);
     this.town.draw(time);
-    this.camp?.draw(world.opening?.built ?? 1, time, this.camera.position);
+    this.camp?.draw(world.opening?.built ?? 1, time, lens.position);
     this.mouth.group.visible = world.outcome === "calm";
     if (this.mouth.group.visible) {
       world.mouth(this.mouth.group.position);
@@ -416,14 +430,14 @@ export class View {
         time,
       );
     }
-    this.hunters.draw(world, me, look, this.camera.position, dt, time);
+    this.hunters.draw(world, me, look, lens.position, dt, time);
     for (const f of world.fighters)
       if (
         f !== me &&
         f.hook &&
         f.hook.flight <= 0 &&
         (f.state === "tether" || f.state === "swing" || f.state === "zip") &&
-        f.pos.distanceToSquared(this.camera.position) > 16
+        f.pos.distanceToSquared(lens.position) > 16
       )
         this.cables.add(eye(f, v).setY(f.pos.y + 1.1), f.hook.box.toWorld(f.hook.local, w));
     this.cables.draw();
@@ -440,8 +454,8 @@ export class View {
     this.spray.update(dt);
     this.breakers.draw(world.time, this.quality.bloom, dt);
     this.runoff?.draw(dt, world.time, this.quality.bloom);
-    this.stones.update(dt, this.camera.position);
-    this.scraps.update(dt, this.camera.position);
+    this.stones.update(dt, lens.position);
+    this.scraps.update(dt, lens.position);
     this.sparks.update(dt);
     for (const b of this.bursts) {
       b.age = Math.min(1, b.age + dt * 3.2);
@@ -449,7 +463,7 @@ export class View {
       b.mesh.scale.setScalar(b.size * (0.2 + 0.8 * Math.sqrt(b.age)));
       b.mesh.material.opacity = 1 - b.age;
     }
-    this.impacts.update(dt, this.camera.position);
+    this.impacts.update(dt, lens.position);
     const { line } = this.hunters;
     this.chase.tether = line.isOut && line.state !== "back" ? line.anchor : null;
     const { opening } = world;
@@ -464,8 +478,9 @@ export class View {
     }
     if (world.outcome === "won") this.watchFall(world);
     this.sea.uniforms.time.value = time;
-    this.sea.uniforms.eyeAt.value.copy(this.camera.position);
-    this.sun.target.position.copy(me.pos).lerp(world.giant.body, 0.35).setY(0);
+    this.sea.uniforms.eyeAt.value.copy(lens.position);
+    if (isTown) this.sun.target.position.copy(TownLook.centre);
+    else this.sun.target.position.copy(me.pos).lerp(world.giant.body, 0.35).setY(0);
     this.sun.position.copy(this.sun.target.position).addScaledVector(breakLight, 255);
     const calm = world.outcome === "calm";
     this.bounce.intensity = 1.2;
@@ -477,7 +492,7 @@ export class View {
     this.hunters.lampPosition(lamp);
     this.firelight.hearth = this.camp?.hearth ?? null;
     this.firelight.draw(me, lamp, dt, this.quality.hdr);
-    this.rain.draw(this.camera.position, lamp, time, dt, this.quality.bloom, calm);
+    this.rain.draw(lens.position, lamp, time, dt, this.quality.bloom, calm);
     const g = world.giant;
     if (g instanceof Giant) spillways(g.flanks, this.sea.uniforms.falls.value);
     shelter(this.sea, world, dt);
@@ -491,6 +506,6 @@ export class View {
       );
     }
     this.sun.castShadow = this.quality.shadows;
-    picture(this.renderer, this.quality).render(this.scene, this.camera, "outside");
+    picture(this.renderer, this.quality).render(this.scene, lens, "outside");
   }
 }

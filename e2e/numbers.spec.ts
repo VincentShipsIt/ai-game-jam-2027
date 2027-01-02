@@ -141,7 +141,7 @@ test("a hunt played by the computer is reported, and the visit goes on over page
   expect(sum(shore.gaps)).toBe(shore.pictures);
   expect(sum(shore.works)).toBe(shore.pictures);
 
-  await page.getByRole("button", { name: "Walk out to the body" }).click(slow);
+  await page.getByRole("button", { name: "Click to walk out" }).click(slow);
   await skip(page, 1);
   await draw(page, 5, 16);
   const out = await reportWith(page, got, "out");
@@ -192,7 +192,7 @@ test("the switch stops and starts the counting at once, and is remembered", asyn
   await page.reload();
   await open(page);
   await expect(control).not.toBeChecked();
-  await page.getByRole("button", { name: "Start the hunt" }).click();
+  await page.getByRole("button", { name: "Click to hunt" }).click();
   await skip(page, 900);
   await page.waitForTimeout(2500);
   await leave(page);
@@ -254,7 +254,7 @@ for (const [name, value] of [
     await expect(
       page.getByText("Your browser asks not to be counted, so you are not."),
     ).toBeVisible();
-    await page.getByRole("button", { name: "Start the hunt" }).click();
+    await page.getByRole("button", { name: "Click to hunt" }).click();
     await skip(page, 900);
     await page.waitForTimeout(2500);
     await leave(page);
@@ -268,10 +268,10 @@ test("without a server nothing is sent and there is no switch", async ({ page })
     if (r.method() !== "GET" || r.url().includes("/api/")) asked.push(r.url());
   });
   await page.goto("/?manual&seed=1&picture=light&inside");
-  await expect(page.getByRole("button", { name: "Start the hunt" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Click to hunt" })).toBeVisible();
   await expect(toggle(page)).toHaveCount(0);
   await expect(page.locator("#numbers")).toHaveCount(0);
-  await page.getByRole("button", { name: "Start the hunt" }).click();
+  await page.getByRole("button", { name: "Click to hunt" }).click();
   await skip(page, 900);
   await page.waitForTimeout(2500);
   await leave(page);
@@ -293,7 +293,7 @@ async function firstHunt(page: Page) {
   await expect(page.locator("#hud")).toBeVisible(slow);
   await expect(page.locator("#menu")).toBeHidden();
   await skip(page, 1500);
-  await expect(page.getByRole("button", { name: "Meet the village" })).toBeVisible(slow);
+  await expect(page.getByRole("button", { name: "Click to meet the village" })).toBeVisible(slow);
 }
 
 test("a first visitor who comes by a marked link still begins in the hunt", async ({ page }) => {
@@ -349,7 +349,7 @@ test("a first visitor sees the switch before anything is sent, and one choice ho
   await toggle(page).click();
   await expect(toggle(page)).not.toBeChecked();
   const sent = await sentFrom();
-  await page.getByRole("button", { name: "Meet the village" }).click();
+  await page.getByRole("button", { name: "Click to meet the village" }).click();
   await arrive(page, /hunter\.html/);
   // They saw it on the first screen, after the hunt.
   await expect(page.locator("#numbers")).toHaveCount(0);
@@ -362,7 +362,7 @@ test("a first visitor sees the switch before anything is sent, and one choice ho
   await expect.poll(seen, slow).toBe("yes");
   await leave(page);
 
-  await page.getByRole("link", { name: "Your town" }).click();
+  await page.getByRole("link", { name: "Town", exact: true }).click();
   await arrive(page, /town\.html/);
   await expect(page.locator("#title")).toHaveText("Ren's town", slow);
   await expect(page.locator("#numbers")).toHaveCount(0);

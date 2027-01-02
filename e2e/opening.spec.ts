@@ -42,6 +42,7 @@ test("who has hunted before begins with the menu and can play the opening again"
   await ready(page);
   await expect(page.locator("#play")).toBeVisible();
   expect((await hunt(page)).phase).toBeUndefined();
+  await page.getByText("Controls", { exact: true }).click();
   await page.getByRole("button", { name: "Play the opening" }).click();
   await expect(page.locator("#menu")).toBeHidden();
   await expect.poll(async () => (await hunt(page)).phase).toBe("run");
