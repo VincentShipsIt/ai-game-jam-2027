@@ -58,6 +58,20 @@ function relief(d: number, sculpt: boolean, leg = false) {
   return base + (depth < 0 ? depth * 0.65 : (0.09 * depth) / (depth + 1.5));
 }
 
+/** The free tips curl into the hide. Round off the corners of the scutes
+ * together so that their rims, splits and loose edges keep the same bend. */
+function lip(x: number, y: number, width: number, height: number, d: number): P {
+  const u = bevel(x, width + 0.18, 0.82);
+  const v = bevel(y, height + 0.27, 0.92);
+  const dx = Math.max(0, Math.abs(u) - width + 3);
+  const dy = Math.max(0, Math.abs(v) - height + 3);
+  const r = Math.hypot(dx, dy);
+  const radius = 3 - 0.28 * ss(0.1, 0.8, Math.sin(x * 1.7 + y * 1.8));
+  const cut = r > radius ? 1 - radius / r : 0;
+  const roll = ss(2.2, 3.15, r) * (0.74 + 0.16 * Math.sin(x * 2 + y));
+  return [u - Math.sign(u) * dx * cut, v - Math.sign(v) * dy * cut, d - roll];
+}
+
 function frameOf(kind: Kind, h: Vector3, side: number): Frame {
   if (kind === "leg") {
     const R = h.x;
@@ -70,7 +84,20 @@ function frameOf(kind: Kind, h: Vector3, side: number): Frame {
       bed: -1.7,
       at: (x, y, d, sculpt = false) => {
         const a = x / R;
-        const r = (R + relief(d, sculpt, true)) * coastRadius(a, 28);
+        // The leg narrows under the overlapping tiers and at the two
+        // ends. Ease that taper off where the corners already turn in.
+        const lap = y + h.y * 0.16 + 0.51 * Math.sin(6 * a) + 0.18 * Math.sin(11 * a);
+        const t = Math.abs(y / h.y);
+        const ledge = ss(-0.02, 0.32, lap) * ss(1.3, 0.44, lap);
+        const fold = bell(lap + 0.21, 0.51);
+        // Do not cut a second shadow across the carved face. Only the
+        // physical surface and the marks on it follow the narrow step.
+        const tier = sculpt
+          ? 0.88 * Math.sin(a) ** 6 * bell(lap, 1.1)
+          : (0.06 + 0.83 * Math.sin(a) ** 6) * fold - 0.02 * ledge;
+        const edge = 0.88 * ss(0.8, 1, t) + tier;
+        const taper = edge * (1 - 0.92 * ss(0.72, 0.98, Math.abs(Math.sin(2 * a))));
+        const r = (R + relief(d, sculpt, true) - taper) * coastRadius(a, 8);
         return [Math.sin(a) * r, bevel(y, h.y + 0.48, 1.35), Math.cos(a) * r];
       },
     };
@@ -85,7 +112,8 @@ function frameOf(kind: Kind, h: Vector3, side: number): Frame {
       relief: 1,
       bed: -1.6,
       at: (x, y, d, sculpt = false) => {
-        return [s * (h.x + relief(d, sculpt)), bevel(y, h.y + 0.27), -s * bevel(x, h.z + 0.22)];
+        const [u, v, z] = lip(x, y, h.z, h.y, relief(d, sculpt));
+        return [s * (h.x + z), v, -s * u];
       },
     };
   }
@@ -108,7 +136,7 @@ function frameOf(kind: Kind, h: Vector3, side: number): Frame {
     relief: 1,
     bed: -1.4,
     at: (x, y, d, sculpt = false) => {
-      return [bevel(x, h.x + 0.3), bevel(y, h.y + 0.38, 1.4), h.z + relief(d, sculpt)];
+      return lip(x, y, h.x, h.y, h.z + relief(d, sculpt));
     },
   };
 }
@@ -227,7 +255,7 @@ function scute(
   const rec = recorder(fr);
   const first = out.f.count;
   const span = ((cut1 ? cut1(0.5) : 1) - (cut0 ? cut0(0.5) : -1)) / 2;
-  const cols = Math.max(3, Math.round(8.5 * span));
+  const cols = Math.max(3, Math.round((fr.wrap ? 1.86 * s.w : 8.5) * span));
   const rows = fr.wrap ? 6 : 7;
   const tone = blend(BRONZE, BRONZE2, noise(s.seed, 1.7) * 0.5 + 0.5);
   const R = fr.relief;
@@ -258,9 +286,9 @@ function scute(
     const [x, y] = place(u, v);
     const top = height(u, v);
     let d = top;
-    if (rk === 3) d = top - thick;
+    if (rk === 3) d = fr.kind === "hand" ? top - thick : -2.5;
     else if (k === 1) d = top - bev;
-    else if (k === 2) d = top - thick;
+    else if (k === 2) d = fr.kind === "hand" ? top - thick : Math.min(-2.05, top - thick);
     return { x, y, d, u, v, k: rk === 3 ? 3 : k, cu };
   };
   const grid: ReturnType<typeof coordsFor>[] = [];
@@ -413,7 +441,7 @@ function hold(
     },
     { inside: [x, y, d - 60] },
   );
-  // The eye inside the curl.
+  // The hollow inside the curl.
   tmp.grid(
     14,
     3,
@@ -431,6 +459,17 @@ function hold(
     },
     { inside: [x, y, d - 10] },
   );
+  if (fr.wrap) {
+    // Lay the coil out in metres on the nearest broad face, then convert
+    // back to the angular coordinates of the leg. This keeps it round.
+    const r = fr.W / Math.PI;
+    const axis = (Math.round((x / fr.W) * 2) * Math.PI) / 2;
+    const origin = Math.tan(x / r - axis);
+    for (let i = 0; i < tmp.count; i++) {
+      const along = (tmp.pos[i * 3] - x) / r;
+      tmp.pos[i * 3] = r * (axis + Math.atan(origin + along));
+    }
+  }
   const softD = fr.bed + (fr.kind === "hand" ? 0.6 : 1.6);
   graft(out, fr, tmp, move, ([cx, cy, cd]) => [
     mix(x, cx, 0.5),
@@ -480,12 +519,11 @@ function layout(fr: Frame, side: number, seed: number): Panel[] {
   };
   if (fr.kind === "leg") {
     const panels: Panel[] = [];
-    // Three great scales around the leg. The first faces forward and out.
-    const front = (side ? 1 : -1) * W * 0.2;
+    // Three overlapping panels wrap the leg. The first faces forward.
     const count = 3;
     const w = W / count;
     for (let p = 0; p < count; p++) {
-      const cx = front + (p * 2 * W) / count;
+      const cx = (p * 2 * W) / count;
       const sc: Scute[] = [];
       const o = p ? j(1.2) : 0;
       // Lowest first; every higher scute laps over those below.
@@ -519,21 +557,25 @@ function layout(fr: Frame, side: number, seed: number): Panel[] {
       sc.push(S(cx - w * 0.6, H * 0.55 + o, w * 0.6, H * 0.85 + j(1), -0.9, 0.9, 0.6, 0.6, -0.5));
       sc.push(S(cx + w * 0.6, H * 0.5 + o, w * 0.6, H * 0.85 + j(1), -0.9, 0.95, 0.6, 0.6, 0.5));
       sc.push(S(cx, H * 1.0, w * 1.02, H * 1.2, -0.9, 1.35, 0.7, p ? 1.0 : 0.5));
+      const holds: Panel["holds"] = [];
+      if (p === 0) holds.push([cx + (side ? 1.65 : -1.65), H * 0.38, 1.9]);
+      else if (p === (side ? 1 : 2)) holds.push([cx + (side ? -2.35 : 2.35), H * 0.4, 1.7]);
+      // The seam parts around the spiral, which stays on a single scute.
+      const split = (dir: number, slope: number, n: number) => {
+        const line = fault(cx + dir * w * 0.5, slope, seed + p * 7 + n);
+        if (!holds.length) return line;
+        const [x, y, size] = holds[0];
+        return (v: number) => {
+          const space = Math.sqrt(Math.max(0, (size * 2.15) ** 2 - (v - y) ** 2));
+          return x + dir * Math.max(space, dir * (line(v) - x));
+        };
+      };
       panels.push({
         x: cx,
         w,
         scutes: sc,
-        faults: [
-          fault(cx - w * 0.5, 0.12, seed + p * 7 + 1),
-          fault(cx + w * 0.5, -0.1 + (p % 2) * 0.04, seed + p * 7 + 2),
-        ],
-        // Keep the spiral on the broad face, clear of the rolled corner.
-        holds:
-          p === 0
-            ? [[cx + (side ? -1 : 1) * 1.15, H * 0.38, 1.9]]
-            : p === (side ? 2 : 1)
-              ? []
-              : [[cx, H * 0.4, 1.7]],
+        faults: [split(-1, 0.12, 1), split(1, -0.1 + (p % 2) * 0.04, 2)],
+        holds,
       });
     }
     return panels;
@@ -541,7 +583,7 @@ function layout(fr: Frame, side: number, seed: number): Panel[] {
   const sc: Scute[] = [];
   if (fr.kind === "chest") {
     for (const e of [-1, 1]) {
-      sc.push(S(e * W * 0.57, -H * 0.05, W * 0.42, H * 0.94, -1.0, 0.5, 0.36, 0.6, -e * 0.9));
+      sc.push(S(e * W * 0.5, -H * 0.1, W * 0.36, H * 0.9, -1.0, 0.5, 0.7, 0.6, -e * 1.5));
       sc.push(S(e * W * 0.64, H * 0.6, W * 0.4, H * 1.05, -0.9, 0.8, 0.6, 0.7, -e * 1.2));
     }
     sc.push(S(0, H * 0.15, W * 0.45, H * 1.25, -0.8, 1.2, 1, 1.3));
@@ -764,37 +806,18 @@ function buildPanel(fr: Frame, pn: Panel, seed: number) {
   {
     const rec = recorder(fr);
     const first = out.f.count;
-    // Three degrees per column puts a vertex at every corner, even in
-    // the gaps between two scutes. The bed stays on the climbing face.
-    const cols = fr.wrap ? 40 : 14;
     const hand = fr.kind === "hand";
-    const rows = hand ? 12 : 6;
     out.f.grid(
-      cols,
-      rows,
+      fr.wrap ? 30 : 14,
+      hand ? 12 : 6,
       (u, v) => {
-        if (hand) {
-          const y = mix(-fr.H * 0.8, fr.H * 0.88, v);
-          const x = pn.x + (u * 2 - 1) * pn.w * girth(fr, y) * 0.84;
-          return [rec.at(x, y, fr.bed + 0.5), { c: "#5a2a28", glow: -1.24, ao: 0.7, raw: 0.6 }];
-        }
-        // Roll the broken edge back into the hide under the free tips.
-        const edge = v === 0 || v === 1;
-        const t = clamp((v * rows - 1) / (rows - 2)) * 2 - 1;
-        const x = pn.x + (u * 2 - 1) * pn.w * (fr.wrap ? 1 : 1 - 0.055 * t ** 6);
-        const a = fr.wrap ? (x * Math.PI) / fr.W : x * 0.12;
-        const scallop = 0.32 + 0.19 * Math.sin(a * 14 + t) + 0.1 * Math.cos(a * 23);
-        const y = t * (fr.H - scallop - (edge ? 0.38 : 0));
+        const y = mix(-fr.H * 0.8, fr.H * 0.88, v);
+        const x = pn.x + (u * 2 - 1) * pn.w * (fr.wrap ? 1 : girth(fr, y) * 0.84);
         return [
-          rec.at(x, y, edge ? -2.4 : fr.wrap ? -1.28 : -1.17),
-          {
-            c: BRONZE,
-            shell: 1,
-            ao: edge ? 0.09 : 0.52,
-            ring: Math.hypot(x - pn.x, y - fr.H),
-            uv: [x, y],
-            glow: -1.24,
-          },
+          rec.at(x, y, hand ? fr.bed + 0.5 : fr.wrap ? -1.86 : -2.22),
+          hand
+            ? { c: "#5a2a28", glow: -1.24, ao: 0.7, raw: 0.6 }
+            : { c: BRONZE, shell: 1, ao: 0.28, uv: [x, y], glow: -1.24 },
         ];
       },
       { inside: fr.at(pn.x, 0, -8) },
@@ -816,8 +839,8 @@ function woundOf(fr: Frame, seed: number) {
   const r = random(seed + 99);
   if (fr.kind === "chest") {
     // The way in: a throat of torn flesh and broken ribs around a deep gold light.
-    const W = fr.W * 0.95,
-      H = fr.H * 0.95;
+    const W = fr.W,
+      H = fr.H;
     const at = (a: number, t: number, lift = 0): P => {
       const rag =
         1 + 0.07 * Math.sin(a * 5 + 1) + 0.05 * noise(Math.sin(a) * 3, Math.cos(a) * 3, t * 2);
@@ -1113,6 +1136,13 @@ function marksOf(fr: Frame, panels: Panel[], seed: number): Marks {
           return [x0 + s * t, y0 - t * 2.2 + (i % 2 ? 0.25 : -0.1) * t];
         });
         if (!pts.every(([x, y]) => o.has(x, y))) continue;
+        if (
+          fr.wrap &&
+          pn.holds.some(([hx, hy, size]) =>
+            pts.some(([x, y]) => Math.hypot(x - hx, y - hy) < size * 2),
+          )
+        )
+          continue;
         splits.strip(1, 6, (u, v) => {
           const [x, y] = pts[Math.round(v * 6)];
           return [on(x, y + (u - 0.5) * 0.14 * (1 - v)), 1];

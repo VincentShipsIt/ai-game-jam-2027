@@ -39,14 +39,14 @@ interface Slope {
   seed: number;
   /** Maps along, up, across to the box. */
   at: (s: number, y: number, c: number) => P;
-  /** Extra depth below, per place along. */
-  deep?: (s: number) => number;
+  /** How far the ribs swell out to meet the climbing face at this section. */
+  roll?: (s: number, side: number) => number;
   /** Spacing of the ribs under the hide. */
   rib?: number;
   /** How much the front (+c) side is cut back at s, for spillways. */
   notch?: (s: number) => number;
   ends?: [number, number];
-  taper?: (s: number) => number;
+  taper?: number;
   /** Share of the width the hide fills, leaving room for slabs. */
   core?: number;
 }
@@ -97,12 +97,20 @@ function slope(f: Form, o: Slope) {
     o.rows,
     (_u, v, i) => {
       const [c0, y0] = ring[i % cols];
-      const s = mix(-L, L, v);
+      // Crowd the last rings together where a hunter can round the end.
+      const roundEnd = o.roll && !o.notch;
+      const along =
+        roundEnd && v > 0 && v < 1 ? mix(0.005, 0.995, (v * o.rows - 1) / (o.rows - 2)) : v;
+      const station = mix(-L, L, along);
+      // The forward ridge rolls down to the shoulders. Its last section
+      // bows around the centre of the trail, then ends at a single pole.
+      const bow =
+        o.taper && v < 1 ? ss(L - 7, L, station) * (2.6 * c0 ** 4 + 1.8 * ss(0.82, 0, y0)) : 0;
+      const s = station - bow;
       const endK = Math.min(e0 ? ss(0, e0, v) : 1, e1 ? ss(1, 1 - e1, v) : 1);
       const ac = Math.abs(c0);
       const sgn = Math.sign(c0) || 1;
-      const taper = o.taper ? o.taper(s) : 1;
-      const w = W * taper * mix(1, o.core ?? 1, ss(1, 0.7, y0));
+      const w = W * mix(1, o.core ?? 1, ss(1, 0.7, y0));
       let c = c0 * w;
       let y = y0 * H;
       const side = ss(0.99, 0.6, y0); // 0 on top, 1 down the side
@@ -115,8 +123,7 @@ function slope(f: Form, o: Slope) {
       const sag = folds(y0 * 3.2 + n * 1.2 + s * 0.03, o.seed) * ss(0.3, -0.3, y0);
       const relief = (ribK * 1.5 * ribAmt + sag * 0.9 + n * 0.8) * side;
       c += sgn * relief * ss(0.5, 0.9, ac);
-      if (y0 < -0.5)
-        y -= (o.deep ? o.deep(s) : 0) * ss(-0.5, -1, y0) * (1 - ac * 0.6) + relief * 0.6;
+      if (y0 < -0.5) y -= relief * 0.6;
       // Low swells of hide beside the way, never above a knee.
       const laneD = Math.abs(c - wander(s + o.seed));
       const off = ss(o.lane, o.lane + 4, laneD);
@@ -127,6 +134,32 @@ function slope(f: Form, o: Slope) {
         const k = o.notch(s);
         y -= k * 0.5 * ss(0.5, 1, ac) * (1 - side);
         c -= k * 0.8 * side;
+      }
+      if (o.roll) {
+        // The broad rib ends turn over the lip and tuck under the belly.
+        // Leave the central path, water channels and hanging folds alone.
+        const strength = o.roll(s, sgn);
+        const outer = ss(0.52, 0.85, ac);
+        const edge = 0.59 * ribK + 0.42 * relief;
+        const bend = ss(0.7, 1, Math.abs(y0));
+        const radius = W + 0.04 + edge - 0.82 * bend;
+        c = mix(c, sgn * radius, strength * outer);
+        if (roundEnd)
+          c *= 1 - (0.012 + (o.taper ?? 0) * ss(0, L, s)) * ss(L - 4, L, Math.abs(station));
+        const crest = H + 0.25 + n * 0.18 + 0.32 * ribK;
+        y = mix(
+          y,
+          Math.sign(y0) * crest,
+          strength * ss(0.56, 0.84, Math.abs(y0)) * ss(0.45, 0.8, ac),
+        );
+      }
+      if (o.taper) {
+        // Carry the ridge muscles up beside the path, with a shallower
+        // valley between them and a shoulder that rolls off at the rim.
+        const shoulder = ss(0.35, 0.9, ac) * ss(0.56, 0.94, y0);
+        const fall = ss(L - 9, L, Math.abs(station));
+        y -= shoulder * (0.32 + 0.22 * fall - 0.36 * ribK) + 0.23 * fall * ss(0.4, 1, y0);
+        c *= 1 - 0.055 * shoulder * ss(0.84, 1, y0);
       }
       // Round the ends.
       const k = e0 || e1 ? 0.15 + 0.85 * Math.sqrt(endK) : 1;
@@ -206,8 +239,8 @@ export function trunk(g: Giant) {
   const put = (part: Box, build: (f: Form, h: Vector3, rand: () => number) => void) => {
     const f = new Form();
     build(f, part.half, random(31 + g.parts.indexOf(part) * 7));
-    if (g.shoulders.includes(part) || g.arches.includes(part)) f.fit(part.half);
-    else if (part !== g.torso) f.fit(part.half, true);
+    // The underside also faces hunters swinging beneath the mantle.
+    if (part !== g.torso) f.fit(part.half);
     f.cavity(0.6);
     const from = all.count;
     all.add(f, relative(g, part));
@@ -252,7 +285,6 @@ export function trunk(g: Giant) {
       seed: 1,
       rib: 6.5,
       at: along,
-      deep: (s) => 10 + 6 * ss(-h.z, h.z, s),
       ends: [0.05, 0.03],
       core: 0.92,
     });
@@ -269,11 +301,12 @@ export function trunk(g: Giant) {
       seed: 5,
       rib: 6,
       at: along,
-      ends: [0.08, 0.16],
-      taper: (s) => 1 - 0.25 * ss(4, h.z, s),
+      ends: [0.03, 0.03],
+      taper: 0.12,
+      roll: (s) => 1 - 0.46 * ss(14, 21, s),
       core: 0.92,
     });
-    dress(f, h, rand, 0.85, 4, 10, 1.3);
+    dress(f, h, rand, 0.945, 4, 10, 1.3);
   });
 
   for (const [i, part] of g.haunches.entries())
@@ -287,8 +320,8 @@ export function trunk(g: Giant) {
         seed: 9 + i,
         rib: 7,
         at: along,
-        deep: () => 8,
-        ends: [0.08, 0.1],
+        roll: (s, sign) => (sign === (i ? 1 : -1) ? ss(-12, 0, s) : 0),
+        ends: [0.08, 0.03],
         core: 0.92,
       });
       dress(f, h, rand, 0.92, 3.8, 11, 1.1, -1);
@@ -314,7 +347,7 @@ export function trunk(g: Giant) {
         at,
         notch,
         ends: [0.03, 0.05],
-        deep: (s) => 3 * Math.sin(s * 0.05),
+        roll: (s, sign) => ss(-11, -25, s) * ss(sign > 0 ? -95 : -75, sign > 0 ? -82 : -52, s),
         core: 0.9,
       });
       // Channels of dark water run over the top to each lip.
@@ -335,7 +368,7 @@ export function trunk(g: Giant) {
         );
       // Great overlapping slabs down both faces, swept outward with the fall of the mantle.
       for (const e of [-1, 1])
-        shingles(f, flankOf(at, h.z * 0.9, h.y, e), rand, {
+        shingles(f, flankOf(at, h.z * 0.935, h.y, e), rand, {
           x0: -96,
           x1: 40,
           y0: -h.y * 0.5,

@@ -640,11 +640,11 @@ export function hand(h: Vector3, side: number) {
   const palm = curve([
     // z, half width, height of the back, depth of the pad
     [-h.z, 0, 0, 0],
-    [-15.8, 6.4, 3.5, 2.4],
-    [-13.6, 8.7, 4.7, 3.8],
-    [-10, 9.65, 5, 4.2],
-    [-6, 10.1, 5, 4.35],
-    [-1, 11.6, 5, 4.6],
+    [-16.1, 11.62, 2.6, 1.8],
+    [-14.8, 11.97, 4.1, 3.5],
+    [-11.3, 12.02, 5, 4.3],
+    [-6, 10.82, 5, 4.45],
+    [-1, 12, 5, 4.86],
     [3.8, h.x, 4.95, 4.8],
     [6.8, 11.4, 4.7, 3.6],
     [9.6, 9.8, 4.55, -1.6],
@@ -658,8 +658,10 @@ export function hand(h: Vector3, side: number) {
       const a = u * tau;
       const c = Math.cos(a),
         s = Math.sin(a);
-      const x0 = signed(s, 0.68);
-      const z = mix(-h.z, 11.4, v);
+      // The heel carries weight on two thick pads beside the wrist.
+      const z = v === 0 ? -h.z : mix(-16.1, 11.4, (27 * v - 1) / 26);
+      const heel = ss(8, 5.3, z) * ss(-16.5, -12, z);
+      const x0 = signed(s, mix(0.68, 0.34, heel));
       const [, w, high, low] = palm(z);
       const x = x0 * w;
       const top = ss(0.25, 0.85, c);
@@ -671,7 +673,11 @@ export function hand(h: Vector3, side: number) {
       const tendons = Math.cos((x * Math.PI) / (r * mix(0.67, 1, ss(-11, 6, z))));
       const web = ss(0, 8, z) * (1 - tendons) * 0.5;
       const y =
-        mix(-low, high, 0.5 + 0.5 * signed(c, c > 0 ? 0.34 : 0.64)) +
+        mix(
+          -low,
+          high,
+          0.5 + 0.5 * signed(c, mix(c > 0 ? 0.34 : 0.64, c > 0 ? 0.17 : 0.51, heel)),
+        ) +
         underside * (arch * 1.25 + 0.36 * folds(z * 0.47 - x * 0.09, 2)) +
         top * (tendons * 0.14 - 0.18 * web) +
         0.46 * wrinkle;
@@ -729,7 +735,7 @@ export function hand(h: Vector3, side: number) {
     ]);
     f.grid(
       24,
-      28,
+      25,
       (u, v) => {
         const a = u * tau;
         const s = Math.sin(a),
@@ -743,10 +749,17 @@ export function hand(h: Vector3, side: number) {
         const sidewall = 1 - Math.abs(c);
         const valley = bell(z - 11.35 + c * 0.29, 0.34) + 0.66 * bell(z - 10.61 + s * 0.22, 0.21);
         const fold = folds(z * 0.86 + 0.4 * c + k * 0.2, side + k) * ss(5, 9, z);
+        // A broad callus runs over the outside knuckle. Leave the web
+        // and the inside of the finger free to close around the palm.
+        const outside = ss(0, 0.7, k * s);
+        const roll = ss(2, 8, z) * outside * ss(14.55, 12.35, z);
+        const padWidth = w + outside * 0.85 * bell(z - 11.45, 1.25);
+        const padHeight = high + outside * (0.32 * bell(z - 10.8, 1.4) + 0.88 * valley);
         const x =
-          x0 * mix(0.76, 1.025, t) + signed(s, 0.78) * w * (1 + 0.048 * fold - 0.055 * valley);
+          x0 * mix(0.76, 1.025, t) +
+          signed(s, mix(0.78, 0.44, roll)) * padWidth * (1 + 0.048 * fold - 0.055 * valley);
         const y =
-          mix(low, high, 0.5 + 0.5 * signed(c, c < 0 ? 0.52 : 0.79)) +
+          mix(low, padHeight, 0.5 + 0.5 * signed(c, c < 0 ? 0.52 : mix(0.79, 0.24, roll))) +
           c * (0.23 * fold - 0.24 * valley + 0.16 * nail);
         const root = ss(13.45, 14.7, z) * (1 - pad);
         const edge = ss(0.45, 0.95, Math.abs(s));
@@ -782,9 +795,9 @@ export function hand(h: Vector3, side: number) {
       f,
       [
         [base, 0.45, end - 3, 1.72, 1.35],
-        [base, 0.2, end - 1.45, 2.74, 2.53],
-        [base + splay * 0.25, 0.1, end + 0.1, 2.42 - outer * 0.19, 2.28],
-        [base + splay * 0.65, -0.86, end + 2.1, 1.72, 1.61],
+        [base, 0.25, end - 0.84, 2.74, 2.53],
+        [base + splay * 0.25, 0.37, 15.2, 2.47 - outer * 0.19, 2.34],
+        [base + splay * 0.65, -0.75, 17.12, 1.94, 1.8],
         [base + splay, -2.44, tip - 0.6, broken ? 1.38 : 0.91, broken ? 1.18 : 0.79],
         [
           base + splay * 0.92,
@@ -805,6 +818,49 @@ export function hand(h: Vector3, side: number) {
     for (let j = horn * 3 + 2; j < f.pos.length; j += 3) {
       if (f.pos[j] > end) f.pos[j] = end + ((f.pos[j] - end) * (reach - end)) / (far - end);
     }
+
+    // A thick, worn collar grows around the horn root. It laps back
+    // under the nail fold and narrows into the claw beyond the pad.
+    const collar = [
+      [end - 2.8, 2.55, 3.2],
+      [end - 1.35, 3.06, 3.94],
+      [14.2, 3.64, 4.65],
+      [15.7, 3.54, 4.91],
+      [16.48, 3.26, 4.55],
+      [16.88, 2.47, 2.99],
+      [16.33, 1.38, 1.22],
+    ];
+    f.grid(
+      12,
+      collar.length - 1,
+      (u, v, _i, j) => {
+        const a = u * tau;
+        const [z, w, hornHeight] = collar[j];
+        const s = Math.sin(a),
+          c = Math.cos(a);
+        const x = base + signed(s, k ? 0.68 : 0.32) * w + splay * v * 0.43;
+        const y = Math.max(
+          -4.7,
+          signed(c, k ? 0.6 : 0.28) * hornHeight + 0.08 * Math.sin(3 * a + k),
+        );
+        const lip =
+          z -
+          s * s * (k ? 1.17 : 0.21) * ss(0.12, 0.65, v) +
+          0.12 * c +
+          (k === 0 ? 0.16 : 0) * bell(v - 0.59, 0.2);
+        return [
+          [x, y, lip],
+          {
+            c: blend(HIDE, HORN, 0.18 + 0.55 * v),
+            bone: 0.14 + 0.74 * ss(0.56, 0.92, v),
+            wear: scuff * 0.43 * ss(0.35, 0.9, c),
+            ao: 0.46 + 0.48 * bell(v - 0.52, 0.27),
+            wet: 0.35,
+          },
+        ];
+      },
+      { wrap: true, inside: [base, 0, end] },
+    );
   }
   f.cavity(0.47);
   return f;
