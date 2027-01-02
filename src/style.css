@@ -590,9 +590,9 @@ a:focus-visible {
 .touched #call {
   display: none;
 }
-/* On a narrow screen the thumb buttons take the place of the hint. */
+/* On a narrow screen the thumb buttons take the place of the hint, once the giant was introduced. */
 @media (max-width: 620px) {
-  .touched #hint {
+  .touched #hud:not(:has(#intro:not([hidden]))) #hint {
     top: 132px;
     bottom: auto;
   }
