@@ -19,7 +19,7 @@ export function clash(scene: Scene) {
     new MeshBasicMaterial(),
     velocity.length,
   );
-  const flare = halo(glow(), 2.4, "#ffb949");
+  const flare = halo(glow(), 1.4, "#ffb949");
   const piece = new Object3D(),
     dir = new Vector3();
   sparks.visible = flare.visible = false;
@@ -41,7 +41,7 @@ export function clash(scene: Scene) {
       age += dt;
       sparks.visible = age < 0.38;
       flare.visible = age < 0.16;
-      flare.material.opacity = 2.7 * Math.max(0, 1 - age / 0.16) ** 2;
+      flare.material.opacity = 1.8 * Math.max(0, 1 - age / 0.16) ** 2;
       sparks.material.color.setRGB(6, 2.1, 0.35).multiplyScalar(Math.max(0, 1 - age / 0.38));
       for (let i = 0; i < sparks.count; i++) {
         const v = velocity[i];
