@@ -85,8 +85,29 @@ export abstract class Colossus {
   /** It feels who pulls at it. `called` while the company answers a call. */
   feel(_fighters: Fighter[], _called: boolean) {}
 
+  /** True once its fight is built around cutting. The others follow one by one. */
+  get isDirect() {
+    return false;
+  }
+
   /** Some giants strike back at whoever stands on them. True when this one does so now. */
-  answerRiders(_people: Fighter[]) {
+  answerRiders(_people: Fighter[], _patience: number) {
+    return false;
+  }
+  /** True while a blow is on its way to where this fighter is. */
+  threatens(_f: Fighter) {
+    return false;
+  }
+  /** Seconds since it began to shake off whoever is on it, or null. */
+  get shaken(): number | null {
+    return this.mood === "shake" ? this.clock : null;
+  }
+  /** True while the shaking really throws people off. */
+  get heaves() {
+    return (this.shaken ?? 0) > T.giant.shakeWarn;
+  }
+  /** True for the limb that is striking at its own body right now. Nobody clings to it or hooks it. */
+  strikes(_part: Box) {
     return false;
   }
 

@@ -1,25 +1,26 @@
-/** What a hunter carries. Every weapon has a hook of its own, and each hook has parts to improve. */
+/** What a hunter carries: a hook on a cable, and up to two weapons to cut with. Neither depends on the other. */
 import type { Goods } from "./goods";
 import { T } from "./tuning";
+import { CUTTERS, type WeaponId } from "./weapons";
 
+/** Parts of the hook. Saves and the server know them by these names. */
 export type PartId = "barbs" | "cable" | "reel";
-export type WeaponId = "hook-lance";
 
 export interface Weapon {
   id: WeaponId;
-  /** The level of each part of its hook. */
-  hook: Record<PartId, number>;
 }
 export interface Gear {
+  /** The level of each part of the hook, whatever weapon is in hand. */
+  hook: Record<PartId, number>;
   /** Two weapons at most. The first is in hand, the second may still be missing. */
   weapons: [Weapon, Weapon | null];
 }
 
-/** What the hook in hand does, in the numbers the hunt works with. */
+/** What the hook does, in the numbers the hunt works with. */
 export interface Rig {
   /** How far it flies, in metres. */
   range: number;
-  /** Times the tear of each haul. */
+  /** Times the tear of each pull, and of blows the hook carried you into. */
   haul: number;
   /** Times the tension that builds up in the cable. */
   strain: number;
@@ -35,13 +36,11 @@ interface Part {
 const STEP = { haul: 0.2, strain: 0.12, range: 7 };
 export const MAX_PART = 3;
 
-export const WEAPONS: Record<WeaponId, { name: string; about: string }> = {
-  "hook-lance": { name: "Hook-lance", about: "A long blade with a hook on a cable" },
-};
 export const PARTS: Record<PartId, Part> = {
   barbs: {
     name: "Barbs",
-    gives: (l) => `Your hauls tear ${Math.round(l * STEP.haul * 100)}% more`,
+    gives: (l) =>
+      `Pulls tear ${Math.round(l * STEP.haul * 100)}% more, and so do blows off the cable`,
   },
   cable: {
     name: "Cable",
@@ -55,7 +54,8 @@ export const PARTS: Record<PartId, Part> = {
 export const PART_IDS = Object.keys(PARTS) as PartId[];
 
 export const newGear = (): Gear => ({
-  weapons: [{ id: "hook-lance", hook: { barbs: 0, cable: 0, reel: 0 } }, null],
+  hook: { barbs: 0, cable: 0, reel: 0 },
+  weapons: [{ id: "knives" }, null],
 });
 
 export const partPrice = (level: number): Goods => {
@@ -63,7 +63,7 @@ export const partPrice = (level: number): Goods => {
   return { timber: 30 * k, stone: 30 * k, bronze: 30 * k };
 };
 
-export function rig({ weapons: [{ hook }] }: Gear): Rig {
+export function rig({ hook }: Gear): Rig {
   return {
     range: T.hook.range + hook.reel * STEP.range,
     haul: 1 + hook.barbs * STEP.haul,
@@ -71,13 +71,28 @@ export function rig({ weapons: [{ hook }] }: Gear): Rig {
   };
 }
 
-const isWeapon = (w: Weapon | null | undefined): w is Weapon =>
-  !!w &&
-  Object.hasOwn(WEAPONS, w.id) &&
-  PART_IDS.every((p) => Number.isInteger(w.hook?.[p]) && w.hook[p] >= 0 && w.hook[p] <= MAX_PART);
+const isWeapon = (w: Weapon | null | undefined): w is Weapon => !!w && Object.hasOwn(CUTTERS, w.id);
+const areLevels = (b: Gear["hook"] | undefined): b is Gear["hook"] =>
+  !!b && PART_IDS.every((p) => Number.isInteger(b[p]) && b[p] >= 0 && b[p] <= MAX_PART);
+
+/**
+ * Until January 2, 2027 the hook was part of the one weapon there was, a lance. Its levels move to
+ * the hook of its own, and the lance becomes the knives. Anything else comes back as it was, to be
+ * checked.
+ */
+export function fromLance(g: unknown): unknown {
+  const old = g as { hook?: unknown; weapons?: { id?: unknown; hook?: unknown }[] } | null;
+  const lance = Array.isArray(old?.weapons) ? old.weapons[0] : undefined;
+  if (!old || old.hook !== undefined || lance?.id !== "hook-lance") return g;
+  const rest = (old.weapons ?? [])
+    .slice(1)
+    .map((w) => (w?.id === "hook-lance" ? { id: "knives" } : w));
+  return { hook: lance.hook, weapons: [{ id: "knives" }, ...rest] };
+}
 
 /** True for gear that a saved town may hold. */
 export const isGear = (g: Gear | undefined): g is Gear =>
+  areLevels(g?.hook) &&
   Array.isArray(g?.weapons) &&
   g.weapons.length === 2 &&
   isWeapon(g.weapons[0]) &&

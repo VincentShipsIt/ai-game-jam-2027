@@ -123,6 +123,24 @@ export const T = {
     catchTear: 15,
     catchStrain: 0.1,
   },
+  /** Breakpalm strikes at whoever sticks to it. Seconds. */
+  slap: {
+    /** It puts up with you this long. */
+    patience: 2.5,
+    /** The hand is over you and still follows. Then it has made up its mind, and comes down. */
+    follow: 0.7,
+    aim: 1.6,
+    down: 0.2,
+    back: 1.1,
+    /** Whoever leaps away from a coming blow kicks off at least this fast. */
+    flee: 26,
+    /** How long it shudders in mid stride after the warning. */
+    heave: 1.6,
+    /** A blow that lands this close without hitting counts as just missed. */
+    near: 40,
+    /** With someone this close to its chest it lifts its head. */
+    bares: 40,
+  },
   giant: {
     hip: 58,
     stance: 14,
@@ -135,7 +153,7 @@ export const T = {
     handLift: 12,
     handAhead: 21,
     stepsBetweenAttacks: 2,
-    kneel: 17,
+    kneel: 12,
     rest: 9,
     shakeWarn: 1.3,
     shake: 3.2,
@@ -227,10 +245,52 @@ export const T = {
     },
     wheel: { from: 130, away: 190, far: 260, hits: 30 },
   },
+  /** How the moves of a weapon are recognised. Seconds. */
+  moves: {
+    /** A press longer than this is a hold. */
+    hold: 0.2,
+    /** A tap during a blow is remembered this long. */
+    buffer: 0.3,
+    /** After a leap, a strike within this time rises. */
+    rise: 0.4,
+    /** After a dodge, a strike within this time answers it. */
+    counter: 0.9,
+    /** Leaping away from a coming blow: how long you stay ready, how hard you brake, how much weight you shed. */
+    flee: 1.5,
+    brake: 2.2,
+    hang: 0.75,
+    /** After a blow just missed, the answer is stronger for this long. */
+    close: 2.2,
+    /** A different move within `mix` seconds cuts `mixed` times as deep. */
+    mix: 2.5,
+    mixed: 1.15,
+  },
+  /** Armour is cracked from the first share on, and loose from the second. */
+  stages: [0.36, 0.72],
+  /** Cutting the giant with what you hold. */
+  cut: {
+    /** Share that the plate over the wound lets through while the giant stands. */
+    standing: 0.5,
+    /** Holding on with both legs while it shakes: each blow costs this much grip, in seconds. */
+    grip: 0.18,
+    /** Share of what better barbs add that also helps blows on the plate the hook bit into. */
+    barbs: 0.5,
+    /** A dive needs this much air below, and looks this far around the crosshair for a plate. */
+    diveFrom: 8,
+    assist: 0.7,
+    /** A hook thrown while clinging skips this much of what is under you, and finds plates this far off its line. */
+    past: 8,
+    along: 0.45,
+    /** The reel gets going upward this many times sooner than elsewhere. */
+    brisk: 2.5,
+    /** How far out from the stone you cling, so that you and the camera stay outside the armour. */
+    off: 0.5,
+  },
   plate: {
-    leg: 150,
-    shoulder: 90,
-    chest: 260,
+    leg: 200,
+    shoulder: 110,
+    chest: 420,
+    hand: 110,
     guardian: 90,
     coil: 150,
     collar: 260,
@@ -248,6 +308,10 @@ export const T = {
     /** The bill of the giant that breathes. */
     stab: { radius: 15, damage: 70, ring: 40, ringDamage: 24 },
     sweep: { radius: 13, damage: 45 },
+    /** Its hand on its own body, where you stick. It tears its own armour there. */
+    slap: { radius: 11, damage: 40, tear: 40 },
+    /** Thrown off by a stomp or a shake in a fight where you cling to cut. */
+    thrown: 22,
     ringSpeed: 30,
   },
   call: { time: 8, cooldown: 24 },

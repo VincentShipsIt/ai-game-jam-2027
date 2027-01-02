@@ -1,9 +1,21 @@
+import type { Feel } from "../sim/stages";
+import type { Move } from "../sim/weapons";
 import { load, save } from "../town/save";
 import { type Mood, Music, type Style } from "./music";
 
 const STYLES: (Style | "off")[] = ["voices", "strings", "horns", "off"];
 const KEPT = "music";
 const LOUD = 0.24;
+/** Pitch at the start and the end, and length, of the ring each move makes. */
+const VOICES: Record<Move, [number, number, number]> = {
+  quick: [720, 420, 0.16],
+  heavy: [380, 110, 0.5],
+  pass: [1400, 500, 0.45],
+  dive: [300, 70, 0.6],
+  rise: [320, 900, 0.35],
+  counter: [980, 300, 0.35],
+  wrench: [200, 60, 0.7],
+};
 
 /** All sound is made in code for now, so nothing has to be downloaded or licensed. */
 export class Sound {
@@ -152,6 +164,40 @@ export class Sound {
     this.burst(hit ? 2400 : 1300, 0.14, hit ? 0.35 : 0.12, "bandpass");
     if (hit) this.tone(620, 380, 0.2, 0.14, "triangle");
   }
+  /** Each move has its own voice. A blow that glances off only clinks. */
+  blow(move: Move, hit: boolean, weight: number, feel: Feel) {
+    const [from, to, time] = VOICES[move];
+    this.burst(
+      hit ? 1800 + from : 1300,
+      0.1 + time * 0.5,
+      hit ? 0.3 + weight * 0.2 : 0.12,
+      "bandpass",
+    );
+    if (!hit) return;
+    if (feel === "dull") {
+      this.tone(1500, 1350, 0.12, 0.08, "square");
+      this.tone(2230, 2100, 0.08, 0.04, "triangle");
+      return;
+    }
+    const k = feel === "deep" ? 1 : 0.7;
+    this.tone(from, to, time, 0.16 * k, "triangle");
+    this.tone(from * 1.51, to * 1.49, time * 0.8, 0.06 * k, "sine");
+    if (weight > 0.5) this.tone(130, 42, 0.25 + weight * 0.2, 0.5 * weight * k);
+  }
+  /** The wind-up is full. */
+  wound() {
+    this.tone(880, 1320, 0.18, 0.1, "triangle");
+  }
+  /** A blow went past. */
+  evaded() {
+    this.burst(3000, 0.35, 0.25, "bandpass");
+    this.tone(660, 990, 0.25, 0.1, "sine");
+  }
+  /** Bronze gives way: first a crack, then a groan. */
+  crack(stage: number) {
+    this.burst(3600, 0.3, 0.45, "highpass");
+    this.tone(stage > 1 ? 210 : 540, stage > 1 ? 90 : 260, 0.6, 0.3, "sawtooth");
+  }
   roar() {
     this.tone(58, 92, 1.3, 0.7, "sawtooth");
     this.tone(87, 44, 2.6, 0.55, "sawtooth");
@@ -179,7 +225,7 @@ export class Sound {
   heard() {
     this.tone(523, 494, 0.7, 0.035, "triangle");
   }
-  /** A defender is about to attack. */
+  /** A defender or a giant is about to attack. */
   warn(big: boolean) {
     this.tone(big ? 330 : 660, big ? 495 : 990, big ? 0.6 : 0.4, big ? 0.2 : 0.07, "triangle");
   }

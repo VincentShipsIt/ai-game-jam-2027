@@ -1,19 +1,92 @@
 import type { Colossus } from "./sim/colossus";
 import type { Fighter } from "./sim/fighter";
 import type { Friend } from "./sim/friend";
+import type { Giant, Plate } from "./sim/giant";
 import type { Hushbill } from "./sim/hushbill";
 import type { Keelpicker } from "./sim/keelpicker";
 import { LANDS } from "./sim/round";
+import { canWrench, type Stage, stageOf } from "./sim/stages";
 import { T } from "./sim/tuning";
+import type { Move } from "./sim/weapons";
 
-/** What the screen says about a giant that hunts by sound. Empty when nothing is urgent. */
+/** How often each thing has been done. Its hint goes away once it is known. */
+export type Lessons = Partial<Record<Move | "arrive" | "escape" | "brace", number>>;
+const KNOWN: Record<keyof Lessons, number> = {
+  quick: 8,
+  heavy: 3,
+  pass: 3,
+  dive: 2,
+  rise: 3,
+  counter: 3,
+  wrench: 2,
+  arrive: 3,
+  escape: 4,
+  brace: 2,
+};
+export const knows = (done: Lessons, what: keyof Lessons) => (done[what] ?? 0) >= KNOWN[what];
+
+/** What the bar over a plate calls its state, and the move that suits it. */
+export const STAGE_NAMES: Record<Stage, string> = {
+  whole: "Whole armour",
+  cracked: "Cracked",
+  loose: "Loose",
+  gone: "",
+};
+
+/** What to do against Breakpalm right now: the move that fits this moment, until it is known. */
+export function fightGuide(g: Giant, me: Fighter, near: Plate | null, done: Lessons) {
+  const teach = (what: keyof Lessons, hint: string) => (knows(done, what) ? "" : hint);
+  const { moves } = me;
+  if (me.state === "down") return "Another hunter takes your place";
+  if (me.state === "climb" && g.threatens(me))
+    return teach(
+      "escape",
+      g.slapIn === null
+        ? "It stomps with this leg. Space to get off"
+        : g.isSet
+          ? "Now! Space to get off"
+          : "Its hand comes. Wait for the white ring",
+    );
+  if (g.shaken !== null && me.state === "climb")
+    return teach("brace", "Hold Shift to hang on, or leap off");
+  if (moves.isClose) return teach("counter", "It missed! Left mouse to strike back");
+  const held = me.hook?.plate;
+  if (held && me.hook!.flight <= 0 && canWrench(held))
+    return teach("wrench", "Space: kick off and wrench the plate away");
+  if (me.state === "tether" && !near) return teach("arrive", "Left mouse: fly in");
+  if (moves.charge >= 1) return teach("heavy", "Let go!");
+  if (me.state === "air" || me.state === "swing") {
+    if (moves.act) return "";
+    if (me.vel.length() > me.cutter.pass.from && me.pos.distanceTo(g.body) < 90)
+      return teach("pass", "Tap left mouse as you fly past a plate");
+    if (me.state === "air" && me.pos.y > 25 && me.vel.y < 0 && knows(done, "quick"))
+      return teach("dive", "Hold left mouse to dive where you look");
+    return "";
+  }
+  if (!near)
+    return me.state === "climb"
+      ? teach("arrive", "Climb to a plate, or hook one with right mouse")
+      : "";
+  const stage = stageOf(near);
+  if (stage === "whole") return teach("quick", "Whole armour. Tap left mouse repeatedly");
+  if (stage === "cracked")
+    return (
+      teach("heavy", "Cracked. Hold left mouse, then let go") ||
+      (me.state === "climb" ? teach("dive", "Space, then hold left mouse: rise and dive") : "")
+    );
+  if (stage === "loose") {
+    const wrench = teach("wrench", "Loose! Right mouse, then Space: wrench");
+    const rise = teach("rise", "Loose. Space, then left mouse at once");
+    if (me.state !== "climb") return "";
+    return (done.wrench ?? 0) > (done.rise ?? 0) ? rise || wrench : wrench || rise;
+  }
+  return "";
+}
+
+/** What the screen says on foot about a giant that hunts by sound. Empty when nothing is urgent. */
 export function hearing(g: Colossus, me: Fighter, knowsQuiet: boolean) {
-  if (!g.listens) return "";
-  if (me.state === "climb" && me.on && g.ramp(me.on.box) && g.mood !== "shake")
-    return "Stay on. When the hand rises, hold right mouse on the shoulder plate";
-  if (me.state !== "ground") return "";
-  if (g.mood === "slam" && g.clock > 2 && g.clock < 4.6)
-    return "Its hand is down. Run up it and hook the shoulder";
+  if (!g.listens || me.state !== "ground") return "";
+  if (g.mood === "slam" && g.clock > 2 && g.clock < 4.6) return "Its hand is down. Run up it";
   if (g.heard.who !== me.id || g.heard.loud < 0.3) return "";
   if (g.heard.call) return "It heard the horn. Its hand comes down where you blew it";
   return knowsQuiet ? "" : "It is blind, but it hears you run. Hold Shift to walk quietly";

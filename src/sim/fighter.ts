@@ -2,6 +2,7 @@ import { Vector3 } from "three";
 import type { Box, Face } from "./boxes";
 import { PLAIN_RIG, type Rig } from "./gear";
 import type { Plate } from "./giant";
+import { Moves } from "./moves";
 import { T } from "./tuning";
 
 /** What a controller asks for. A person, a network player and a bot all send the same thing. */
@@ -42,6 +43,8 @@ export interface Hook {
   local: Vector3;
   length: number;
   hanging: boolean;
+  /** Set into the loose plate its owner clings to, ready for a wrench. */
+  isSet?: true;
 }
 
 export class Fighter {
@@ -54,6 +57,22 @@ export class Fighter {
   hook: Hook | null = null;
   /** What the hook in hand can do. */
   rig: Rig = PLAIN_RIG;
+  /** What the hands hold and the move they make. */
+  readonly moves = new Moves();
+  /** Plates cut on this fly-past, with the strike that cut them. Leaving a plate forgets it. */
+  readonly passed = new Map<Plate, number>();
+  /** Where a dive, a rising cut or an answer to a dodge carries the fighter. */
+  course: {
+    box: Box | null;
+    plate: Plate | null;
+    local: Vector3;
+    way: Vector3;
+    from: number;
+  } | null = null;
+  /** The plate the hook last bit into. */
+  bitten: Plate | null = null;
+  /** The plate you cut last, and when. The screen shows how far it is. */
+  cut: { plate: Plate; time: number } | null = null;
   strain = 0;
   /** Seconds since the giant pulled the cable tight. Zero while it hangs loose. */
   taut = 0;
@@ -92,6 +111,9 @@ export class Fighter {
 
   constructor(readonly id: number) {}
 
+  get cutter() {
+    return this.moves.cutter;
+  }
   get alive() {
     return this.state !== "down";
   }
