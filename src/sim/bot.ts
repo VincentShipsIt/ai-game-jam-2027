@@ -128,6 +128,9 @@ export function createBot(bait = false) {
       goal = next;
     }
     const aim = goal.middle(middle);
+    if (goal === g.chest && g.wipers.length > 0 && guarding !== null)
+      // Round the hand that comes, to the half it leaves free.
+      goal.box.toWorld(aim.set((guarding ? -0.5 : 0.5) * goal.box.half.x, 0, 0), aim);
     face(aim);
     /** Looks at a part of the plate that can be seen from here. */
     const seek = () => {

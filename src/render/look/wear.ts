@@ -499,15 +499,15 @@ export class WipePath {
   constructor(scene: Scene) {
     // Each points along +Z and lies in the plane of X and Z.
     const points: number[] = [];
-    const wide = 7;
-    const thick = 1.5;
+    const wide = 3.2;
+    const thick = 0.45;
     for (let i = 0; i < CHEVRONS; i++) {
       const z = (i - (CHEVRONS - 1) / 2) * CHEVRON;
       for (const x of [-wide, wide]) {
-        const a = [0, 0, z + 2],
-          b = [x, 0, z - 2],
-          c = [x, 0, z - 2 - thick],
-          d = [0, 0, z + 2 - thick];
+        const a = [0, 0, z + 1],
+          b = [x, 0, z - 1],
+          c = [x, 0, z - 1 - thick],
+          d = [0, 0, z + 1 - thick];
         points.push(...a, ...b, ...c, ...a, ...c, ...d);
       }
     }
@@ -536,8 +536,8 @@ export class WipePath {
     box.toWorld(position, position);
     quaternion.copy(box.quat).multiply(this.turn.copy(turn));
     const isSoon = arm.left < 0.4;
-    material.opacity = 0.9 * Math.min(1, (T.wipe.raise - arm.left) * 5);
-    if (isSoon) material.color.setScalar(1.3);
-    else material.color.setRGB(1.5, 0.75, 0.12);
+    material.opacity = 0.8 * Math.min(1, (T.wipe.raise - arm.left) * 5);
+    if (isSoon) material.color.setScalar(1);
+    else material.color.setRGB(1, 0.5, 0.08);
   }
 }

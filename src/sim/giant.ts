@@ -518,7 +518,8 @@ export class Giant extends Colossus {
     this.bareFor = Math.max(0, this.bareFor - dt);
     this.reels += dt;
     const side = this.guarding;
-    if (!this.isWounded || this.lying || this.mood === "blind") {
+    // Down on its knees it holds itself up with both hands, until it stands again.
+    if (!this.isWounded || this.low || this.lying || this.mood === "blind") {
       if (side !== null) this.unguard(0);
     } else if (side !== null && this.isSore(side)) {
       this.unguard(G.sore);
@@ -733,9 +734,6 @@ export class Giant extends Colossus {
     this.rebuff = null;
     for (const arm of this.arms) if (!arm.stroke?.stays) arm.drop();
     if (mood === "kneel" || mood === "rest" || mood === "open") this.events.push({ type: "fall" });
-    // It catches itself with both hands, and keeps them there until it gets up.
-    if (this.guarding !== null && (mood === "kneel" || mood === "rest"))
-      this.unguard(T.giant[mood]);
     if (mood === "shake") this.events.push({ type: "roar" });
     if (mood === "walk") {
       this.stepsLeft = T.giant.stepsBetweenAttacks;

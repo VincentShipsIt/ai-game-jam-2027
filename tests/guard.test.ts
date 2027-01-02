@@ -414,6 +414,17 @@ test("falling to its knees it takes the hand off its wound, and lays it back onc
   f.until(() => f.g.isGuarded, {}, COMES + 1);
 });
 
+test("cracked while it is down, its chest stays open until it stands again", () => {
+  const f = fight(false);
+  f.g.setMood("kneel");
+  f.play(0.5);
+  f.wear(f.g.chest, CRACKS + 0.02);
+  f.until(() => f.g.mood === "walk", {}, T.giant.kneel + 1);
+  // `until` stops at the step in which it stands up.
+  expect(f.events.some((e) => e.type === "warn" && e.kind === "wipe")).toBe(false);
+  f.until(() => f.g.isGuarded, {}, COMES + 1);
+});
+
 test("the horn still draws down the hand that guards, and that arm still gives way", () => {
   const f = fight();
   const side = f.g.guarding!;
