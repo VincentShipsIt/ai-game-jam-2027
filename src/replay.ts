@@ -21,6 +21,7 @@
  *   perks   { reserves, tear, cooldown }  goes to `world.supply`
  *   gear    the `Gear` of the hunter      `rig(gear)` and the weapon `CUTTERS[gear.weapons[0].id]`
  *                                         for the hunter outside and inside
+ *   opening null                          `world.playOpening()`, before the first step
  *   portal  true or false                 `world.portalOpen`
  *   inside  null                          `new Inside(seed, 1, company, WAYS[map])`, where company
  *                                         is who stands outside plus the reserves, at least 1
@@ -225,6 +226,12 @@ export class Recorder {
       this.perks = text;
       supply(perks);
     };
+    const openUp = world.playOpening.bind(world);
+    world.playOpening = () => {
+      const had = world.opening;
+      openUp();
+      if (world.opening !== had) this.note("opening");
+    };
     this.watch(world);
   }
 
@@ -326,6 +333,7 @@ interface Fields {
 const CHECKS: Record<string, (data: unknown) => boolean> = {
   perks: (d) => Object.keys(NO_PERKS).every((k) => isNumber(fields(d)[k])),
   gear: (d) => isGear(d as Gear),
+  opening: () => true,
   portal: (d) => typeof d === "boolean",
   inside: () => true,
   hollow: (d) => typeof fields(d).spared === "boolean",
@@ -535,6 +543,9 @@ export class Player<S extends Stage = Stage> {
         stage.outside.moves.cutter = stage.me.moves.cutter = CUTTERS[gear.weapons[0].id];
         break;
       }
+      case "opening":
+        stage.world.playOpening();
+        break;
       case "portal":
         stage.world.portalOpen = data === true;
         break;

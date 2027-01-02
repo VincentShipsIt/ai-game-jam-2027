@@ -43,6 +43,7 @@ import { spillways } from "./look/spindrift";
 import { Squall } from "./look/squall";
 import { STROKES } from "./look/strokes";
 import { weightOf } from "./look/weight";
+import { OpeningLook } from "./opening";
 import { picture } from "./picture";
 import { Quality } from "./quality";
 import { SKY, STONE } from "./shapes";
@@ -82,6 +83,7 @@ export class View {
   private readonly runoff?: Runoff;
   private readonly contacts: Box[];
   readonly town: TownLook;
+  private opening?: OpeningLook;
   private readonly menuCamera = new PerspectiveCamera(46, 1, 0.5, 2600);
   private readonly mouth = mouth();
   private readonly ground?: KeelShore | BreathShore;
@@ -202,6 +204,19 @@ export class View {
     this.breakers.burst(at, size, this.world.time, plate);
     this.impacts.burst(at, 5, 10 + size * 0.24, 0.31, 9);
     return near;
+  }
+  /** The first hand of the opening comes down, far off and seen by everybody. */
+  surf(at: Vector3) {
+    this.spray.burst(at, this.quality.hdr ? 370 : 74, 38, 12);
+    this.chase.bump(0.9);
+  }
+  /** The lens is on its way to the hunter, so the middle of the picture is not their aim. */
+  get isAway() {
+    return !!this.opening?.isAway;
+  }
+  /** Brings the lens of the opening to the hunter at once. */
+  skip() {
+    this.opening?.skip();
   }
   mend(plate: Plate) {
     if ("mend" in this.giant) this.giant.mend(plate);
@@ -427,7 +442,16 @@ export class View {
     this.impacts.update(dt, this.camera.position);
     const { line } = this.hunters;
     this.chase.tether = line.isOut && line.state !== "back" ? line.anchor : null;
+    const { opening } = world;
+    if (opening) {
+      this.opening ??= new OpeningLook(this.scene, this.sea, this.spray);
+      this.opening.release(this.camera);
+    }
     this.chase.follow(world, me, look, dt);
+    if (opening) {
+      this.opening?.frame(opening, world.giant, this.camera, dt);
+      this.opening?.draw(world, opening, this.camera, time);
+    }
     if (world.outcome === "won") this.watchFall(world);
     this.sea.uniforms.time.value = time;
     this.sea.uniforms.eyeAt.value.copy(this.camera.position);

@@ -855,6 +855,22 @@ test("a long visit is sent in reports the server can read, with whole numbers on
   expect(v.hasChanged).toBe(false);
 });
 
+test("who leaves in the first part of the opening has not begun a hunt", async () => {
+  const t = tab();
+  const counter = await open(t);
+  const world = new World(1);
+  const g = game(counter, world);
+  world.playOpening();
+  while (world.time < 5) g.step(idle());
+  counter.leave();
+  expect(last(t).hunts).toEqual([]);
+  while (world.opening?.isPrelude) g.step(idle());
+  for (let i = 0; i < 120; i++) g.step(idle());
+  counter.leave();
+  // Only the seconds since then are the hunt's.
+  expect(last(t).hunts).toMatchObject([{ n: 0, outside: 2 }]);
+});
+
 test("switching off forgets the visit at once, and switching on begins a new one", async () => {
   const t = tab();
   const counter = await open(t);
@@ -889,6 +905,7 @@ async function inBrowser(
   check: (seen: {
     calls: string[];
     made: Fake[];
+    actions: Fake;
     saved: Map<string, string>;
     kept: Map<string, string>;
   }) => Promise<void>,
@@ -965,7 +982,7 @@ async function inBrowser(
     if (type === "paint") while (paints.length) paints.shift()!();
   };
   try {
-    await check({ calls, made, saved, kept });
+    await check({ calls, made, saved, kept, actions });
   } finally {
     for (const k of Object.keys(fakes)) {
       if (old[k]) Object.defineProperty(globalThis, k, old[k]);
@@ -992,6 +1009,11 @@ class Fake {
     return s === ".actions";
   }
   setAttribute() {}
+  /** Empty while the menu around it is hidden. */
+  rects: unknown[] = [{}];
+  getClientRects() {
+    return this.rects;
+  }
 }
 const home = { ready: Promise.resolve(), read: () => ({ hunts: 0 }) };
 const use = async (isTown = false) => {
@@ -1058,6 +1080,20 @@ test("a hunt page that leads on at once sends nothing when it is left", async ()
     numbers.stay();
     fire("pagehide");
     expect(sent()).toBe(0);
+    fire("paint");
+    fire("pagehide");
+    expect(sent()).toBe(1);
+  });
+});
+
+test("a first visit that plays before it sees the menu sends nothing until the menu shows", async () => {
+  await inBrowser(".", {}, async ({ calls, actions }) => {
+    const sent = () => calls.filter((c) => c.startsWith("fetch")).length;
+    actions.rects = [];
+    const numbers = await use();
+    expect(sent()).toBe(0);
+    actions.rects = [{}];
+    numbers.stay();
     fire("paint");
     fire("pagehide");
     expect(sent()).toBe(1);

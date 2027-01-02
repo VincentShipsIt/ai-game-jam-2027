@@ -1,0 +1,216 @@
+import {
+  type Color,
+  type FogExp2,
+  Group,
+  MeshBasicMaterial,
+  type PerspectiveCamera,
+  Quaternion,
+  type Scene,
+  type ShaderMaterial,
+  Vector3,
+} from "three";
+import { random } from "../sim/boxes";
+import { OPENING, type Opening } from "../sim/opening";
+import type { World } from "../sim/world";
+import type { Spray } from "./effects";
+import { halo } from "./look/coast";
+import { paint, Sculpt } from "./look/sculpt";
+import { glow } from "./shapes";
+
+/** Seconds. The lens stays at the quay until `stay`, and is behind the hunter at `home`. */
+const LENS = { stay: 2.6, home: 5.7, skip: 0.7 };
+/** The end of the quay, toward the giant. The hunter runs past its left side. */
+const QUAY = { x: 2, z: OPENING.start + 12, wide: 9, long: 46, deck: 4.3 };
+const EBB = { wide: 16, deep: 1.25, out: 1.5, back: 0.7 };
+const TIMBER = "#6a4b3a",
+  WET = "#1d2a26",
+  IRON = "#252f37";
+
+const smooth = (t: number) => {
+  const k = Math.min(1, Math.max(0, t));
+  return k * k * (3 - 2 * k);
+};
+
+function quay() {
+  const s = new Sculpt();
+  const rand = random(61);
+  const { x, z, wide, long, deck } = QUAY;
+  const beam = (a: [number, number, number], b: [number, number, number], r: number, c = TIMBER) =>
+    s.sweep(
+      c,
+      [
+        [...a, r],
+        [...b, r],
+      ],
+      6,
+    );
+  for (let d = 0; d <= long; d += 7.5)
+    for (const side of [-1, 1]) {
+      const px = x + side * (wide / 2 - 0.5) + (rand() - 0.5) * 0.3;
+      // What the sea has just left is dark and full of weed.
+      beam([px, -4, z + d], [px, 1.5 + rand() * 0.5, z + d], 0.5, WET);
+      beam([px, 1.5, z + d], [px, deck + (d % 15 ? 0.2 : 1.3), z + d], 0.45);
+      if (side > 0) beam([x - wide / 2, deck - 0.7, z + d], [x + wide / 2, deck - 0.7, z + d], 0.3);
+    }
+  for (const side of [-1, 1])
+    beam([x + side * 3.4, deck - 0.3, z - 0.6], [x + side * 3.4, deck - 0.3, z + long], 0.28);
+  for (let d = -0.8; d < long; d += 0.72) {
+    const [out, tip, light] = [rand() * 0.5, rand() * 0.08, 0.7 + rand() * 0.45];
+    s.grid(4, 2, (_u, _v, i, j) => {
+      const l = i % 4;
+      const dx = (l < 2 ? -1 : 1) * (wide / 2 + out);
+      const dz = (l === 0 || l === 3 ? -1 : 1) * 0.31;
+      return [
+        [x + (j === 2 ? 0 : dx), deck + tip + (j ? 0.16 : 0), z + d + (j === 2 ? 0 : dz)],
+        TIMBER,
+        j ? light : light * 0.5,
+      ];
+    });
+  }
+  return s;
+}
+
+/** A lantern that hangs from a post. Its origin is the hook it swings on. */
+function lantern() {
+  const body = new Sculpt();
+  body.sweep(IRON, [
+    [0, 0, 0, 0.04],
+    [0, -0.7, 0, 0.04],
+  ]);
+  body.loft(IRON, [
+    [-0.68, 0.02, 0.02],
+    [-0.9, 0.42, 0.42],
+    [-0.96, 0.3, 0.3],
+  ]);
+  body.loft(IRON, [
+    [-1.62, 0.3, 0.3],
+    [-1.74, 0.36, 0.36],
+    [-1.8, 0, 0],
+  ]);
+  const flame = new Sculpt();
+  flame.loft("#ffffff", [
+    [-1.62, 0.22, 0.22],
+    [-0.96, 0.25, 0.25],
+  ]);
+  const group = new Group();
+  const light = flame.mesh(new MeshBasicMaterial({ color: "#ffcf77", fog: false }));
+  light.castShadow = false;
+  const shine = halo(glow(), 5, "#ffb04d");
+  shine.position.y = -1.3;
+  group.add(body.mesh(paint()), light, shine);
+  return group;
+}
+
+/** The picture of the opening: a quay at low tide, the lens that leaves it, and the water. */
+export class OpeningLook {
+  private readonly quay = new Group();
+  private readonly lanterns: Group[] = [];
+  private readonly isCalm =
+    globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+  /** How much of the way down to the hunter the lens has gone, 0 to 1. */
+  private way = this.isCalm ? 1 : 0;
+  private isSkipped = false;
+  private usual = 0;
+  private readonly clear: number;
+  private next = 0;
+  private readonly at = new Vector3();
+  private readonly turn = new Quaternion();
+
+  constructor(
+    private readonly scene: Scene,
+    private readonly sea: ShaderMaterial,
+    private readonly spray: Spray,
+  ) {
+    this.clear = (scene.fog as FogExp2).density;
+    this.quay.add(quay().mesh(paint()));
+    const posts = new Sculpt();
+    for (const d of [0.4, 15])
+      for (const side of [-1, 1]) {
+        const x = QUAY.x + side * (QUAY.wide / 2 - 0.5);
+        const z = QUAY.z + d;
+        const top = QUAY.deck + 4;
+        posts.sweep(TIMBER, [
+          [x, QUAY.deck, z, 0.17],
+          [x, top, z, 0.13],
+          [x + side * 0.5, top + 0.35, z, 0.1],
+          [x + side * 1.3, top + 0.3, z, 0.07],
+        ]);
+        const hung = lantern();
+        hung.position.set(x + side * 1.25, top + 0.28, z);
+        this.lanterns.push(hung);
+        this.quay.add(hung);
+      }
+    this.quay.add(posts.mesh(paint()));
+    scene.add(this.quay);
+  }
+
+  /** The lens has not reached the hunter yet. */
+  get isAway() {
+    return this.way < 1;
+  }
+  skip() {
+    this.isSkipped = true;
+  }
+
+  draw(world: World, opening: Opening, lens: PerspectiveCamera, time: number) {
+    const t = opening.time;
+    const fog = this.scene.fog as FogExp2 & { color: Color };
+    fog.density = this.clear + 0.0062 * (1 - smooth(t / 3.3));
+    // The water draws back from the posts, and the blow of the hand sends it in again.
+    const ebb = smooth(t / EBB.out) * (1 - smooth((t - OPENING.wait - 2) / EBB.back));
+    this.sea.uniforms.ebb.value.set(QUAY.x, QUAY.z + 6, EBB.wide, EBB.deep * ebb);
+    for (const [i, hung] of this.lanterns.entries()) {
+      const swing = this.isCalm ? 0.03 : 0.16;
+      hung.rotation.set(
+        Math.sin(time * 1.9 + i * 1.3) * swing,
+        0,
+        Math.sin(time * 1.5 + i * 2.1) * swing * 0.8,
+      );
+    }
+    if (t < OPENING.rise && t > this.next) {
+      // The sea runs off its back while it comes up.
+      this.next = t + 0.09;
+      const { body } = world.giant;
+      for (let i = 0; i < 2; i++) {
+        this.at.set(
+          body.x + (Math.random() - 0.5) * 130,
+          0,
+          body.z + 14 + (Math.random() - 0.5) * 30,
+        );
+        this.spray.burst(this.at, 37, 17 + Math.random() * 14, 9);
+      }
+    }
+    // The giant walks through this place later, so the quay goes once nobody looks.
+    if (opening.isOver && this.quay.visible) {
+      lens.getWorldDirection(this.at);
+      const behind = this.at.z * (QUAY.z - lens.position.z) < 0;
+      if (behind) this.quay.visible = false;
+    }
+  }
+
+  /** Gives the chase its own width of the picture back. */
+  release(lens: PerspectiveCamera) {
+    if (this.usual) lens.fov = this.usual;
+    this.usual = 0;
+  }
+  /** Once the lens stands behind the hunter: takes it back to the quay, by as much as is left. */
+  frame(opening: Opening, { body }: World["giant"], lens: PerspectiveCamera, dt: number) {
+    if (this.way >= 1) return;
+    if (this.isSkipped) this.way += dt / LENS.skip;
+    else if (opening.time > LENS.stay) this.way += dt / (LENS.home - LENS.stay);
+    if (this.way >= 1) return;
+    const k = smooth(this.way);
+    this.usual = lens.fov;
+    const { position, quaternion } = lens;
+    const at = this.at.copy(position);
+    const turn = this.turn.copy(quaternion);
+    position.set(-11, 3, QUAY.z + 25 - 3.5 * smooth(opening.time / 5));
+    lens.lookAt(body.x - 4, 37, body.z);
+    const wide = lens.aspect < 0.8 ? 74 : 50;
+    lens.fov = wide + (lens.fov - wide) * k;
+    position.lerp(at, k);
+    quaternion.slerp(turn, k);
+    lens.updateProjectionMatrix();
+    lens.updateMatrixWorld();
+  }
+}

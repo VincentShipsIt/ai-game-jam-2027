@@ -1,0 +1,141 @@
+import { expect, test } from "bun:test";
+import "../e2e/faults/canvas";
+import { FogExp2, PerspectiveCamera, Scene, ShaderMaterial, Vector3, Vector4 } from "three";
+import { Spray } from "../src/render/effects";
+import { OpeningLook } from "../src/render/opening";
+import { Bare, Recorder, readReplay, replayBare } from "../src/replay";
+import { idle } from "../src/sim/fighter";
+import { T } from "../src/sim/tuning";
+import type { World, WorldEvent } from "../src/sim/world";
+
+/** A first visit without a picture, with everything that is recorded. */
+function visit(seed = 1, isOpened = true) {
+  const hunt = new Bare({ commit: "dev", map: 0, seed, size: T.company.size, friends: [] });
+  const { world, me } = hunt;
+  const tape = new Recorder(world, seed);
+  if (isOpened) world.playOpening();
+  const heard: { time: number; event: WorldEvent }[] = [];
+  /** Plays on until this second, with what `play` does to an input without any key. */
+  const until = (time: number, play: (i: ReturnType<typeof idle>) => void = () => {}) => {
+    while (world.time < time - 1e-6 && world.outcome === "fighting") {
+      const input = idle();
+      input.look.set(0, 0, -1);
+      play(input);
+      world.send(me.id, input);
+      hunt.advance();
+      for (const event of world.events) heard.push({ time: world.time, event });
+    }
+  };
+  const first = (type: WorldEvent["type"]) => heard.find((h) => h.event.type === type);
+  return { hunt, world, me, tape, until, first, heard };
+}
+
+/** The lens of the opening, over one that follows the hunter from a fixed place. */
+function picture(world: World) {
+  const scene = new Scene();
+  scene.fog = new FogExp2("#607a96", 0.00135);
+  const sea = new ShaderMaterial({ uniforms: { ebb: { value: new Vector4(0, 0, 1, 0) } } });
+  const look = new OpeningLook(scene, sea, new Spray(64));
+  const lens = new PerspectiveCamera(62, 16 / 9);
+  const home = new Vector3();
+  return {
+    look,
+    lens,
+    home,
+    fog: scene.fog,
+    draw() {
+      const opening = world.opening!;
+      look.release(lens);
+      home.copy(world.fighters[0].pos).add(new Vector3(1, 2.5, 7));
+      lens.position.copy(home);
+      lens.quaternion.identity();
+      look.frame(opening, world.giant, lens, T.step);
+      look.draw(world, opening, lens, world.time);
+    },
+  };
+}
+
+test("the giant rises, one knuckle comes down and the bell rings once", () => {
+  const { world, until, first, heard } = visit();
+  until(0.1);
+  expect(world.giant.body.y).toBeLessThan(0);
+  until(7);
+  expect(world.giant.body.y).toBeGreaterThan(50);
+  expect(first("surf")!.time).toBeGreaterThan(2.5);
+  expect(first("surf")!.time).toBeLessThan(3.5);
+  expect(heard.filter((h) => h.event.type === "bell")).toHaveLength(1);
+  expect(first("bell")!.time).toBeGreaterThan(first("surf")!.time);
+});
+
+test("the hunter already runs, and answers long before second 4", () => {
+  for (const at of [0.1, 1, 2.5, 3.9]) {
+    const { me, until } = visit();
+    until(at);
+    expect(me.vel.z).toBeLessThan(-3);
+    const { x, z } = me.pos;
+    // To the side instead of ahead, and it happens at once.
+    until(at + 0.5, (i) => (i.x = 1));
+    expect(me.pos.x - x).toBeGreaterThan(2);
+    until(at + 1, (i) => (i.y = -1));
+    expect(me.pos.z).toBeGreaterThan(z - 4);
+  }
+});
+
+test("the lens is behind the hunter within 7 seconds, and at any moment within one when skipped", () => {
+  const seconds = (skip: number) => {
+    const { world, until } = visit();
+    const p = picture(world);
+    while (true) {
+      until(world.time + T.step);
+      if (world.time > skip) p.look.skip();
+      p.draw();
+      if (!p.look.isAway) break;
+      if (world.time > 20) break;
+    }
+    // Nothing of the opening's own view is left.
+    expect(p.lens.position.distanceTo(p.home)).toBe(0);
+    expect(p.lens.fov).toBe(62);
+    return world.time;
+  };
+  expect(seconds(99)).toBeGreaterThan(5);
+  expect(seconds(99)).toBeLessThan(7);
+  for (const at of [0, 0.5, 2, 3.5, 5]) expect(seconds(at) - at).toBeLessThan(1);
+});
+
+test("the lens never jumps on its way down", () => {
+  const { world, until } = visit();
+  const p = picture(world);
+  const last = new Vector3();
+  let most = 0;
+  while (world.time < 8) {
+    until(world.time + T.step);
+    p.draw();
+    if (world.time > 0.1) most = Math.max(most, p.lens.position.distanceTo(last));
+    last.copy(p.lens.position);
+  }
+  expect(most).toBeLessThan(1.6);
+  expect(p.fog.density).toBeCloseTo(0.00135, 6);
+});
+
+test("a saved hunt plays again step by step, with the opening and without", () => {
+  for (const isOpened of [true, false]) {
+    const { world, me, tape, until } = visit(5, isOpened);
+    const was: number[] = [];
+    const play = (i: ReturnType<typeof idle>) => {
+      was.push(me.pos.x, me.pos.z, world.giant.body.y, world.giant.body.z, me.health);
+      i.y = world.time > 3 ? 1 : 0;
+      i.strike = world.time % 0.5 < 0.1;
+    };
+    until(40, play);
+    const replay = readReplay(tape.save());
+    expect(replay.notes.filter((n) => n.kind === "opening")).toHaveLength(isOpened ? 1 : 0);
+    const player = replayBare(replay);
+    const now: number[] = [];
+    while (!player.isOver) {
+      const { world, me } = player.stage;
+      now.push(me.pos.x, me.pos.z, world.giant.body.y, world.giant.body.z, me.health);
+      player.step();
+    }
+    expect(now).toEqual(was);
+  }
+});

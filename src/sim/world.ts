@@ -10,6 +10,7 @@ import { Giant, type GiantEvent, type Plate } from "./giant";
 import { Hushbill } from "./hushbill";
 import { Keelpicker } from "./keelpicker";
 import type { Act, Footing } from "./moves";
+import { Opening, type OpeningEvent } from "./opening";
 import { addArmour, faceOf, findWay, type Hold, type Route, routeOf, sideOf } from "./route";
 import { bite, canWrench, type Feel, feelOf, hangOff, mark, type Stage, stageOf } from "./stages";
 import { NO_PERKS, type Perks } from "./town";
@@ -82,6 +83,7 @@ export type WorldEvent =
   | { type: "enter"; who: number }
   /** Someone walked through the portal. */
   | { type: "onward"; who: number }
+  | OpeningEvent
   | { type: "won" }
   | { type: "lost"; why: "town" | "company" };
 
@@ -121,6 +123,8 @@ export class World {
   outcome: "fighting" | "won" | "lost" | "calm" = "fighting";
   callLeft = 0;
   callWait = 0;
+  /** The first minute of a first visit, or null in every other hunt. */
+  opening: Opening | null = null;
   private perks: Perks = NO_PERKS;
   private ringId = 0;
   private onBody = 0;
@@ -159,6 +163,13 @@ export class World {
       f.brain.nerve = this.rand();
       this.fighters.push(f);
     }
+  }
+
+  /** Plays the opening. Only before the first step, and only against Breakpalm. */
+  playOpening() {
+    const me = this.fighters.find((f) => f.driver === "person");
+    if (this.time === 0 && me && this.giant instanceof Giant)
+      this.opening ??= new Opening(this, me);
   }
 
   /** What the town gives. It may grow during the hunt, when a building is finished. */
@@ -476,19 +487,23 @@ export class World {
     this.time += dt;
     this.callLeft = Math.max(0, this.callLeft - dt);
     this.callWait = Math.max(0, this.callWait - dt);
+    this.opening?.before(dt);
     this.giant.step(dt);
     this.stepFriends(dt);
     this.hearGiant();
     this.stepRings(dt);
     for (const f of this.fighters) {
       if (f.state === "down") this.stepDown(f, dt);
-      else if (f.driver === "person") this.stepPerson(f, this.inputs.get(f.id) ?? idle(), dt);
-      else this.stepComputer(f, dt);
+      else if (f.driver === "person") {
+        const input = this.inputs.get(f.id) ?? idle();
+        this.stepPerson(f, this.opening?.steer(f, input) ?? input, dt);
+      } else this.stepComputer(f, dt);
     }
     if (this.giant.spills)
       for (const f of this.fighters) if (f.driver === "person" && f.onGiant) this.throwOff(f, 15);
     this.blow(dt);
     this.sweepHits();
+    this.opening?.after(dt);
     this.listen(dt);
     this.remind();
     this.giant.feel(this.fighters, this.callLeft > 0);

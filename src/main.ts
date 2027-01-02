@@ -196,6 +196,7 @@ function visitTown(now: number) {
 /** In the menu: what the portal still needs, and the way to give it without leaving the shore. */
 function drawWay() {
   const { round, goods } = town.read();
+  $("opening").hidden = begun || isTool || round.phase !== "hunt" || !world.giant.isDirect;
   $("way").hidden = round.phase === "hunt";
   $("way").textContent = round.phase === "portal" ? "The portal is open." : needText(round);
   $("give").hidden = round.phase !== "gather";
@@ -253,6 +254,8 @@ const sight = (out: Vector3) => (!hall && view.swung ? out.copy(view.swung) : co
 
 /** Point the throw at what the crosshair covers, even though the camera sits behind the player. */
 function aimed(input: Input) {
+  // The lens of the opening stands somewhere else. The hunter aims where they look.
+  if (!hall && view.isAway) return input;
   const camera = (hallView ?? view).camera;
   const dir = (!hall && view.swung) || input.look;
   const aim = (hall ?? world).aimAt(camera.position, dir, me.rig.range + 12);
@@ -376,6 +379,8 @@ function react() {
         if (e.part === "helps") sound.impact(view.kick(e.at, 60));
         break;
       case "heard":
+        // In the opening the bell rings once, and no ring lies around the hunter yet.
+        if (world.opening?.isPrelude) break;
         view.heard(e.at, e.loud);
         if (e.fresh && e.loud >= 1) sound.heard();
         break;
@@ -385,6 +390,13 @@ function react() {
       case "onward":
         if (e.who === me.id && !ended) void walkOn();
         return;
+      case "surf":
+        view.surf(e.at);
+        sound.impact(0.85);
+        break;
+      case "bell":
+        sound.heard(4);
+        break;
       case "won":
         sound.rip();
         sound.roar();
@@ -1124,7 +1136,9 @@ function frame(now: number) {
       else hud();
     }
   }
-  $("intro").hidden = !!hall || world.outcome !== "fighting" || world.time > INTRO_TIME;
+  $("intro").hidden =
+    !!hall || !!world.opening || world.outcome !== "fighting" || world.time > INTRO_TIME;
+  document.body.classList.toggle("opening", !hall && view.isAway);
   light = Math.max(0, light - dt * 0.55);
   $("light").style.opacity = String(light);
   flash = Math.max(0, flash - dt * 1.4);
@@ -1158,6 +1172,20 @@ $("play").onclick = () => {
   setOut();
   controls.lock();
 };
+/** Anyone who has hunted here can see the opening again, before they set out. */
+$("opening").onclick = () => {
+  openUp();
+  $("play").click();
+};
+/** The opening goes before this hunt. Any key, click or touch cuts its picture short. */
+function openUp() {
+  world.playOpening();
+  if (!world.opening) return;
+  setTimeout(() => {
+    for (const type of ["keydown", "pointerdown"])
+      window.addEventListener(type, () => view.skip(), { capture: true, once: true });
+  });
+}
 /** Into the hunt. */
 function setOut() {
   if (!begun) {
@@ -1187,6 +1215,7 @@ function wake(e: Event) {
 }
 const HANDS = ["keydown", "mousedown", "pointerup"];
 function start() {
+  openUp();
   setOut();
   // Somebody who came from another page of the game has clicked already.
   if (navigator.userActivation?.hasBeenActive) sound.start();
@@ -1209,9 +1238,10 @@ document.addEventListener("pointerlockchange", () => {
   showMenu();
 });
 // A first visit begins in the game. Links with a seed or a computer player wait for a click.
-$("menu").hidden = watching || (!isTool && town.isNew);
+$("menu").hidden = watching || query.has("opening") || (!isTool && town.isNew);
 $("hud").hidden = !watching;
-if (!isTool && town.isNew) start();
+if (query.has("opening") && !tape.isReplay) watching ? openUp() : start();
+else if (!isTool && town.isNew) start();
 else if (!isTool)
   void town.ready.then(() => {
     if (started) return;

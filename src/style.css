@@ -178,6 +178,8 @@ body {
   font-size: 16px;
   line-height: 1.4;
 }
+/* The first seconds of the opening have no words. Touch buttons stay, because they work. */
+.opening #hud > :not(#touch),
 .falling #hud > :not(#banner) {
   visibility: hidden;
 }

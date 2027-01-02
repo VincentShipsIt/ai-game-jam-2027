@@ -6,6 +6,7 @@ import {
   PerspectiveCamera,
   ShaderMaterial,
   Vector3,
+  Vector4,
   WebGLRenderTarget,
 } from "three";
 import { reflects } from "../prepare";
@@ -27,6 +28,8 @@ export function tide(fog: Color, inside = false) {
   const material = new ShaderMaterial({
     uniforms: {
       time: { value: 0 },
+      /** Where the water has drawn back: middle, radius and depth. */
+      ebb: { value: new Vector4(0, 0, 1, 0) },
       eyeAt: { value: new Vector3() },
       fog: { value: fog },
       image: { value: target.texture },
@@ -151,7 +154,7 @@ float swellAt(vec2 xz){
 
 // Spend most vertices in the first few metres. The mirror stays on the
 // mean waterline so a crest can't fold the reflected image over itself.
-const swell = `varying vec3 p; varying vec4 reflected; uniform mat4 mirror; uniform float time;
+const swell = `varying vec3 p; varying vec4 reflected; uniform mat4 mirror; uniform float time; uniform vec4 ebb;
 ${openWater}
 void main(){
   // A fan of concentric arcs follows the horizontal field of view.
@@ -165,7 +168,8 @@ void main(){
   float t=.5+.5*position.z;
   float range=t*(13.+t*(54.+96.*t*t))+1650.*pow(t,18.);
   vec2 xz=cameraPosition.xz+range*(cos(angle)*forward+sin(angle)*vec2(-forward.y,forward.x));
-  p=vec3(xz.x,waveHeight(xz)+swellAt(xz),xz.y);
+  vec2 off=(xz-ebb.xy)/ebb.z;
+  p=vec3(xz.x,waveHeight(xz)+swellAt(xz)-ebb.w*exp(-dot(off,off)),xz.y);
   reflected=mirror*vec4(p.x,0.,p.z,1.);
   gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
 }`;
