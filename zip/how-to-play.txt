@@ -7,10 +7,12 @@ There is nothing to install, no account and no internet needed.
 The browser needs hardware acceleration switched on for 3D.
 
 GOAL
-A giant walks toward your town. Hook its bronze plates and let its own movement
-tear them off until it falls. Go in through the wound, fight to the heart, and take
-it or spare it. Go into the body once, then walk through the portal to the next land.
-There are three giants. The game ends after the third.
+A giant walks toward your town. Take the bronze plates off its body until it falls.
+Breakpalm, the first giant: fly in on your hook, cling to it and cut the plates off.
+Keelpicker and Hushbill: hook a plate, hold on and let their own movement tear it off.
+Then go in through the wound, fight to the heart, and take it or spare it. Go into the
+body once, then walk through the portal to the next land. There are three giants. The
+game ends after the third.
 
 KEYBOARD AND MOUSE
 Move                   W A S D and mouse
@@ -22,6 +24,14 @@ Strike, haul           Left mouse
 Call the company       Q
 Change the music       M
 Pause                  Esc
+
+FIGHTING BREAKPALM (the screen shows which move fits)
+Open a seam            Tap left mouse three times
+Heavy blow             Hold left mouse, then let go
+Cut in flight          Tap left mouse as you fly in or sweep past
+Dive                   Hold left mouse while falling
+Rise, strike back      Space, then left mouse
+Wrench a loose plate   Hook it, then Space
 
 CONTROLLER (standard layout)
 Move and look          Sticks
