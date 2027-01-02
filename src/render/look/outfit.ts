@@ -99,12 +99,14 @@ export function oilskin() {
   m.onBeforeCompile = (shader) => {
     shader.uniforms.rush = rush;
     shader.uniforms.held = held;
-    const varying = "varying vec3 clothNormal;\n";
+    // What each triangle is made of: 0 cloth, 1 leather, 2 metal, 3 skin, 4 hair. Flat, so that
+    // nothing lies between two kinds. A model that does not say is cloth.
+    const varying = "varying vec3 clothNormal;\nflat varying float surfaceKind;\n";
     shader.vertexShader =
-      varying +
+      `attribute float _surface;\n${varying}` +
       shader.vertexShader.replace(
         "#include <normal_vertex>",
-        "#include <normal_vertex>\nclothNormal=normalize(transformedNormal);",
+        "#include <normal_vertex>\nclothNormal=normalize(transformedNormal);\nsurfaceKind=_surface;",
       );
     shader.fragmentShader =
       `uniform float rush,held;\n${varying}` +
