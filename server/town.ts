@@ -59,6 +59,8 @@ interface Body {
   id?: unknown;
   name?: unknown;
   dye?: unknown;
+  /** Which hunt a page tells about. Pages from before this do not say. */
+  number?: unknown;
   plates?: unknown;
   ending?: unknown;
   /** How many small monsters of each kind fell, by id. */
@@ -145,6 +147,8 @@ export function serveTowns({
       WHERE camp = ? AND town <> ? AND seen > ? ORDER BY town`,
   );
   const made = new Map<string, number[]>();
+  /** The number of each town's last hunt. */
+  const setOuts = new Map<number, number>();
 
   function create(who: string) {
     const t = now();
@@ -205,9 +209,14 @@ export function serveTowns({
       error = improve(town, body.id as PartId, t);
     } else if (action === "hunter") error = setHunter(town, String(body.name), String(body.dye));
     else if (action === "hunt") {
-      error = setOut(town, t);
-      hunt = t;
-      fallen = null;
+      // A page repeats this until it gets an answer. A repeated one must not start the hunt again.
+      const { number } = body;
+      if (!number || setOuts.get(row.id) !== number) {
+        error = setOut(town, t);
+        hunt = t;
+        fallen = null;
+        if (typeof number === "number") setOuts.set(row.id, number);
+      }
     } else if (action === "finish") {
       // A page from before there were small monsters says nothing about them.
       const { plates, ending, felled = {} } = body;
