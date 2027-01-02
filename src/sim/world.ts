@@ -360,7 +360,6 @@ export class World {
     this.callWait = Math.max(0, this.callWait - dt);
     this.giant.step(dt);
     this.stepFriends(dt);
-    this.hearGiant();
     this.stepRings(dt);
     for (const f of this.fighters) {
       if (f.state === "down") this.stepDown(f, dt);
@@ -375,6 +374,8 @@ export class World {
     this.remind();
     this.giant.feel(this.fighters, this.callLeft > 0);
     this.decide(dt);
+    // Last, so that it also hears what the hunters and its own decision made the giant do.
+    this.hearGiant();
     if (this.giant.mood === "arrived") this.finish("lost", "town");
   }
 
