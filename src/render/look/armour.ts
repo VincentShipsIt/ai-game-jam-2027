@@ -7,8 +7,8 @@ import { tackle } from "./foundry";
 import { type Point, Sculpt, tau } from "./sculpt";
 
 // Worn metal. It catches the sun, and leaves the shining to the cracks.
-const brass = "#a98350",
-  edge = "#bd9f70",
+const brass = "#5f5240",
+  edge = "#75664f",
   bronze = "#88643d",
   patina = "#ffffff";
 const ember = new MeshBasicMaterial({ vertexColors: true, side: DoubleSide, fog: false });
