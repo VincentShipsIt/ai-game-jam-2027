@@ -103,7 +103,7 @@ if (import.meta.main) {
   const words = process.argv.slice(2);
   const groups = words.filter((word) => word !== "--release");
   for (const group of groups)
-    if (!["game", "sound", "site", "concept"].includes(group))
+    if (!["game", "sound", "site", "concept", "library"].includes(group))
       throw new Error(`There is no group "${group}"`);
   try {
     const { files, loaded, silent } = await fill({

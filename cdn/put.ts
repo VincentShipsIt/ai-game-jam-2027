@@ -65,6 +65,8 @@ for (const { path, name, data } of files) {
   if (list[name] && list[name].sha256 !== hash)
     links.set(CDN + keyOf(name, list[name].sha256), CDN + key);
   list[name] = {
+    // Preserve the conversion record only for the exact bytes that were reviewed.
+    ...(list[name]?.sha256 === hash ? list[name] : {}),
     sha256: hash,
     size: data.length,
     source: values.source!,

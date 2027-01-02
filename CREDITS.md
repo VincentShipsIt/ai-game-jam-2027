@@ -30,3 +30,7 @@ GPT-6.3 Astra in Codex built the website and recorded the game footage. The webs
 - [Marcellus](https://fontsource.org/fonts/marcellus), regular · [licence](site/public/fonts/marcellus-OFL.txt)
 - [EB Garamond](https://fontsource.org/fonts/eb-garamond), italic · [licence](site/public/fonts/eb-garamond-OFL.txt)
 - [Barlow](https://fontsource.org/fonts/barlow), semibold · [licence](site/public/fonts/barlow-OFL.txt)
+
+## Shore library study
+
+Kay Lousberg's [KayKit Dungeon Remastered 1.0](https://github.com/KayKit-Game-Assets/KayKit-Dungeon-Remastered-1.0) supplies twelve prop and architecture meshes under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). The study reuses their geometry substantially. GPT-6.3 Astra in Codex wrote the Blender conversion, palette, new arrangement and Three.js study. Blender and its glTF exporter are build tools only. Individual changes and hashes are in `assets.json`. No level or demo scene was imported. These assets are absent from the playable build.

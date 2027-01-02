@@ -15,6 +15,11 @@ export interface Asset {
   size: number;
   source: string;
   licence: string;
+  file?: string;
+  sourceSha256?: string;
+  changes?: string;
+  triangles?: number;
+  sourceTriangles?: number;
 }
 export type Assets = Record<string, Asset>;
 
@@ -50,8 +55,8 @@ export function typeOf(name: string) {
 
 /** Why a file may not be uploaded, or null. */
 export function refuse(name: string, data: Uint8Array, source?: string, licence?: string) {
-  if (!/^(game|site|concept|sound)(\/[a-z0-9][a-z0-9-]*)+\.[a-z0-9]+$/.test(name))
-    return "must be in assets/game, assets/site, assets/concept or assets/sound, in small letters, digits and hyphens";
+  if (!/^(game|site|concept|sound|library)(\/[a-z0-9][a-z0-9-]*)+\.[a-z0-9]+$/.test(name))
+    return "must be in assets/game, assets/site, assets/concept, assets/library or assets/sound, in small letters, digits and hyphens";
   if (!source?.trim()) return "needs --source: who or what made it, and where it is from";
   if (!licence?.trim()) return "needs --licence: what allows us to use it";
   if (!data.length) return "is empty";

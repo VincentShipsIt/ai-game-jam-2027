@@ -60,3 +60,9 @@ No game design document, prompts, art, music, story, levels, code or prototype f
   - `assets/sound/` is private, because our sound licences forbid offering the sounds as files. Players get them only inside the built game. The online version and `bun run zip` use `bun run assets --release`, which fails without them.
   - `cdn/access.js` runs at the CDN and lets only our own pages and local development read files from code. Changing it here does not change it there.
 - `CREDITS.md` lists every AI tool and every reused library. Update it with each addition.
+
+### Shore library study
+
+- The optional `library` group in `assets.json` is for review. Until publication, generate it locally. After publication, `bun run assets library` also retrieves it. Default builds and the jam ZIP omit the study.
+- Download [KayKit Dungeon Remastered at the reviewed revision](https://codeload.github.com/KayKit-Game-Assets/KayKit-Dungeon-Remastered-1.0/zip/b0ca9bd96a8072ab36a3a5464f00ed1e06a16d07) into a fresh directory. Check its LICENSE.txt. From the repository root run `blender -b --factory-startup --disable-autoexec --python-exit-code 1 -P tools/shore.py -- /path/to/pack.zip /path/to/study` with Blender 5.3.1. Only geometry and the palette are read. The study folder holds uncompressed comparisons. Each library .bin is a gzip-compressed, self-contained GLB with baked vertex colours.
+- With `bun run dev`, open `/library.html?picture=full` and press Space to compare. `bun e2e/library.ts /path/to/results` builds the study as a plain script, opens it offline, captures both states and times alternating draws. Readback includes synchronization overhead. This single camera is not a worst-case fight benchmark.
