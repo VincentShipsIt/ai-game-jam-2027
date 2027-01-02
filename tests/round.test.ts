@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { Vector3 } from "three";
 import { farewell } from "../src/guide";
 import { idle } from "../src/sim/fighter";
-import type { Goods } from "../src/sim/goods";
+import { type Cost, noGoods } from "../src/sim/goods";
 import {
   giantFell,
   give,
@@ -17,13 +17,13 @@ import { bringHaul, finishHunt, giveAll, newTown, readTown, setOut, walkOn } fro
 import { T } from "../src/sim/tuning";
 import { World } from "../src/sim/world";
 
-const rich = (n = 100_000): Goods => ({ timber: n, stone: n, bronze: n });
-const all: Goods = { timber: 1e9, stone: 1e9, bronze: 1e9 };
+const rich = (n = 100_000): Cost => ({ timber: n, stone: n, bronze: n });
+const all: Cost = { timber: 1e9, stone: 1e9, bronze: 1e9 };
 
 test("one person alone gets from map to map", () => {
   let r = newRound();
   const t = rich();
-  for (let map = 0; map < 3; map++) {
+  for (const map of LANDS.keys()) {
     expect(r.map).toBe(map);
     expect(stepThrough(r)).toBeNull();
     expect(give(r, t, all).error).toBe("The giant still stands");
@@ -90,15 +90,15 @@ test("a town saved before there were maps starts on the first one", () => {
 });
 
 test("one trip into the body opens the portal on every land, also with empty hands", () => {
-  for (const map of [0, 1, 2])
+  for (const map of LANDS.keys())
     for (const n of [0, 7]) {
       const t = newTown(0);
       t.round = newRound(map);
-      bringHaul(t, { timber: n, stone: 0, bronze: 0 }, 0);
+      bringHaul(t, { ...noGoods(), timber: n }, 0);
       expect(t.round.phase).toBe("hunt");
       finishHunt(t, 0, "take", 0);
       const { bronze, timber } = t.goods;
-      bringHaul(t, { timber: n, stone: 0, bronze: n }, 0);
+      bringHaul(t, { ...noGoods(), timber: n, bronze: n }, 0);
       expect(t.round.phase).toBe("portal");
       // What you carried out stays yours.
       expect(t.goods).toMatchObject({ timber: timber + n, bronze: bronze + n });
