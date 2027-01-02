@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { getHeapStatistics } from "node:v8";
-import { type Around, Counter, type Game } from "../src/numbers/counter";
+import { type Around, Counter, type Game, HANGS } from "../src/numbers/counter";
 import { errorOf } from "../src/numbers/errors";
 import {
   EDGES,
@@ -54,6 +54,7 @@ function tab() {
     waiting: null as (() => void)[] | null,
     posts: [] as { report: Report; text: string; stop: AbortSignal }[],
     hunts: 0,
+    timers: [] as { at: number; run: () => void }[],
     around: null as unknown as Around,
   };
   t.around = {
@@ -74,13 +75,21 @@ function tab() {
         : Promise.resolve(status);
     },
     soon: (run) => run(),
+    after: (ms, run) => {
+      const timer = { at: t.now + ms, run };
+      t.timers.push(timer);
+      return () => {
+        t.timers = t.timers.filter((x) => x !== timer);
+      };
+    },
   };
   return t;
 }
 type Tab = ReturnType<typeof tab>;
 
-async function open(t: Tab, { isTown = false, isOn = true, origin = ORIGIN } = {}) {
+async function open(t: Tab, { isTown = false, isOn = true, origin = ORIGIN, isShown = true } = {}) {
   const counter = new Counter(t.around, origin, isOn);
+  if (isShown) counter.shown();
   counter.join({ ready: Promise.resolve(), read: () => ({ hunts: t.hunts }) }, isTown);
   await settle();
   return counter;
@@ -88,6 +97,7 @@ async function open(t: Tab, { isTown = false, isOn = true, origin = ORIGIN } = {
 function wait(t: Tab, counter: Counter, seconds: number, isActive = true) {
   for (let i = 0; i < seconds; i++) {
     t.now += 1000;
+    for (const timer of t.timers.filter((x) => x.at <= t.now)) timer.run();
     if (isActive) counter.touch();
     counter.tick();
   }
@@ -658,6 +668,7 @@ test("reports go out at their pace, one at a time, and only with news", async ()
   const t = tab();
   let arrive = () => {};
   const counter = new Counter(t.around, ORIGIN, true);
+  counter.shown();
   counter.join({ ready: new Promise<void>((done) => (arrive = done)), read: () => t }, false);
   wait(t, counter, PACE / 1000 + 5);
   counter.leave();
@@ -666,9 +677,14 @@ test("reports go out at their pace, one at a time, and only with news", async ()
   await settle();
 
   t.waiting = [];
+  const g = game(counter, new World(1));
+  g.step(idle());
   wait(t, counter, 1);
   expect(t.posts).toHaveLength(1);
-  wait(t, counter, 40);
+  // Even the end of a hunt waits for the report on its way.
+  g.world.events = [{ type: "lost", why: "town" }];
+  counter.step(g.world, g.me);
+  wait(t, counter, 10);
   expect(t.posts).toHaveLength(1);
   // Only leaving may overtake a report on its way, and does so once.
   counter.leave();
@@ -713,6 +729,111 @@ test("what did not arrive goes out again, and a refusal is given ten times the t
   expect(last(t).hunts).toHaveLength(1);
   wait(t, next, 30);
   expect(last(t).hunts).toHaveLength(0);
+});
+
+test("nothing is sent before a page with the switch was shown in this visit", async () => {
+  const t = tab();
+  const passing = await open(t, { isShown: false });
+  wait(t, passing, 40);
+  passing.leave();
+  expect(t.posts).toHaveLength(0);
+  const shown = await open(t);
+  shown.leave();
+  expect(t.posts).toHaveLength(1);
+  expect(last(t)).toMatchObject({ visit: passing.visit!.visit, site: "x.com" });
+  await settle();
+  // Once in a visit is enough.
+  const later = await open(t, { isShown: false });
+  wait(t, later, 2);
+  later.leave();
+  expect(t.posts).toHaveLength(2);
+  await settle();
+  t.now += VISIT_PAUSE + 1000;
+  const next = await open(t, { isShown: false });
+  next.leave();
+  expect(t.posts).toHaveLength(2);
+});
+
+test("a visit the server closed makes way for a new one at once", async () => {
+  const t = tab();
+  const earlier = await open(t);
+  game(earlier, new World(1)).step(idle());
+  earlier.save();
+  const counter = await open(t);
+  const g = game(counter, new World(1, 1), { weapon: "knives" });
+  for (let i = 0; i < 300; i++) g.step(idle());
+  const old = counter.visit!.visit;
+  expect(counter.visit!.hunts).toHaveLength(2);
+  t.status = 410;
+  wait(t, counter, 30);
+  await settle();
+  expect(t.posts).toHaveLength(1);
+  const v = counter.visit!;
+  expect(v.visit).not.toBe(old);
+  expect(v.origin).toMatchObject({ site: "", tag: "" });
+  expect(v.hunts.map((h) => h.what.report)).toMatchObject([
+    { n: 0, map: 1, weapon: "knives", ending: "going", outside: 0 },
+  ]);
+  expect(JSON.parse(t.kept!).visit).toBe(v.visit);
+  for (let i = 0; i < 120; i++) g.step(idle());
+
+  // A server that closes every visit gets one report in each span, as ever.
+  wait(t, counter, 29);
+  expect(t.posts).toHaveLength(1);
+  t.status = 204;
+  wait(t, counter, 1);
+  await settle();
+  expect(t.posts).toHaveLength(2);
+  expect(last(t)).toMatchObject({ visit: v.visit, site: "", tag: "" });
+  expect(last(t).hunts).toMatchObject([{ n: 0, outside: 2 }]);
+});
+
+for (const status of [400, 403, 404, 429, 500])
+  test(`an answer of ${status} keeps the visit and waits`, async () => {
+    const t = tab();
+    const counter = await open(t);
+    const { visit } = counter.visit!;
+    t.status = status;
+    wait(t, counter, 30);
+    await settle();
+    wait(t, counter, 299);
+    expect(t.posts).toHaveLength(1);
+    expect(counter.visit!.visit).toBe(visit);
+    wait(t, counter, 1);
+    expect(t.posts).toHaveLength(2);
+  });
+
+test("a request that hangs is ended after twenty seconds", async () => {
+  const t = tab();
+  const counter = await open(t);
+  t.waiting = [];
+  wait(t, counter, 30);
+  expect(HANGS).toBe(20_000);
+  wait(t, counter, 19);
+  expect(t.posts[0].stop.aborted).toBe(false);
+  wait(t, counter, 1);
+  expect(t.posts[0].stop.aborted).toBe(true);
+  await settle();
+  t.waiting = null;
+  wait(t, counter, 10);
+  await settle();
+  expect(t.posts).toHaveLength(2);
+  expect(t.timers).toHaveLength(0);
+});
+
+test("seconds never grow faster than the time that passed", async () => {
+  const t = tab();
+  const counter = await open(t);
+  for (let i = 0; i < 100; i++) {
+    t.now += 250;
+    counter.touch();
+    counter.tick();
+    counter.tick();
+  }
+  expect(counter.visit!.seconds).toBe(25);
+  t.now -= 5000;
+  counter.tick();
+  expect(counter.visit!.seconds).toBe(25);
 });
 
 test("a long visit is sent in reports the server can read, with whole numbers only", () => {
@@ -779,6 +900,7 @@ async function inBrowser(
   const kept = new Map<string, string>();
   const listeners: [string, (e: object) => void][] = [];
   const timers: (() => void)[] = [];
+  const paints: (() => void)[] = [];
   const storage = (map: Map<string, string>) => ({
     getItem: (k: string) => map.get(k) ?? null,
     setItem: (k: string, v: string) => void map.set(k, v),
@@ -823,6 +945,12 @@ async function inBrowser(
     matchMedia: () => ({ matches: true }),
     setInterval: timer,
     setTimeout: timer,
+    clearTimeout: () => {},
+    requestAnimationFrame: (run: () => void) => {
+      calls.push("paint");
+      paints.push(run);
+      return 1;
+    },
     fetch: (url: string, init: RequestInit) => {
       calls.push(`fetch ${url} ${JSON.stringify(init.headers)} ${init.keepalive}`);
       return Promise.resolve(new Response(null, { status: 204 }));
@@ -834,6 +962,7 @@ async function inBrowser(
   fire = (type) => {
     for (const [name, run] of listeners) if (name === type) run({ type });
     if (type === "tick") for (const run of timers) run();
+    if (type === "paint") while (paints.length) paints.shift()!();
   };
   try {
     await check({ calls, made, saved, kept });
@@ -859,6 +988,9 @@ class Fake {
     this.children.push(...more);
   }
   after() {}
+  matches(s: string) {
+    return s === ".actions";
+  }
   setAttribute() {}
 }
 const home = { ready: Promise.resolve(), read: () => ({ hunts: 0 }) };
@@ -884,6 +1016,7 @@ const use = async (isTown = false) => {
   numbers.step(world, me);
   numbers.begin(0);
   numbers.end(true);
+  fire("paint");
   fire("keydown");
   fire("tick");
   fire("pagehide");
@@ -913,6 +1046,24 @@ test("with a town server the same calls do send, with the key of the town", asyn
   );
 });
 
+test("a hunt page that leads on at once sends nothing when it is left", async () => {
+  await inBrowser(".", {}, async ({ calls }) => {
+    const sent = () => calls.filter((c) => c.startsWith("fetch")).length;
+    const numbers = openNumbers(home);
+    await Promise.resolve();
+    await Promise.resolve();
+    fire("paint");
+    fire("pagehide");
+    expect(sent()).toBe(0);
+    numbers.stay();
+    fire("pagehide");
+    expect(sent()).toBe(0);
+    fire("paint");
+    fire("pagehide");
+    expect(sent()).toBe(1);
+  });
+});
+
 test("where the tab may keep nothing, the page alone is the visit", async () => {
   await inBrowser(
     ".",
@@ -934,7 +1085,7 @@ test("a browser that asks not to be tracked is not counted", async () => {
   for (const signals of [{ doNotTrack: "1" }, { globalPrivacyControl: true }])
     await inBrowser(".", signals, async ({ calls, made, kept }) => {
       await use();
-      expect(calls.filter((c) => /fetch|timer|listen/.test(c))).toEqual([]);
+      expect(calls.filter((c) => /fetch|timer|listen|paint/.test(c))).toEqual([]);
       expect(kept.size).toBe(0);
       const input = made.find((m) => m.tag === "input")!;
       expect([input.checked, input.disabled]).toEqual([false, true]);
@@ -950,7 +1101,8 @@ test("the switch keeps its choice and works at once", async () => {
     ".",
     {},
     async ({ calls, made, kept }) => {
-      openNumbers(home);
+      openNumbers(home).stay();
+      fire("paint");
       await Promise.resolve();
       const input = made.find((m) => m.tag === "input")!;
       expect(input.checked).toBe(true);

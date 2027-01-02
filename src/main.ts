@@ -1156,6 +1156,7 @@ if (!hasTools(query))
     if (!town.read().hunter) location.replace("./hunter.html");
     // Another device walked through the portal since this page last saw the town.
     else if (mapOf() !== world.map) location.reload();
+    else numbers.stay();
   });
 if (watching) {
   $("menu").hidden = true;

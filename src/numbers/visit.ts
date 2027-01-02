@@ -47,6 +47,7 @@ interface Stored {
   due: number;
   refused: number;
   isNew: boolean;
+  isShown: boolean;
   origin: Origin;
   card: Card;
   screen: number;
@@ -95,6 +96,8 @@ export class Visit {
   due: number;
   /** Until then the server is left alone, because it refused a report. */
   refused = 0;
+  /** A page that explains the counting and lets it be switched off was on the screen. */
+  isShown = false;
   /** Something outside the hunts and places changed since the last report arrived. */
   changes = 1;
   sent = 0;
@@ -229,6 +232,7 @@ export class Visit {
       due: this.due,
       refused: this.refused,
       isNew: this.changes !== this.sent,
+      isShown: this.isShown,
       origin: { player, device, site, tag },
       card: this.card,
       screen: this.screen,
@@ -269,6 +273,7 @@ export class Visit {
       errors: s.errors.slice(),
     });
     if (v.isOver(now)) return null;
+    v.isShown = s.isShown === true;
     if (!s.isNew) v.sent = v.changes;
     for (const { report, isSent } of s.hunts) {
       const what = new Hunt(report.n, report.map, report.weapon);

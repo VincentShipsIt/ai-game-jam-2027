@@ -12,6 +12,12 @@ const TOWN = bit("town");
 const AGAIN = bit("again");
 /** After this long without a key, a pointer or a touch, nobody is at the controls. */
 const AWAY = 60_000;
+/** A request without an answer for this long is given up. */
+export const HANGS = 20_000;
+/** The server closed this visit, or it belongs to another town. */
+const GONE = 410;
+/** More than this between two ticks was a sleeping computer. */
+const LONGEST_TICK = 2000;
 
 /** What the counter needs from the page around it. */
 export interface Around {
@@ -28,6 +34,8 @@ export interface Around {
   post(text: string, stop: AbortSignal): Promise<number>;
   /** Runs this soon, between two pictures. */
   soon(run: () => void): void;
+  /** Runs this after so many milliseconds, unless called off before. */
+  after(ms: number, run: () => void): () => void;
 }
 export interface Home {
   readonly ready: Promise<unknown>;
@@ -108,6 +116,11 @@ export class Counter {
   private isActive = false;
 
   private touched: number;
+  private ticked: number;
+  /** Milliseconds at the controls that do not make a whole second yet. */
+  private part = 0;
+  /** This page, with its switch, was on the screen. */
+  private isShown = false;
   private flying: AbortController | null = null;
   private isPlanned = false;
   private isUrgent = false;
@@ -129,7 +142,7 @@ export class Counter {
     isOn: boolean,
   ) {
     this.origin = origin;
-    this.touched = around.now();
+    this.touched = this.ticked = around.now();
     if (isOn) this.start();
     else around.keep(null);
   }
@@ -174,8 +187,18 @@ export class Counter {
     this.visit = null;
     this.start();
   }
+  /** The page with the switch is on the screen and stays. Before that nothing is sent. */
+  shown() {
+    this.isShown = true;
+    if (!this.visit || this.visit.isShown) return;
+    this.visit.isShown = true;
+    this.save();
+  }
   private enter(visit: Visit) {
     this.visit = visit;
+    if (this.isShown) visit.isShown = true;
+    this.ticked = this.around.now();
+    this.part = 0;
     this.hunt = null;
     this.isInside = this.wasInside = false;
     this.screen = new Screen();
@@ -231,8 +254,19 @@ export class Counter {
     this.visit!.used = this.touched;
   }
   private renew() {
+    const going = this.hunt?.isGoing ? this.hunt.report : null;
     this.flying = null;
-    this.enter(new Visit(this.around.now(), { ...this.origin }));
+    const v = new Visit(this.around.now(), { ...this.origin });
+    this.enter(v);
+    if (going && this.game) this.setOut(v, this.game, going.weapon);
+  }
+  private setOut(v: Visit, game: Game, weapon: unknown) {
+    const isAgain = v.hunts.length > 0 || (this.home?.read().hunts ?? 0) > 0;
+    this.hunt = v.hunt(game.world.map, weapon);
+    if (!this.hunt) return null;
+    v.reach(isAgain ? HUNT | AGAIN : HUNT);
+    this.lowered = game.quality.lowered;
+    return this.hunt;
   }
   fail(error: string) {
     this.visit?.fail(error);
@@ -266,13 +300,10 @@ export class Counter {
     }
     if (!this.hunt) {
       if (passed <= 0 || !isMap(world.map)) return;
-      const isAgain = v.hunts.length > 0 || (this.home?.read().hunts ?? 0) > 0;
-      this.hunt = v.hunt(world.map, game.weapon ?? inHand(world, me));
-      if (!this.hunt) return;
-      v.reach(isAgain ? HUNT | AGAIN : HUNT);
-      this.lowered = game.quality.lowered;
+      this.setOut(v, game, game.weapon ?? inHand(world, me));
     }
     const hunt = this.hunt;
+    if (!hunt) return;
     if (isInside && !this.isInside) {
       this.isInside = this.wasInside = true;
       hunt.killer = -1;
@@ -338,6 +369,9 @@ export class Counter {
     const v = this.visit;
     if (!v) return;
     const now = this.around.now();
+    // Timers may come early or late. What counts is the time that really passed.
+    const passed = Math.min(LONGEST_TICK, Math.max(0, now - this.ticked));
+    this.ticked = now;
     if (this.isActive) {
       this.isActive = false;
       this.touch();
@@ -345,8 +379,11 @@ export class Counter {
     }
     if (v.isOver(now)) return;
     if (!this.around.isHidden() && now - this.touched < AWAY) {
-      v.seconds++;
-      v.changes++;
+      this.part += passed;
+      const whole = Math.floor(this.part / 1000);
+      this.part -= whole * 1000;
+      v.seconds += whole;
+      if (whole > 0) v.changes++;
     }
     this.measure(v);
     this.save();
@@ -374,7 +411,7 @@ export class Counter {
 
   /** Never two reports at once, except for the last one when the page goes away. */
   private mayGo(v: Visit, now: number, isLast: boolean) {
-    if (!this.isReady || (this.flying && !isLast)) return false;
+    if (!this.isReady || !v.isShown || (this.flying && !isLast)) return false;
     return now >= v.refused && !v.isOver(now) && v.hasChanged;
   }
 
@@ -390,16 +427,26 @@ export class Counter {
     v.due = now + PACE;
     const flight = new AbortController();
     this.flying = flight;
+    const given = new Promise<number>((done) => {
+      flight.signal.addEventListener("abort", () => done(0));
+    });
+    const callOff = this.around.after(HANGS, () => flight.abort());
     const land = (status: number) => {
+      callOff();
       if (this.flying === flight) this.flying = null;
       if (this.visit !== v) return;
+      if (status === GONE) {
+        // The new visit sends at its own pace, so a server that closes every visit is not flooded.
+        this.renew();
+        this.save();
+        return;
+      }
       if (status >= 200 && status < 300) arrived();
       else if (status >= 400 && status < 600) v.refuse(this.around.now());
       if (this.left === text && !(status >= 200 && status < 300)) this.left = "";
       this.save();
     };
-    this.around
-      .post(text, flight.signal)
+    Promise.race([this.around.post(text, flight.signal), given])
       .then(land, () => land(0))
       .catch(() => this.giveUp());
   }

@@ -4,7 +4,7 @@ import { type Around, Counter, type Field, type Game, type Hall, type Home } fro
 import { errorOf } from "./errors";
 import { VERSION } from "./format";
 import type { Hunter } from "./hunt";
-import { playerOf, refuses, type Signals, siteOf, tagOf, withoutMarks } from "./origin";
+import { hasTools, playerOf, refuses, type Signals, siteOf, tagOf, withoutMarks } from "./origin";
 import { cardOf, pixelsOf } from "./pictures";
 
 type Held = Parameters<Counter["hold"]>[0];
@@ -27,6 +27,8 @@ export interface Numbers {
     hall: () => Hall | null,
     weapon?: string,
   ): void;
+  /** This page stays open and does not lead on to another one at once. */
+  stay(): void;
   /** Takes note of what the player asks for, and hands it on. */
   hold<I extends Held>(input: I): I;
   /** After each step of the rules, before the page acts on its events. */
@@ -38,6 +40,7 @@ export interface Numbers {
 
 const NOTHING: Numbers = {
   watch() {},
+  stay() {},
   hold: (input) => input,
   step() {},
   begin() {},
@@ -99,10 +102,11 @@ function count(server: string, home: Home, isTown: boolean): Numbers {
       }
     };
 
-  const actions = document.querySelector("#menu .actions");
-  const show = actions
+  // The end of what each page holds: the hunt, the hunter and the town.
+  const last = document.querySelector("#menu .actions, form#menu > #go, main > #device");
+  const show = last
     ? addSwitch(
-        actions,
+        last,
         isRefused,
         safe((isOn: boolean) => {
           save(CHOICE, isOn ? "on" : "off");
@@ -126,10 +130,37 @@ function count(server: string, home: Home, isTown: boolean): Numbers {
   const touch = safe(() => counter.touch());
   for (const type of ["keydown", "pointerdown", "pointermove", "wheel", "touchstart"])
     window.addEventListener(type, touch, { capture: true, passive: true });
+  // Only the hunt may send a visitor on at once. It says itself when it stays.
+  let stays = hasTools(query) || !last?.matches(".actions");
+  let isShown = false;
+  const reveal = safe(() => {
+    if (!last || !stays || isShown || document.hidden) return;
+    // The second picture comes after the first one was on the screen.
+    requestAnimationFrame(() =>
+      requestAnimationFrame(
+        safe(() => {
+          if (isShown || document.hidden) return;
+          isShown = true;
+          counter.shown();
+        }),
+      ),
+    );
+  });
+  const stay = () => {
+    if (stays) return;
+    stays = true;
+    reveal();
+  };
+  reveal();
+
   const leave = safe(() => counter.leave());
   document.addEventListener(
     "visibilitychange",
-    safe(() => (document.hidden ? counter.leave() : counter.rest())),
+    safe(() => {
+      if (document.hidden) return counter.leave();
+      counter.rest();
+      reveal();
+    }),
   );
   window.addEventListener("pagehide", leave);
   window.addEventListener(
@@ -173,10 +204,13 @@ function count(server: string, home: Home, isTown: boolean): Numbers {
         pixels: () => pixelsOf(renderer.domElement.width, renderer.domElement.height),
       }),
     ),
+    stay,
     hold: (input) => counter.hold(input),
     // Written out, because these run for every step and every picture and must not make anything.
     step(rules, me) {
       try {
+        // Whoever plays before the town answered stays on this page.
+        if (!stays) stay();
         counter.step(rules, me);
       } catch {
         counter.giveUp();
@@ -234,6 +268,10 @@ function around(server: string): Around {
         signal: stop,
       }).then((answer) => answer.status);
     },
+    after: (ms, run) => {
+      const timer = setTimeout(run, ms);
+      return () => clearTimeout(timer);
+    },
     soon: (run) => {
       if (window.requestIdleCallback) window.requestIdleCallback(run, { timeout: 2000 });
       else setTimeout(run, 0);
@@ -241,8 +279,8 @@ function around(server: string): Around {
   };
 }
 
-/** The switch below the buttons of the menu. Returns how to show its state. */
-function addSwitch(actions: Element, isRefused: boolean, choose: (isOn: boolean) => void) {
+/** The switch at the end of a page. Returns how to show its state. */
+function addSwitch(after: Element, isRefused: boolean, choose: (isOn: boolean) => void) {
   const box = make("div");
   box.id = "numbers";
   const label = make("label");
@@ -259,11 +297,13 @@ function addSwitch(actions: Element, isRefused: boolean, choose: (isOn: boolean)
   if (isRefused) about.append(make("strong", "", REFUSED));
   about.append(make("p", "", ABOUT));
   box.append(label, about);
-  actions.after(box);
+  after.after(box);
   const show = (isOn: boolean) => {
     input.checked = isOn;
     state.textContent = isOn ? "On" : "Off";
   };
+  // The form around it takes every input for a change to the hunter.
+  input.oninput = (e) => e.stopPropagation();
   input.onchange = () => {
     choose(input.checked);
     show(input.checked);
