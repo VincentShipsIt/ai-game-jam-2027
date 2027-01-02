@@ -317,7 +317,7 @@ test("a first visitor who comes by a marked link still begins in the hunt", asyn
   expect((await reportWith(page, got, "opened")).tag).toBe("trailer");
 });
 
-test("a first visitor who saw the switch while the game loaded counts during the first hunt", async ({
+test("a first visitor who could read the switch while the game loaded counts during the first hunt", async ({
   page,
 }) => {
   await drawSeldom(page);

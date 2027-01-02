@@ -1,17 +1,16 @@
 import { type Camera, Vector3 } from "three";
 import {
   breathGuide,
-  FLY,
   farewell,
   fightGuide,
   friendGuide,
   guardLesson,
   hearing,
   keelGuide,
-  knows,
   type Lessons,
   openingGuide,
   STAGE_NAMES,
+  wayGuide,
 } from "./guide";
 import { Controls } from "./input";
 import { openNumbers } from "./numbers/open";
@@ -68,6 +67,8 @@ const numbers = openNumbers(town);
 const query = new URLSearchParams(location.search);
 /** Opened with a tool parameter: nobody is greeted, and nothing starts by itself. */
 const isTool = hasTools(query);
+/** A first visit begins with the opening. Built with `VITE_OPENING=off`, it begins at the camp. */
+const hasOpening = import.meta.env.VITE_OPENING !== "off" || query.has("opening");
 /** `?bot` lets the computer play. Used for checks on other machines and for recordings. */
 const tape = openTape(query);
 const watching = query.has("bot") || tape.isReplay;
@@ -243,7 +244,8 @@ const mapIsDown = () => !isTool && home.round.phase !== "hunt" && !isDone(home.r
 /** In the menu: the way to give the portal what it needs without leaving the shore. */
 function drawWay() {
   const { round, goods } = town.read();
-  $("opening").hidden = begun || isTool || round.phase !== "hunt" || !world.giant.isDirect;
+  $("opening").hidden =
+    !hasOpening || begun || isTool || round.phase !== "hunt" || !world.giant.isDirect;
   // After the first hunt there is one way on: the village.
   $("give").hidden = onward === meet || !canGive(round, goods);
   // Thumbs need no list of keys, so for them the panel may have nothing in it.
@@ -1043,22 +1045,17 @@ function hud() {
   wasBare = g.bareFor > 0 && (wasBare || near === g.chest);
   if (target && !isNear && !first)
     point([{ at: target.middle(new Vector3()), label: "Plate" }], view.camera);
-  const lit = first?.phase === "plate" ? first.light : null;
+  // Before the camp stands nothing shines there yet, and still that is the way.
+  const isOnWay = first && (first.phase === "plate" || !view.isAway);
+  const lit = isOnWay ? (first.light ?? (first.isPrelude ? CAMP.at : null)) : null;
   const isLost = !!lit && !isInPicture(lit, view.camera);
-  if (isLost && lit) point([{ at: lit, label: "Light" }], view.camera);
+  if (isLost && lit) point([{ at: lit, label: first?.isPrelude ? "Camp" : "Light" }], view.camera);
   const hasArrived = isNear && me.state === "climb";
   if (hasArrived && !wasThere) learn("stick");
   wasThere = hasArrived;
-  let hint = g.chest.broken ? "" : fightGuide(g, me, near, lessons);
-  if (!hint && me.state === "ground") {
-    if (lostSight(g)) hint = "It is behind you. Turn around";
-    else if (!knows(lessons, "stick"))
-      hint = aim?.plate
-        ? FLY
-        : me.pos.distanceTo(g.body) > 95
-          ? "Run with the company. W to move"
-          : "Aim at a green plate";
-  }
+  const hint =
+    (g.chest.broken ? "" : fightGuide(g, me, near, lessons)) ||
+    wayGuide(g, me, aim?.plate, lessons, me.state === "ground" && lostSight(g));
   const pace = Math.hypot(me.vel.x, me.vel.z);
   if (me.state === "ground" && pace > 2 && pace < T.fighter.quiet + 1) crept++;
   const words = first
@@ -1328,7 +1325,7 @@ function wake(e: Event) {
 }
 const HANDS = ["keydown", "mousedown", "pointerup"];
 function start() {
-  openUp();
+  if (hasOpening) openUp();
   setOut();
   // Somebody who came from another page of the game has clicked already.
   if (navigator.userActivation?.hasBeenActive) sound.start();
