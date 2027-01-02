@@ -133,6 +133,7 @@ export function stage(replay: Replay) {
     const was = step;
     // Heavy blows hold the picture for a moment.
     for (let i = 0; i < 30 && step === was; i++) hunt.draw(1000 / 60 + 1e-6);
+    if (step !== was + 1) throw new Error(`The game went from step ${was} to ${step}`);
     follow();
   };
 
@@ -142,6 +143,7 @@ export function stage(replay: Replay) {
     },
     /** Runs ahead without drawing, then lets the cameras settle. */
     seek(to: number, at: number[], depth: number) {
+      if (to < step) throw new Error(`Cannot go back from step ${step} to ${to}`);
       const warm = Math.max(step, to - 90);
       if (warm > step) hunt.skip((warm - step - 0.5) / 60);
       while (step < to) one();

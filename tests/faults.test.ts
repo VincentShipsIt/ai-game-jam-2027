@@ -18,6 +18,7 @@ import { wild } from "../e2e/faults/players";
 import { apply, BUTTONS, begin, Playback, parse, Recorder } from "../e2e/faults/replay";
 import { again, play, replayName, told } from "../e2e/faults/run";
 import { near, Solid } from "../e2e/faults/solid";
+import { checkLength, mustReopen, span } from "../e2e/faults/span";
 import { block } from "../src/render/look/masonry";
 import { Sculpt } from "../src/render/look/sculpt";
 import type { Box } from "../src/sim/boxes";
@@ -254,4 +255,15 @@ test("the same seed gives the same faults at another picture rate", () => {
   expect(b.hunt.faults.filter((f) => f.kind === "hunter" || f.kind === "camera")).toEqual(
     a.hunt.faults,
   );
+});
+
+test("overlapping faults each get a whole film", () => {
+  const a = span({ step: 1132, worst: 1200, seconds: 7 }, 7200);
+  const b = span({ step: 1136, worst: 1200, seconds: 5 }, 7200);
+  expect(a).toEqual({ from: 1042, to: 1402, pictures: 180 });
+  expect(mustReopen(null, a.from)).toBe(true);
+  expect(mustReopen(a.to, b.from)).toBe(true);
+  expect(mustReopen(a.to, 3000)).toBe(false);
+  expect(span({ step: 7000, worst: 7100, seconds: 1 }, 7150).pictures).toBe(120);
+  expect(() => checkLength("x", 2, 180)).toThrow("2 pictures, expected 180");
 });

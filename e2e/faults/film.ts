@@ -1,17 +1,15 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
+import type { Page as Tab } from "@playwright/test";
 import { withBrowser } from "./browser";
 import type { Fault } from "./detect";
 import type { Replay } from "./replay";
+import { checkLength, mustReopen, span } from "./span";
 import type { stage } from "./stage";
 
 type Stage = ReturnType<typeof stage>;
 type Page = typeof globalThis & { stage: Stage };
-
-/** Seconds filmed before and after each fault. */
-const BEFORE = 1.5,
-  AFTER = 1.5;
 
 export const filmName = (f: Fault) => `${f.map}-${f.player}-${f.seed}-${f.kind}-${f.step}`;
 
@@ -26,20 +24,30 @@ export async function film(jobs: { replay: Replay; faults: Fault[] }[], folder: 
   const made: string[] = [];
   await withBrowser(async (browser, url) => {
     for (const { replay, faults } of jobs) {
-      const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
-      page.on("pageerror", (e) => console.log("page error:", e.message));
-      await page.goto(
-        `${url}?bot&manual&picture=full&seed=${replay.seed}&map=${replay.map}&friends=${replay.friends.join(",")}`,
-      );
-      await page.waitForFunction(() => "hunt" in window);
-      await page.evaluate(async (r) => {
-        const path = "/e2e/faults/stage.ts";
-        const mod: { stage: typeof stage } = await import(/* @vite-ignore */ path);
-        (globalThis as Page).stage = mod.stage(r);
-      }, replay);
+      const length = atob(replay.inputs).length / 16;
+      const open = async () => {
+        const tab = await browser.newPage({ viewport: { width: 960, height: 540 } });
+        tab.on("pageerror", (e) => console.log("page error:", e.message));
+        await tab.goto(
+          `${url}?bot&manual&picture=full&seed=${replay.seed}&map=${replay.map}&friends=${replay.friends.join(",")}`,
+        );
+        await tab.waitForFunction(() => "hunt" in window);
+        await tab.evaluate(async (r) => {
+          const path = "/e2e/faults/stage.ts";
+          const mod: { stage: typeof stage } = await import(/* @vite-ignore */ path);
+          (globalThis as Page).stage = mod.stage(r);
+        }, replay);
+        return tab;
+      };
+      let tab: Tab | null = null;
+      let now: number | null = null;
       for (const f of [...faults].sort((a, b) => a.step - b.step)) {
-        const from = Math.max(0, f.step - BEFORE * 60);
-        const to = Math.min(from + 6 * 60, Math.max(f.worst, f.step + f.seconds * 60) + AFTER * 60);
+        const { from, to, pictures } = span(f, length);
+        if (!tab || mustReopen(now, from)) {
+          await tab?.close();
+          tab = await open();
+        }
+        const page = tab;
         await page.evaluate(([s, at, d]) => (globalThis as Page).stage.seek(s, at, d), [
           from,
           f.at,
@@ -49,16 +57,20 @@ export async function film(jobs: { replay: Replay; faults: Fault[] }[], folder: 
         const name = filmName(f);
         const label = `${f.kind} ${f.depth} m in ${f.part}, ${f.doing}, seed ${f.seed}`;
         let still = false;
-        for (let i = 0; ; i++) {
+        let count = 0;
+        for (let i = 0; i < pictures; i++) {
           const shot = await page.evaluate((l) => (globalThis as Page).stage.frame(l), label);
           const jpg = Buffer.from(shot.image, "base64");
           writeFileSync(join(frames, `${String(i).padStart(4, "0")}.jpg`), jpg);
-          if (!still && shot.step >= f.worst) {
+          count++;
+          now = shot.step;
+          if (!still && (shot.step >= f.worst || i === pictures - 1)) {
             still = true;
             writeFileSync(join(out, `${name}.jpg`), jpg);
           }
-          if (shot.step >= to || i > 200) break;
+          if (shot.step >= to) break;
         }
+        checkLength(name, count, pictures);
         const mp4 = join(out, `${name}.mp4`);
         const cut = Bun.spawnSync([
           "ffmpeg",
@@ -78,6 +90,20 @@ export async function film(jobs: { replay: Replay; faults: Fault[] }[], folder: 
           mp4,
         ]);
         if (cut.success) {
+          const probe = Bun.spawnSync([
+            "ffprobe",
+            "-v",
+            "error",
+            "-count_packets",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "stream=nb_read_packets",
+            "-of",
+            "csv=p=0",
+            mp4,
+          ]);
+          checkLength(name, Number(probe.stdout.toString().trim()) || 0, pictures);
           rmSync(frames, { recursive: true });
           made.push(mp4);
         } else {
@@ -86,7 +112,7 @@ export async function film(jobs: { replay: Replay; faults: Fault[] }[], folder: 
         }
         console.log(`Film: ${made[made.length - 1]}`);
       }
-      await page.close();
+      await tab?.close();
     }
   });
   return made;
