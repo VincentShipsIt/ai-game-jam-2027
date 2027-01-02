@@ -43,6 +43,15 @@ const kept = (page: Page) => page.evaluate(() => Object.values({ ...sessionStora
 const ready = (page: Page) =>
   expect.poll(() => page.evaluate(() => localStorage.getItem("town")), slow).toBeTruthy();
 
+/**
+ * After a click or a redirect. The switch comes with the new page's program, which a slow computer
+ * starts late. `goto` and `reload` wait for that by themselves.
+ */
+async function arrive(page: Page, at: RegExp) {
+  await expect(page).toHaveURL(at, slow);
+  await expect(toggle(page)).toBeVisible(slow);
+}
+
 /** Stands in for the part of the server that takes reports. */
 async function listen(page: Page) {
   const got: { report: Report; key: string | undefined }[] = [];
@@ -315,7 +324,7 @@ test("a first visitor sees the switch before anything is sent, and one choice ho
   await page.goto(`${online}/`);
   await page.waitForTimeout(1000);
   release();
-  await expect(page).toHaveURL(/hunter\.html/, slow);
+  await arrive(page, /hunter\.html/);
   await expect(page.locator("#go + #numbers")).toBeVisible();
   await expect(page.getByText(ABOUT, { exact: true })).toBeVisible();
   await expect(toggle(page)).toBeChecked();
@@ -326,11 +335,12 @@ test("a first visitor sees the switch before anything is sent, and one choice ho
   const sent = await sentFrom();
   await page.getByLabel("Name").fill("Ren");
   await page.getByRole("button", { name: "Join the company" }).click();
-  await expect(page).toHaveURL(/index\.html/, slow);
+  await arrive(page, /index\.html/);
   await expect(toggle(page)).not.toBeChecked();
   await leave(page);
 
   await page.getByRole("link", { name: "Your town" }).click();
+  await arrive(page, /town\.html/);
   await expect(page.locator("main > #numbers:last-child")).toBeAttached();
   await expect(page.getByText(ABOUT, { exact: true })).toBeVisible();
   await expect(toggle(page)).not.toBeChecked();
@@ -346,6 +356,7 @@ test("a first visitor sees the switch before anything is sent, and one choice ho
     }, slow)
     .toBeGreaterThan(before);
   await page.getByRole("link", { name: "Go to the hunt" }).click();
+  await arrive(page, /index\.html/);
   await expect(toggle(page)).toBeChecked();
   // A visitor who is known stays on the first page, and it reports.
   await page.evaluate(() => sessionStorage.clear());
