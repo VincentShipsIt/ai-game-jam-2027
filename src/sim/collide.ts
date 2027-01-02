@@ -283,6 +283,41 @@ export class Solids {
   }
 
   /**
+   * The level way out of the part among `limbs` in which a body standing at `p` is deepest, or
+   * null when it is in none. Through the nearest side, which is the one it came in by, and never
+   * up or down.
+   */
+  aside(p: Vector3, limbs: readonly Box[], to: Vector3): Vector3 | null {
+    let worst = -1,
+      deepest = -1e-6;
+    for (let i = 0; i < this.count; i++) {
+      if (!this.isNear(i, p, 0) || !limbs.includes(this.parts[i].limb)) continue;
+      const d = this.gap(this.grown, i, this.local(this.now, i, p, tmp));
+      if (d < deepest) {
+        deepest = d;
+        worst = i;
+      }
+    }
+    if (worst < 0) return null;
+    const q = this.local(this.now, worst, p, this.p0);
+    let least = Infinity;
+    for (let k = 0; k < 6; k++) {
+      const axis = k >> 1,
+        sign = k & 1 ? 1 : -1;
+      this.out(worst, axis, sign, way);
+      const level = Math.hypot(way.x, way.z);
+      if (level < 1e-3) continue;
+      const edge = this.grown[worst * E + axis + (k & 1 ? 3 : 0)];
+      const far = (edge - q.getComponent(axis)) * sign;
+      const gone = far / level + SKIN;
+      if (gone >= least) continue;
+      least = gone;
+      to.set(p.x + (way.x / level) * gone, p.y, p.z + (way.z / level) * gone);
+    }
+    return to;
+  }
+
+  /**
    * Sets the reach of part `i` for a way that starts at local `p`. A body that already stands
    * closer than its room, as one that clings does, may go on along or away but no closer.
    */
