@@ -1,19 +1,5 @@
+import { PACKS } from "./packs";
 import { Shelf } from "./samples";
-
-/**
- * The one switch for the recorded sounds and the music. Off, the game makes its sounds in code.
- * `VITE_RECORDED_SOUND=on` in front of a build turns them on, if the packs lie in `assets/sound/`.
- */
-const IS_ON = import.meta.env.VITE_RECORDED_SOUND === "on";
-
-const PACKS: Record<string, string> = IS_ON
-  ? import.meta.glob<string>("../../assets/sound/*.pack", {
-      query: "?url",
-      import: "default",
-      eager: true,
-    })
-  : {};
-const address = (name: string): string | undefined => PACKS[`../../assets/sound/${name}.pack`];
 
 const NAMES = ["breakpalm", "keelpicker", "hushbill"];
 /** What has to be there before the first blow, each with its share of the work, and what can follow. */
@@ -26,8 +12,8 @@ const LATER = "music";
 
 /** Do all recordings of this hunt belong to this build? */
 export const hasRecordings = (map: number) =>
-  [...needed(map).map(([name]) => name), LATER].every(address);
-export const townPack = () => address("town");
+  [...needed(map).map(([name]) => name), LATER].every((name) => PACKS[name]);
+export const townPack = () => PACKS.town;
 
 /** Every recording that is ready to play. */
 export const shelf = new Shelf();
@@ -60,7 +46,7 @@ async function load(map: number) {
   let done = 0;
   try {
     for (const [name, part] of needed(map)) {
-      await shelf.load(name, address(name)!, (k) => {
+      await shelf.load(name, PACKS[name]!, (k) => {
         share = done + part * k;
         for (const tell of reports) tell(share);
       });
@@ -70,6 +56,6 @@ async function load(map: number) {
     return false;
   }
   // Without it the fight still sounds, only without music.
-  void shelf.load(LATER, address(LATER)!).catch(() => {});
+  void shelf.load(LATER, PACKS[LATER]!).catch(() => {});
   return true;
 }

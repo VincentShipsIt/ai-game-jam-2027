@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 
 /** The day and the short name of the commit, such as "2027-01-02 a42c944". */
@@ -11,9 +12,18 @@ function version() {
   }
 }
 
+/**
+ * The one switch for the recorded sounds and the music. Off, the game makes its sounds in code and no
+ * recording comes near the build. `RECORDED_SOUND=on bun run build` turns them on, and needs the
+ * packs in `assets/sound/`. Without them the game sounds as if the switch were off.
+ */
+const RECORDED_SOUND = process.env.RECORDED_SOUND === "on";
+const packs = fileURLToPath(new URL("./src/render/packs-on.ts", import.meta.url));
+
 // Relative paths, so the exported folder also runs inside an itch.io ZIP.
 export default defineConfig({
   base: "./",
+  resolve: { alias: RECORDED_SOUND ? [{ find: /^\.\/packs$/, replacement: packs }] : [] },
   define: { "import.meta.env.VITE_GAME_VERSION": JSON.stringify(version()) },
   build: {
     target: "es2023",

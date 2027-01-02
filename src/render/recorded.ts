@@ -9,11 +9,7 @@ import { type Piece, Samples, type Shelf } from "./samples";
 export type Mood =
   "approach" | "hunt" | "fall" | "inside" | "heart" | "body" | "calm" | "portal" | "lost";
 /** What came down on the ground, or on the giant's own body. */
-export type Landing =
-  | Extract<GiantEvent, { type: "impact" }>["kind"]
-  | "slap"
-  | "bell"
-  | "wipe";
+export type Landing = Extract<GiantEvent, { type: "impact" }>["kind"] | "slap" | "bell" | "wipe";
 export type Ground = "water" | "stone" | "salt";
 
 const MUSIC = 0.55;

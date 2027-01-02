@@ -208,15 +208,21 @@ export class Ears {
   }
 
   /** With every picture: what sounds all the time, your steps, and the music. */
-  picture(world: World, hall: Inside | null, me: Fighter, eye: Vector3, foot: number, time: number) {
+  picture(
+    world: World,
+    hall: Inside | null,
+    me: Fighter,
+    eye: Vector3,
+    foot: number,
+    time: number,
+  ) {
     const { giant } = world;
     const isRolling = !hall && giant instanceof Keelpicker && giant.rolling;
     this.play.rolls(isRolling ? Math.max(0, 1 - giant.hub.distanceTo(eye) / FAR) : 0);
     const isWet = !hall && giant instanceof Giant;
     const far = giant.torso.pos.distanceTo(eye);
     this.play.falling(isWet ? at01((FALLS[1] - far) / (FALLS[1] - FALLS[0])) : 0);
-    if (foot)
-      this.play.step(foot, hall ? GROUNDS[world.map] : me.pos.y < 0.15 ? "water" : "stone");
+    if (foot) this.play.step(foot, hall ? GROUNDS[world.map] : me.pos.y < 0.15 ? "water" : "stone");
     const phase = (time * BEAT.pace) % (2 * Math.PI);
     if (hall?.outcome === "fighting" && this.phase < BEAT.rise && phase >= BEAT.rise)
       this.play.beat();
@@ -302,7 +308,14 @@ export class PageSound extends Sound {
     else this.ears?.outside(world, me, eye);
   }
   /** With every picture. The first one is the title, and only then the recordings are fetched. */
-  picture(world: World, hall: Inside | null, me: Fighter, eye: Vector3, foot: number, time: number) {
+  picture(
+    world: World,
+    hall: Inside | null,
+    me: Fighter,
+    eye: Vector3,
+    foot: number,
+    time: number,
+  ) {
     if (this.ears && !this.isAsked) void this.prepare();
     this.ears?.picture(world, hall, me, eye, foot, time);
   }
