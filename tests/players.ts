@@ -106,6 +106,7 @@ export function hunt(seed: number, player: Player, most = 400) {
   // Only what these hands tear counts, not what the company does.
   let isMine = false;
   let mine = 0;
+  let others = 0;
   const step = own.stepPerson.bind(world);
   own.stepPerson = (...a) => {
     isMine = true;
@@ -117,6 +118,7 @@ export function hunt(seed: number, player: Player, most = 400) {
     const was = p.tear;
     tear(p, ...a);
     if (isMine && p.tear - was > 0.03) mine += p.tear - was;
+    if (!isMine) others += p.tear - was;
   };
   const used = new Map<Move, number>();
   let row = 0;
@@ -173,6 +175,8 @@ export function hunt(seed: number, player: Player, most = 400) {
       taps,
     },
     used,
+    /** How much of all that was torn off came from this player. The rest is the company's, and the giant's own hand. */
+    own: mine / Math.max(1, mine + others),
   };
 }
 

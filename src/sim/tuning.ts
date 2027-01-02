@@ -13,6 +13,54 @@ export const T = {
     /** Fighters braver than this do not plant the lance in the wind. */
     brave: 0.93,
   },
+  /** How the computer hunters of the company fly. Metres and seconds. */
+  flight: {
+    /** This share of the company stays on its feet. */
+    afoot: 0.3,
+    /** Each hunter thinks this often. */
+    think: 0.3,
+    /** Seconds on the ground before the first throw, at most, and between two flights. */
+    start: 5,
+    rest: [0.5, 3.5],
+    /** Hooks in one flight before coming down. */
+    links: [4, 10],
+    /** How long one swing lasts, how long one clings, and how long one flies free between hooks. */
+    swing: [1.3, 2.8],
+    cling: [2, 4.5],
+    free: [0.15, 0.45],
+    /** Share of throws that go straight to a plate to cling there. */
+    straight: 0.3,
+    /** The length of cable a swing is drawn in to, and how far from the stone it keeps. */
+    cable: [16, 30],
+    room: 9,
+    /** Up to this speed they push on round what they swing from. */
+    cruise: 40,
+    /** How fast the reel draws in on a swing. */
+    reel: 18,
+    /** Heights the hunters like to fly at. */
+    high: [10, 48],
+    /** How often a second someone on foot takes hold of a plate nearby, and when called. */
+    pull: 0.5,
+    pullCalled: 1.5,
+    /** So many cling to one part of the giant at most. */
+    crowd: 8,
+    /** How far out from the stone a hunter clings. */
+    off: 1,
+    /** Seconds between two cuts, and how much one hunter cuts off a second. */
+    cut: 0.6,
+    pace: 0.27,
+    /** Seconds until a hunter heeds a warning. The bravest are later than that. */
+    heed: [0.15, 0.7],
+    late: 1.6,
+    /** How fast they get away from a blow, and how long before they come back. */
+    flee: 24,
+    wary: 0.7,
+    /** Nobody comes closer than this to a person, or to the line from their eyes to them. */
+    space: 5,
+    sight: 3,
+    /** From this far on they already steer away. */
+    shy: 11,
+  },
   fighter: {
     run: 12,
     /** Walking without a sound. */

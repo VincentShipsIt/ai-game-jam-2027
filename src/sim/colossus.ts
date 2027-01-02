@@ -4,6 +4,38 @@ import type { Fighter } from "./fighter";
 import type { GiantEvent, Mood, Plate } from "./giant";
 import { T } from "./tuning";
 
+/**
+ * A blow that has been announced and has not landed yet. It covers everything within `radius` of
+ * the line from `from` to `to`, below `top`. Filled anew on every step, so nothing is made for it.
+ */
+export class Danger {
+  isOn = false;
+  /** Seconds since it was announced. */
+  age = 0;
+  readonly from = new Vector3();
+  readonly to = new Vector3();
+  radius = 0;
+  top = Number.POSITIVE_INFINITY;
+  /** Everyone on the body is meant, wherever they hold on. */
+  all = false;
+  set(age: number, at: Vector3, radius: number, top = Number.POSITIVE_INFINITY) {
+    this.isOn = true;
+    this.age = age;
+    this.from.copy(at);
+    this.to.copy(at);
+    this.radius = radius;
+    this.top = top;
+    this.all = false;
+    return this;
+  }
+  /** Everyone who holds on to the body. */
+  whole(age: number) {
+    this.set(age, this.from, 0);
+    this.all = true;
+    return this;
+  }
+}
+
 /** Everything the rules of a hunt ask of a giant. Each map has its own, built differently. */
 export abstract class Colossus {
   abstract readonly parts: Box[];
@@ -110,6 +142,18 @@ export abstract class Colossus {
   /** True while the shaking really throws people off. */
   get heaves() {
     return (this.shaken ?? 0) > T.giant.shakeWarn;
+  }
+  /** Says where the blow it announces will land. False when it announces none. */
+  danger(out: Danger) {
+    out.isOn = false;
+    const shaken = this.shaken;
+    if (shaken === null) return false;
+    out.whole(shaken);
+    return true;
+  }
+  /** True for a part that the announced blow will shake everybody off. */
+  endangers(_part: Box) {
+    return false;
   }
   /** True for the limb that is striking at its own body right now. Nobody clings to it or hooks it. */
   strikes(_part: Box) {

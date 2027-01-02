@@ -65,7 +65,11 @@ const mapOf = () => {
   const { round } = town.read();
   return isDone(round) ? 0 : round.map;
 };
-const world = new World(seed, query.has("map") ? Number(query.get("map")) || 0 : mapOf());
+const world = new World(
+  seed,
+  query.has("map") ? Number(query.get("map")) || 0 : mapOf(),
+  Number(query.get("company")) || T.company.size,
+);
 /** The giants you spared come to help in the last hunt. `?friends=0,1` brings them for a look. */
 world.invite(
   query.has("friends")
@@ -1066,7 +1070,8 @@ function frame(now: number) {
     }
   } else if (!begun && world.outcome === "fighting") view.overview(time);
   else {
-    view.draw(world, me, look, dt, time);
+    // Recorded frame by frame, every picture shows a whole step.
+    view.draw(world, me, look, dt, time, manual ? 1 : Math.min(1, behind / T.step));
     if (!$("hud").hidden && falling <= 0) {
       if (world.outcome === "calm") hudCalm();
       else hud();

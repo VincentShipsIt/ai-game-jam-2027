@@ -175,6 +175,19 @@ One button does everything, and what the hook bites decides what it is for.
 - `?bot=swing` circles the giant like this, to look at or to record.
 - With reduced motion switched on in the system, the picture does not widen with speed and hardly shakes. In the fight with Breakpalm it does not shake at all.
 
+### The company flies too
+
+Built on January 2, 2027. The rules are in `src/sim/company.ts`, the numbers in `T.flight`, and `src/render/company.ts` draws them.
+
+- About seven in ten computer hunters fly. They throw a hook, swing round what it holds, let go, hook again, fly straight to a plate and cling there. After a few hooks they come down, rest a moment and go again. The others stay on their feet.
+- On the cable they follow the same rules as you. Round an upright limb the cable bears on the side the hunter is on, so a swing can carry on round a leg. Elsewhere they let go before the cable would run through stone.
+- Each sets off at a moment of their own and likes a height of their own.
+- Every giant says where the blow it announces will land. Hunters there let go and scatter, each after a moment of their own. The bravest are late and get thrown off. A sweep throws off whoever is in its way.
+- Where armour is cut, those who cling to a plate or hang from it wear it down. Where cables tear plates, only the cables held from the ground do. Either way the company stops a little past half, and a person has to finish the plate.
+- Nobody comes within five metres of you or between you and the camera. Their cables are thinner and duller than yours.
+- When you fall and carry on as another hunter, you start on your feet below where that hunter was.
+- All of them move together in one step of the rules, and the graphics card draws the moments between two steps. `?company=199` fills the company for a look.
+
 ## Rules of a hunt
 
 1. The giant walks toward the town. If it arrives, the hunt is lost.

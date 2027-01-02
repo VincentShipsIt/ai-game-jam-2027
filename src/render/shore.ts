@@ -70,6 +70,23 @@ export function water(scene: Scene, detail = true, hunt = false) {
  * grounded fighters, leaving the full swell in the gaps between them. */
 export function shelter(sea: ShaderMaterial, world: World, dt: number) {
   const company: DataTexture = sea.uniforms.company.value;
+  // Nobody moves between two rule steps.
+  if (company.userData.steps !== world.company.steps) {
+    company.userData.steps = world.company.steps;
+    damp(company, world);
+  }
+  const warnings: Vector4[] = sea.uniforms.warnings.value;
+  // Keep the entire warning clear, then ease the swell back after it
+  // disappears. Stable slots survive other rings ending in the same frame.
+  for (const slot of warnings) {
+    slot.w += dt * 3;
+    if (slot.w >= 1) slot.z = -1;
+  }
+  for (const ring of world.rings)
+    warnings[ring.id % warnings.length].set(ring.at.x, ring.at.z, ring.radius, 0);
+}
+
+function damp(company: DataTexture, world: World) {
   const pixels = company.image.data!;
   pixels.fill(0);
   for (const f of world.fighters) {
@@ -88,15 +105,6 @@ export function shelter(sea: ShaderMaterial, world: World, dt: number) {
     }
   }
   company.needsUpdate = true;
-  const warnings: Vector4[] = sea.uniforms.warnings.value;
-  // Keep the entire warning clear, then ease the swell back after it
-  // disappears. Stable slots survive other rings ending in the same frame.
-  for (const slot of warnings) {
-    slot.w += dt * 3;
-    if (slot.w >= 1) slot.z = -1;
-  }
-  for (const ring of world.rings)
-    warnings[ring.id % warnings.length].set(ring.at.x, ring.at.z, ring.radius, 0);
 }
 
 export function shore(scene: Scene, sea?: ShaderMaterial, detail = !!sea) {

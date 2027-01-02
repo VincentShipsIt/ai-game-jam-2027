@@ -2,6 +2,7 @@ import { Vector3 } from "three";
 import { type Box, type Face, faceNormal, nearestFace, random, rayBox } from "./boxes";
 import { hang, haste, link, tame } from "./cable";
 import type { Colossus } from "./colossus";
+import { Company } from "./company";
 import { Fighter, type Input, idle } from "./fighter";
 import { type Friend, type FriendEvent, friendOf } from "./friend";
 import { PLAIN_RIG } from "./gear";
@@ -107,6 +108,8 @@ const right = new Vector3();
 export class World {
   readonly giant: Colossus;
   readonly fighters: Fighter[] = [];
+  /** Moves every fighter that the computer drives. */
+  readonly company: Company;
   /** The giants you spared. Each answers the horn once, and only in the last hunt. */
   readonly friends: Friend[] = [];
   rings: Ring[] = [];
@@ -146,6 +149,12 @@ export class World {
       f.brain.nerve = this.rand();
       this.fighters.push(f);
     }
+    this.company = new Company(this, seed, {
+      tear: (p, pull, most) => this.tear(p, Math.min(pull, most / this.perks.tear)),
+      hurt: (f, damage, from, push) => this.hurt(f, damage, from, push),
+      place: (f) => this.place(f),
+      look: (id) => this.inputs.get(id)?.look,
+    });
   }
 
   /** What the town gives. It may grow during the hunt, when a building is finished. */
@@ -189,6 +198,11 @@ export class World {
     f.driver = "person";
     f.release();
     f.brain.plate = null;
+    // Taken over in flight or on the stone, they fall free.
+    if (f.state !== "ground" && f.state !== "down") {
+      f.state = f.pos.y > 0 ? "air" : "ground";
+      f.airTime = 0;
+    }
     this.inputs.set(f.id, idle());
     return f;
   }
@@ -349,7 +363,6 @@ export class World {
     for (const f of this.fighters) {
       this.place(f);
       f.brain.plate = null;
-      f.brain.think = 0;
       if (f.driver === "computer") f.pos.x = (this.rand() - 0.5) * 2 * T.field.halfWidth;
       else this.stepOut(f);
     }
@@ -421,12 +434,15 @@ export class World {
             this.events.push({ type: "enter", who: f.id });
           if (this.portalOpen && f.pos.distanceTo(this.portal(a)) < T.portal.reach)
             this.events.push({ type: "onward", who: f.id });
-        } else this.stepComputer(f, dt);
+        }
       }
+      this.company.step(dt);
       return;
     }
     if (this.outcome !== "fighting") {
       this.giant.step(dt);
+      // Whoever was in the air comes down.
+      this.company.step(dt);
       return;
     }
     this.time += dt;
@@ -437,10 +453,11 @@ export class World {
     this.hearGiant();
     this.stepRings(dt);
     for (const f of this.fighters) {
+      if (f.driver !== "person") continue;
       if (f.state === "down") this.stepDown(f, dt);
-      else if (f.driver === "person") this.stepPerson(f, this.inputs.get(f.id) ?? idle(), dt);
-      else this.stepComputer(f, dt);
+      else this.stepPerson(f, this.inputs.get(f.id) ?? idle(), dt);
     }
+    this.company.step(dt);
     if (this.giant.spills)
       for (const f of this.fighters) if (f.driver === "person" && f.onGiant) this.throwOff(f, 15);
     this.blow(dt);
@@ -504,6 +521,7 @@ export class World {
         if (f.alive) this.escape(f, f.vel).multiplyScalar(22);
       } else this.evade(f, at);
     }
+    this.company.slapped(at);
     // It only breaks its own armour when it misses.
     if (isCaught) return;
     for (const p of this.giant.plates)
@@ -521,6 +539,7 @@ export class World {
 
   /** A step shakes whoever hangs on that leg without bracing. */
   private jolt(at: Vector3) {
+    this.company.jolt(at);
     for (const f of this.fighters) {
       if (f.state !== "climb" || !f.on || f.driver !== "person") continue;
       if (!this.giant.jolts(f.on.box, at)) continue;
@@ -694,32 +713,26 @@ export class World {
   private stepDown(f: Fighter, dt: number) {
     f.downFor += dt;
     f.pos.y = Math.max(0, f.pos.y - 20 * dt);
-    if (f.driver === "person") {
-      // Carry on as the nearest computer fighter: the company is everyone's second life.
-      if (f.downFor < 2) return;
-      const next = this.fighters
-        .filter((x) => x.driver === "computer" && x.alive)
-        .sort((p, q) => flat(p.pos, f.pos) - flat(q.pos, f.pos))[0];
-      if (next) {
-        a.copy(f.pos);
-        f.pos.copy(next.pos);
-        f.vel.set(0, 0, 0);
-        f.health = 100;
-        f.state = "ground";
-        f.sinceHurt = 99;
-        f.facing = next.facing;
-        next.pos.copy(a);
-        next.release();
-        next.state = "down";
-        next.downFor = 0;
-        this.events.push({ type: "takeover", who: f.id });
-      } else this.finish("lost", "company");
-      return;
-    }
-    if (f.downFor > T.company.respawn && this.reserves > 0) {
-      this.reserves--;
-      this.place(f);
-    }
+    // Carry on as the nearest computer fighter: the company is everyone's second life.
+    if (f.downFor < 2) return;
+    const next = this.fighters
+      .filter((x) => x.driver === "computer" && x.alive)
+      .sort((p, q) => flat(p.pos, f.pos) - flat(q.pos, f.pos))[0];
+    if (next) {
+      a.copy(f.pos);
+      // On their feet, also when that fighter was in the air.
+      f.pos.copy(next.pos).setY(0);
+      f.vel.set(0, 0, 0);
+      f.health = 100;
+      f.state = "ground";
+      f.sinceHurt = 99;
+      f.facing = next.facing;
+      next.pos.copy(a);
+      next.release();
+      next.state = "down";
+      next.downFor = 0;
+      this.events.push({ type: "takeover", who: f.id });
+    } else this.finish("lost", "company");
   }
 
   // ---------------------------------------------------------------- people
@@ -2315,108 +2328,6 @@ export class World {
     f.release();
     f.state = "air";
     f.airTime = 0;
-  }
-
-  // ---------------------------------------------------------------- computer fighters
-
-  private stepComputer(f: Fighter, dt: number) {
-    const mind = f.brain;
-    const g = this.giant;
-    f.sinceHurt += dt;
-    f.dodge = Math.max(0, f.dodge - dt);
-    if (f.sinceHurt > T.fighter.regenDelay)
-      f.health = Math.min(100, f.health + T.fighter.regen * dt);
-    mind.think -= dt;
-    if (f.state === "air") {
-      f.vel.y -= T.fighter.gravity * dt;
-      f.pos.addScaledVector(f.vel, dt);
-      if (f.pos.y <= 0) {
-        f.pos.y = 0;
-        f.state = "ground";
-      }
-      return;
-    }
-    if (f.state !== "ground" && f.state !== "tether") {
-      f.on = null;
-      f.state = "air";
-      return;
-    }
-    if (mind.think <= 0) {
-      mind.think = 0.5 + this.rand() * 0.7;
-      if (f.state === "ground") {
-        const calm = this.outcome === "calm";
-        const open = calm ? [] : g.holds.filter((p) => !p.broken);
-        let best: Plate | null = null;
-        let far: number = this.callLeft > 0 ? 60 : 36;
-        for (const p of open) {
-          const d = flat(p.box.pos, f.pos);
-          const taken = this.fighters.filter((x) => x.brain.plate === p).length;
-          const room = T.company.maxAiHooksPerPlate * (this.callLeft > 0 ? 2 : 1);
-          if (d < far && taken < room) {
-            best = p;
-            far = d;
-          }
-        }
-        if (best && this.rand() < (this.callLeft > 0 ? 0.9 : 0.35)) {
-          mind.plate = best;
-          f.state = "tether";
-          f.hook = {
-            flight: 0,
-            box: best.box,
-            plate: best,
-            local: new Vector3((this.rand() - 0.5) * 8, (this.rand() - 0.5) * 10, best.box.half.z),
-            length: 0,
-            hanging: false,
-          };
-          mind.think = 2.5 + this.rand() * 3;
-        } else {
-          const angle = (f.id * 2.4 + this.time * 0.04) % (Math.PI * 2);
-          g.post(f, angle, calm, mind.goal);
-        }
-      } else {
-        f.state = "ground";
-        f.release();
-        mind.plate = null;
-      }
-    }
-    if (f.state === "tether") {
-      const h = f.hook;
-      if (!h?.plate || h.plate.broken) {
-        f.release();
-        mind.plate = null;
-        f.state = "ground";
-        return;
-      }
-      h.box.toWorld(h.local, a);
-      h.box.velocityAt(h.local, dt, c);
-      b.copy(a).sub(f.pos);
-      const d = b.length();
-      b.divideScalar(d || 1);
-      f.facing = Math.atan2(b.x, b.z);
-      if (h.plate.tear < h.plate.toughness * T.company.aiLimit)
-        this.tear(h.plate, Math.max(0, c.dot(b)) * T.company.aiTear * dt);
-      if (d > 50) mind.think = 0;
-      return;
-    }
-    mind.plate = null;
-    // Brave fighters react late to a ring. That is why some of them fall.
-    for (const r of this.rings) {
-      const gap = flat(f.pos, r.at) - r.radius;
-      if (gap > 0 && gap < 3.5 && f.dodge <= 0 && f.lastRing !== r.id) {
-        f.lastRing = this.rand() < 0.9 ? r.id : f.lastRing;
-        f.dodge = T.fighter.dodgeTime;
-      }
-    }
-    b.copy(mind.goal).sub(f.pos).setY(0);
-    const d = b.length();
-    const run = f.isCarrying ? T.carry.speed : T.fighter.run * (0.86 + mind.nerve * 0.16);
-    const speed = d > 3 ? run : 0;
-    b.divideScalar(d || 1).multiplyScalar(f.dodge > 0 ? 20 : speed);
-    f.vel.lerp(b, 1 - Math.exp(-7 * dt)).setY(0);
-    f.pos.addScaledVector(f.vel, dt);
-    f.pos.y = 0;
-    if (speed > 0) f.facing = Math.atan2(f.vel.x, f.vel.z);
-    this.keepOut(f);
   }
 }
 

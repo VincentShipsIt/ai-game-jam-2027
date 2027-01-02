@@ -1,6 +1,6 @@
 import { Euler, Quaternion, Vector3 } from "three";
 import { Box, joint } from "./boxes";
-import { Colossus } from "./colossus";
+import { Colossus, type Danger } from "./colossus";
 import type { Fighter } from "./fighter";
 import { T } from "./tuning";
 
@@ -389,6 +389,49 @@ export class Giant extends Colossus {
       return this.rebuff?.rider === f || this.slapAt.distanceTo(f.pos) < T.hit.slap.radius;
     if (this.stompIn === null) return false;
     return f.on ? this.legOf(f.on.box) === this.stomping : this.doing("stomp")?.rider === f;
+  }
+  override danger(out: Danger) {
+    if (super.danger(out)) return true;
+    const H = T.hit;
+    const slap = this.doing("slap");
+    if (slap && !slap.landed) {
+      out.set(slap.clock, this.spot.box.toWorld(this.spot.local, out.from), H.slap.radius);
+      return true;
+    }
+    if (this.landed) return false;
+    const leg = this.stomping;
+    if (leg !== null) {
+      const at = this.mood === "stomp" ? this.feet[leg] : this.stepTo;
+      out.set(this.clock, at, H.stomp.radius, 12);
+      out.from.y = out.to.y = 0;
+      return true;
+    }
+    if (this.mood === "slam") {
+      out.set(this.clock, this.aim, H.slam.radius, 16);
+      out.from.z = out.to.z = this.aim.z - FINGERS;
+      out.from.y = out.to.y = 0;
+      return true;
+    }
+    if (this.mood === "sweep" && this.clock < 1.5 * this.slowOf(this.attackSide) + 1.25) {
+      // The whole arc in front of it that the hand passes over.
+      out.set(this.clock, this.body, 26, 18);
+      out.from.set(this.body.x - 40, 0, this.body.z + 42);
+      out.to.set(this.body.x + 40, 0, this.body.z + 42);
+      return true;
+    }
+    return false;
+  }
+  override endangers(part: Box) {
+    const slap = this.doing("slap");
+    if (slap) return !slap.landed && this.strikes(part);
+    if (this.landed) return false;
+    const leg = this.stomping;
+    if (leg !== null)
+      return part === this.thigh[leg] || part === this.shin[leg] || part === this.foot[leg];
+    const i = this.attackSide;
+    if (this.mood === "slam" || (this.mood === "sweep" && this.clock < 3))
+      return part === this.hand[i] || part === this.fore[i] || part === this.upper[i];
+    return false;
   }
   /** An arm without its shoulder plate moves slowly. */
   private slowOf(side: 0 | 1) {

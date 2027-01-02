@@ -23,6 +23,11 @@ console.log(
   ).join(", "),
 );
 
+console.log(
+  "own     ",
+  `the player tore ${((100 * all.reduce((sum, r) => sum + r.own, 0)) / all.length).toFixed(1)}% of what came off the plates`,
+);
+
 const MOST = 240;
 const count = (moves: readonly Move[]) =>
   all.reduce((sum, r) => sum + moves.reduce((n, m) => n + (r.used.get(m) ?? 0), 0), 0);

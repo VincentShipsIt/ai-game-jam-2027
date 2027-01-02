@@ -1,16 +1,9 @@
 import {
-  AdditiveBlending,
-  BufferAttribute,
-  BufferGeometry,
   Group,
-  InstancedMesh,
   type Material,
   Matrix4,
   Mesh,
-  MeshStandardMaterial,
-  Object3D,
-  Points,
-  PointsMaterial,
+  type Object3D,
   Quaternion,
   type Scene,
   Vector3,
@@ -22,28 +15,17 @@ import { T } from "../sim/tuning";
 import { CUTTERS, type Move } from "../sim/weapons";
 import type { Flow, World } from "../sim/world";
 import { Cable } from "./cable";
+import { CompanyLook } from "./company";
 import { halo } from "./look/coast";
 import { dyeCloth } from "./look/dye";
 import { Belt, clearOf, heldModel, sheath, sideOf } from "./look/held";
-import { Loads } from "./look/loads";
-import {
-  coat,
-  extremity,
-  ghost,
-  head,
-  lantern,
-  limb,
-  noOutline,
-  oilskin,
-  tail,
-} from "./look/outfit";
+import { coat, extremity, ghost, head, lantern, limb, oilskin, tail } from "./look/outfit";
 import { Sculpt } from "./look/sculpt";
 import { Arc, Slash } from "./look/slash";
 import { along, CHAIN, STROKES, strokeOf, takesPart } from "./look/strokes";
 import { reflect } from "./look/tide";
 import { glow, UP } from "./shapes";
 
-const o = new Object3D();
 const toward = new Vector3(),
   right = new Vector3();
 const at = new Vector3(),
@@ -138,8 +120,7 @@ function reach(parent: Group, material: Material, leg: boolean) {
 
 /** The player's hunter and the company around them. */
 export class HunterLook {
-  private readonly coats: InstancedMesh;
-  private readonly lanterns: Points;
+  readonly company: CompanyLook;
   private readonly hero = new Group();
   private readonly torso = new Group();
   private readonly material = oilskin();
@@ -193,7 +174,6 @@ export class HunterLook {
   private swing = 0;
   private pace = 0;
   private readonly cable: Cable;
-  private readonly loads: Loads;
   private readonly outline: ReturnType<typeof ghost>;
   private readonly reduced = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)");
   private vault = 0;
@@ -210,33 +190,7 @@ export class HunterLook {
     private readonly splash?: (at: Vector3, speed: number) => void,
   ) {
     this.cable = new Cable(scene);
-    this.loads = new Loads(scene);
-    const count = world.fighters.length;
-    this.coats = new InstancedMesh(
-      soldier(),
-      // Someone who runs past in front is no stone to see the player through.
-      noOutline(new MeshStandardMaterial({ vertexColors: true, flatShading: true })),
-      count,
-    );
-    this.coats.frustumCulled = false;
-    this.coats.renderOrder = 4;
-    // The company is reflected in the tide, which has no shadow receiver.
-    const lights = new BufferGeometry();
-    lights.setAttribute("position", new BufferAttribute(new Float32Array(count * 3), 3));
-    this.lanterns = new Points(
-      lights,
-      new PointsMaterial({
-        map: glow(),
-        color: "#ffb54d",
-        size: 0.68,
-        transparent: true,
-        depthWrite: false,
-        blending: AdditiveBlending,
-        fog: false,
-      }),
-    );
-    (this.lanterns.material as PointsMaterial).color.multiplyScalar(2.75);
-    this.lanterns.frustumCulled = false;
+    this.company = new CompanyLook(scene, soldier(), world);
     this.hair.position.y = 0.6;
     this.torso.add(coat(this.material), this.hair, this.lamp);
     // On the hips, so that leaning the chest does not swing the cable around.
@@ -276,8 +230,6 @@ export class HunterLook {
     this.hero.add(this.flare);
     for (const { skirt } of this.sides) this.hero.add(skirt);
     this.hero.add(this.torso);
-    reflect(this.coats);
-    reflect(this.lanterns);
     reflect(this.hero);
     const solid: Mesh[] = [];
     this.hero.traverse((m) => {
@@ -286,7 +238,7 @@ export class HunterLook {
     // After all the stone, so that stone in front has already won its pixels.
     for (const m of solid) m.renderOrder = 4;
     this.outline = ghost(solid);
-    scene.add(this.coats, this.lanterns, this.hero, this.outline.mesh, this.arcs);
+    scene.add(this.hero, this.outline.mesh, this.arcs);
   }
 
   /** Colours the cloth of the player's own coat. */
@@ -372,28 +324,16 @@ export class HunterLook {
     if (part === "leap" || (part === "release" && speed >= 38)) this.roll = 0;
   }
 
-  draw(world: Company, me: Fighter, look: Vector3, camera: Vector3, dt: number, time: number) {
-    const lights = this.lanterns.geometry.getAttribute("position") as BufferAttribute;
-    let count = 0;
-    for (const f of world.fighters) {
-      if (f === me || f.pos.distanceToSquared(camera) < 16 || (f.state === "down" && f.downFor > 3))
-        continue;
-      const run = Math.min(1, Math.hypot(f.vel.x, f.vel.z) / 9);
-      const step = Math.sin(time * 9 + f.id) * run;
-      const down = f.state === "down";
-      o.position.copy(f.pos);
-      o.position.y += down ? 0.2 : Math.abs(step) * 0.106;
-      o.rotation.set(down ? 1.52 : run * 0.13, f.facing, step * 0.061, "YXZ");
-      o.updateMatrix();
-      this.coats.setMatrixAt(count, o.matrix);
-      at.set(0.411, 2.71, 0.3).applyMatrix4(o.matrix);
-      lights.setXYZ(count++, at.x, down ? -100 : at.y, at.z);
-    }
-    this.loads.draw(world.fighters);
-    this.coats.count = count;
-    this.coats.instanceMatrix.needsUpdate = true;
-    this.lanterns.geometry.setDrawRange(0, count);
-    lights.needsUpdate = true;
+  draw(
+    world: Company,
+    me: Fighter,
+    look: Vector3,
+    camera: Vector3,
+    dt: number,
+    time: number,
+    between = 1,
+  ) {
+    this.company.draw(world, me, camera, time, between);
     const onBell =
       "giant" in world && world.giant instanceof Giant && me.on?.box === world.giant.head;
     const reduced = this.reduced?.matches ?? false;

@@ -1,6 +1,6 @@
 import { Matrix4, Quaternion, Vector3 } from "three";
 import { Box, joint } from "./boxes";
-import { Colossus } from "./colossus";
+import { Colossus, type Danger } from "./colossus";
 import type { Fighter } from "./fighter";
 import { type Mood, Plate, smooth } from "./giant";
 import { T } from "./tuning";
@@ -188,6 +188,26 @@ export class Hushbill extends Colossus {
   get mark() {
     if (this.breath === "hush") return { at: this.aim, sure: false };
     return this.breath === "stab" && this.clock < H.fall ? { at: this.aim, sure: true } : null;
+  }
+  override danger(out: Danger) {
+    if (super.danger(out)) return true;
+    const breath = this.breath;
+    const isHush = breath === "hush" && this.landed;
+    if (!isHush && !(breath === "stab" && !this.landed)) return false;
+    const age = isHush ? this.clock - H.whistle - IN : H.hush + this.clock;
+    out.set(age, this.aim, T.hit.stab.radius, 60);
+    return true;
+  }
+  override endangers(part: Box) {
+    const breath = this.breath;
+    if (!(breath === "hush" && this.landed) && !(breath === "stab" && !this.landed)) return false;
+    return (
+      part === this.bill ||
+      part === this.jaw ||
+      part === this.head ||
+      part === this.neck[0] ||
+      part === this.neck[1]
+    );
   }
   /** The gulp it takes right now: how far it is, 0 to 1, or -1 between two of them. */
   private get gulping() {

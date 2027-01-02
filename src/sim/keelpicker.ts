@@ -1,6 +1,6 @@
 import { Quaternion, Vector3 } from "three";
 import { Box, joint } from "./boxes";
-import { Colossus } from "./colossus";
+import { Colossus, type Danger } from "./colossus";
 import type { Fighter } from "./fighter";
 import { type Mood, Plate, smooth } from "./giant";
 import { T } from "./tuning";
@@ -184,6 +184,35 @@ export class Keelpicker extends Colossus {
     out.x += Math.sin(angle) * r;
   }
 
+  override danger(out: Danger) {
+    if (super.danger(out)) return true;
+    const t = this.clock;
+    if (this.mood === "roll" && t <= K.curl + this.far / K.speed) {
+      // The lane it rolls along, and everyone who still holds on to it.
+      out.set(t, this.hub, K.hit.radius + 4, 2 * K.radius);
+      out.from.y = out.to.y = 0;
+      const left = this.far * (1 - (t > K.curl ? this.was : 0));
+      out.to.x += Math.sin(this.yaw) * left;
+      out.to.z += Math.cos(this.yaw) * left;
+      out.all = true;
+      return true;
+    }
+    if (this.landed) return false;
+    if (this.mood === "bite") {
+      out.set(t, this.head.pos, T.hit.stomp.radius, 16);
+      out.from.y = out.to.y = 0;
+      return true;
+    }
+    if (this.mood === "eat" && this.meal) {
+      out.set(t, this.meal.at, T.hit.stomp.radius, 16);
+      out.from.y = out.to.y = 0;
+      return true;
+    }
+    return false;
+  }
+  override endangers(part: Box) {
+    return !this.landed && (this.mood === "bite" || this.mood === "eat") && part === this.head;
+  }
   /** Whoever still hangs on after one shake is rolled off. */
   override answerRiders(people: Fighter[]) {
     if (!this.shook || !people.some((f) => f.onGiant)) return false;

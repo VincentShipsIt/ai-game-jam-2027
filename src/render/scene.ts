@@ -1,14 +1,10 @@
 import {
-  CylinderGeometry,
   DirectionalLight,
   DoubleSide,
   FogExp2,
   HemisphereLight,
-  InstancedMesh,
   Mesh,
   MeshBasicMaterial,
-  MeshStandardMaterial,
-  Object3D,
   PerspectiveCamera,
   PointLight,
   RingGeometry,
@@ -24,7 +20,7 @@ import { Hushbill } from "../sim/hushbill";
 import { Keelpicker } from "../sim/keelpicker";
 import type { Feel } from "../sim/stages";
 import type { Move } from "../sim/weapons";
-import { eye, type Flow, type World } from "../sim/world";
+import type { Flow, World } from "../sim/world";
 import { BreathShore } from "./breath";
 import { ChaseCamera } from "./camera";
 import { Echoes } from "./echoes";
@@ -47,14 +43,12 @@ import { Squall } from "./look/squall";
 import { STROKES } from "./look/strokes";
 import { picture } from "./picture";
 import { Quality } from "./quality";
-import { SKY, STONE, UP } from "./shapes";
+import { SKY, STONE } from "./shapes";
 import { shelter, shore, sky, water } from "./shore";
 import { breakLight } from "./storm";
 import { TownLook } from "./town";
 
 const v = new Vector3();
-const w = new Vector3();
-const o = new Object3D();
 
 /** Draws one battle. It only reads the world and never changes it. */
 export class View {
@@ -74,7 +68,6 @@ export class View {
   private readonly giant: GiantLook | KeelpickerLook | HushbillLook;
   private readonly friends: FriendsLook;
   private readonly hunters: HunterLook;
-  private readonly cables: InstancedMesh;
   private readonly rings: Mesh[] = [];
   private readonly spray = new Spray(this.quality.hdr ? 1850 : 320);
   private readonly impacts = fallingSlate();
@@ -160,21 +153,11 @@ export class View {
     this.hunters = new HunterLook(s, world, (at, speed) =>
       this.spray.burst(at, this.quality.hdr ? 117 : 27, speed, 0.14),
     );
+    this.hunters.company.follow(world);
     this.mouth.group.visible = false;
     this.portal.group.visible = false;
     s.add(this.mouth.group, this.portal.group);
-    const rope = new MeshStandardMaterial({
-      color: "#162233",
-      roughness: 0.38,
-      emissive: "#101622",
-    });
-    this.cables = new InstancedMesh(
-      new CylinderGeometry(0.06, 0.06, 1, 5),
-      rope,
-      world.fighters.length + 1,
-    );
-    this.cables.frustumCulled = false;
-    s.add(this.cables, this.spray.mesh, this.stones.mesh, this.scraps.mesh, this.impacts.mesh);
+    s.add(this.spray.mesh, this.stones.mesh, this.scraps.mesh, this.impacts.mesh);
     for (let i = 0; i < 8; i++) {
       const ring = new Mesh(
         new RingGeometry(0.93, 1, 72).rotateX(-Math.PI / 2),
@@ -197,7 +180,9 @@ export class View {
     this.rim.visible = this.quality.hdr;
     this.renderer.setPixelRatio(this.quality.pixelRatio);
     this.renderer.setSize(innerWidth, innerHeight, false);
+    const canvas = this.renderer.domElement;
     picture(this.renderer, this.quality).resize();
+    this.hunters.company.resize(canvas.width, canvas.height);
     this.camera.aspect = innerWidth / innerHeight;
     this.camera.updateProjectionMatrix();
   }
@@ -327,17 +312,6 @@ export class View {
     this.echoes.add(at, loud);
   }
 
-  /** Cable from a fighter's hands to a point. */
-  private rope(i: number, from: Vector3, to: Vector3) {
-    o.position.copy(from).add(to).multiplyScalar(0.5);
-    w.copy(to).sub(from);
-    const d = w.length();
-    o.quaternion.setFromUnitVectors(UP, w.divideScalar(d || 1));
-    o.scale.set(1, d, 1);
-    o.updateMatrix();
-    this.cables.setMatrixAt(i, o.matrix);
-  }
-
   /** From the side of the town, far enough back to see all of it go down. */
   private watchFall({ giant }: World) {
     const { lens } = this.chase;
@@ -365,7 +339,8 @@ export class View {
     picture(this.renderer, this.quality).render(this.scene, lens, "outside");
   }
 
-  draw(world: World, me: Fighter, look: Vector3, dt: number, time: number) {
+  /** `between` is how far this picture is from the last rule step to the next, 0 to 1. */
+  draw(world: World, me: Fighter, look: Vector3, dt: number, time: number, between = 1) {
     this.giant.draw(dt, time);
     this.friends.draw(dt, time);
     this.ground?.draw(time);
@@ -383,18 +358,7 @@ export class View {
         time,
       );
     }
-    this.hunters.draw(world, me, look, this.camera.position, dt, time);
-    let ropes = 0;
-    for (const f of world.fighters)
-      if (
-        f !== me &&
-        f.hook &&
-        f.state === "tether" &&
-        f.pos.distanceToSquared(this.camera.position) > 16
-      )
-        this.rope(ropes++, eye(f, v).setY(f.pos.y + 1.2), f.hook.box.toWorld(f.hook.local, w));
-    this.cables.count = ropes;
-    this.cables.instanceMatrix.needsUpdate = true;
+    this.hunters.draw(world, me, look, this.camera.position, dt, time, between);
 
     for (const [i, mesh] of this.rings.entries()) {
       const r = world.rings[i];
@@ -420,6 +384,7 @@ export class View {
     this.impacts.update(dt, this.camera.position);
     this.chase.follow(world, me, look, dt);
     if (world.outcome === "won") this.watchFall(world);
+    this.hunters.company.watch(this.camera.position);
     this.sea.uniforms.time.value = time;
     this.sea.uniforms.eyeAt.value.copy(this.camera.position);
     this.sun.target.position.copy(me.pos).lerp(world.giant.body, 0.35).setY(0);
