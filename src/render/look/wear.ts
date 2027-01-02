@@ -16,8 +16,7 @@ import {
 import type { Giant, Plate } from "../../sim/giant";
 import { HANG, type Stage, stageOf, within } from "../../sim/stages";
 import { T } from "../../sim/tuning";
-import { glow as glowMap, UP } from "../shapes";
-import { halo } from "./coast";
+import { UP } from "../shapes";
 import { GLANCE, rocking, smooth, type Weight } from "./weight";
 
 const HOT = new Color(1.15, 0.3, 0.04);
@@ -124,7 +123,6 @@ interface Worn {
   seam: Gash;
   bed: Group;
   light: Mesh<BufferGeometry, MeshBasicMaterial>;
-  glow: ReturnType<typeof halo>;
   jolt: number;
   was: Stage;
   /** How far it hangs off, 0 to 1. */
@@ -158,15 +156,9 @@ export class Wear {
     group.add(splits, rim, seam.mesh);
     const holder = new Group();
     const light = bed(marks.bed);
-    const glow = halo(glowMap(), 34, "#ffd9a0");
-    glow.position.copy(outOf(p, new Vector3())).multiplyScalar(p.kind === "leg" ? 0 : 2);
-    if (p.kind === "hand") {
-      // Pressed flat over the back of the hand.
-      glow.position.y = 2.25;
-      glow.scale.y *= 0.45;
-    } else glow.position.y += p.box.half.y * 0.7;
+    // The light follows the seat, so the shell itself occludes it at every view angle.
     holder.position.copy(p.local);
-    holder.add(light, glow);
+    holder.add(light);
     holder.visible = false;
     body.add(holder);
     this.plates.set(p, {
@@ -175,7 +167,6 @@ export class Wear {
       seam,
       bed: holder,
       light,
-      glow,
       jolt: 0,
       was: "whole",
       off: 0,
@@ -257,7 +248,6 @@ export class Wear {
       m.rim.material.color.copy(LOOSE).multiplyScalar(pulse);
       // Enough to show the gap. Any brighter, and it washes out the hunter who cuts there.
       m.light.material.color.copy(BEHIND).multiplyScalar(0.36 + 0.08 * Math.sin(time * 7));
-      m.glow.material.opacity = 0.35 + 0.15 * Math.sin(time * 7);
     }
 
     // While the arm is in the cut, the plate does not swing either.
@@ -304,13 +294,6 @@ export class Wear {
     if (rock) hinge(group, v.copy(m.struck), m.axis, rock);
     m.age += dt;
   }
-}
-
-/** The way out from a plate, in its own frame. */
-function outOf(p: Plate, out: Vector3) {
-  if (p.kind === "hand") return out.set(0, 1, 0);
-  if (p.kind === "shoulder") return out.set(p.side ? 1 : -1, 0, 0);
-  return out.set(0, 0, 1);
 }
 
 const pivot = new Vector3();

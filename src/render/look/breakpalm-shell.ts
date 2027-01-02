@@ -1249,10 +1249,12 @@ function marksOf(fr: Frame, panels: Panel[], seed: number): Marks {
 
   // The rim runs along those free edges of scutes that form the outline of the whole.
   const rim = ribbons();
-  const band = 0.055;
+  // The hand scutes are much longer. Limit the rim width in metres so
+  // the curled ends stay as fine as the cracks between the fingers.
   for (const pn of panels)
     for (const s of pn.scutes) {
       const { place, height } = scuteShape(s, fr);
+      const band = fr.kind === "hand" ? 0.13 / s.len : 0.055;
       const edge: [number, number][] = [];
       for (let i = 0; i <= 16; i++) edge.push([-1 + (i / 16) * 2, 0.97]);
       const out = edge.map(([u, v]) => {
