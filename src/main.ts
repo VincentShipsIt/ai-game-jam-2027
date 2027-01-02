@@ -42,7 +42,7 @@ import { CUTTERS } from "./sim/weapons";
 import { eye, World } from "./sim/world";
 import { bulkText, canGive, DONE, goodsText, needText, WAY } from "./town/goods";
 import { openTown } from "./town/store";
-import { choices, hollowStep, insideStep, type Mark, type Step, shoreStep } from "./way";
+import { hollowStep, insideStep, type Mark, type Step, shoreStep } from "./way";
 import { forThumbs, INTRO_TIME, INTROS, lineFor } from "./words";
 
 const $ = <E extends HTMLElement>(id: string) => document.getElementById(id) as E;
@@ -413,9 +413,6 @@ function enter() {
   const standing = world.fighters.filter((f) => f.alive).length;
   goInto(new Inside(seed, 1, Math.max(1, standing + world.reserves), WAYS[world.map]));
   sound.inside();
-  const { take, spare } = choices(world.map);
-  $("take-text").textContent = take;
-  $("spare-text").textContent = spare;
   $("town").hidden = true;
 }
 /** While the giant goes down the screen is empty. Its name comes once the body lies still. */
