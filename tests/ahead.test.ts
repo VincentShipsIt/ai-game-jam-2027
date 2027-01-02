@@ -1,11 +1,16 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import "../e2e/faults/canvas";
-import { type Scene, Vector2, Vector4, type WebGLRenderer } from "three";
+import type { Scene, Vector2, Vector4, WebGLRenderer } from "three";
 import { Ahead } from "../src/render/ahead";
 import type { Quality } from "../src/render/quality";
 import { Inside } from "../src/sim/inside";
 
-const page = { innerWidth: 1280, innerHeight: 720, addEventListener() {}, removeEventListener() {} };
+const page = {
+  innerWidth: 1280,
+  innerHeight: 720,
+  addEventListener() {},
+  removeEventListener() {},
+};
 const before = new Map<string, PropertyDescriptor | undefined>();
 beforeAll(() => {
   for (const [key, value] of Object.entries({ ...page, window: page })) {
@@ -37,8 +42,8 @@ function stage() {
     compile: () => new Set(),
     render: (scene: Scene) => drawn.set(scene, (drawn.get(scene) ?? 0) + 1),
   } as unknown as WebGLRenderer;
-  const quality = { shadows: true, hdr: true, smooth: true } as Quality;
-  return { renderer, quality, drawn };
+  const quality = { shadows: true, hdr: true, smooth: true };
+  return { renderer, quality: quality as typeof quality & Quality, drawn };
 }
 const open = () =>
   new Worker(new URL("../src/render/forge.worker.ts", import.meta.url).href) as Worker;
