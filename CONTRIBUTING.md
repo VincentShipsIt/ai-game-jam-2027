@@ -1,6 +1,6 @@
 # Helping out
 
-Ideas and bug reports are welcome now: open an issue and say what you did, what happened and which browser you used.
+Ideas and bug reports are welcome now: open an issue and say what you did, what happened and which browser you used. In the game, F8 saves a small file with the moves of your hunt. Attach it, and we can watch the same hunt with `?replay`.
 
 Goliath Falls is an entry in a game jam where each person may enter one game, alone or in one team. To keep it clear who made the entry, code, art and sound from other people can only be merged after January 28, 2027. You can open a pull request before that, but it will wait.
 
