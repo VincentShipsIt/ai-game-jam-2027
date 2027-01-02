@@ -5,6 +5,8 @@ import { openTown, type TownStore } from "../src/town/store";
 /** The browser around the store: its timers run when a test says so. */
 const real = { fetch: globalThis.fetch, setTimeout, clearTimeout };
 const browser = globalThis as unknown as Record<string, unknown>;
+/** Other tests in the same run bring their own. */
+const before = new Map<string, PropertyDescriptor | undefined>();
 let server: ReturnType<typeof serveTowns>;
 let clock: number;
 let timers: Set<{ go: () => void; at: number; unref: () => void }>;
@@ -37,6 +39,8 @@ async function open(): Promise<TownStore> {
 }
 
 beforeEach(() => {
+  for (const name of ["localStorage", "location", "document"])
+    before.set(name, Object.getOwnPropertyDescriptor(globalThis, name));
   clock = 1e12;
   time = 0;
   timers = new Set();
@@ -80,7 +84,10 @@ beforeEach(() => {
 afterEach(() => {
   server.stop();
   Object.assign(globalThis, real);
-  for (const name of ["localStorage", "location", "document"]) delete browser[name];
+  for (const [name, was] of before) {
+    delete browser[name];
+    if (was) Object.defineProperty(globalThis, name, was);
+  }
 });
 const count = (action: string) => asked.filter((a) => a === action).length;
 
