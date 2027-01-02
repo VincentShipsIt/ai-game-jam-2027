@@ -301,7 +301,7 @@ vec3 skyIn(vec3 r, float rough){
 
 const FRAG_COLOR = `
 float bone=max(vStuff.x,0.), kelp=max(-vStuff.x,0.), shellK=max(vStuff.y,0.), slate=max(-vStuff.y,0.);
-float glowK=vStuff.z, wear=max(vStuff.w,0.), gilt=max(-vStuff.w,0.);
+float glowK=vStuff.z, wear=max(vStuff.w,0.);
 float raw=max(vFlesh.x,0.), taut=max(-vFlesh.x,0.), wet=vFlesh.y, occ=vFlesh.z;
 vec2 suv=vSkin;
 vec4 hA=texture2D(hideTex,suv/11.);
@@ -309,6 +309,7 @@ vec4 hB=texture2D(hideTex,suv/37.+.37);
 vec4 hC=texture2D(hideTex,suv/3.1+.11);
 float far=length(vViewPosition);
 float close=1.-smoothstep(20.,80.,far);
+float distant=smoothstep(22.,56.,far);
 vec3 base=diffuseColor.rgb;
 vec2 bump=(hA.xy-.5)*1.0+(hB.xy-.5)*1.1+(hC.xy-.5)*.6*close;
 float cav=mix(hA.z,hB.z,.45);
@@ -379,17 +380,17 @@ if(HAS_shellK&&shellK>.01){
   float stp=smoothstep(0.,.15,rf)*(1.-smoothstep(.15,1.,rf)*.8);
   float ringLine=(1.-smoothstep(0.,.12,rf))*ringAA;
   float verd=smoothstep(.52,.8,s1.z*.5+s2.z*.62+(1.-occ)*.5-wear*.6+ringLine*.1);
-  float worn=smoothstep(.34,.56,wear+(s1.z-.5)*.7+(hC.z-.55)*.5+(s2.w)*.3);
+  float worn=smoothstep(.36,.78,wear+(s1.z-.5)*.26+(hC.z-.55)*.2);
   float scr=max(s1.w*.7,s2.w*.5);
   scr=max(scr,texture2D(shellTex,suv.yx/7.3+.2).w*stateU.z);
-  worn=max(worn,scr*.75);
+  worn=max(worn,scr*wear*.32);
   vec3 dark=base*(.55+.9*s2.z)*(.85+.3*stp*ringAA);
-  vec3 green=mix(vec3(.05,.11,.08),vec3(.14,.27,.19),s1.z)*(.75+.45*hA.z);
+  vec3 green=mix(vec3(.024,.068,.058),vec3(.09,.2,.17),s1.z)*(.75+.45*hA.z);
   vec3 sc=mix(dark,green,verd*.85);
   sc*=1.-ringLine*.45;
-  sc=mix(sc,vec3(.95,.62,.24)*(.8+.4*s1.z),worn);
-  float sr=mix(mix(.34,.7,verd),.26,worn);
-  float sm=mix(mix(.5,.1,verd),.6,worn);
+  sc=mix(sc,vec3(.53,.285,.085)*(.8+.4*s1.z)*(1.+.55*distant),worn);
+  float sr=mix(mix(.53,.73,verd),.44,worn);
+  float sm=mix(mix(.34,.1,verd),.45,worn);
   // Young shell is thin, pale and wet; it darkens from the oldest growth outward.
   float soft=stateU.x<=0.?0.:stateU.x>=1.?1.:smoothstep(0.,1.,clamp(stateU.x*1.6-(1.-s2.z)*.6,0.,1.));
   float vein=smoothstep(.5,.8,hB.w)*.7+(1.-smoothstep(.25,.45,hA.z))*.5;
@@ -398,15 +399,22 @@ if(HAS_shellK&&shellK>.01){
   sr=mix(sr,.16,soft); sm=mix(sm,0.,soft);
   occ=mix(occ,max(occ,.7),soft);
   col=mix(col,sc,shellK);
-  bump=mix(bump,((s1.xy-.5)*1.1+(s2.xy-.5)*.6+vec2(0.,(rf-.5)*.35*ringAA))*(1.-.75*soft),shellK);
+  bump=mix(bump,((s1.xy-.5)*.65+(s2.xy-.5)*.38+vec2(0.,(rf-.5)*.35*ringAA))*(1.-.75*soft),shellK);
   rough=mix(rough,sr,shellK); metal=sm*shellK;
   cav=mix(cav,.55,shellK);
 }
-// The metal the shell grows from shows here and there on the worn edges of the hard hide.
-if(HAS_gilt&&gilt>.01){
-  float gk=smoothstep(.5,.75,gilt+(hA.w-.5)*.9+(hB.z-.55)*.6)*slate;
-  col=mix(col,vec3(.55,.35,.13)*(.75+.5*hA.z),gk*.7);
-  rough=mix(rough,.3,gk); metal=max(metal,gk*.35);
+// Salt and wet graphite frame the bronze. Take the shine off the hide
+// at climbing distance, keeping the storm reflection on the silhouette.
+if(HAS_slate && !HAS_shellK && glowU.w<.5){
+  float hide=(1.-saturate(bone+raw+kelp))*(1.-distant);
+  float grey=dot(col,vec3(.3,.55,.15));
+  col=mix(col,grey*vec3(.96,.88,.79),hide*.72);
+  rough=mix(rough,max(rough,.64),hide);
+}
+if(glowK<0. && glowK>=-1.2){
+  float charred=smoothstep(.15,.95,-glowK)*stateU.y;
+  col*=1.-.8*charred;
+  rough=mix(rough,.86,charred);
 }
 diffuseColor.rgb=col;
 `;
@@ -462,15 +470,21 @@ const FRAG_GLOW = `
 {
   float g=max(glowK,0.)*glowU.x;
   // Negative values glow only while the shell is cracked.
-  if(glowK<0.) g=(glowK<-1.2? (-glowK-1.2)*(.75+.5*hB.w) : glowK*glowK*.35)*stateU.y;
-  else if(raw>.01) g+=vFlesh.w*stateU.y*.9;
+  if(glowK<0.){
+    float core=max(0.,-glowK-1.2);
+    g=(core*core+.024*min(1.,glowK*glowK))*mix(.32,1.45,distant)*stateU.y;
+  }
+  else if(raw>.01) {
+    g+=vFlesh.w*stateU.y*.9;
+    if(glowU.w<.5) g*=mix(.22,1.,distant);
+  }
   g*=.75+.5*hA.z;
   vec3 gold=mix(vec3(1.,.2,.02),vec3(1.,.5,.12),saturate(g-.5));
   totalEmissiveRadiance+=gold*g*1.6;
 }
 `;
 
-const KINDS = ["taut", "slate", "kelp", "bone", "raw", "shellK", "gilt"] as const;
+const KINDS = ["taut", "slate", "kelp", "bone", "raw", "shellK"] as const;
 
 /** Which kinds of surface these shapes are made of, so that the rest costs nothing to draw. */
 function kindsOf(shapes: BufferGeometry[]) {
@@ -485,7 +499,6 @@ function kindsOf(shapes: BufferGeometry[]) {
       if (a[i] > 0.01) has.add("bone");
       if (b[i] > 0.01) has.add("raw");
       if (a[i + 1] > 0.01) has.add("shellK");
-      if (a[i + 3] < -0.01) has.add("gilt");
     }
   }
   return KINDS.filter((k) => has.has(k));

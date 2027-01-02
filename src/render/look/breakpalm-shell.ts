@@ -38,6 +38,15 @@ interface Frame {
   wrap: boolean;
 }
 
+/** Roll the last metre of the shell back into its seat. The tangent at
+ * the start of the bevel is unchanged, so there is no flat cut face. */
+function bevel(x: number, limit: number, radius = 1) {
+  const edge = limit - radius;
+  const over = Math.abs(x) - edge;
+  if (over <= 0) return x;
+  return Math.sign(x) * (edge + radius * Math.tanh(over / radius));
+}
+
 function frameOf(kind: Kind, h: Vector3, side: number): Frame {
   if (kind === "leg") {
     const R = h.x;
@@ -52,8 +61,14 @@ function frameOf(kind: Kind, h: Vector3, side: number): Frame {
         const a = x / R;
         // A little squarer than round, to fill the corners of the box.
         const sq = (Math.abs(Math.sin(a)) ** 3 + Math.abs(Math.cos(a)) ** 3) ** (-1 / 3);
-        const r = (R - 0.6) * mix(1, sq, 0.6) + d;
-        return [Math.sin(a) * r, y, Math.cos(a) * r];
+        // Sink the roots into the muscle. Leave clearance for the jolt
+        // of a blow, even on the two faces a hunter cuts from.
+        const r = (R - 1.55) * mix(1, sq, 0.76) + d * 0.78;
+        return [
+          bevel(Math.sin(a) * r, R + 0.19, 1.22),
+          bevel(y, h.y + 0.48, 1.35),
+          bevel(Math.cos(a) * r, R + 0.19, 1.22),
+        ];
       },
     };
   }
@@ -69,8 +84,13 @@ function frameOf(kind: Kind, h: Vector3, side: number): Frame {
       at: (x, y, d) => {
         const k = x / h.z;
         // Curls around the arm and caps the shoulder.
-        const bend = 4.0 * k * k + 1.2 * Math.max(0, y / h.y) ** 2;
-        return [s * (h.x + 0.2 + d - bend), y, -s * x * (1 - 0.15 * k * k)];
+        const bend = 1.55 * k * k + 0.75 * Math.max(0, y / h.y) ** 2;
+        const face = h.x - 1.47 + d * 0.72 - bend;
+        return [
+          s * bevel(face, h.x + 0.43, 1.05),
+          bevel(y, h.y + 0.27),
+          -s * x * (1 - 0.15 * k * k),
+        ];
       },
     };
   }
@@ -95,12 +115,16 @@ function frameOf(kind: Kind, h: Vector3, side: number): Frame {
     at: (x, y, d) => {
       const k = x / h.x,
         t = y / h.y;
-      return [x, y, h.z - 0.7 + d - 2.2 * k * k - 0.6 * t * t];
+      // The centre is hollowed for the coil. Cut the grooves inward,
+      // with room for the plate to give 20 cm when it cracks.
+      const face = h.z - 1.65 + d * 0.69 - 0.82 * k * k - 0.48 * t * t;
+      return [bevel(x, h.x + 0.3), bevel(y, h.y + 0.38, 1.4), bevel(face, h.z + 0.085, 0.88)];
     },
   };
 }
 
 interface Scute {
+  socket?: [number, number, number];
   x: number;
   /** Height of the root. */
   y: number;
@@ -178,7 +202,14 @@ function scuteShape(s: Scute, fr: Frame) {
     const swell = Math.sin(Math.PI * Math.min(1, v * 1.05)) * 0.35;
     const lip = ss(0.8, 0.97, v) * 0.25;
     const rough = noise(u * 2 + s.seed, v * 3, s.seed) * 0.1;
+    let hollow = 0;
+    if (s.socket) {
+      const [x, y] = place(u, v);
+      const [cx, cy, radius] = s.socket;
+      hollow = ss(1.95, 0.65, Math.hypot(x - cx, y - cy) / radius);
+    }
     return (
+      -hollow +
       mix(s.d0, s.d1, v ** 0.8) +
       (dome + keel + ribs + swell + lip + rough) * R * ss(0, 0.3, v + 0.05)
     );
@@ -249,16 +280,16 @@ function scute(
       const onCut = (cut0 && q.cu === 0) || (cut1 && q.cu === 1);
       const edge = Math.min((1 - Math.abs(u)) * s.w * 0.5, (1 - v) * s.len);
       const toCut = Math.min(cut0 ? (u - lo(v)) * s.w : 9, cut1 ? (hi(v) - u) * s.w : 9);
-      const rimWear = k === 1 ? 0.95 : k === 0 ? ss(1.1, 0.1, edge) * 0.7 : 0.2;
+      const rimWear = k === 1 ? 0.95 : k === 0 ? ss(0.7, 0.1, edge) * 0.55 : 0.2;
       const keelWear =
-        k === 0 ? crease(u, 0.14) * 0.6 * ss(0.3, 0.8, v) * Math.min(1, s.keel * 1.5) : 0;
+        k === 0 ? crease(u, 0.14) * 0.32 * ss(0.3, 0.8, v) * Math.min(1, s.keel * 1.5) : 0;
       const patchy = 0.65 + 0.6 * noise(u * 2.5 + s.seed * 5, v * 4, 2.2);
       const st: Stuff = {
         c: tone,
         shell: 1,
         l: 0.9 + 0.2 * noise(s.seed, 4.4),
         wear: onCut ? 0 : k >= 2 ? 0.25 * patchy : clamp((rimWear + keelWear) * patchy),
-        ao: k === 3 ? 0.3 : k === 2 ? 0.55 : mix(0.45, 1.1, ss(0.0, 0.55, v)),
+        ao: k === 3 ? 0.09 : k === 2 ? 0.19 : mix(0.25, 1.0, ss(0.0, 0.55, v)),
         ring: Math.hypot(u * 0.8, (v - 0.15) * 1.1) * s.len * 0.9 + s.seed,
         uv: [q.x + s.seed * 3.1, q.y + s.seed * 1.7],
         // Heat from the split spills a little way over the shell beside it.
@@ -305,8 +336,8 @@ function graft(out: Pieces, fr: Frame, tmp: Form, move: (c: P) => P, soft: (c: P
 }
 
 /**
- * The hold for the cable: a thick horn of shell that grows out of the scute and rolls over on
- * itself, leaving a dark eye inside the curl.
+ * The hold for the cable grows in a spiral. A dark channel winds between
+ * two weathered ridges. Only the hands retain the projecting hook.
  */
 function hold(
   out: Pieces,
@@ -318,7 +349,8 @@ function hold(
   move: (c: P) => P,
   turn = 1,
 ) {
-  const flat = fr.kind === "hand" ? 0.45 : 1;
+  const hook = fr.kind === "hand";
+  const flat = hook ? 0.45 : 0.63;
   const tmp = new Form();
   const spine = (t: number) => {
     // Starts buried above and to one side, sweeps down and winds inward.
@@ -353,7 +385,24 @@ function hold(
       const collar = (ph - Math.floor(ph)) * 0.07;
       const crest = Math.max(0, 1 - Math.abs(a) / 0.9);
       const w = c.r * (1 + collar);
-      const hgt = c.r * (0.8 + 0.7 * crest) * (1 + collar) * (flat < 1 ? 0.55 : 1);
+      if (!hook) {
+        const ridge = crease(Math.abs(a) - 0.94, 0.67);
+        const chip = noise(t * 19, u * 3);
+        const lip = (0.33 + 0.14 * chip) * ridge;
+        const z = c.z + lip + 0.12 * up + Math.min(up, 0) * 1.5;
+        return [
+          [x - ty * across * w + c.x, y + tx * across * w + c.y, d + z],
+          {
+            c: "#69472d",
+            shell: 1,
+            wear: ridge * (0.62 + 0.35 * chip),
+            ao: 0.23 + ridge * 0.59 + Math.abs(across) * 0.18,
+            ring: ph / 1.6,
+            uv: [t * 20, u * 6],
+          },
+        ];
+      }
+      const hgt = c.r * (0.8 + 0.7 * crest) * (1 + collar) * 0.55;
       const z = c.z + (up > 0 ? up * hgt : up * c.r * 1.6);
       return [
         [x - ty * across * w + c.x, y + tx * across * w + c.y, d + z],
@@ -554,6 +603,26 @@ function layout(fr: Frame, side: number, seed: number): Panel[] {
   ];
 }
 
+function seedOf(kind: Kind, side: number, variant: number) {
+  return 100 + variant * 17 + side * 5 + kind.length;
+}
+
+/** The two overlapping tiers of each leg plate shed sparks along their chipped lips. */
+export function legLips(half: Vector3, side: number, name: string) {
+  const fr = frameOf("leg", half, side);
+  const seed = seedOf("leg", side, name.startsWith("thigh") ? 1 : 0);
+  return layout(fr, side, seed).flatMap((panel) =>
+    panel.scutes.map((s) => {
+      const { place, height } = scuteShape(s, fr);
+      return (u: number, v: number) => {
+        const across = (u * 2 - 1) * 0.96;
+        const [x, y] = place(across, 1);
+        return fr.at(x, y + 0.48 * v, height(across, 1));
+      };
+    }),
+  );
+}
+
 /** Outline of a flat plate, as a share of its half width at height y. */
 function girth(fr: Frame, y: number) {
   if (fr.wrap) return 1;
@@ -580,7 +649,7 @@ function buildPanel(fr: Frame, pn: Panel, seed: number) {
     (_, i) => (i % 2 ? -0.25 : 0.1) * fr.H + (r() - 0.5) * 2,
   );
   // On a leg the pieces cannot all move apart, so each draws in toward its own middle.
-  const gap = fr.wrap ? 1.0 : 1.0;
+  const gap = fr.kind === "hand" ? 1 : 0.5;
   const mover = (col: number, upperHalf: boolean) => {
     const c = col - nf / 2;
     const dx = fr.wrap ? c * gap * 0.35 : c * gap;
@@ -636,7 +705,7 @@ function buildPanel(fr: Frame, pn: Panel, seed: number) {
           const inside = Math.abs(cut(v)) < 0.97 ? 1 : 0;
           return [
             rec.at(x, y, height(c, v) - 0.55 * fr.relief - (u === 0.5 ? 0.25 : 0)),
-            { c: "#2a1008", glow: -(1.3 + inside * (u === 0.5 ? 1.0 : 0.45)), ao: 0.5 },
+            { c: "#2a1008", glow: -(1.2 + inside * (u === 0.5 ? 1 : 0.03)), ao: 0.5 },
           ];
         },
         { inside: fr.at(s.x, midY, -8) },
@@ -664,7 +733,7 @@ function buildPanel(fr: Frame, pn: Panel, seed: number) {
     const host = pn.scutes[pn.scutes.length - 1];
     const { height, halfW } = scuteShape(host, fr);
     const v = (host.y - y) / host.len;
-    const d = height((x - host.x) / halfW(v), v) - 0.35;
+    const d = height((x - host.x) / halfW(v), v) + (host.socket ? 0.32 : -0.35);
     hold(out, fr, x, y, d, size, pick(x, y), seed % 2 ? 1 : -1);
   }
 
@@ -705,7 +774,7 @@ function buildPanel(fr: Frame, pn: Panel, seed: number) {
         const x = pn.x + (u * 2 - 1) * pn.w * g;
         return [
           rec.at(x, y, fr.bed + (fr.kind === "hand" ? 0.5 : 1.5)),
-          { c: "#5a2a28", glow: -1.9, ao: 0.7, raw: 0.6 },
+          { c: "#5a2a28", glow: -1.24, ao: 0.7, raw: 0.6 },
         ];
       },
       { inside: fr.at(pn.x, 0, -8) },
@@ -939,7 +1008,7 @@ function outsideOf(fr: Frame, panels: Panel[]) {
   for (const pn of panels)
     for (const [hx, hy, hs] of pn.holds) {
       const base = top[cellY(hy) * nx + cellX(hx)];
-      const up = hs * (fr.kind === "hand" ? 0.7 : 1.5);
+      const up = hs * (fr.kind === "hand" ? 0.7 : 0.62);
       for (let j = -12; j <= 12; j++)
         for (let i = -12; i <= 12; i++) {
           const r = Math.hypot(i, j) / 12;
@@ -1026,7 +1095,7 @@ function marksOf(fr: Frame, panels: Panel[], seed: number): Marks {
         if (!pts.every(([x, y]) => o.has(x, y))) continue;
         splits.strip(1, 6, (u, v) => {
           const [x, y] = pts[Math.round(v * 6)];
-          return [on(x, y + (u - 0.5) * 0.3 * (1 - v)), 1];
+          return [on(x, y + (u - 0.5) * 0.14 * (1 - v)), 1];
         });
       }
     }
@@ -1039,14 +1108,14 @@ function marksOf(fr: Frame, panels: Panel[], seed: number): Marks {
       if (ys.length < 4) continue;
       splits.strip(1, ys.length - 1, (u, v) => {
         const y = ys[Math.round(v * (ys.length - 1))];
-        const w = (u - 0.5) * 0.4 * Math.sin(Math.PI * v) ** 0.5;
+        const w = (u - 0.5) * 0.17 * Math.sin(Math.PI * v) ** 0.5;
         return [on(f(y) + w, y, lift * 0.6), 1];
       });
     }
 
   // The rim runs along those free edges of scutes that form the outline of the whole.
   const rim = ribbons();
-  const band = 0.12;
+  const band = 0.055;
   for (const pn of panels)
     for (const s of pn.scutes) {
       const { place, height } = scuteShape(s, fr);
@@ -1084,7 +1153,7 @@ function marksOf(fr: Frame, panels: Panel[], seed: number): Marks {
   const span = fr.wrap ? fr.W : fr.W * 0.8;
   rim.strip(64, 1, (u, v) => {
     const x = (u * 2 - 1) * span;
-    const y = Math.min(upper(x - 0.8), upper(x), upper(x + 0.8)) - 0.6 - v * 0.8;
+    const y = Math.min(upper(x - 0.8), upper(x), upper(x + 0.8)) - 0.6 - v * 0.36;
     return [on(x, y), 1];
   });
 
@@ -1118,7 +1187,7 @@ function marksOf(fr: Frame, panels: Panel[], seed: number): Marks {
   const back = fr.bed + (fr.kind === "hand" ? 0.9 : 1.9);
   if (fr.wrap)
     bed.strip(48, 12, (u, v) => {
-      const up = 0.3 + 0.7 * v;
+      const up = 0.09 + 0.25 * v;
       return [
         fr.at((u * 2 - 1) * fr.W, (v * 2 - 1) * fr.H * 1.1, back),
         up * Math.min(1, (1 - v) * 5),
@@ -1131,7 +1200,7 @@ function marksOf(fr: Frame, panels: Panel[], seed: number): Marks {
       const t = v * 1.3;
       const x = Math.sin(a) * t * fr.W,
         y = Math.cos(a) * t * fr.H + 0.12 * fr.H;
-      const up = 0.3 + 0.7 * clamp(y / fr.H / 2 + 0.5);
+      const up = 0.09 + 0.25 * clamp(y / fr.H / 2 + 0.5);
       return [fr.at(x, y, d), up * ss(1, 0.72, v)];
     });
     // It pours out around the outline, strongest over the top, and lies over the hide there.
@@ -1155,7 +1224,7 @@ function marksOf(fr: Frame, panels: Panel[], seed: number): Marks {
           Math.cos(a) * t * fr.H,
           mix(front - 1.2, front, ss(0, 0.4, v)),
         ),
-        k * (0.15 + 0.6 * up),
+        k * (0.06 + 0.22 * up),
       ];
     });
   }
@@ -1205,12 +1274,13 @@ function build(kind: Kind, h: Vector3, side: number, variant: number): Built {
   const had = cache.get(key);
   if (had) return had;
   const fr = frameOf(kind, h, side);
-  const seed = 100 + variant * 17 + side * 5 + kind.length;
+  const seed = seedOf(kind, side, variant);
   const all = new Form();
   const shift: number[] = [],
     soft: number[] = [];
   const panels = layout(fr, side, seed);
   for (const [i, pn] of panels.entries()) {
+    if (kind !== "hand") for (const s of pn.scutes) s.socket = pn.holds[0];
     const b = buildPanel(fr, pn, seed + i);
     all.add(b.f);
     for (let k = 0; k < b.shift.length; k++) {

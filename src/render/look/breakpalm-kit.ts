@@ -150,14 +150,7 @@ export function shingle(f: Form, at: Surf, o: Shingle) {
     const j = i + 1;
     const v = (ring[i][1] + ring[j][1]) / 2;
     const chip = rnd(10 + i) * 0.5 + 0.5;
-    const gilt = !bone && rnd(20) > 0.05 && chip > 0.45 && v > 0.6;
-    const e = S(
-      blend(tone, rim, 0.4 + chip * 0.6),
-      1.1,
-      mix(0.6, 1.2, v),
-      gilt ? -chip : wear * 1.5 * chip,
-      v,
-    );
+    const e = S(blend(tone, rim, 0.4 + chip * 0.6), 1.1, mix(0.6, 1.2, v), wear * chip, v);
     f.facet([inner[i], inner[j], outer[j], outer[i]], [e], inside);
     f.facet(
       [outer[i], outer[j], foot[j], foot[i]],

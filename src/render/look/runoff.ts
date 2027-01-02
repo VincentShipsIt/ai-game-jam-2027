@@ -1,5 +1,4 @@
 import {
-  AdditiveBlending,
   DoubleSide,
   InstancedBufferAttribute,
   InstancedBufferGeometry,
@@ -13,6 +12,7 @@ import { type Box, random } from "../../sim/boxes";
 import type { Giant, Plate } from "../../sim/giant";
 import type { Debris } from "../effects";
 import { weather } from "../storm";
+import { legLips } from "./breakpalm-shell";
 import { coastRadius } from "./coast";
 import { Sculpt, tau } from "./sculpt";
 
@@ -75,31 +75,31 @@ function runoff(foot: Box, seed: number) {
 function seam(plate: Plate) {
   const strip = new Sculpt();
   const h = plate.box.half;
-  for (const band of [-h.y, 0])
-    strip.grid(80, 1, (u, v) => {
-      const a = u * tau,
-        r = coastRadius(a, 6) * h.x;
-      const x = Math.abs(Math.tan(a - Math.round(a / (tau / 4)) * (tau / 4)));
-      const notch = 1.6 * Math.min(1, x * 4) - 1.2 * x * x - 0.55 + 0.11 * Math.sin(a * 25);
-      return [[Math.sin(a) * r, band + notch + 1.65 * (v - 0.5), Math.cos(a) * r], "#ffffff"];
-    });
+  for (const lip of legLips(h, plate.side, plate.name))
+    strip.grid(8, 1, (u, v) => [lip(u, v), "#ffffff"]);
   const mesh = strip.mesh(
     new ShaderMaterial({
       transparent: true,
-      blending: AdditiveBlending,
       side: DoubleSide,
       forceSinglePass: true,
       depthWrite: false,
       uniforms: { grain: { value: weather }, heat: { value: 0 }, time: { value: 0 } },
-      vertexShader: `varying vec2 q;
-    void main(){q=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-      fragmentShader: `varying vec2 q;uniform float heat,time;uniform sampler2D grain;
+      vertexShader: `varying vec2 q; varying float range;
     void main(){
-      vec2 p=vec2(q.x*83.,time*3.);
-      vec2 grit=texture2D(grain,p/256.).rg;
+      q=uv;
+      vec4 view=modelViewMatrix*vec4(position,1.);
+      range=length(view.xyz);
+      gl_Position=projectionMatrix*view;
+    }`,
+      fragmentShader: `varying vec2 q; varying float range;
+    uniform float heat,time;uniform sampler2D grain;
+    void main(){
+      vec2 grit=texture2D(grain,vec2(q.x*17.,time*3.)/256.).rg;
+      float far=smoothstep(22.,56.,range);
       float d=abs(q.y-.5+.13*(grit.x-.5));
-      float a=(1.-smoothstep(.0,.45,d))*(.36+grit.y)*heat;
-      vec3 fire=mix(vec3(1.7,.43,.045),vec3(6.,3.6,.77),1.-smoothstep(0.,.11,d));
+      float core=1.-smoothstep(.02,mix(.16,.36,far),d);
+      float a=(1.-smoothstep(.26,.5,d))*(.65+.55*grit.y)*heat;
+      vec3 fire=mix(vec3(.037,.013,.008),vec3(1.,.28,.045)*(1.+2.5*far),core);
       gl_FragColor=vec4(fire,a);
       #include <colorspace_fragment>
     }`,
