@@ -23,6 +23,7 @@ import {
   ENOUGH,
   FEW,
   type Html,
+  halfWithin,
   html,
   type Line,
   lines,
@@ -34,6 +35,7 @@ import {
   percent,
   quiet,
   shares,
+  startWithin,
   within,
 } from "./numbers-html";
 import { type Day, KEPT, type Period } from "./numbers-keep";
@@ -162,11 +164,12 @@ function journey({ totals: t }: Period) {
   const at = opened >= ENOUGH && worst > 0 ? losses.indexOf(worst) : -1;
   return html`<p>What ${many(opened, "new player")} did on their first day.</p>
 ${at >= 0 && html`<p class="callout"><strong>Largest loss:</strong> ${many(worst, "player")} (${percent(worst, opened)}) got no further than “${names[at]}”.</p>`}
+<p class="quiet">The last column is the time they had played when they stopped, with the page in sight.</p>
 <table class="shares journey">
-<thead><tr><th scope="col">Step</th><th scope="col" class="num">Reached</th><th scope="col" class="num">Share</th><th scope="col" class="num">Stopped here</th></tr></thead>
+<thead><tr><th scope="col">Step</th><th scope="col" class="num">Reached</th><th scope="col" class="num">Share</th><th scope="col" class="num">Stopped here</th><th scope="col" class="num">Half left</th></tr></thead>
 <tbody>${names.map(
     (name, i) =>
-      html`<tr${i === at && html` class="worst"`}><th scope="row">${name}${bar(t.reached[i], opened)}</th><td class="num">${n(t.reached[i])}</td><td class="num">${percent(t.reached[i], opened)}</td><td class="num">${n(t.stopped[i])}${i === at && html`<span class="flag">most</span>`}</td></tr>`,
+      html`<tr${i === at && html` class="worst"`}><th scope="row">${name}${bar(t.reached[i], opened)}</th><td class="num">${n(t.reached[i])}</td><td class="num">${percent(t.reached[i], opened)}</td><td class="num">${n(t.stopped[i])}${i === at && html`<span class="flag">most</span>`}</td><td class="num">${halfWithin(t.stoppedAfter[i])}</td></tr>`,
   )}</tbody></table>`;
 }
 
@@ -257,6 +260,9 @@ ${shares("Browser", "Visits", lines(words(BROWSERS, BROWSER_WORDS), t.browsers))
 }
 
 const QUICK = EDGES.indexOf(3.3) + 1;
+const LATE = EDGES.indexOf(50) + 1;
+/** Of pictures that came over 50 ms after the one before. */
+const late = (gaps: number[]) => sum(gaps.slice(LATE));
 
 const pace = (counts: number[], what: string) =>
   sum(counts) < ENOUGH
@@ -266,11 +272,12 @@ const pace = (counts: number[], what: string) =>
 function speed(place: string, s: Speed) {
   const name = PLACE_WORDS[place as PlaceName] ?? place;
   if (s.pictures < ENOUGH)
-    return html`<tr><th scope="row">${name}</th><td colspan="5">${FEW}</td></tr>`;
+    return html`<tr><th scope="row">${name}</th><td colspan="6">${FEW}</td></tr>`;
   return html`<tr><th scope="row">${name}</th>
 <td class="wide">${pace(s.gaps, "of all pictures come")}</td>
 <td class="wide">${pace(s.works, "of the work is done")}</td>
 <td data-label="Average work" class="num">${n(s.work / s.pictures)} ms</td>
+<td data-label="Over 50 ms" class="num">${n(late(s.gaps))} (${percent(late(s.gaps), sum(s.gaps))})</td>
 <td data-label="Longest gap / work" class="num">${n(s.longestGap)} / ${n(s.longestWork)} ms</td>
 <td data-label="Work within 3.3 ms" class="num">${percent(sum(s.works.slice(0, QUICK)), sum(s.works))}</td></tr>`;
 }
@@ -289,7 +296,7 @@ function speeds(t: Totals) {
 <p class="quiet">Smaller is better: 16.8 ms between pictures is 60 pictures a second. “Work” is the time our own code spends on one picture.</p>
 ${maps.map(
   (map) => html`<table class="stack">
-<thead><tr><th scope="col" class="title">${landName(map)}</th><th scope="col">Time between pictures</th><th scope="col">Work per picture</th><th scope="col" class="num">Average work</th><th scope="col" class="num">Longest gap / work</th><th scope="col" class="num">Work within 3.3 ms</th></tr></thead>
+<thead><tr><th scope="col" class="title">${landName(map)}</th><th scope="col">Time between pictures</th><th scope="col">Work per picture</th><th scope="col" class="num">Average work</th><th scope="col" class="num">Over 50 ms</th><th scope="col" class="num">Longest gap / work</th><th scope="col" class="num">Work within 3.3 ms</th></tr></thead>
 <tbody>${all.filter((p) => p.map === map).map((p) => speed(p.place, p.s))}</tbody></table>`,
 )}`;
 }
@@ -305,10 +312,22 @@ function errors(p: Period) {
   })}</tbody></table>`;
 }
 
+function starts({ totals: t }: Period) {
+  const row = (name: string, counts: number[]) =>
+    html`<tr><th scope="row">${name}</th><td class="num">${n(sum(counts))}</td><td class="num">${startWithin(counts, 0.5)}</td><td class="num">${startWithin(counts, 0.9)}</td></tr>`;
+  if (!sum(t.ready) && !sum(t.entering))
+    return html`<h3>Loading</h3>${quiet("No start measured yet.")}`;
+  return html`<table><caption>Loading</caption>
+<thead><tr><th scope="col">From</th><th scope="col" class="num">Visits</th><th scope="col" class="num">Half</th><th scope="col" class="num">9 of 10</th></tr></thead>
+<tbody>${row("Opening the page to the first picture", t.ready)}${row("Pressing play to the next picture", t.entering)}</tbody></table>
+<p class="quiet">Real loading feels longer. Whoever leaves before the first screen is never counted, and a new player’s first page and the page of the hunter are not in here.</p>`;
+}
+
 function running(p: Period) {
   const t = p.totals;
   const soon = atMost(t.drops);
-  return html`${speeds(t)}
+  return html`${starts(p)}
+${speeds(t)}
 <h3>Lighter picture</h3>
 <p>${t.hunts < ENOUGH ? `How often the picture was made lighter: ${FEW}.` : `The picture was made lighter in ${percent(t.lowered, t.hunts)} of hunts (${n(t.lowered)} of ${n(t.hunts)}).`}
 ${t.lowered > 0 && (soon === FEW ? ` How soon: ${FEW}.` : ` In half of these hunts it happened after ${soon}.`)}</p>
