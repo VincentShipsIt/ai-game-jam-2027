@@ -10,13 +10,28 @@ import {
   ShaderMaterial,
 } from "three";
 import { random } from "../../sim/boxes";
-import type { Deposit, Good } from "../../sim/hollow";
+import type { Good } from "../../sim/goods";
+import type { Deposit } from "../../sim/hollow";
 import { comesOn } from "../prepare";
 import { glow } from "../shapes";
 import { halo } from "./coast";
 import { paint, Sculpt, tau } from "./sculpt";
 
-const SHINE: Record<Good, string> = { timber: "#ffb469", stone: "#cfe6ff", bronze: "#5ff0c0" };
+const SHINE: Record<Good, string> = {
+  timber: "#ffb469",
+  stone: "#cfe6ff",
+  bronze: "#5ff0c0",
+  hide: "#ffd9b0",
+  oil: "#ffcf3f",
+};
+/** Two colours in turn. Lamp oil and hide borrow the shape of bronze until they get their own. */
+const COLOURS: Record<Good, readonly [string, string]> = {
+  timber: ["#7c5942", "#a87852"],
+  stone: ["#a9bcc9", "#e9eef0"],
+  bronze: ["#d9a94e", "#3f9a80"],
+  hide: ["#7a5a45", "#a98a6c"],
+  oil: ["#ffb52e", "#6b3d1a"],
+};
 
 /** Goods grown into the wall: a driftwood knot, a pale crystal or a cluster of old bronze. */
 export function deposit(scene: Scene, d: Deposit) {
@@ -31,7 +46,7 @@ export function deposit(scene: Scene, d: Deposit) {
     const h = (1.1 + rand() * 1.5) * big * (i % 3 ? 0.8 : 1.25);
     if (d.good === "timber")
       s.sweep(
-        i % 2 ? "#a87852" : "#7c5942",
+        COLOURS.timber[i % 2],
         [
           [x * 0.5, -1.2, z * 0.5, 0.3],
           [x, h * 0.3 - 0.7, z, 0.26],
@@ -41,7 +56,7 @@ export function deposit(scene: Scene, d: Deposit) {
       );
     else
       s.loft(
-        d.good === "stone" ? (i % 2 ? "#e9eef0" : "#a9bcc9") : i % 2 ? "#3f9a80" : "#d9a94e",
+        COLOURS[d.good][i % 2],
         [
           [-1.3, 0.34 * big, 0.3 * big, x * 0.6, z * 0.6],
           [h * 0.45 - 0.9, 0.38 * big, 0.3 * big, x * 1.1, z * 1.1],

@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { Vector3 } from "three";
 import { idle } from "../src/sim/fighter";
+import { GOODS } from "../src/sim/goods";
 import { Hollow } from "../src/sim/hollow";
 import { createHollowBot } from "../src/sim/hollow-bot";
 import { T } from "../src/sim/tuning";
@@ -64,12 +65,12 @@ test("a spared giant lies in the same place and breathes", () => {
   expect(world.giant.body.z).toBe(dead().world.giant.body.z);
 });
 
-test("a spared giant holds the same goods, with less bronze", () => {
+test("a spared giant holds the same goods, with less of its own", () => {
   const taken = new Hollow(4, 1, 1).deposits;
   for (const [i, d] of new Hollow(4, 1, 1, true).deposits.entries()) {
     expect(d.box.pos.toArray()).toEqual(taken[i].box.pos.toArray());
     expect(d.amount).toBe(
-      d.good === "bronze" ? Math.round(taken[i].amount * T.hollow.spared) : taken[i].amount,
+      d.good === "stone" ? Math.round(taken[i].amount * T.hollow.spared) : taken[i].amount,
     );
   }
 });
@@ -149,7 +150,7 @@ function dig(seed: number, levels: number) {
     );
   return hall;
 }
-const sum = (h: Hollow) => h.carried.timber + h.carried.stone + h.carried.bronze;
+const sum = (h: Hollow) => GOODS.reduce((all, g) => all + h.carried[g], 0);
 
 test("an average player comes out with goods, and deeper is worth more", () => {
   let short = 0;
