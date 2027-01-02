@@ -1,3 +1,4 @@
+import { openNumbers } from "../numbers/open";
 import { HunterScene } from "../render/hunter-scene";
 import { MAX_PART, PART_IDS, PARTS, partPrice } from "../sim/gear";
 import { GOODS } from "../sim/goods";
@@ -8,6 +9,7 @@ import { openTown } from "../town/store";
 
 const $ = <E extends HTMLElement>(id: string) => document.getElementById(id) as E;
 const store = openTown();
+openNumbers(store);
 const name = $<HTMLInputElement>("name");
 const go = $<HTMLButtonElement>("go");
 

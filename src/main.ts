@@ -11,6 +11,8 @@ import {
   STAGE_NAMES,
 } from "./guide";
 import { Controls } from "./input";
+import { openNumbers } from "./numbers/open";
+import { hasTools } from "./numbers/origin";
 import { Sound } from "./render/audio";
 import { bestLook, watchLook } from "./render/camera";
 import { InsideView } from "./render/inside";
@@ -55,13 +57,14 @@ if (website) {
   about.rel = "noopener";
   document.querySelector(".actions")!.append(about);
 }
+const town = openTown();
+const numbers = openNumbers(town);
 const query = new URLSearchParams(location.search);
 /** `?bot` lets the computer play. Used for checks on other machines and for recordings. */
 const tape = openTape(query);
 const watching = query.has("bot") || tape.isReplay;
 const seed = tape.replay?.seed ?? (Number(query.get("seed")) || (Math.random() * 1e9) | 0);
 
-const town = openTown();
 /** Every map has its own giant. `?map=1` opens the second hunt. */
 const mapOf = () => {
   const { round } = town.read();
@@ -93,6 +96,7 @@ const spoils: Haul = { timber: 0, stone: 0, bronze: 0 };
 let visits = 0;
 const view = openView();
 const controls = new Controls($("view"));
+numbers.watch(world, view, controls, () => hall);
 const sound = new Sound();
 const bot =
   query.get("bot") === "swing"
@@ -1018,15 +1022,17 @@ function advance(computer: boolean) {
   if (hall && hallView) {
     const own = () => (hall instanceof Hollow ? hollowBot(hall, me) : insideBot(hall!, me));
     controls.keepsTaps = false;
-    hall.send(me.id, computer ? own() : aimed(controls.read(T.step)));
+    hall.send(me.id, numbers.hold(computer ? own() : aimed(controls.read(T.step))));
     hall.step();
+    numbers.step(hall, me);
     reactInside(hall, hallView);
     return;
   }
   const own = () => (world.outcome === "calm" ? calmBot(world, me) : bot(world, me));
   controls.keepsTaps = world.giant.isDirect;
-  world.send(me.id, computer ? own() : aimed(controls.read(T.step)));
+  world.send(me.id, numbers.hold(computer ? own() : aimed(controls.read(T.step))));
   world.step();
+  numbers.step(world, me);
   react();
   if (world.outcome !== "calm" || hall) return;
   if (!isFilling || world.filled < 1) return;
@@ -1036,6 +1042,7 @@ function advance(computer: boolean) {
 }
 
 function frame(now: number) {
+  numbers.begin(now);
   if (!manual) next = requestAnimationFrame(frame);
   if (!manual) view.pace((now - last) / 1000);
   // The first picture can carry a time from before the page was ready.
@@ -1102,6 +1109,7 @@ function frame(now: number) {
           ? "hunt"
           : "calm",
   );
+  numbers.end(live);
 }
 
 $("play").onclick = () => {
@@ -1142,7 +1150,7 @@ document.addEventListener("pointerlockchange", () => {
   $("menu").hidden = false;
 });
 // A first visit begins with your hunter. Links with a seed or a computer player skip that.
-if (!location.search)
+if (!hasTools(query))
   void town.ready.then(() => {
     if (started) return;
     if (!town.read().hunter) location.replace("./hunter.html");
