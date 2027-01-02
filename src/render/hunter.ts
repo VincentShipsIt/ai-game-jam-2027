@@ -416,6 +416,8 @@ export class HunterLook {
     this.wasSwinging = me.state === "swing";
     const isDirect = "giant" in world && world.giant instanceof Giant && world.giant.isDirect;
     this.cable.follow(me, dt);
+    // The wide view of the fall belongs to the giant.
+    if ("outcome" in world && world.outcome === "won") this.cable.line.stow();
     this.drawHero(me, look, dt, time, onBell, reduced, isDirect);
     const fast = (me.vel.length() - T.swing.flow) / (T.swing.fast - T.swing.flow);
     const edge: { value: number } = this.material.userData.rush;
