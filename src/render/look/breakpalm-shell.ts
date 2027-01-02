@@ -88,7 +88,14 @@ function frameOf(kind: Kind, h: Vector3, side: number): Frame {
         // ends. Ease that taper off where the corners already turn in.
         const lap = y + h.y * 0.16 + 0.51 * Math.sin(6 * a) + 0.18 * Math.sin(11 * a);
         const t = Math.abs(y / h.y);
-        const edge = 0.88 * ss(0.8, 1, t) + 0.88 * Math.sin(a) ** 6 * bell(lap, 1.1);
+        const ledge = ss(-0.02, 0.32, lap) * ss(1.3, 0.44, lap);
+        const fold = bell(lap + 0.21, 0.51);
+        // Do not cut a second shadow across the carved face. Only the
+        // physical surface and the marks on it follow the narrow step.
+        const tier = sculpt
+          ? 0.88 * Math.sin(a) ** 6 * bell(lap, 1.1)
+          : (0.06 + 0.83 * Math.sin(a) ** 6) * fold - 0.02 * ledge;
+        const edge = 0.88 * ss(0.8, 1, t) + tier;
         const taper = edge * (1 - 0.92 * ss(0.72, 0.98, Math.abs(Math.sin(2 * a))));
         const r = (R + relief(d, sculpt, true) - taper) * coastRadius(a, 8);
         return [Math.sin(a) * r, bevel(y, h.y + 0.48, 1.35), Math.cos(a) * r];
