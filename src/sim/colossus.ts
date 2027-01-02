@@ -90,6 +90,11 @@ export abstract class Colossus {
     return false;
   }
 
+  /** Where the company sets out. */
+  get start(): number {
+    return T.field.playerStart;
+  }
+
   /** Some giants strike back at whoever stands on them. True when this one does so now. */
   answerRiders(_people: Fighter[], _patience: number) {
     return false;

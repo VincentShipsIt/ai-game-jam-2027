@@ -15,21 +15,24 @@ export interface Armour {
   tear: number;
   readonly toughness: number;
   broken: boolean;
+  /** The last blow of a chain opened a seam in it. */
+  seam?: boolean;
 }
 
 /** How much of each move gets through, in the order of `WORN`. */
 export type Bite = Record<Exclude<Move, "wrench">, readonly [number, number, number]>;
 
 /**
- * Quick cuts open whole armour, weight breaks cracked armour, and what lifts takes loose armour
- * away. Every move always does something.
+ * Speed and quick cuts open whole armour, weight breaks cracked armour, and what lifts takes loose
+ * armour away. Every move always does something.
  */
 export const BITE: Bite = {
-  quick: [1, 0.3, 0.25],
+  quick: [1, 0.25, 0.2],
   heavy: [0.45, 1.25, 0.5],
-  pass: [1, 1, 1],
-  dive: [0.6, 1.3, 0.8],
-  rise: [0.5, 0.6, 1.4],
+  arrive: [1, 0.25, 0.2],
+  pass: [1.1, 0.8, 0.8],
+  dive: [0.6, 1.1, 0.6],
+  rise: [0.5, 0.5, 1.4],
   counter: [1, 1, 1],
 };
 
@@ -53,13 +56,35 @@ export function within(a: Armour) {
 export const bite = (a: Armour, move: Move, table: Bite = BITE) => {
   const stage = stageOf(a);
   if (stage === "gone") return 0;
-  return move === "wrench" ? 1 : table[move][WORN.indexOf(stage)];
+  if (move === "wrench") return 1;
+  const share = table[move][WORN.indexOf(stage)];
+  // Through an open seam every other move goes in deeper.
+  return a.seam && move !== "quick" ? share * T.moves.seam : share;
 };
+
+/** What a move leaves behind on the armour: a seam after a full chain, closed by any other move. */
+export function mark(a: Armour, move: Move, isFinish: boolean) {
+  if (move !== "quick") a.seam = false;
+  else if (isFinish) a.seam = true;
+}
 
 /** How a blow felt: it bit deep, it did its work, or it glanced off. */
 export type Feel = "deep" | "fair" | "dull";
 export const feelOf = (share: number): Feel =>
   share >= 1 ? "deep" : share < 0.7 ? "dull" : "fair";
+
+/**
+ * How loose armour hangs off its seat, hinged at its lower edge: the angle its top leans out, how
+ * far a shell around a limb springs open, and how far that shell slips down.
+ */
+export const HANG = { lean: 0.16, open: 0.14, slip: 3, tilt: 0.08 };
+
+/** How much further out than its seat loose armour stands at height `y`, -1 at the bottom to 1. */
+export function hangOff(a: Armour, y: number, half: number, isShell: boolean) {
+  if (stageOf(a) !== "loose") return 0;
+  const up = (Math.max(-1, Math.min(1, y)) + 1) * half;
+  return isShell ? HANG.open * half : Math.tan(HANG.lean) * up;
+}
 
 /** Only loose armour comes away on the cable. */
 export const canWrench = (a: Armour) => stageOf(a) === "loose";

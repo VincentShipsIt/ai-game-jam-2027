@@ -147,7 +147,7 @@ export class PlateLook {
       if (reflection) reflect(piece.group);
       this.scene.add(piece.group);
       this.plates.set(p, piece);
-      this.wear?.add(p, piece.group);
+      this.wear?.add(p, piece.group, body);
     }
   }
 

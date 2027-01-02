@@ -1,4 +1,6 @@
 import {
+  AdditiveBlending,
+  type BufferGeometry,
   Color,
   DoubleSide,
   Group,
@@ -12,13 +14,17 @@ import {
 } from "three";
 import { random } from "../../sim/boxes";
 import type { Giant, Plate } from "../../sim/giant";
-import { type Stage, stageOf, within } from "../../sim/stages";
+import { HANG, type Stage, stageOf, within } from "../../sim/stages";
 import { T } from "../../sim/tuning";
-import { coastRadius } from "./coast";
+import { glow as glowMap } from "../shapes";
+import { shapeOf } from "./armour";
+import { coastRadius, halo } from "./coast";
 import { type Point, Sculpt } from "./sculpt";
 
 const HOT = new Color(1.15, 0.3, 0.04);
-const LOOSE = new Color(1.1, 0.8, 0.25);
+const LOOSE = new Color(1.5, 1.25, 0.95);
+const BEHIND = new Color(2.2, 1.5, 0.7);
+const SEAM = new Color(0.5, 1.6, 2.2);
 /** How flat the plate on a hand is pressed. */
 export const FLAT = 0.45;
 const X = new Vector3(1, 0, 0);
@@ -115,13 +121,8 @@ function marks(p: Plate) {
         );
       }
     }
-    const edge = (fixed: number, isLevel: boolean) =>
-      Array.from({ length: 9 }, (_, i): [number, number] =>
-        isLevel ? [-0.96 + i * 0.24, fixed] : [fixed, -0.96 + i * 0.24],
-      );
-    for (const y of [-0.9, 0.9]) line(rim, f, edge(y, true), 0.014, 0);
-    if (faces === 1) for (const u of [-0.96, 0.96]) line(rim, f, edge(u, false), 0.022, 0);
   }
+  outline(p, rim);
   const make = (s: Sculpt) => {
     const mesh = s.mesh(new MeshBasicMaterial({ side: DoubleSide, fog: false }));
     mesh.castShadow = mesh.receiveShadow = false;
@@ -131,33 +132,143 @@ function marks(p: Plate) {
   return { splits: make(splits), rim: make(rim) };
 }
 
+/** A bright band along the real edges of a plate. */
+function outline(p: Plate, s: Sculpt) {
+  const isFlat = p.kind === "hand";
+  const { x, y, z } = p.box.half;
+  // The plate on a hand is a breastplate laid down.
+  const shape = shapeOf(
+    isFlat ? { kind: "chest", side: p.side, box: { half: new Vector3(x, z, y) } } : p,
+  );
+  const at = (f: number, k: number, u: number, v: number): [Point, string] => {
+    const [a, b, c] = shape.scale(f, k, u, v, 0.45);
+    return [isFlat ? [a, c, -b] : [a, b, c], "#ffffff"];
+  };
+  const thick = 0.5 / shape.span;
+  const thin = 0.5 / shape.width;
+  for (let f = 0; f < shape.faces; f++) {
+    s.grid(16, 1, (u, v) => at(f, 0, u * 2 - 1, v * thick));
+    s.grid(16, 1, (u, v) => at(f, shape.count - 1, u * 2 - 1, 1 - v * thick));
+    if (shape.faces > 1) continue;
+    for (let k = 0; k < shape.count; k++)
+      for (const side of [-1, 1]) s.grid(1, 8, (u, v) => at(f, k, side * (1 - u * thin), v));
+  }
+}
+
+/** The light behind a loose plate, fixed to the body where the plate sat. */
+function bed(p: Plate) {
+  const { faces, at } = surface(p);
+  const s = new Sculpt();
+  const back = p.kind === "leg" ? -0.5 : p.kind === "shoulder" ? -1.6 : -1.2;
+  for (let f = 0; f < faces; f++)
+    s.grid(12, 12, (u, v) => {
+      const x = u * 2 - 1,
+        y = v * 2 - 1;
+      // Brightest at the top, where the gap is widest, and fading out at the edges.
+      const up = 0.35 + 0.65 * v;
+      const top = Math.min(1, (1 - v) * 5);
+      if (faces > 1) return [at(f, x, y * 1.15, back), "#ffffff", up * top];
+      const round = Math.max(0, 1 - Math.hypot(x, y) ** 2.5);
+      return [at(f, x * 1.3, y * 1.3 + 0.1, back), "#ffffff", up * Math.min(1, round * 1.8)];
+    });
+  const mesh = s.mesh(
+    new MeshBasicMaterial({
+      vertexColors: true,
+      side: DoubleSide,
+      fog: false,
+      transparent: true,
+      depthWrite: false,
+      blending: AdditiveBlending,
+    }),
+  );
+  mesh.castShadow = mesh.receiveShadow = false;
+  return mesh;
+}
+
+/** One long bright gash: the seam a full chain opens. */
+function gash(p: Plate) {
+  const { faces, at } = surface(p);
+  const s = new Sculpt();
+  for (let f = 0; f < faces; f++)
+    s.grid(1, 10, (a, b) => {
+      const w = 0.035 * Math.sin(Math.PI * b) * (a * 2 - 1);
+      const zig = (Math.round(b * 10) % 2 ? 0.05 : -0.05) * Math.sin(Math.PI * b);
+      return [at(f, -0.7 + 1.4 * b + w + zig, 0.6 - 1.2 * b + w, 0.5), "#ffffff"];
+    });
+  const mesh = s.mesh(new MeshBasicMaterial({ side: DoubleSide, fog: false }));
+  mesh.castShadow = mesh.receiveShadow = false;
+  mesh.visible = false;
+  return mesh;
+}
+
+interface Worn {
+  splits: Mesh<BufferGeometry, MeshBasicMaterial>;
+  rim: Mesh<BufferGeometry, MeshBasicMaterial>;
+  seam: Mesh<BufferGeometry, MeshBasicMaterial>;
+  bed: Group;
+  light: Mesh<BufferGeometry, MeshBasicMaterial>;
+  glow: ReturnType<typeof halo>;
+  jolt: number;
+  was: Stage;
+  /** How far it hangs off, 0 to 1. */
+  off: number;
+  /** The swing of a loose plate about its lower edge, and its speed. */
+  swing: number;
+  rate: number;
+  last: Vector3;
+  speed: Vector3;
+}
+
 /**
  * Shows at a glance how far each plate is: clean while whole, split by glowing cracks, then hanging
- * off its seat and rattling inside a bright rim. It reads the state anew every picture.
+ * away from the body at the top, swinging with every step, with light pouring out behind it. It
+ * reads the state anew every picture.
  */
 export class Wear {
-  private readonly plates = new Map<
-    Plate,
-    ReturnType<typeof marks> & { jolt: number; was: Stage }
-  >();
+  private readonly plates = new Map<Plate, Worn>();
 
-  add(p: Plate, group: Object3D) {
+  add(p: Plate, group: Object3D, body: Object3D) {
     const m = marks(p);
-    group.add(m.splits, m.rim);
-    this.plates.set(p, { ...m, jolt: 0, was: "whole" });
+    const seam = gash(p);
+    group.add(m.splits, m.rim, seam);
+    const holder = new Group();
+    const light = bed(p);
+    const glow = halo(glowMap(), 34, "#ffd9a0");
+    glow.position.copy(outOf(p, new Vector3())).multiplyScalar(p.kind === "leg" ? 0 : 2);
+    glow.position.y += p.kind === "hand" ? 3 : p.box.half.y * 0.7;
+    if (p.kind === "hand") holder.scale.y = FLAT;
+    holder.position.copy(p.local);
+    holder.add(light, glow);
+    holder.visible = false;
+    body.add(holder);
+    this.plates.set(p, {
+      ...m,
+      seam,
+      bed: holder,
+      light,
+      glow,
+      jolt: 0,
+      was: "whole",
+      off: 0,
+      swing: 0,
+      rate: 0,
+      last: p.box.pos.clone(),
+      speed: new Vector3(),
+    });
   }
 
   /** A blow landed on it. */
   jolt(p: Plate, amount: number) {
     const m = this.plates.get(p);
-    if (m) m.jolt = Math.min(1.5, m.jolt + amount);
+    if (!m) return;
+    m.jolt = Math.min(1.5, m.jolt + amount);
+    m.rate += amount * 0.5;
   }
 
   drop(p: Plate) {
     const m = this.plates.get(p);
     if (!m) return;
-    m.splits.removeFromParent();
-    m.rim.removeFromParent();
+    for (const o of [m.splits, m.rim, m.seam, m.bed]) o.removeFromParent();
     this.plates.delete(p);
   }
 
@@ -166,7 +277,10 @@ export class Wear {
     const m = this.plates.get(p);
     if (!m) return;
     const stage = stageOf(p);
-    if (stage !== m.was) m.jolt = 1.5;
+    if (stage !== m.was) {
+      m.jolt = 1.5;
+      if (stage === "loose") m.rate = 1.6;
+    }
     m.was = stage;
     m.jolt = Math.max(0, m.jolt - dt * 5);
     const k = within(p);
@@ -178,7 +292,10 @@ export class Wear {
     cracks.geometry.setDrawRange(0, 6 * Math.floor((indices * k * 0.5) / 6));
     m.splits.visible = isCracked || isLoose;
     m.rim.visible = isLoose;
-    const pulse = 0.75 + 0.25 * Math.sin(time * (isLoose ? 9 : 4));
+    m.bed.visible = isLoose;
+    m.seam.visible = p.seam;
+    if (p.seam) m.seam.material.color.copy(SEAM).multiplyScalar(0.8 + 0.3 * Math.sin(time * 12));
+    const pulse = 0.75 + 0.25 * Math.sin(time * (isLoose ? 7 : 4));
     if (m.splits.visible) {
       const count = m.splits.geometry.index!.count;
       m.splits.geometry.setDrawRange(
@@ -187,31 +304,68 @@ export class Wear {
       );
       m.splits.material.color.copy(isLoose ? LOOSE : HOT).multiplyScalar(pulse + m.jolt * 0.15);
     }
-    if (isLoose) m.rim.material.color.copy(LOOSE).multiplyScalar(pulse);
+    if (isLoose) {
+      m.rim.material.color.copy(LOOSE).multiplyScalar(pulse);
+      m.light.material.color.copy(BEHIND).multiplyScalar(0.85 + 0.15 * Math.sin(time * 7));
+      m.glow.material.opacity = 0.35 + 0.15 * Math.sin(time * 7);
+    }
+
+    m.off += ((isLoose ? 1 : 0) - m.off) * (1 - Math.exp(-7 * dt));
+    if (dt > 0) {
+      // Whatever jolts the body sets the plate swinging on its hinge.
+      v.copy(p.box.pos).sub(m.last).divideScalar(dt);
+      if (v.length() < 80) {
+        const push = v.distanceTo(m.speed);
+        m.rate += Math.min(0.8, push * 0.03) * (m.rate < 0 ? -1 : 1);
+        m.speed.lerp(v, 1 - Math.exp(-10 * dt));
+      }
+      m.last.copy(p.box.pos);
+      m.rate += (-m.swing * 30 - m.rate * 2.2) * dt;
+      m.swing = Math.max(-0.07, Math.min(0.07, m.swing + m.rate * dt));
+    }
+
     group.position.copy(p.box.pos);
     group.quaternion.copy(p.box.quat);
-    group.scale.set(1, p.kind === "hand" ? FLAT : 1, 1);
-    const shake =
-      (isLoose ? 0.5 + 0.5 * Math.sin(time * 23) * Math.sin(time * 7) : 0) + m.jolt * 0.4;
-    const off = isLoose ? 1 : isCracked ? 0.15 * k : 0;
+    const flat = p.kind === "hand" ? FLAT : 1;
+    group.scale.set(1, flat, 1);
+    const h = p.box.half;
+    const sway = m.swing + 0.015 * Math.sin(time * 2.3 + p.side);
+    const give = isCracked ? 0.2 * k : 0;
     if (p.kind === "leg") {
-      const s = 1 + off * 0.03 + m.jolt * 0.006;
+      // The shell springs open, slips down and hangs crooked.
+      const s = 1 + m.off * HANG.open + m.jolt * 0.006;
       group.scale.set(s, 1, s);
-      group.quaternion.multiply(q.setFromAxisAngle(X, off * 0.035 + shake * 0.012));
-      group.position.add(v.set(0, -off * 1.4, 0).applyQuaternion(p.box.quat));
+      group.position.add(v.set(0, -m.off * HANG.slip, 0).applyQuaternion(p.box.quat));
+      group.quaternion.multiply(q.setFromAxisAngle(X, m.off * (HANG.tilt + sway)));
+      group.quaternion.multiply(q.setFromAxisAngle(Z, m.off * (p.side ? 0.06 : -0.06)));
+    } else if (p.kind === "hand") {
+      group.position.add(v.set(0, give + m.off * 0.5, 0).applyQuaternion(p.box.quat));
+      hinge(group, v.set(0, 0, h.z), X, m.off * (HANG.lean + sway));
+    } else if (p.kind === "shoulder") {
+      const side = p.side ? 1 : -1;
+      group.position.add(v.set(side * give, 0, 0).applyQuaternion(p.box.quat));
+      hinge(group, v.set(0, -h.y, 0), Z, -side * m.off * (HANG.lean + sway));
     } else {
-      const out =
-        p.kind === "hand"
-          ? v.set(0, 1, 0)
-          : p.kind === "chest"
-            ? v.set(0, 0, 1)
-            : v.set(p.side ? 1 : -1, 0, 0);
-      group.position.add(out.multiplyScalar(off * 0.5 + shake * 0.12).applyQuaternion(p.box.quat));
-      group.quaternion.multiply(
-        q.setFromAxisAngle(p.kind === "shoulder" ? X : Z, off * 0.06 + shake * 0.015),
-      );
+      group.position.add(v.set(0, 0, give).applyQuaternion(p.box.quat));
+      hinge(group, v.set(0, -h.y, 0), X, m.off * (HANG.lean + sway));
     }
   }
+}
+
+/** The way out from a plate, in its own frame. */
+function outOf(p: Plate, out: Vector3) {
+  if (p.kind === "hand") return out.set(0, 1, 0);
+  if (p.kind === "shoulder") return out.set(p.side ? 1 : -1, 0, 0);
+  return out.set(0, 0, 1);
+}
+
+const pivot = new Vector3();
+/** Turns a group about a point of its own. */
+function hinge(group: Object3D, about: Vector3, axis: Vector3, angle: number) {
+  pivot.copy(about);
+  group.position.add(about.applyQuaternion(group.quaternion));
+  group.quaternion.multiply(q.setFromAxisAngle(axis, angle));
+  group.position.sub(pivot.applyQuaternion(group.quaternion));
 }
 
 /** Where the hand will come down: a ring that closes in, red while it follows and white once set. */

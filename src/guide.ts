@@ -5,21 +5,23 @@ import type { Giant, Plate } from "./sim/giant";
 import type { Hushbill } from "./sim/hushbill";
 import type { Keelpicker } from "./sim/keelpicker";
 import { LANDS } from "./sim/round";
-import { canWrench, type Stage, stageOf } from "./sim/stages";
+import { bite, canWrench, feelOf, type Stage, stageOf } from "./sim/stages";
 import { T } from "./sim/tuning";
 import type { Move } from "./sim/weapons";
 
 /** How often each thing has been done. Its hint goes away once it is known. */
-export type Lessons = Partial<Record<Move | "arrive" | "escape" | "brace", number>>;
+export type Lessons = Partial<Record<Move | "stick" | "escape" | "brace" | "seam", number>>;
 const KNOWN: Record<keyof Lessons, number> = {
-  quick: 8,
+  quick: 9,
+  seam: 4,
+  arrive: 3,
   heavy: 3,
   pass: 3,
   dive: 2,
   rise: 3,
   counter: 3,
   wrench: 2,
-  arrive: 3,
+  stick: 3,
   escape: 4,
   brace: 2,
 };
@@ -51,24 +53,55 @@ export function fightGuide(g: Giant, me: Fighter, near: Plate | null, done: Less
     return teach("brace", "Hold Shift to hang on, or leap off");
   if (moves.isClose) return teach("counter", "It missed! Left mouse to strike back");
   const held = me.hook?.plate;
-  if (held && me.hook!.flight <= 0 && canWrench(held))
-    return teach("wrench", "Space: kick off and wrench the plate away");
-  if (me.state === "tether" && !near) return teach("arrive", "Left mouse: fly in");
+  if (held && me.hook!.flight <= 0 && canWrench(held) && me.state !== "zip")
+    return teach(
+      "wrench",
+      near === held
+        ? "Space: kick off and wrench the plate away"
+        : "Space: fly in and wrench it off",
+    );
+  if (held && feelOf(bite(held, "arrive", me.cutter.bite)) === "deep") {
+    if (me.state === "tether" && !near) return teach("arrive", "Left mouse: fly in and cut");
+    if (me.state === "zip" && !moves.isDrawn && !moves.isFetching)
+      return teach("arrive", "Left mouse to cut as you arrive");
+  }
   if (moves.charge >= 1) return teach("heavy", "Let go!");
   if (me.state === "air" || me.state === "swing") {
-    if (moves.act) return "";
-    if (me.vel.length() > me.cutter.pass.from && me.pos.distanceTo(g.body) < 90)
-      return teach("pass", "Tap left mouse as you fly past a plate");
-    if (me.state === "air" && me.pos.y > 25 && me.vel.y < 0 && knows(done, "quick"))
-      return teach("dive", "Hold left mouse to dive where you look");
-    return "";
+    // Leapt clear of a blow that is still coming: the answer is to wait for it.
+    if (moves.act || (moves.isFleeing && g.threatens(me))) return "";
+    const isNear = g.plates.some(
+      (p) => !p.broken && p.box.pos.distanceTo(me.pos) < me.cutter.pass.far,
+    );
+    if (!isNear) return "";
+    const dive = teach("dive", "Hold left mouse to dive where you look");
+    if (me.cut && stageOf(me.cut.plate) === "cracked" && me.vel.y < 0 && dive) return dive;
+    return me.state === "air"
+      ? teach("pass", "Tap left mouse to sweep past the plate")
+      : me.vel.length() > me.cutter.pass.from
+        ? teach("pass", "Tap left mouse as you swing past a plate")
+        : "";
   }
   if (!near)
     return me.state === "climb"
-      ? teach("arrive", "Climb to a plate, or hook one with right mouse")
+      ? teach("stick", "Climb to a plate, or hook one with right mouse")
       : "";
   const stage = stageOf(near);
-  if (stage === "whole") return teach("quick", "Whole armour. Tap left mouse repeatedly");
+  if (near.seam && stage !== "loose") {
+    const next =
+      me.state !== "climb"
+        ? "Hold left mouse, then let go"
+        : stage === "cracked"
+          ? "Space, then hold left mouse to dive"
+          : "Leap sideways, then left mouse";
+    return teach("seam", `Seam open! ${next}`);
+  }
+  if (stage === "whole")
+    return teach(
+      "quick",
+      me.state === "climb"
+        ? "Three quick taps of left mouse, then leap and cut"
+        : "Three quick taps of left mouse, then a heavy blow",
+    );
   if (stage === "cracked")
     return (
       teach("heavy", "Cracked. Hold left mouse, then let go") ||

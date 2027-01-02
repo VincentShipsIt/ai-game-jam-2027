@@ -98,3 +98,20 @@ for (const [map, name] of ["Breakpalm", "Keelpicker", "Hushbill"].entries())
     expect(mean("inStone")).toBeLessThan(0.02);
     expect(mean("tall")).toBeGreaterThan(0.1);
   }, 20_000);
+
+test("clinging to a plate with open air behind, the lens stands well back", () => {
+  const world = new World(1, 0, 1);
+  const me = world.join()!;
+  const { part } = world.giant.plates[0];
+  const local = new Vector3(0, -3, part.half.z);
+  me.on = { box: part, face: { axis: 2, sign: 1 }, local };
+  me.state = "climb";
+  part.toWorld(local, me.pos);
+  const chase = new ChaseCamera();
+  const look = new Vector3(0, 0, -1);
+  for (let i = 0; i < 180; i++) {
+    world.step();
+    chase.follow(world, me, look, 1 / 60);
+  }
+  expect(chase.lens.position.distanceTo(me.pos)).toBeGreaterThan(10);
+});

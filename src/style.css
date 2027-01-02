@@ -459,6 +459,9 @@ a:focus-visible {
 #cable.loose #tear {
   background: #ffd84d;
 }
+#cable.seam b {
+  color: #8fdcff;
+}
 #cable.staged #strain {
   background: #fff1d0;
 }

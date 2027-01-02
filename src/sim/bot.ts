@@ -2,7 +2,7 @@ import { Vector3 } from "three";
 import { faceNormal, random } from "./boxes";
 import { type Fighter, type Input, idle } from "./fighter";
 import type { Giant, Plate } from "./giant";
-import { canWrench, stageOf, within } from "./stages";
+import { bite, canWrench, stageOf, within } from "./stages";
 import { T } from "./tuning";
 import { eye, type World } from "./world";
 
@@ -34,6 +34,12 @@ export function createBot(bait = false) {
   let hold = 0;
   /** What it leapt for, and how long ago. */
   let plan: "" | "rise" | "dive" | "flee" | "fly" | "go" = "";
+  /** Sweeps still to make in this flight, which way, and the one counted last. */
+  let sweeps = 0;
+  let side = 1;
+  let swept = 0;
+  /** Quick blows struck in this chain. */
+  let chains = 0;
   let since = 9;
   let wait = 0;
   let turn = 0;
@@ -41,7 +47,6 @@ export function createBot(bait = false) {
   let wasDown = false;
   let flights = 0;
   let isGreedy = false;
-  let hasArrived = false;
   let hasRisen = false;
   return (world: World, me: Fighter): Input => {
     const input = idle();
@@ -76,6 +81,7 @@ export function createBot(bait = false) {
       plan = why;
       since = hold = 0;
       hasRisen = false;
+      chains = 0;
       wait = seconds;
     };
     input.strike = hold > 0;
@@ -122,7 +128,12 @@ export function createBot(bait = false) {
     const wrenches = canWrench(goal);
 
     if (moves.act?.isCarried) {
-      plan = "";
+      if (moves.act.move !== "pass") plan = "";
+      else {
+        if (swept !== moves.act.id) sweeps--;
+        swept = moves.act.id;
+        since = 0;
+      }
       input.strike = false;
       return input;
     }
@@ -146,10 +157,13 @@ export function createBot(bait = false) {
       return input;
     }
 
-    if (me.state === "climb" || (me.state === "ground" && gap(goal, me) < me.cutter.reach - 2)) {
+    if (
+      me.state === "climb" ||
+      (me.state === "ground" && world.gap(goal, me) < me.cutter.reach - 2)
+    ) {
       plan = "";
       if (g.shaken !== null && me.state === "climb") input.brace = g.shaken > HANDS.react;
-      if (gap(goal, me) > me.cutter.reach - 0.5) {
+      if (world.gap(goal, me) > me.cutter.reach - 0.5) {
         input.strike = false;
         hold = 0;
         if (input.brace || pause > 0) return input;
@@ -162,6 +176,7 @@ export function createBot(bait = false) {
         }
         if (me.hook?.isSet && me.hook.plate) {
           goal = me.hook.plate;
+          input.dodge = !me.held.dodge;
           return input;
         }
         if (me.hook) return input;
@@ -181,19 +196,26 @@ export function createBot(bait = false) {
         return input;
       }
       tries = 0;
+      // Judge by the plate the blows really meet.
+      const here = world.plateNear(me, input.look) ?? goal;
+      const now = stageOf(here);
       const isCalm = !isThreatened && !input.brace && me.state === "climb";
       if (moves.isClose) {
         hold = 0;
         input.strike = !me.held.strike;
         return input;
       }
-      if (wrenches && me.state === "climb" && (turn % 2 === 1 || !isCalm || within(goal) > 0.3)) {
+      if (
+        canWrench(here) &&
+        me.state === "climb" &&
+        (turn % 2 === 1 || !isCalm || within(here) > 0.3)
+      ) {
         // Cable in, then kick off.
         input.strike = false;
         hold = 0;
-        if (goal.kind === "hand")
+        if (here.kind === "hand")
           input.look.copy(way.set(input.look.x * 0.3, -1, input.look.z * 0.3)).normalize();
-        if (me.hook?.plate === goal) {
+        if (me.hook?.plate === here) {
           input.hook = true;
           if (pause <= 0) {
             input.dodge = !me.held.dodge;
@@ -204,22 +226,48 @@ export function createBot(bait = false) {
         return input;
       }
       if (moves.busy > 0.12 || hold > 0 || pause > 0) return input;
-      if (stage === "loose") {
+      const fly = (count: number) => {
+        sweeps = count;
+        side = -side;
+        input.x = side;
+        leap("fly");
+      };
+      const heavy = () => press(me.cutter.heavy.full * (0.75 + 0.3 * rand!()));
+      const quick = () => {
+        chains++;
+        press();
+      };
+      const isOpened = here.seam || chains >= me.cutter.chain.length;
+      if (now === "loose") {
         if (isCalm) {
           turn++;
           leap("rise");
-        } else press();
-      } else if (stage === "cracked") {
-        // Back after a while: one quick cut to open with.
-        if (world.time - (me.cut?.time ?? 0) > 1.5) press();
-        else if (isCalm && within(goal) > 0.15 && dives % 3 === 0 && me.pos.y > 11) {
+        } else heavy();
+      } else if (now === "cracked") {
+        const canDive = isCalm && me.pos.y > 11;
+        if (isOpened) {
+          // The seam is for the heavy blow. A rise on the way to a dive would waste it.
+          chains = 0;
+          heavy();
+        } else if (chains > 0) quick();
+        else {
           dives++;
-          leap("dive");
-        } else {
-          if (within(goal) > 0.15) dives++;
-          press(me.cutter.heavy.full * (0.75 + 0.3 * rand()));
+          // Now and then a short chain first, to open a seam for the next blow.
+          if (isCalm && dives % 4 === 1) quick();
+          else if (canDive && dives % 2 === 0) leap("dive");
+          else if (isCalm && dives % 4 === 3) fly(2);
+          else heavy();
         }
-      } else press();
+      } else if (isOpened) {
+        // Through the seam with a sweep, or with a heavy blow.
+        chains = 0;
+        flights++;
+        if (!isCalm || flights % 5 === 0) heavy();
+        else fly(2);
+      } else if (isCalm && chains === 0 && flights % 3 === 2) {
+        flights++;
+        fly(2);
+      } else quick();
       return input;
     }
 
@@ -230,40 +278,46 @@ export function createBot(bait = false) {
         input.dodge = me.state === "tether" && pause <= 0 && !me.held.dodge;
         return input;
       }
-      // Now and then let go on the way in and cut in passing.
+      // Cut on the way in, where that opens the armour.
+      const to = me.hook.plate;
       if (
         me.state === "zip" &&
-        !g.low &&
-        me.hook.plate === goal &&
-        !moves.isClose &&
-        flights % 3 !== 2 &&
-        me.vel.length() > 40 &&
-        gap(goal, me) < 24 &&
-        gap(goal, me) > 12
-      ) {
-        flights++;
-        leap("fly", 0.4);
-      } else if (me.state === "zip" && gap(goal, me) < 10 && !hasArrived) {
-        flights++;
-        hasArrived = true;
-      }
+        to &&
+        !moves.isDrawn &&
+        world.gap(to, me) < 30 &&
+        bite(to, "arrive", me.cutter.bite) >= 1
+      )
+        input.strike = !me.held.strike;
       return input;
     }
-    hasArrived = false;
     if (me.state === "air") {
-      if (plan === "fly" && since < wait && !(since > 0.15 && !moves.isOut)) {
-        input.strike = since > 0.03 && since < 0.1;
-        return input;
+      if (plan === "fly") {
+        if (since < 0.6 && world.gap(goal, me) < me.cutter.pass.far - 6) {
+          if (sweeps > 0) {
+            input.x = side;
+            input.strike = since > 0.1 && since < 0.16;
+            return input;
+          }
+          if (stage === "cracked" || flights % 2 === 0) {
+            if (me.pos.y > aim.y - 4) {
+              plan = "dive";
+              hasRisen = true;
+              since = 0;
+              return input;
+            }
+          }
+        }
+        plan = "";
       }
       if ((plan === "rise" || (plan === "dive" && !hasRisen)) && since < 0.25) {
         input.strike = since > 0.08;
         return input;
       }
-      if (plan === "dive" && since < 1.6 && gap(goal, me) < 30) {
+      if (plan === "dive" && since < 0.8 && world.gap(goal, me) < 30) {
         input.strike = true;
         return input;
       }
-      if (moves.isClose && gap(goal, me) < me.cutter.counter.far - 4) {
+      if (moves.isClose && world.gap(goal, me) < me.cutter.counter.far - 4) {
         input.strike = !me.held.strike;
         return input;
       }
@@ -416,18 +470,6 @@ export function enter(
   } else if (from.distanceTo(to) < 62) hook();
   else input.y = 1;
   return input;
-}
-
-/** How far the nearest point of a plate is. */
-export function gap(p: Plate, me: Fighter) {
-  const at = p.box.toLocal(eye(me, way), way);
-  const { half } = p.box;
-  at.set(
-    Math.max(0, Math.abs(at.x) - half.x),
-    Math.max(0, Math.abs(at.y) - half.y),
-    Math.max(0, Math.abs(at.z) - half.z),
-  );
-  return at.length();
 }
 
 /**

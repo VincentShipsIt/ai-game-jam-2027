@@ -291,6 +291,14 @@ export class View {
     b.mesh.quaternion.copy(this.camera.quaternion);
     b.mesh.material.color.setRGB(tint.r * 1.6, tint.g * 1.6, tint.b * 1.6);
   }
+  seam(at: Vector3) {
+    this.burst(at, 2.4, { r: 0.3, g: 0.8, b: 1 });
+  }
+  /** Cut while flying in on the cable. */
+  arrive(at: Vector3, feel: Feel, me: Fighter) {
+    this.hunters.arrive();
+    this.blow(at, "arrive", me.cutter.arrive.weight, feel, me);
+  }
   /** Cut in full flight. */
   pass(at: Vector3, speed: number, me: Fighter) {
     this.blow(at, "pass", me.cutter.pass.weight, "deep", me);

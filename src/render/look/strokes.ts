@@ -100,6 +100,18 @@ export const STROKES: Record<Exclude<Move, "quick">, Stroke> = {
     wide: 1.8,
     tint: new Color(1, 0.72, 0.45),
   },
+  // The cut that ends a flight in on the cable.
+  arrive: {
+    by: "all",
+    from: key([0.75, 0.7, -0.1], [0.9, 0.4, -0.2]),
+    via: [0.2, 0.3, 0.6],
+    end: key([-0.2, 0.1, 0.5], [-0.9, -0.4, 0.2]),
+    lean: [0.6, 0.5],
+    twist: [0.6, -0.6],
+    sink: 0.15,
+    wide: 1.8,
+    tint: new Color(0.6, 0.95, 1),
+  },
   // Spread wide like wings.
   pass: {
     by: "all",

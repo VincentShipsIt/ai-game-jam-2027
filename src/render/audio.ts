@@ -10,6 +10,7 @@ const LOUD = 0.24;
 const VOICES: Record<Move, [number, number, number]> = {
   quick: [720, 420, 0.16],
   heavy: [380, 110, 0.5],
+  arrive: [1100, 260, 0.4],
   pass: [1400, 500, 0.45],
   dive: [300, 70, 0.6],
   rise: [320, 900, 0.35],
@@ -187,6 +188,11 @@ export class Sound {
   /** The wind-up is full. */
   wound() {
     this.tone(880, 1320, 0.18, 0.1, "triangle");
+  }
+  /** A seam opens in the armour. */
+  seam() {
+    this.tone(500, 1500, 0.25, 0.12, "triangle");
+    this.burst(4200, 0.2, 0.2, "highpass");
   }
   /** A blow went past. */
   evaded() {

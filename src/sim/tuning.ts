@@ -264,11 +264,15 @@ export const T = {
     /** A different move within `mix` seconds cuts `mixed` times as deep. */
     mix: 2.5,
     mixed: 1.15,
+    /** The next other move through a seam that a full chain opened cuts this many times as deep. */
+    seam: 2.2,
   },
   /** Armour is cracked from the first share on, and loose from the second. */
-  stages: [0.36, 0.72],
+  stages: [0.3, 0.75],
   /** Cutting the giant with what you hold. */
   cut: {
+    /** How far in front of the giant the company sets out. */
+    start: 130,
     /** Share that the plate over the wound lets through while the giant stands. */
     standing: 0.5,
     /** Holding on with both legs while it shakes: each blow costs this much grip, in seconds. */
@@ -278,6 +282,8 @@ export const T = {
     /** A dive needs this much air below, and looks this far around the crosshair for a plate. */
     diveFrom: 8,
     assist: 0.7,
+    /** How far around the crosshair a tap in the air looks for a plate to sweep past. */
+    sweepAssist: 0.8,
     /** A hook thrown while clinging skips this much of what is under you, and finds plates this far off its line. */
     past: 8,
     along: 0.45,
@@ -287,10 +293,10 @@ export const T = {
     off: 0.5,
   },
   plate: {
-    leg: 200,
-    shoulder: 110,
-    chest: 420,
-    hand: 110,
+    leg: 360,
+    shoulder: 200,
+    chest: 660,
+    hand: 200,
     guardian: 90,
     coil: 150,
     collar: 260,
@@ -309,7 +315,7 @@ export const T = {
     stab: { radius: 15, damage: 70, ring: 40, ringDamage: 24 },
     sweep: { radius: 13, damage: 45 },
     /** Its hand on its own body, where you stick. It tears its own armour there. */
-    slap: { radius: 11, damage: 40, tear: 40 },
+    slap: { radius: 11, damage: 40, tear: 70 },
     /** Thrown off by a stomp or a shake in a fight where you cling to cut. */
     thrown: 22,
     ringSpeed: 30,

@@ -37,7 +37,7 @@ export const LINES: readonly Line[] = [
     fight: "cut",
   },
   {
-    text: "Quick cuts for whole armour, heavy blows for cracks. Hook a loose plate and leap away with it.",
+    text: "Three quick cuts open a seam for a heavier move. Hook a loose plate and leap away with it.",
     fight: "cut",
   },
   { text: "The company is your shared pool of lives. When you fall, another steps up." },

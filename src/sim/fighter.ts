@@ -68,6 +68,8 @@ export class Fighter {
     local: Vector3;
     way: Vector3;
     from: number;
+    /** A sweep: how fast, and how far it still goes on after passing. */
+    sweep?: { speed: number; on: number };
   } | null = null;
   /** The plate the hook last bit into. */
   bitten: Plate | null = null;

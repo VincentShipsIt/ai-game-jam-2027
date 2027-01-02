@@ -22,6 +22,7 @@ export class Plate {
   readonly box: Box;
   tear = 0;
   broken = false;
+  seam = false;
   readonly toughness: number;
   constructor(
     readonly name: string,
@@ -313,6 +314,10 @@ export class Giant extends Colossus {
   }
   override get isDirect() {
     return true;
+  }
+  /** Close enough that the first cut comes within seconds. */
+  override get start() {
+    return T.field.giantStart + T.cut.start;
   }
   /** A hand without its plate is too sore to strike with. */
   isSore(side: 0 | 1) {

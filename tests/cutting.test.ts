@@ -1,13 +1,12 @@
 import { expect, test } from "bun:test";
 import { Vector3 } from "three";
 import { fightGuide, type Lessons } from "../src/guide";
-import { gap } from "../src/sim/bot";
 import type { Box, Face } from "../src/sim/boxes";
 import { type Input, idle } from "../src/sim/fighter";
 import type { Giant, Plate } from "../src/sim/giant";
 import { stageOf } from "../src/sim/stages";
 import { T } from "../src/sim/tuning";
-import { CUTTERS } from "../src/sim/weapons";
+import { CUTTERS, MOVES, type Move } from "../src/sim/weapons";
 import { eye, World, type WorldEvent } from "../src/sim/world";
 import { forThumbs } from "../src/words";
 import { alone, good, hunt, oneButton, SEEDS } from "./players";
@@ -143,8 +142,24 @@ test("leaping and hooking end a blow at once", () => {
   }
 });
 
-test("a strike on the cable of a far plate flies you there, and you stick", () => {
-  const { me, g, play, face, until, tap } = fight();
+/** On the cable, drawn straight in to a plate from `far` metres in front of it. */
+function pullIn(f: ReturnType<typeof fight>, plate: Plate, far: number) {
+  const at = plate.box.pos;
+  f.fly(new Vector3(at.x, at.y, at.z + plate.box.half.z + far), new Vector3());
+  f.face(at);
+  f.me.hook = {
+    flight: 0,
+    box: plate.box,
+    plate,
+    local: new Vector3(0, 0, plate.box.half.z),
+    length: far,
+    hanging: false,
+  };
+  f.me.state = "zip";
+}
+
+test("a strike on the cable of a far plate flies you there, cuts on arrival, and you stick", () => {
+  const { me, g, play, face, until, moves } = fight();
   const plate = g.plates[1];
   me.pos.set(plate.box.pos.x, 0, plate.box.pos.z + 36);
   face(plate.box.pos);
@@ -153,27 +168,133 @@ test("a strike on the cable of a far plate flies you there, and you stick", () =
   expect(me.state).toBe("zip");
   until(() => me.state === "climb");
   expect(me.on?.box).toBe(plate.part);
-  face(plate.box.pos);
-  tap();
-  play(0.3);
+  expect(moves()).toEqual(["arrive"]);
   expect(plate.tear).toBeGreaterThan(0);
 });
+
+test("the cut on arrival grows with the run-up, and a short hop is an ordinary blow", () => {
+  const arrive = (far: number) => {
+    const f = fight();
+    const plate = f.g.plates[0];
+    pullIn(f, plate, far);
+    f.tap();
+    f.until(() => f.me.state === "climb");
+    f.play(0.4);
+    return { moves: f.moves(), cut: plate.tear };
+  };
+  const [near, far] = [arrive(15), arrive(45)];
+  expect(near.moves).toEqual(["arrive"]);
+  expect(far.moves).toEqual(["arrive"]);
+  expect(far.cut).toBeGreaterThan(near.cut * 2);
+  // A long flight in opens a good part of whole armour by itself.
+  expect(far.cut).toBeGreaterThan(T.plate.leg * CRACKS * 0.25);
+  expect(arrive(3).moves).toEqual(["quick"]);
+});
+
+test("the last blow of a chain opens a seam, and the next other move cuts deeper through it", () => {
+  const f = fight();
+  const plate = f.on(0);
+  for (const blow of W.chain.slice(0, -1)) {
+    f.tap();
+    f.play(blow.time);
+  }
+  expect(plate.seam).toBe(false);
+  f.tap();
+  f.play(0.5);
+  expect(plate.seam).toBe(true);
+  expect(f.count("seam")).toBe(1);
+  // More taps leave it open and gain nothing.
+  let was = plate.tear;
+  f.tap();
+  f.play(T.moves.mix + 0.5);
+  expect(plate.tear - was).toBeCloseTo(W.chain[0].cut);
+  expect(plate.seam).toBe(true);
+  const heavy = () => {
+    was = plate.tear;
+    f.play(1, { strike: true });
+    f.play(0.5);
+    return plate.tear - was;
+  };
+  expect(heavy()).toBeCloseTo(W.heavy.cut * W.bite.heavy[0] * T.moves.seam);
+  expect(plate.seam).toBe(false);
+  expect(f.events.findLast((e) => e.type === "blow")).toMatchObject({ seam: true });
+  expect(heavy()).toBeCloseTo(W.heavy.cut * W.bite.heavy[0]);
+});
+
+test("a tap in the air sweeps past the plate you left, cuts it once and flies on", () => {
+  for (const i of [0, 1, 4, 6]) {
+    const f = fight();
+    const plate = f.on(i);
+    f.tap();
+    f.play(0.4);
+    const was = plate.tear;
+    const from = f.me.pos.clone();
+    // Sideways off the plate: across instead of up.
+    f.leap({ x: -1 });
+    f.play(0.08, { x: -1 });
+    f.play(0.05, { strike: true, x: -1 });
+    f.play(T.step, { x: -1 });
+    expect(f.me.moves.act?.move).toBe("pass");
+    f.until(() => f.moves().includes("pass"), {}, 2);
+    expect(f.me.cut?.plate).toBe(plate);
+    const gives = plate === f.g.chest ? T.cut.standing : 1;
+    expect(plate.tear - was).toBeGreaterThan(W.pass.speed * W.pass.perSpeed * gives);
+    expect(f.me.vel.length()).toBeGreaterThan(W.pass.speed - 1);
+    f.until(() => !f.me.moves.act?.isCarried, {}, 2);
+    expect(f.me.state).toBe("air");
+    expect(f.me.pos.distanceTo(from)).toBeGreaterThan(5);
+    f.play(0.3);
+    expect(f.moves()).toEqual(["quick", "pass"]);
+  }
+});
+
+test("a sweep is worth more than tapping on the spot for the same time", () => {
+  const f = fight();
+  const plate = f.on(0);
+  f.tap();
+  f.play(T.moves.mix + 0.5);
+  const was = plate.tear;
+  const began = f.world.time;
+  f.leap({ x: -1 });
+  f.play(0.08, { x: -1 });
+  f.play(0.05, { strike: true, x: -1 });
+  f.until(() => !f.me.moves.act?.isCarried && f.moves().includes("pass"), { x: -1 }, 3);
+  const took = f.world.time - began;
+  const sum = (key: "cut" | "time") => W.chain.reduce((n, b) => n + b[key], 0);
+  expect(plate.tear - was).toBeGreaterThan((sum("cut") / sum("time")) * took);
+});
+
+/** Swinging fast on a cable from the body. */
+function swing(f: ReturnType<typeof fight>, at: Vector3, vel: Vector3) {
+  f.fly(at, vel);
+  f.me.hook = {
+    flight: 0,
+    box: f.g.torso,
+    plate: null,
+    local: new Vector3(),
+    length: 80,
+    hanging: false,
+  };
+  f.me.state = "swing";
+  f.me.held.hook = true;
+}
 
 test("a cut in flight counts once per fly-past, again on the next one, and keeps your speed", () => {
   const f = fight();
   const plate = f.g.plates[0];
   const cuts = () => f.moves().filter((m) => m === "pass").length;
   const { x, y, z } = plate.box.pos;
-  f.fly(new Vector3(x - 13, y, z + 22), new Vector3(0, 4, -40));
+  swing(f, new Vector3(x - 13, y, z + 22), new Vector3(0, 4, -40));
   f.look.set(0, 0, -1);
-  f.tap();
-  f.until(() => cuts() > 0);
+  f.play(0.05, { strike: true, hook: true });
+  f.until(() => cuts() > 0, { hook: true });
   expect(f.me.vel.length()).toBeGreaterThan(38);
   // Out of reach and straight back, with the edge still out from the same strike.
   const at = (off: number) => {
     const now = plate.box.pos;
-    f.fly(new Vector3(now.x - off, now.y, now.z), new Vector3(0, 0, -30));
-    f.play(T.step);
+    f.me.pos.set(now.x - off, now.y, now.z);
+    f.me.vel.set(0, 0, -30);
+    f.play(T.step, { hook: true });
   };
   at(12);
   expect(cuts()).toBe(1);
@@ -185,11 +306,13 @@ test("a cut in flight counts once per fly-past, again on the next one, and keeps
 test("staying beside a plate cuts it once, until you strike again", () => {
   const f = fight();
   const plate = f.g.plates[0];
+  swing(f, plate.box.pos.clone(), new Vector3());
   // Held beside the plate while moving fast: only leaving or a new strike makes a new cut.
   const beside = (strike = false) => {
     const { x, y, z } = plate.box.pos;
-    f.fly(new Vector3(x - 12, y, z), new Vector3(0, 0, -30));
-    f.play(T.step, { strike });
+    f.me.pos.set(x - 12, y, z);
+    f.me.vel.set(0, 0, -30);
+    f.play(T.step, { strike, hook: true });
   };
   beside(true);
   for (let i = 0; i < 30; i++) beside();
@@ -214,7 +337,7 @@ test("a dive carries you down onto the plate you look at and hits harder from hi
     expect(f.moves()).toEqual(["dive"]);
     return plate.tear - was;
   };
-  expect(dive(30)).toBeGreaterThan(dive(12) + 5);
+  expect(dive(30)).toBeGreaterThan(dive(12) + 8 * W.dive.perMetre);
 });
 
 test("a rising cut takes you up the body and leaves you clinging there", () => {
@@ -308,6 +431,42 @@ test("cable in a loose plate and a leap: it comes away, and you kick off", () =>
   }
 });
 
+test("from far off a leap draws you in to a loose plate, and the kick there takes it away", () => {
+  for (const i of [0, 1, 6]) {
+    const f = fight();
+    const plate = f.g.plates[i];
+    wear(plate, LOOSENS + 0.05);
+    pullIn(f, plate, 35);
+    Object.assign(f.me, { state: "tether" });
+    f.me.hook!.hanging = true;
+    f.me.held.hook = true;
+    f.play(T.step, { hook: true, dodge: true });
+    expect(f.me.state).toBe("zip");
+    f.play(0.2, { hook: true });
+    expect(plate.broken).toBe(false);
+    f.until(() => f.me.moves.act?.move === "wrench", { hook: true }, 3);
+    expect(f.world.gap(plate, f.me)).toBeLessThan(W.reach);
+    f.play(0.3);
+    expect(stageOf(plate)).toBe("gone");
+    expect(f.moves()).toEqual(["wrench"]);
+    expect(f.me.state).toBe("air");
+    expect(f.me.hook).toBeNull();
+  }
+});
+
+test("loose armour hangs out from its seat and takes whoever clings to it along", () => {
+  for (const i of [0, 4, 6, 7]) {
+    const f = fight();
+    const plate = f.on(i, CRACKS + 0.05);
+    const out = () => plate.box.toLocal(f.me.pos, new Vector3()).length();
+    const was = out();
+    wear(plate, LOOSENS + 0.05);
+    f.play(0.1);
+    expect(out()).toBeGreaterThan(was + 0.5);
+    expect(f.world.gap(plate, f.me)).toBeLessThan(W.reach - 1);
+  }
+});
+
 test("a plate that is not loose cannot be wrenched off", () => {
   const f = fight();
   const plate = f.on(0, CRACKS + 0.05);
@@ -356,7 +515,7 @@ test("you cling outside the armour of every plate, within reach of it", () => {
     const { half } = plate.box;
     const isInside = Math.abs(at.x) < half.x && Math.abs(at.y) < half.y && Math.abs(at.z) < half.z;
     expect(isInside).toBe(false);
-    expect(gap(plate, f.me)).toBeLessThan(W.reach - 1);
+    expect(f.world.gap(plate, f.me)).toBeLessThan(W.reach - 1);
   }
 });
 
@@ -479,6 +638,7 @@ test("the other giants keep their old fight", () => {
     const world = new World(1, map, 1);
     const me = world.join()!;
     expect(world.giant.isDirect).toBe(false);
+    expect(me.pos.z).toBeGreaterThanOrEqual(T.field.playerStart);
     world.send(me.id, { ...idle(), strike: true });
     world.step();
     expect(me.strike).toBeGreaterThan(0);
@@ -491,8 +651,36 @@ test("the other giants keep their old fight", () => {
 test("a good player wins with at least five different moves in every hunt", () => {
   const hunts = SEEDS.map((seed) => hunt(seed, good()));
   expect(hunts.filter((h) => h.row.won).length).toBeGreaterThanOrEqual(11);
-  for (const { row } of hunts) expect(row.moves).toBeGreaterThanOrEqual(5);
+  for (const { row } of hunts) {
+    expect(row.moves).toBeGreaterThanOrEqual(5);
+    expect(row.taps).toBeLessThanOrEqual(8);
+    expect(row.first).toBeLessThanOrEqual(10);
+  }
+  const used = (moves: readonly Move[]) =>
+    hunts.reduce((sum, h) => sum + moves.reduce((n, m) => n + (h.used.get(m) ?? 0), 0), 0);
+  expect(used(["quick"]) / used(MOVES)).toBeLessThanOrEqual(0.45);
+  expect(used(["pass", "dive", "counter"]) / used(MOVES)).toBeGreaterThanOrEqual(0.25);
 }, 90000);
+
+test("the company sets out nearer to Breakpalm, and Breakpalm no nearer to the town", () => {
+  const world = new World(1);
+  const me = world.join()!;
+  expect(world.giant.body.z).toBe(T.field.giantStart);
+  expect(T.field.giantStart).toBe(-640);
+  expect(me.pos.z - world.giant.body.z).toBeLessThan(T.cut.start + 40);
+  expect(me.pos.z).toBeLessThan(T.field.playerStart);
+});
+
+test("whole armour cracks in about four seconds of good play", () => {
+  expect(alone(good(), 20, CRACKS)).toBeLessThan(5);
+});
+
+test("tapping only, even leaping clear of every blow, is clearly slower than good play", () => {
+  const best = hunt(1, good()).row;
+  const slow = hunt(1, oneButton("tap", null, true), best.length * 1.8);
+  expect(slow.row.won).toBe(0);
+  expect(slow.used.get("quick")).toBeGreaterThan(50);
+}, 60000);
 
 for (const how of ["hold", "tap"] as const)
   test(`only ${how === "hold" ? "holding" : "tapping"} Strike seldom wins, and needs over twice as long on a still plate`, () => {
@@ -506,8 +694,13 @@ test("each hint comes when its move fits, and goes once the move is known", () =
   const f = fight();
   const plate = f.on(0);
   const hint = (done: Lessons = {}) => fightGuide(f.g, f.me, plate, done);
-  expect(hint()).toContain("Tap left mouse");
+  expect(hint()).toContain("Three quick taps of left mouse, then leap and cut");
   expect(hint({ quick: 99 })).toBe("");
+  expect(forThumbs(hint())).not.toMatch(/mouse|Space|Shift/);
+  plate.seam = true;
+  expect(hint()).toContain("Seam open");
+  expect(hint({ seam: 99 })).toBe("");
+  plate.seam = false;
   wear(plate, CRACKS + 0.05);
   expect(hint()).toContain("Hold left mouse");
   expect(hint({ heavy: 99 })).toContain("dive");
@@ -517,6 +710,17 @@ test("each hint comes when its move fits, and goes once the move is known", () =
   expect(hint({ wrench: 99 })).toContain("left mouse at once");
   for (const done of [{}, { wrench: 99 }])
     expect(forThumbs(hint(done))).not.toMatch(/mouse|Space|Shift/);
+  pullIn(f, plate, 30);
+  f.me.state = "tether";
+  expect(fightGuide(f.g, f.me, null, {})).toContain("fly in and wrench");
+  wear(plate, 0);
+  expect(fightGuide(f.g, f.me, null, {})).toContain("fly in and cut");
+  f.me.state = "zip";
+  expect(fightGuide(f.g, f.me, null, {})).toContain("cut as you arrive");
+  f.me.release();
+  f.fly(f.me.pos.clone(), new Vector3());
+  expect(fightGuide(f.g, f.me, null, {})).toContain("sweep past");
+  f.on(0);
   f.me.moves.missed();
   expect(hint()).toContain("strike back");
 });
@@ -545,6 +749,18 @@ test("the rules report each thing worth hearing as an event of its own", () => {
   f.leap();
   f.play(0.3);
   expect(heard()).toEqual(["begin wrench", "blow wrench", "stage gone"]);
+
+  const other = f.g.plates[2];
+  pullIn(f, other, 30);
+  f.tap();
+  f.until(() => f.me.state === "climb");
+  expect(heard()).toEqual(["begin arrive", "blow arrive"]);
+  f.face(other.box.pos);
+  f.leap({ x: 1 });
+  f.play(0.08, { x: 1 });
+  f.play(0.05, { strike: true, x: 1 });
+  f.until(() => f.moves().includes("pass"), {}, 2);
+  expect(heard()).toEqual(["begin pass", "blow pass"]);
 
   f.fly(new Vector3(150, 60, f.g.body.z + 150), new Vector3(0, 10, -40));
   f.tap();

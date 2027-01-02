@@ -53,19 +53,22 @@ Still to change so that the game fits the story of January 2, 2027:
 
 Built on January 2, 2027, in plain shapes. The moves are recognised in `src/sim/moves.ts`, which knows nothing about this giant, so that the rooms inside can use them later. Each weapon brings its own numbers (`src/sim/weapons.ts`).
 
-Armour goes whole, cracked, loose, gone. Whole armour takes scratches, cracked armour splits with glowing seams, and loose armour hangs off and rattles. Every move always does something, but each state has moves that bite deep and moves that glance off. `src/sim/stages.ts` holds the states and what works on them.
+Armour goes whole, cracked, loose, gone. Whole armour takes scratches and cracked armour splits with glowing cracks. Loose armour hangs away from the body, swings with every step and lets light out behind it, so that it can be told from afar. Every move always does something, but each state has moves that bite deep and moves that glance off. `src/sim/stages.ts` holds the states and what works on them.
 
-| Move          | How                                                                                            | What it is for               |
-| ------------- | ---------------------------------------------------------------------------------------------- | ---------------------------- |
-| Quick chain   | Tap Strike, one blow per tap. The fourth is the biggest                                        | Whole armour                 |
-| Heavy blow    | Hold Strike and let go. Full after 0.7 seconds                                                 | Cracked armour               |
-| Cut in flight | Tap Strike while flying past. One cut per fly-past, deeper with speed, and you keep your speed | Any armour                   |
-| Dive          | Hold Strike while falling. Harder from higher up                                               | Cracked armour               |
-| Rising cut    | Leap, then Strike at once. Carries you up the body                                             | Loose armour, and getting up |
-| Strike back   | Strike after a dodge, or after leaping clear of a blow. Much stronger when a blow just missed  | Any armour                   |
-| Wrench        | Hook a loose plate, then Leap. You kick off and it comes away                                  | Finishing loose armour       |
+| Move          | How                                                                                                                                          | What it is for               |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
+| Arrival cut   | Strike while the cable draws you in to a plate. Deeper the further you flew in                                                               | Opening whole armour         |
+| Quick chain   | Tap Strike, one blow per tap. The third opens a seam                                                                                         | Whole armour, and the seam   |
+| Heavy blow    | Hold Strike and let go. Full after 0.7 seconds                                                                                               | Cracked armour               |
+| Cut in flight | Tap Strike in the air near a plate, or leap sideways and strike: you sweep past it. On a swing, one cut per fly-past and you keep your speed | Whole armour best, any other |
+| Dive          | Hold Strike while falling. Harder from higher up                                                                                             | Cracked armour               |
+| Rising cut    | Leap, then Strike at once. Carries you up the body                                                                                           | Loose armour, and getting up |
+| Strike back   | Strike after a dodge, or after leaping clear of a blow. Much stronger when a blow just missed                                                | Any armour                   |
+| Wrench        | Hook a loose plate, then Leap. From afar the cable draws you in first. You kick off and it comes away                                        | Finishing loose armour       |
 
+- Through an open seam the next other move cuts more than twice as deep. More taps gain nothing from it, so the rhythm is a short chain and then something else.
 - Holding Strike through a rising cut turns it into a dive from the top. A different move right after another cuts a little deeper.
+- The company sets out 130 metres in front of Breakpalm, so the first cut comes within ten seconds. The giant is as far from the town as before.
 - Leap and Hook end any blow at once. A hook thrown while clinging flies past the edge under you to the plate further up, and the reel gets going sooner than elsewhere.
 - Holding Strike no longer repeats blows, and tapping alone is slow once armour is cracked. Mixing moves is the way to win.
 - A short hint names the move that fits the moment and goes away once you have done it a few times.
@@ -258,8 +261,8 @@ Asked for on January 1, 2027: an online part where you gather and build in a web
 
 Chosen on January 1, 2027, and changed on January 2.
 
-- The hook is a tool of its own: one winch on the hip, one cable, one small hook. The cable leaves the belt through a ring that runs around to the side the hook is on, and a hanging hunter swings from the hips. Both hands stay free.
-- A hunter can carry two weapons. Today there is one, a pair of long curved stripping knives, as shipyard crews used to peel plates. The second place is empty.
+- The hook is a tool of its own: one winch on the left hip, one cable, one small hook. The cable leaves the belt through a ring that runs around to the side the hook is on, and a hanging hunter swings from the hips. Both hands stay free.
+- A hunter can carry two weapons. Today there is one, a pair of long curved stripping knives, as shipyard crews used to peel plates. The second place is empty. Against Keelpicker and Hushbill, where the cable still tears plates off, the knives stay sheathed at the belt.
 - First only the hook gets better. It has three parts with three levels each: barbs (cuts in flight, dives and pulls tear more, and so do blows on the plate the hook last held), cable (tension rises more slowly) and reel (the hook flies farther).
 - The levels belong to the hook, whatever weapon is in hand. Levels bought for the old hook-lance carry over. They are bought on the hunter page with timber, stone and bronze, and need a forge in the town. The forge itself helps everyone's hooks.
 - Next: more weapons, such as a great sword forged from a giant's plate and the old lance with more moves, then armour. A weapon is data and a model. A full bag is possible later. `src/sim/gear.ts` holds what a hunter carries, and the save can grow.

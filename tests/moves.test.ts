@@ -1,6 +1,17 @@
 import { expect, test } from "bun:test";
 import { type Act, Moves, type Stance } from "../src/sim/moves";
-import { BITE, bite, canWrench, feelOf, stageOf, WORN, within } from "../src/sim/stages";
+import {
+  type Armour,
+  BITE,
+  bite,
+  canWrench,
+  feelOf,
+  hangOff,
+  mark,
+  stageOf,
+  WORN,
+  within,
+} from "../src/sim/stages";
 import { T } from "../src/sim/tuning";
 import { CUTTERS, type Cutter } from "../src/sim/weapons";
 
@@ -12,6 +23,9 @@ const firm: Stance = {
   canRise: false,
   canWrench: false,
   isComing: false,
+  canSweep: false,
+  isAcross: false,
+  canArrive: false,
 };
 const air: Stance = { ...firm, footing: "air", speed: 10, canRise: true };
 const fast: Stance = { ...air, speed: 40, canRise: false };
@@ -212,14 +226,86 @@ test("armour goes whole, cracked, loose, gone, and back if it is mended", () => 
 test("every state has a move that bites deep and one that glances off but still cuts", () => {
   const [cracks, loosens] = T.stages;
   const [whole, cracked, loose] = [0.1, cracks + 0.01, loosens + 0.01].map(armour);
-  expect(feelOf(bite(whole, "quick"))).toBe("deep");
+  for (const m of ["quick", "arrive", "pass"] as const) expect(feelOf(bite(whole, m))).toBe("deep");
   expect(feelOf(bite(whole, "heavy"))).toBe("dull");
   for (const m of ["heavy", "dive"] as const) expect(feelOf(bite(cracked, m))).toBe("deep");
   expect(feelOf(bite(cracked, "quick"))).toBe("dull");
   expect(feelOf(bite(loose, "rise"))).toBe("deep");
   for (const a of [whole, cracked, loose]) {
-    expect(feelOf(bite(a, "pass"))).toBe("deep");
+    expect(feelOf(bite(a, "pass"))).not.toBe("dull");
     for (const m of Object.keys(BITE) as (keyof typeof BITE)[])
       expect(bite(a, m)).toBeGreaterThan(0);
   }
+});
+
+test("only the last blow of a chain opens a seam, and any other move closes it", () => {
+  const { landed, run, tap } = hands();
+  const a: Armour = armour(0.1);
+  for (const blow of W.chain) {
+    tap();
+    run(blow.time);
+  }
+  expect(landed.map((l) => l.isFinish)).toEqual(W.chain.map((_, i) => i === W.chain.length - 1));
+  mark(a, "quick", false);
+  expect(a.seam).toBeFalsy();
+  mark(a, "quick", true);
+  mark(a, "quick", false);
+  expect(a.seam).toBe(true);
+  expect(bite(a, "quick")).toBe(BITE.quick[0]);
+  expect(bite(a, "pass")).toBeCloseTo(BITE.pass[0] * T.moves.seam);
+  mark(a, "pass", false);
+  expect(bite(a, "pass")).toBe(BITE.pass[0]);
+});
+
+test("a tap in the air near a target sweeps past it, and holding there still dives", () => {
+  const near = { ...air, canSweep: true, canDive: true };
+  const { moves, run, tap } = hands();
+  tap(near);
+  expect(moves.act?.move).toBe("pass");
+  expect(moves.act?.isCarried).toBe(true);
+  // A second tap on the way is kept for the next sweep.
+  tap(near);
+  const first = moves.act!.id;
+  moves.arrive();
+  run(0.5, false, near);
+  expect(moves.act?.move).toBe("pass");
+  expect(moves.act!.id).not.toBe(first);
+  moves.cancel();
+  run(0.4, true, near);
+  expect(moves.act?.move).toBe("dive");
+  for (const [isAcross, move] of [
+    [true, "pass"],
+    [false, "rise"],
+  ] as const) {
+    const h = hands();
+    h.moves.leapt(true);
+    h.tap({ ...near, isAcross });
+    expect(h.begun[0].move).toBe(move);
+  }
+});
+
+test("what is asked for on the way in waits for the arrival, and is forgotten without one", () => {
+  const pulled: Stance = { ...firm, footing: "pulled", speed: 60, canArrive: true };
+  const { moves, run, tap, begun } = hands();
+  tap(pulled);
+  run(0.5, false, pulled);
+  expect(moves.isDrawn).toBe(true);
+  expect(begun).toHaveLength(0);
+  expect(moves.arriveCut()).toBeGreaterThan(30 * W.arrive.perMetre * 0.95);
+  moves.fetch();
+  tap(pulled);
+  expect(moves.isDrawn).toBe(false);
+  expect(moves.kick()?.move).toBe("wrench");
+  expect(moves.kick()).toBeNull();
+  moves.fetch();
+  run(T.step, false, air);
+  expect(moves.kick()).toBeNull();
+});
+
+test("only loose armour hangs off, furthest at its top", () => {
+  const loose = armour(T.stages[1] + 0.01);
+  expect(hangOff(armour(T.stages[0] + 0.01), 1, 10, false)).toBe(0);
+  expect(hangOff(loose, -1, 10, false)).toBe(0);
+  expect(hangOff(loose, 1, 10, false)).toBeGreaterThan(hangOff(loose, 0, 10, false));
+  expect(hangOff(loose, 0, 10, true)).toBeGreaterThan(1);
 });

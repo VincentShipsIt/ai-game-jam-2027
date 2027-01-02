@@ -19,6 +19,12 @@ export interface Stance {
   canWrench: boolean;
   /** The blow leapt away from is still on its way. */
   isComing: boolean;
+  /** Something near enough in the air to sweep past. */
+  canSweep: boolean;
+  /** Leaping sideways: a strike now sweeps across instead of rising. */
+  isAcross: boolean;
+  /** The cable is drawing the hunter in to something that can be cut on arrival. */
+  canArrive: boolean;
 }
 
 /** The move under way. */
@@ -40,6 +46,8 @@ export interface Act {
   isClose: boolean;
   /** More than one when it follows a different move. */
   bonus: number;
+  /** The last blow of a chain. */
+  isFinish: boolean;
 }
 
 export class Moves {
@@ -106,6 +114,26 @@ export class Moves {
   get hasLeapt() {
     return this.sinceLeap < T.moves.flee * 1.5;
   }
+  /** The edge is out on the way in, and cuts on arrival. */
+  isDrawn = false;
+  /** Metres flown in on this pull. */
+  run = 0;
+  /** Pulled in to wrench on arrival. */
+  isFetching = false;
+  draw() {
+    this.spend();
+    this.isDrawn = true;
+  }
+  fetch() {
+    this.cancel();
+    this.isFetching = true;
+  }
+  /** Arrived where the cable drew in. Begins the wrench that was asked for on the way. */
+  kick() {
+    if (!this.isFetching) return null;
+    this.isFetching = false;
+    return this.begin("wrench", this.cutter.wrench);
+  }
   /** A button held through a move that rose goes on as a hold, and dives from this top. */
   follow() {
     this.held = T.moves.hold;
@@ -129,6 +157,7 @@ export class Moves {
     this.let();
     this.waits = 0;
     this.isKept = false;
+    this.isDrawn = this.isFetching = false;
     this.out = 0;
     this.hasCut = true;
   }
@@ -167,6 +196,11 @@ export class Moves {
     this.waits = Math.max(0, this.waits - dt);
     this.out = Math.max(0, this.out - dt);
     if (s.footing === "firm" || s.footing === "pulled") this.out = 0;
+    if (s.footing === "pulled") this.run += s.speed * dt;
+    else {
+      this.run = 0;
+      this.isDrawn = this.isFetching = false;
+    }
     this.isSpent = this.out === 0 && !this.hasCut;
     if (this.isSpent) this.hasCut = true;
 
@@ -200,8 +234,12 @@ export class Moves {
         this.isKept = true;
         this.let();
       } else if (this.answer(s)) this.let();
+      else if (s.footing === "pulled" && s.canArrive && !this.isFetching) {
+        this.isDrawn = true;
+        this.let();
+      }
       // In flight the edge comes out at once. Holding on turns it into a dive.
-      else if (isFast) {
+      else if (isFast && !(s.footing === "air" && s.canSweep)) {
         this.out = w.pass.open;
         this.isPass = true;
         this.passes++;
@@ -245,16 +283,25 @@ export class Moves {
       }
       // Tapped on the way in: the blow lands on arrival.
       else if (s.footing === "pulled") this.isKept = true;
-      else this.waits = M.buffer;
+      else if (s.footing === "air" && s.canSweep) {
+        if (this.act?.isCarried) this.isKept = true;
+        else this.sweep();
+      } else this.waits = M.buffer;
     }
     if ((this.waits > 0 || this.isKept) && this.busy <= 0 && s.footing !== "pulled" && !isEarly) {
       this.waits = 0;
       this.isKept = false;
       if (this.answer(s)) return landed;
+      if (s.footing === "air" && s.canSweep) {
+        this.sweep();
+        return landed;
+      }
       if (this.sinceBlow > w.window) this.next = 0;
       const index = this.next % w.chain.length;
       this.next = index + 1;
-      this.begin("quick", w.chain[index]).index = index;
+      const a = this.begin("quick", w.chain[index]);
+      a.index = index;
+      a.isFinish = index === w.chain.length - 1;
     }
     return landed;
   }
@@ -278,7 +325,12 @@ export class Moves {
       this.waits = 0;
       return true;
     }
-    if (this.isAirLeap && this.sinceLeap < M.rise && s.footing === "air" && s.canRise) {
+    const isFresh = this.isAirLeap && this.sinceLeap < M.rise && s.footing === "air";
+    if (isFresh && s.isAcross && s.canSweep) {
+      this.sweep();
+      return true;
+    }
+    if (isFresh && s.canRise) {
       this.begin("rise", w.rise);
       this.sinceLeap = 99;
       this.waits = 0;
@@ -287,16 +339,35 @@ export class Moves {
     return false;
   }
 
+  /** Carried past a target nearby. It cuts on the way and flies on. */
+  private sweep() {
+    const { pass } = this.cutter;
+    const a = this.begin("pass", { cut: 0, lands: 0, time: 0.3, weight: pass.weight }, false);
+    a.isCarried = true;
+    this.sinceLeap = 99;
+    this.waits = 0;
+    this.passes++;
+  }
+
   /** A carried move reached its target, or found none. `drop` is the height a dive fell. */
   arrive(drop = 0) {
     const { act } = this;
     if (!act?.isCarried) return null;
     act.isCarried = false;
     act.age = 0;
+    if (act.move === "pass") act.hasLanded = true;
     if (act.move !== "dive") return null;
     const { dive } = this.cutter;
     act.cut = (dive.cut + Math.max(0, drop) * dive.perMetre) * act.bonus;
     return this.land(act);
+  }
+
+  /** What the cut at the end of a flight in takes. */
+  arriveCut() {
+    const cut = this.run * this.cutter.arrive.perMetre * this.vary("arrive");
+    this.cancel();
+    this.run = 0;
+    return cut;
   }
 
   /** What a cut in flight at this speed takes. */
@@ -317,8 +388,8 @@ export class Moves {
     return isVaried ? T.moves.mixed : 1;
   }
 
-  private begin(move: Move, blow: Omit<Blow, "cut"> & { cut?: number }): Act {
-    const bonus = this.vary(move);
+  private begin(move: Move, blow: Omit<Blow, "cut"> & { cut?: number }, varies = true): Act {
+    const bonus = varies ? this.vary(move) : 1;
     if (move !== "quick") this.next = 0;
     this.act = {
       move,
@@ -333,6 +404,7 @@ export class Moves {
       isCarried: false,
       isClose: false,
       bonus,
+      isFinish: false,
     };
     this.started = this.act;
     return this.act;

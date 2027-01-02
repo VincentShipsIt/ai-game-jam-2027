@@ -223,11 +223,17 @@ test("mouse and keys cut, wind up and wrench off a plate of Breakpalm", async ({
   await draw(90);
   expect((await state(page)).state).toBe("climb");
   await expect(page.locator("#cable-text")).toHaveText("Whole armour");
-  await expect(page.locator("#hint")).toContainText("Tap left mouse");
+  await expect(page.locator("#hint")).toContainText("Three quick taps of left mouse");
   // A click shorter than one picture still counts.
   await page.mouse.click(640, 360);
-  await draw(30);
+  await draw(20);
   expect(await cut()).toBeGreaterThan(0);
+  for (let i = 0; i < 2; i++) {
+    await page.mouse.click(640, 360);
+    await draw(20);
+  }
+  await expect(page.locator("#cable-text")).toHaveText("Seam open");
+  await expect(page.locator("#hint")).toContainText("Seam open");
 
   const before = await cut(0.5);
   await page.mouse.down();
@@ -237,6 +243,7 @@ test("mouse and keys cut, wind up and wrench off a plate of Breakpalm", async ({
   await page.mouse.up();
   await draw(40);
   expect(await cut()).toBeGreaterThan(before + 0.03);
+  await expect(page.locator("#cable-text")).toHaveText("Cracked");
 
   await cut(0.8);
   await draw(2);
@@ -247,6 +254,24 @@ test("mouse and keys cut, wind up and wrench off a plate of Breakpalm", async ({
   await page.keyboard.press("Space");
   await draw(30);
   expect(await cut()).toBe(1);
+});
+
+test("where plates are torn with the cable, the knives stay sheathed and the keys say haul", async ({
+  page,
+}) => {
+  for (const map of [0, 1, 2]) {
+    await page.goto(`/?seed=1&manual&map=${map}`);
+    const isSheathed = await page.evaluate(
+      () =>
+        (window as unknown as { hunt: { view: { hunters: { isSheathed: boolean } } } }).hunt.view
+          .hunters.isSheathed,
+    );
+    expect(isSheathed).toBe(map > 0);
+    const keys = await page.locator("#keys").innerText();
+    expect(keys.includes("Strike, haul")).toBe(map > 0);
+    expect(keys.includes("heavy blow")).toBe(map === 0);
+    expect((await page.locator("#lead").innerText()).includes("cut its armour")).toBe(map === 0);
+  }
 });
 
 test("the game can be played with two thumbs", async ({ browser }) => {

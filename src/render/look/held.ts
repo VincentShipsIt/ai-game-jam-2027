@@ -1,4 +1,4 @@
-import { Box3, Group, type Material, type Object3D, Vector3 } from "three";
+import { Box3, Group, type Material, type Mesh, type Object3D, Vector3 } from "three";
 import type { Hand, WeaponId } from "../../sim/weapons";
 import { Sculpt } from "./sculpt";
 
@@ -79,6 +79,46 @@ export function winch(material: Material) {
   return s.mesh(material);
 }
 
+/** A plain sheath that fits around the blade of `weapon`. */
+export function sheath(material: Material, weapon: Object3D) {
+  const box = new Box3().setFromObject(weapon);
+  const length = box.max.y;
+  const from = length * 0.1;
+  const thick = (box.max.x - box.min.x) / 2 + 0.01;
+  // Follow the middle of the blade, measured in slices.
+  const slice = (y: number) => {
+    let low = Number.POSITIVE_INFINITY,
+      high = Number.NEGATIVE_INFINITY;
+    weapon.traverse((o) => {
+      const at = (o as Mesh).geometry?.getAttribute("position");
+      if (!at) return;
+      for (let i = 0; i < at.count; i++) {
+        if (Math.abs(at.getY(i) - y) > length * 0.08) continue;
+        low = Math.min(low, at.getZ(i));
+        high = Math.max(high, at.getZ(i));
+      }
+    });
+    return low > high ? { z: 0, r: 0.05 } : { z: (low + high) / 2, r: (high - low) / 2 + 0.015 };
+  };
+  const s = new Sculpt();
+  const rings = [0.12, 0.3, 0.5, 0.7, 0.88, 0.97].map(
+    (k): [number, number, number, number, number] => {
+      const { z, r } = slice(length * k);
+      return [length * k, thick, r, 0, z];
+    },
+  );
+  s.loft("#5c3a26", [...rings, [length * 1.03, 0, 0, 0, rings[5][4]]], 6);
+  s.loft(
+    brass,
+    [
+      [from, thick + 0.01, rings[0][2] + 0.01, 0, rings[0][4]],
+      [from + 0.06, thick + 0.01, rings[0][2] + 0.01, 0, rings[0][4]],
+    ],
+    6,
+  );
+  return s.mesh(material);
+}
+
 /** The ring that guides the cable off the belt. */
 export function guideRing(material: Material) {
   const s = new Sculpt();
@@ -107,10 +147,10 @@ export class Belt {
   private readonly to = new Vector3();
 
   constructor(material: Material) {
-    // Fixed on the right hip, on its side.
+    // Fixed on the left hip, on its side.
     const mount = new Group();
-    mount.position.set(-0.27, PATH.y, 0);
-    mount.rotation.z = Math.PI / 2;
+    mount.position.set(sideOf("left") * 0.27, PATH.y, 0);
+    mount.rotation.z = -Math.PI / 2;
     this.drum = winch(material);
     mount.add(this.drum);
     this.ring = guideRing(material);

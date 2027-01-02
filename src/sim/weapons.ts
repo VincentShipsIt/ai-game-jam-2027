@@ -7,10 +7,11 @@ import { BITE, type Bite } from "./stages";
 export type WeaponId = "knives";
 
 /** The moves every weapon has. */
-export type Move = "quick" | "heavy" | "pass" | "dive" | "rise" | "counter" | "wrench";
+export type Move = "quick" | "heavy" | "arrive" | "pass" | "dive" | "rise" | "counter" | "wrench";
 export const MOVES: readonly Move[] = [
   "quick",
   "heavy",
+  "arrive",
   "pass",
   "dive",
   "rise",
@@ -41,12 +42,17 @@ export interface Cutter {
   reach: number;
   /** How well each move of this weapon works on each state of armour. */
   bite: Bite;
-  /** One blow per tap. The last one is the biggest. */
+  /** One blow per tap. The last one is the biggest and opens a seam. */
   chain: readonly Blow[];
   /** Seconds after a blow in which the chain goes on. */
   window: number;
   /** Held and let go. `cut` is at full wind-up, `least` the share of it after the shortest hold. */
   heavy: Blow & { full: number; least: number };
+  /**
+   * The cut that ends a flight in on the cable. The winch sets off fast even for a short hop, so
+   * what counts is the run-up: each metre flown in adds `perMetre`.
+   */
+  arrive: { perMetre: number; weight: number };
   /** Cutting in flight, without stopping. */
   pass: {
     /** How near you have to fly past. */
@@ -57,6 +63,9 @@ export interface Cutter {
     perSpeed: number;
     /** Seconds a tap keeps the edge out. */
     open: number;
+    /** A tap in the air near a target sweeps past it: from how far, and at least how fast. */
+    far: number;
+    speed: number;
     weight: number;
   };
   /** Plunging down. Each metre of height adds `perMetre`. `far` is how far it can go. */
@@ -78,21 +87,29 @@ export const CUTTERS: Record<WeaponId, Cutter> = {
     reach: 7,
     bite: BITE,
     chain: [
-      { cut: 1.8, lands: 0.06, time: 0.24, weight: 0.2 },
-      { cut: 1.8, lands: 0.06, time: 0.24, weight: 0.2 },
-      { cut: 2.2, lands: 0.07, time: 0.27, weight: 0.3 },
-      { cut: 4.4, lands: 0.14, time: 0.5, weight: 0.6 },
+      { cut: 3, lands: 0.06, time: 0.24, weight: 0.25 },
+      { cut: 3, lands: 0.06, time: 0.24, weight: 0.25 },
+      { cut: 5, lands: 0.12, time: 0.4, weight: 0.6 },
     ],
     window: 0.6,
     heavy: { cut: 9.2, lands: 0.07, time: 0.36, weight: 1, full: 0.7, least: 0.3 },
-    pass: { reach: 8, from: 16, perSpeed: 0.18, open: 0.8, weight: 0.7 },
+    arrive: { perMetre: 0.8, weight: 0.7 },
+    pass: {
+      reach: 8,
+      from: 16,
+      perSpeed: 0.32,
+      open: 0.8,
+      far: 40,
+      speed: 46,
+      weight: 0.7,
+    },
     dive: {
-      cut: 6,
+      cut: 5,
       lands: 0,
       time: 0.45,
       weight: 1,
       speed: 58,
-      perMetre: 0.4,
+      perMetre: 0.45,
       reach: 9,
       far: 60,
     },

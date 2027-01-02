@@ -206,6 +206,9 @@ function tell(land: number) {
   $("line").hidden = false;
 }
 if (!watching) tell(world.map);
+if (!world.giant.isDirect)
+  $("lead").textContent =
+    "It walks toward the town. You are too small to break it, so make it break itself.";
 for (const row of document.querySelectorAll<HTMLElement>("[data-fight]"))
   row.hidden = (row.dataset.fight === "cut") !== world.giant.isDirect;
 $("cable").style.setProperty("--cracks", `${T.stages[0] * 100}%`);
@@ -277,6 +280,13 @@ function react() {
         if (e.who !== me.id) break;
         const { move, weight, feel } = e;
         sound.blow(move, true, weight, feel);
+        if (e.seam) learn("seam");
+        if (move === "arrive") {
+          view.arrive(e.at, feel, me);
+          stop(0.06);
+          learn(move);
+          break;
+        }
         if (move === "pass") {
           view.pass(e.at, e.speed, me);
           stop(0.04);
@@ -291,6 +301,12 @@ function react() {
       case "warn":
         // A shudder has its roar.
         if (e.who === me.id && e.kind !== "shudder") sound.warn(e.kind !== "set");
+        break;
+      case "seam":
+        if (e.who === me.id) {
+          view.seam(e.at);
+          sound.seam();
+        }
         break;
       case "wound":
         if (e.who === me.id) sound.wound();
@@ -885,7 +901,7 @@ function hud() {
           )[0];
   if (target && !isNear) point([{ at: target.box.pos, label: "Plate" }], view.camera);
   const hasArrived = isNear && me.state === "climb";
-  if (hasArrived && !wasThere) learn("arrive");
+  if (hasArrived && !wasThere) learn("stick");
   wasThere = hasArrived;
   const isBraced = g.heaves && me.state === "climb";
   if (isBraced && !wasBraced) learn("brace");
@@ -893,7 +909,7 @@ function hud() {
   let hint = g.chest.broken ? "" : fightGuide(g, me, near, lessons);
   if (!hint && me.state === "ground") {
     if (lostSight(g)) hint = "It is behind you. Turn around";
-    else if (!knows(lessons, "arrive"))
+    else if (!knows(lessons, "stick"))
       hint = aim?.plate
         ? "Tap right mouse to fly to the plate"
         : me.pos.distanceTo(g.body) > 95
@@ -917,13 +933,15 @@ function plateBar(g: Giant, near: Plate | null) {
   if (!plate || plate.broken) return;
   const stage = stageOf(plate);
   const { charge } = me.moves;
-  $("cable").className = `staged ${stage}${charge >= 1 ? " now" : ""}`;
+  $("cable").className = `staged ${stage}${charge >= 1 ? " now" : ""}${plate.seam ? " seam" : ""}`;
   $("cable-text").textContent =
     me.strain > 0.72
       ? "Too tight: move toward it or let go"
-      : plate === g.chest && !g.gives
-        ? `${STAGE_NAMES[stage]}, hard while it stands`
-        : STAGE_NAMES[stage];
+      : plate.seam
+        ? "Seam open"
+        : plate === g.chest && !g.gives
+          ? `${STAGE_NAMES[stage]}, hard while it stands`
+          : STAGE_NAMES[stage];
   scale("tear", worn(plate));
   // The thin bar fills with the wind-up of a heavy blow.
   scale("strain", charge || (held ? me.strain : 0));

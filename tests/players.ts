@@ -1,6 +1,6 @@
 /** Plays hunts against Breakpalm and notes how they went, for `measure.ts` and the tests. */
 import { Vector3 } from "three";
-import { choose, createBot, enter, gap } from "../src/sim/bot";
+import { choose, createBot, enter } from "../src/sim/bot";
 import { type Fighter, type Input, idle } from "../src/sim/fighter";
 import type { Giant, Plate } from "../src/sim/giant";
 import type { Move } from "../src/sim/weapons";
@@ -13,9 +13,13 @@ const REACHED = 68;
 
 export const good = (): Player => createBot();
 
-/** Gets there with the hook like anyone, and then knows one button: held, or tapped six times a second. */
-export function oneButton(how: "hold" | "tap", only: number | null = null): Player {
+/**
+ * Gets there with the hook like anyone, and then knows one button: held, or tapped six times a
+ * second. With `flees` it also leaps clear of every blow and comes back to go on as before.
+ */
+export function oneButton(how: "hold" | "tap", only: number | null = null, flees = false): Player {
   let goal: Plate | null = null;
+  let fled = -9;
   let step = 0;
   let tries = 0;
   let isThere = false;
@@ -39,8 +43,22 @@ export function oneButton(how: "hold" | "tap", only: number | null = null): Play
     const strike = how === "hold" ? isThere : step % 10 < 4;
     if (how === "hold") input.strike = strike;
     const far = from.distanceTo(goal.box.pos);
+    if (flees) {
+      const left = g.slapIn ?? g.stompIn ?? 9;
+      if (me.state === "climb" && g.threatens(me) && left < 0.5) {
+        input.look.copy(from).sub(g.body).setY(0).normalize();
+        input.y = 1;
+        input.dodge = !me.held.dodge;
+        fled = world.time;
+        return input;
+      }
+      if (me.state === "climb" && g.shaken !== null) input.brace = true;
+      if (me.state === "air" && world.time - fled < 0.8) return input;
+      // It knows no answer to a dodge, so it lets that moment pass.
+      if (me.state === "climb" && me.moves.canCounter) return input;
+    }
     if (me.state === "climb") {
-      if (gap(goal, me) < me.cutter.reach) input.strike = strike;
+      if (world.gap(goal, me) < me.cutter.reach) input.strike = strike;
       else {
         const other = world.plateNear(me, input.look);
         if (other && other.kind !== "hand" && only === null) goal = other;
@@ -101,7 +119,13 @@ export function hunt(seed: number, player: Player, most = 400) {
     if (isMine && p.tear - was > 0.03) mine += p.tear - was;
   };
   const used = new Map<Move, number>();
-  const use = (m: Move) => used.set(m, (used.get(m) ?? 0) + 1);
+  let row = 0;
+  let taps = 0;
+  const use = (m: Move) => {
+    used.set(m, (used.get(m) ?? 0) + 1);
+    row = m === "quick" ? row + 1 : 0;
+    taps = Math.max(taps, row);
+  };
   const off = own.tearOff.bind(world);
   own.tearOff = (p) => {
     if (isMine) mine += p.toughness - p.tear;
@@ -125,12 +149,12 @@ export function hunt(seed: number, player: Player, most = 400) {
       if (e.type === "blow" && e.who === me.id) use(e.move);
     }
     const { body } = world.giant;
-    if (reached < 0 && Math.hypot(me.pos.x - body.x, me.pos.z - body.z) < REACHED)
+    if (first < 0 && mine > was) first = world.time;
+    if (reached < 0 && (mine > 0 || Math.hypot(me.pos.x - body.x, me.pos.z - body.z) < REACHED))
       reached = last = world.time;
     if (reached < 0 || world.giant.chest.broken) continue;
     fight++;
     if (mine > was) {
-      if (first < 0) first = world.time - reached;
       longest = Math.max(longest, world.time - last);
       last = world.time;
     }
@@ -146,13 +170,17 @@ export function hunt(seed: number, player: Player, most = 400) {
       hurts,
       fallen,
       moves: used.size,
+      taps,
     },
     used,
   };
 }
 
-/** Seconds one player, put on a thigh plate, needs to take it off a giant that stands still and never strikes. */
-export function alone(player: Player, most = 240) {
+/**
+ * Seconds one player, put on a thigh plate, needs to take it off a giant that stands still and
+ * never strikes. With `until` below 1, only until that share of it is cut.
+ */
+export function alone(player: Player, most = 240, until = 1) {
   const world = new World(1, 0, 1);
   const me = world.join()!;
   const g = world.giant as Giant;
@@ -168,7 +196,7 @@ export function alone(player: Player, most = 240) {
   me.on = { box: plate.part, face: { axis: 2, sign: 1 }, local };
   me.state = "climb";
   plate.part.toWorld(local, me.pos);
-  while (!plate.broken && world.time < most) {
+  while (!plate.broken && plate.tear < plate.toughness * until && world.time < most) {
     world.send(me.id, player(world, me));
     world.step();
   }

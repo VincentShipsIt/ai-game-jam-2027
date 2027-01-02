@@ -24,7 +24,7 @@ import type { Flow, World } from "../sim/world";
 import { Cable } from "./cable";
 import { halo } from "./look/coast";
 import { dyeCloth } from "./look/dye";
-import { Belt, clearOf, heldModel, sideOf } from "./look/held";
+import { Belt, clearOf, heldModel, sheath, sideOf } from "./look/held";
 import { Loads } from "./look/loads";
 import {
   coat,
@@ -58,7 +58,7 @@ const at = new Vector3(),
 const basis = new Matrix4();
 /** The least angle between the spine and a cable that holds the hips. */
 const CLEAR = 0.85;
-type Company = Pick<World, "fighters">;
+type Company = Pick<World, "fighters"> & { giant?: Pick<World["giant"], "isDirect"> };
 
 function soldier() {
   const s = new Sculpt();
@@ -155,6 +155,8 @@ export class HunterLook {
     shine: number;
   }[];
   private readonly model: Omit<ReturnType<typeof heldModel>, "mesh">;
+  /** Where plates are still torn with the cable, the weapon stays sheathed at the belt. */
+  private readonly isSheathed: boolean;
   /** How the body tilts from the hips on the cable. */
   private tilt = 0;
   private readonly rope = new Vector3();
@@ -241,6 +243,7 @@ export class HunterLook {
     this.hero.add(this.belt.group);
     const owner = world.fighters.find((f) => f.driver === "person") ?? world.fighters[0];
     const cutter = owner?.cutter ?? CUTTERS.knives;
+    this.isSheathed = !!world.giant && !world.giant.isDirect;
     const models = cutter.hands.map(() => heldModel(cutter.id, this.material));
     this.model = models[0];
     this.tools = cutter.hands.map((hand, i) => {
@@ -248,6 +251,17 @@ export class HunterLook {
       const group = new Group();
       group.add(models[i].mesh);
       this.hero.add(group);
+      if (this.isSheathed) {
+        group.add(sheath(this.material, models[i].mesh));
+        // Hung from the belt below winch and lantern, trailing back along the hip.
+        group.position.set(side * 0.3, 0.02, 0.3);
+        delta.set(side * 0.12, -0.5, -0.86).normalize();
+        across.set(-1, 0, 0);
+        across.addScaledVector(delta, -across.dot(delta)).normalize();
+        flat.crossVectors(across, delta);
+        basis.makeBasis(across, delta, flat);
+        group.quaternion.setFromRotationMatrix(basis);
+      }
       return {
         side,
         group,
@@ -291,6 +305,17 @@ export class HunterLook {
 
   strike() {
     this.swing = 1;
+  }
+  arrive() {
+    Object.assign(this.blow, {
+      stroke: STROKES.arrive,
+      move: "arrive",
+      age: 0,
+      lands: 0.07,
+      time: 0.35,
+      isHeld: false,
+    });
+    this.layArcs();
   }
   /** Follows the move the rules run. Where there are no moves they only count seconds. */
   private follow(me: Fighter, dt: number, isDirect: boolean) {
@@ -393,11 +418,12 @@ export class HunterLook {
     this.belt.follow(line, dt);
     this.cable.draw(me, this.belt.ring, dt, time, reduced);
     this.belt.wind(me.reel, dt);
-    const wide = isDirect ? (this.blow.isHeld ? 1 : this.blow.stroke.wide * 0.8) : 1;
+    const wide = isDirect ? (this.blow.isHeld ? 1.3 : this.blow.stroke.wide * 0.8) : 1;
     const travels = !isDirect || this.travels;
     this.arcs.position.copy(this.hero.position);
     this.arcs.rotation.y = this.yaw;
     for (const { group, slash, arc, shine } of this.tools) {
+      if (this.isSheathed) break;
       group.localToWorld(end.copy(this.model.root));
       group.localToWorld(at.copy(this.model.tip));
       at.sub(end).multiplyScalar(wide).add(end);
@@ -417,7 +443,12 @@ export class HunterLook {
     const { stroke, move } = this.blow;
     const length = this.model.tip.y;
     for (const [i, { side, arc }] of this.tools.entries()) {
-      if (move === "rise" || move === "wrench" || !takesPart(stroke, i, this.tools.length)) {
+      if (
+        move === "rise" ||
+        move === "wrench" ||
+        move === "pass" ||
+        !takesPart(stroke, i, this.tools.length)
+      ) {
         arc.clear();
         continue;
       }
@@ -437,7 +468,7 @@ export class HunterLook {
   /** How far through the cut the blow is: 0 wound up, 1 cut through. */
   private get through() {
     const { blow } = this;
-    if (blow.isHeld) return 0;
+    if (blow.isHeld) return blow.move === "pass" ? 1 : 0;
     if (blow.move === "rise" || blow.move === "pass" || blow.move === "wrench")
       return Math.min(1, blow.age / (blow.time * 0.7));
     const span = blow.move === "quick" ? 0.13 : 0.15;
@@ -749,15 +780,21 @@ export class HunterLook {
     this.lamp.rotation.set(
       0.46 + run * 0.49 + wave * run * 0.123 - body.rotation.x,
       -0.14,
-      0.32 + 0.1 * Math.sin(time * 5),
+      -0.32 + 0.1 * Math.sin(time * 5),
     );
-    this.lamp.position.set(hanging ? 0.292 : 0.242, 0.081, hanging ? -0.266 : -0.213);
+    // On the right, across from the winch.
+    this.lamp.position.set(hanging ? -0.292 : -0.242, 0.081, hanging ? -0.266 : -0.213);
     // The cable as the tilted body sees it.
     if (this.rope.lengthSq() > 0) {
       this.rope.copy(at).normalize().applyQuaternion(this.inverse.copy(h.quaternion).invert());
       this.belt.seat(this.rope, this.seat);
     }
-    this.pose({ rope: this.rope, flying, hanging, wall: !!wall, down, tuck, run, wave }, dt, time);
+    if (!this.isSheathed)
+      this.pose(
+        { rope: this.rope, flying, hanging, wall: !!wall, down, tuck, run, wave },
+        dt,
+        time,
+      );
 
     for (const { side, leg, arm, skirt, foot, hand } of this.sides) {
       const step = wave * side;
@@ -822,8 +859,15 @@ export class HunterLook {
       }
 
       start.set(side * 0.239, 0.485, 0).applyQuaternion(body.quaternion);
-      const tool = this.tools.find((t) => t.side === side);
+      const tool = this.isSheathed ? undefined : this.tools.find((t) => t.side === side);
       if (tool) end.copy(tool.at);
+      else if (this.isSheathed && hook && !down && !wall) {
+        // Both hands on the cable, hauling.
+        this.belt.seat(this.rope, end);
+        end.addScaledVector(this.rope, (side > 0 ? 0.75 : 0.5) - haul * 0.25);
+        end.y += 0.12;
+      } else if (this.isSheathed && hit > 0 && side < 0)
+        end.set(-0.45 + hit * 0.5, 0.2 + hit * 0.4, 0.3 + hit * 0.35);
       else if (flying || hanging) end.set(side * 0.55, 0.35, 0.1);
       else if (wall) end.set(side * 0.32, 0.8, 0.35);
       else end.set(side * 0.36, -0.05 + 0.2 * owned, 0.1 + 0.3 * step * run + 0.2 * owned);

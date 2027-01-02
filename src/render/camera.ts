@@ -17,7 +17,9 @@ const swung = new Vector3();
 const probe = new Vector3();
 const turned = new Vector3();
 /** How far the lens stays from a hunter who clings to cut. */
-const CLING = 7.5;
+const CLING = 11;
+/** Closer than this, the lens looks for another way out. */
+const CRAMPED = 5;
 const AROUND = [
   [0, 0.2],
   [0.8, 0.2],
@@ -219,13 +221,13 @@ export class ChaseCamera {
     lean.normalize();
     // Something else in the way: the way out with the most air. The one in use is kept if it serves.
     let room = this.free(world, target, lean);
-    if (room < CLING * 0.6) {
+    if (room < CRAMPED) {
       const kept = isNew ? 0 : this.free(world, target, this.aim);
       if (kept > room + 1 && this.aim.dot(this.open) > 0.1) {
         room = kept;
         lean.copy(this.aim);
       }
-      if (room < CLING * 0.6)
+      if (room < CRAMPED)
         for (const [turn, lift] of AROUND) {
           probe.copy(this.open).applyAxisAngle(UP, turn);
           probe.y += lift;
