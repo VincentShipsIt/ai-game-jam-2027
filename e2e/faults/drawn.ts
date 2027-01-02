@@ -6,9 +6,10 @@ import {
   type InterleavedBufferAttribute,
   type Material,
   Matrix4,
-  type Mesh,
+  Mesh,
   type Object3D,
   Scene,
+  type SkinnedMesh,
   Vector3,
 } from "three";
 import { FriendsLook } from "../../src/render/friends";
@@ -90,6 +91,10 @@ export class Piece {
 
 interface Source {
   mesh: Mesh;
+  /** The joint this piece of a jointed mesh follows, or null for a mesh that moves as one. */
+  joint: number | null;
+  /** The corners of its triangles: all of the mesh, or only those of its joint. */
+  index: ArrayLike<number> | null;
   root: Object3D;
   solid: Solid;
   /** The box this mesh follows, when it follows exactly one. */
@@ -124,6 +129,7 @@ const n2: Near = near();
 const isMesh = (o: object): o is Mesh => "isMesh" in o && o.isMesh === true;
 const isMany = (o: object): o is InstancedMesh =>
   "isInstancedMesh" in o && o.isInstancedMesh === true;
+const isJointed = (o: object): o is SkinnedMesh => "isSkinnedMesh" in o && o.isSkinnedMesh === true;
 const isNode = (o: object): o is Object3D => "isObject3D" in o && o.isObject3D === true;
 
 const len = (x: number, y: number, z: number) => Math.sqrt(x * x + y * y + z * z);
@@ -139,7 +145,8 @@ function cornersOf(mesh: Mesh, out?: Float32Array) {
   const weights = mesh.morphTargetInfluences;
   if (morphs && weights) {
     for (let i = 0; i < a.count; i++) {
-      mesh.getVertexPosition(i, p);
+      // Without the joints, which `place` adds: a jointed mesh would bend here as well.
+      Mesh.prototype.getVertexPosition.call(mesh, i, p);
       p.toArray(all, i * 3);
     }
   } else if ("isInterleavedBufferAttribute" in a) {
@@ -148,9 +155,48 @@ function cornersOf(mesh: Mesh, out?: Float32Array) {
   return all;
 }
 
+/**
+ * A jointed mesh taken apart, so that every piece moves rigidly with one joint. A triangle belongs
+ * to the joint that pulls its corners most.
+ */
+function jointsOf(mesh: Mesh): { joint: number | null; index: ArrayLike<number> | null }[] {
+  const g: BufferGeometry = mesh.geometry;
+  const all = g.index?.array ?? null;
+  if (!isJointed(mesh)) return [{ joint: null, index: all }];
+  const { skinIndex, skinWeight } = g.attributes;
+  const count = all?.length ?? g.attributes.position.count;
+  const pieces = new Map<number, number[]>();
+  const pull = new Map<number, number>();
+  for (let i = 0; i < count; i += 3) {
+    pull.clear();
+    let most = 0,
+      joint = 0;
+    for (let k = 0; k < 3; k++) {
+      const corner = all ? all[i + k] : i + k;
+      for (let c = 0; c < 4; c++) {
+        const j = skinIndex.getComponent(corner, c);
+        const sum = (pull.get(j) ?? 0) + skinWeight.getComponent(corner, c);
+        pull.set(j, sum);
+        if (sum > most) {
+          most = sum;
+          joint = j;
+        }
+      }
+    }
+    let list = pieces.get(joint);
+    if (!list) {
+      list = [];
+      pieces.set(joint, list);
+    }
+    for (let k = 0; k < 3; k++) list.push(all ? all[i + k] : i + k);
+  }
+  return [...pieces].map(([joint, index]) => ({ joint, index }));
+}
+
 /** Why a drawn thing is no stone or armour, or "" when it is. */
 export function leftOut(o: Object3D): string {
   if (o.userData.solid === false) return "marked as not solid";
+  if (o.userData.soft === true) return "marked as soft: kelp or water";
   if (!isMesh(o)) return `${o.type.toLowerCase()}: glow, mist or spray`;
   if ("isBatchedMesh" in o) return "batch that repeats other meshes";
   if (o.userData.solid === true) return "";
@@ -272,7 +318,7 @@ export class Drawn {
         const mesh = isMesh(o) ? o : null;
         const mat = (o as Object3D & { material?: Material | Material[] }).material;
         const g = mesh?.geometry;
-        const listed: Listed = {
+        const first: Listed = {
           part: box?.name ?? o.name,
           material: (Array.isArray(mat) ? mat[0] : mat)?.type ?? o.type,
           triangles: g ? (g.index ? g.index.count : (g.attributes.position?.count ?? 0)) / 3 : 0,
@@ -284,69 +330,93 @@ export class Drawn {
           why,
           bends: false,
         };
-        this.listed.push(listed);
+        this.listed.push(first);
         count++;
-        if (!listed.part) listed.part = nearestBox(this.boxes, root.position)?.name ?? "?";
+        if (!first.part) first.part = nearestBox(this.boxes, root.position)?.name ?? "?";
         if (why || !mesh || !g) return;
-        const corners = cornersOf(mesh);
-        const id = this.key && `${this.key}:${count}:${corners.length}`;
-        let solid = id ? kept.get(id) : undefined;
-        if (!solid) {
-          const index = g.index ? g.index.array : null;
-          solid = new Solid(corners, index);
-          if (
-            solid.shells.length > 2 &&
-            solid.shells.length <= 24 &&
-            solid.shells.every((s) => !s.solid)
-          ) {
-            const whole = new Solid(corners, index, true);
-            if (whole.shells[0].solid) solid = whole;
-          }
-          solid.prepare();
-          if (id) kept.set(id, solid);
-        }
-        listed.shells = solid.shells.length;
-        listed.solid = solid.shells.filter((s) => s.solid).length;
-        listed.weed = solid.weed;
-        const source: Source = {
-          mesh,
-          root,
-          solid,
-          box,
-          plate,
-          isGone: false,
-          version: versionOf(g.attributes.position),
-          morph: [...(mesh.morphTargetInfluences ?? [])],
-          isStale: false,
-          listed,
-          pieces: [],
-          corners,
-        };
-        // A mesh that covers several boxes is named by the box nearest to each spot.
-        if (box && !plate) {
-          const reach = Math.hypot(...[0, 1, 2].map((a) => solid.max[a] - solid.min[a])) / 2;
-          const own = box.half.length();
-          const others = this.boxes.filter((b) => b !== box && b.pos.distanceTo(box.pos) < reach);
-          let spread = false;
-          if (isMany(mesh))
-            for (let i = 0; i < mesh.count && !spread; i++) {
-              mesh.getMatrixAt(i, m);
-              spread = q.setFromMatrixPosition(m).length() > own * 1.5;
-            }
-          if (spread || (reach > own * 1.8 && others.length > 2)) {
-            source.box = null;
-            listed.part = `${box.name} and others`;
-          }
-        }
-        if (!box) listed.part = "several";
-        for (let i = 0; i < listed.copies; i++) {
-          const piece = new Piece(source, i);
-          source.pieces.push(piece);
-          this.pieces.push(piece);
-        }
-        this.sources.push(source);
+        for (const [nth, { joint, index }] of jointsOf(mesh).entries())
+          this.add(mesh, root, nth ? { ...first } : first, joint, index, box, plate, count);
       });
     }
+  }
+
+  /** Takes in one mesh, or the piece of a jointed mesh that follows one joint. */
+  private add(
+    mesh: Mesh,
+    root: Object3D,
+    listed: Listed,
+    joint: number | null,
+    index: ArrayLike<number> | null,
+    around: Box | null,
+    plate: Plate | null,
+    count: number,
+  ) {
+    let box = around;
+    if (joint !== null && isJointed(mesh)) {
+      q.setFromMatrixPosition(mesh.skeleton.bones[joint].matrixWorld);
+      box = this.boxes.find((b) => b.pos.distanceToSquared(q) < 1e-6) ?? around;
+      if (box) listed.part = box.name;
+      listed.triangles = (index?.length ?? 0) / 3;
+      if (!this.listed.includes(listed)) this.listed.push(listed);
+    }
+    const corners = cornersOf(mesh);
+    const id = this.key && `${this.key}:${count}:${joint ?? ""}:${corners.length}`;
+    let solid = id ? kept.get(id) : undefined;
+    if (!solid) {
+      solid = new Solid(corners, index);
+      if (
+        solid.shells.length > 2 &&
+        solid.shells.length <= 24 &&
+        solid.shells.every((s) => !s.solid)
+      ) {
+        const whole = new Solid(corners, index, true);
+        if (whole.shells[0].solid) solid = whole;
+      }
+      solid.prepare();
+      if (id) kept.set(id, solid);
+    }
+    listed.shells = solid.shells.length;
+    listed.solid = solid.shells.filter((s) => s.solid).length;
+    listed.weed = solid.weed;
+    const source: Source = {
+      mesh,
+      joint,
+      index,
+      root,
+      solid,
+      box,
+      plate,
+      isGone: false,
+      version: versionOf(mesh.geometry.attributes.position),
+      morph: [...(mesh.morphTargetInfluences ?? [])],
+      isStale: false,
+      listed,
+      pieces: [],
+      corners,
+    };
+    // A mesh that covers several boxes is named by the box nearest to each spot.
+    if (box && !plate) {
+      const reach = Math.hypot(...[0, 1, 2].map((a) => solid.max[a] - solid.min[a])) / 2;
+      const own = box.half.length();
+      const others = this.boxes.filter((b) => b !== box && b.pos.distanceTo(box.pos) < reach);
+      let spread = false;
+      if (isMany(mesh))
+        for (let i = 0; i < mesh.count && !spread; i++) {
+          mesh.getMatrixAt(i, m);
+          spread = q.setFromMatrixPosition(m).length() > own * 1.5;
+        }
+      if (spread || (reach > own * 1.8 && others.length > 2)) {
+        source.box = null;
+        listed.part = `${box.name} and others`;
+      }
+    }
+    if (!box) listed.part = "several";
+    for (let i = 0; i < listed.copies; i++) {
+      const piece = new Piece(source, i);
+      source.pieces.push(piece);
+      this.pieces.push(piece);
+    }
+    this.sources.push(source);
   }
 
   rip(plate: Plate) {
@@ -399,7 +469,17 @@ export class Drawn {
           }
           s.mesh.getMatrixAt(piece.copy, m);
           piece.world.multiplyMatrices(s.mesh.matrixWorld, m);
-        } else piece.world.copy(s.mesh.matrixWorld);
+        } else {
+          piece.world.copy(s.mesh.matrixWorld);
+          if (s.joint !== null && isJointed(s.mesh)) {
+            const { bones, boneInverses } = s.mesh.skeleton;
+            piece.world
+              .multiply(s.mesh.bindMatrixInverse)
+              .multiply(bones[s.joint].matrixWorld)
+              .multiply(boneInverses[s.joint])
+              .multiply(s.mesh.bindMatrix);
+          }
+        }
         if (!piece.isPlaced) piece.before.copy(piece.world);
         piece.isPlaced = true;
         piece.isTurned = true;
@@ -435,8 +515,7 @@ export class Drawn {
       for (let i = 0; i < before.length && !moved; i++) moved = before[i] !== s.corners[i];
       if (moved) {
         // Its own copy, so that the kept rigid shape stays as it was.
-        if (s.solid.isPrepared)
-          s.solid = new Solid(s.corners, s.mesh.geometry.index?.array ?? null);
+        if (s.solid.isPrepared) s.solid = new Solid(s.corners, s.index);
         else s.solid.bend(s.corners);
       }
       for (const other of s.pieces) this.bound(other);
