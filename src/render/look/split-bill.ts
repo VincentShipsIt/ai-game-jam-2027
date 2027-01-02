@@ -490,8 +490,9 @@ export function head(rig: Rig, skull: number, bill: number, jaw: number) {
             const c = clamp(k) * (S.length - 1),
               c0 = Math.floor(c);
             const wornHere =
-              clamp(mix(worn[c0], worn[Math.min(S.length - 1, c0 + 1)], c - c0) * (0.5 + 0.55 * age)) *
-              ease(lip, lip + 5, z);
+              clamp(
+                mix(worn[c0], worn[Math.min(S.length - 1, c0 + 1)], c - c0) * (0.5 + 0.55 * age),
+              ) * ease(lip, lip + 5, z);
             o.wear = edge ? 0 : Math.max(wornHere, j === 6 ? 0.8 : i === 3 && j >= 4 ? 0.55 : 0);
             const under = (0.55 + 0.45 * light) * (0.9 + 0.1 * ease(lip, lip + 6, z));
             o.shade = edge ? mix(under, 0.3, shown) : mix(under, h < 0.6 ? 0.8 : 1, shown);

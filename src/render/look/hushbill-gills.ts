@@ -82,7 +82,11 @@ function hold(rig: Rig, depth: (x: number, y: number) => number, R: number, ox =
     const x = Math.cos(a) * r * 1.15,
       y = Math.sin(a) * r;
     const arch = Math.sin(Math.PI * clamp(t * 1.25)) ** 0.7;
-    return out.set(x + ox, y + oy, depth(x, y) - 1.6 + 0.8 * ease(0, 0.2, t) + 2.4 * arch + 1.2 * t);
+    return out.set(
+      x + ox,
+      y + oy,
+      depth(x, y) - 1.6 + 0.8 * ease(0, 0.2, t) + 2.4 * arch + 1.2 * t,
+    );
   };
   // across (outward from the middle of the curl), up, light, wear
   const sec = [
