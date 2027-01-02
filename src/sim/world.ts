@@ -360,6 +360,7 @@ export class World {
     this.callWait = Math.max(0, this.callWait - dt);
     this.giant.step(dt);
     this.stepFriends(dt);
+    this.hearGiant();
     this.stepRings(dt);
     for (const f of this.fighters) {
       if (f.state === "down") this.stepDown(f, dt);
@@ -374,7 +375,7 @@ export class World {
     this.remind();
     this.giant.feel(this.fighters, this.callLeft > 0);
     this.decide(dt);
-    // Last, so that it also hears what the hunters and its own decision made the giant do.
+    // Again, for what the hunters and its own decision made the giant do.
     this.hearGiant();
     if (this.giant.mood === "arrived") this.finish("lost", "town");
   }
@@ -385,8 +386,9 @@ export class World {
     this.events.push(outcome === "won" ? { type: "won" } : { type: "lost", why });
   }
 
+  /** Takes what the giant has said since the last time, so that each call is heard once. */
   private hearGiant() {
-    for (const e of this.giant.events) {
+    for (const e of this.giant.events.splice(0)) {
       if (e.type === "roar") this.events.push({ type: "roar" });
       else if (e.type === "fall") this.events.push({ type: "knees" });
       else if (e.type === "mend" || e.type === "breath") this.events.push(e);
