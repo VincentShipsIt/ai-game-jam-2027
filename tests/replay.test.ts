@@ -7,11 +7,14 @@ import {
   COMMIT,
   faultAt,
   pack,
+  packTurn,
   Recorder,
   readReplay,
   replayBare,
   type Saved,
+  type Turn,
   unpack,
+  unpackTurn,
 } from "../src/replay";
 import { createBot } from "../src/sim/bot";
 import { random } from "../src/sim/boxes";
@@ -127,7 +130,7 @@ function live(map: number, seed = 1, friends: number[] = []) {
     expect(player.isOver).toBe(true);
     return replay;
   };
-  return { hunt, world, tape, equip, between, run, again };
+  return { hunt, world, tape, equip, out, between, run, again };
 }
 
 for (const [map, name] of LANDS.entries())
@@ -178,7 +181,7 @@ test("the fall, the way inside, the body and the portal play again exactly", () 
   expect(kinds.filter((k) => k !== "fault")).toEqual(["inside", "out", "hollow", "out", "portal"]);
 });
 
-test("an input takes 16 bytes, in the agreed order", () => {
+test("an input takes the first 16 of 20 bytes, in the agreed order", () => {
   const input = idle();
   Object.assign(input, { x: -1, y: 0.5, hook: true, call: true });
   input.look.set(0.6, 0, -0.8);
@@ -190,6 +193,43 @@ test("an input takes 16 bytes, in the agreed order", () => {
   expect(view.getFloat32(4, true)).toBe(Math.fround(0.6));
   expect(view.getFloat32(12, true)).toBe(Math.fround(-0.8));
   expect(unpack(view, 0, idle())).toEqual(input);
+});
+
+test("the turn of the camera takes the last 4 bytes", () => {
+  const view = new DataView(new ArrayBuffer(BYTES));
+  const out: Turn = { yaw: 0, pitch: 0 };
+  expect(BYTES).toBe(20);
+  packTurn(Math.PI / 2, Math.PI / 2, view, 0);
+  expect([view.getInt16(16, true), view.getInt16(18, true)]).toEqual([16384, 32767]);
+  packTurn(-Math.PI / 2, -3, view, 0);
+  expect([view.getInt16(16, true), view.getInt16(18, true)]).toEqual([-16384, -32767]);
+  // Many turns later it is the same direction.
+  packTurn(40 * Math.PI + 1, 0.3, view, 0);
+  unpackTurn(view, 0, out);
+  expect(out.yaw).toBeCloseTo(1, 4);
+  expect(out.pitch).toBeCloseTo(0.3, 4);
+});
+
+test("a replay turns the camera smoothly between two steps, the short way round", () => {
+  const { tape, run, out } = live(0);
+  tape.turn = { yaw: Math.PI - 0.1, pitch: 0 };
+  run(1);
+  tape.turn = { yaw: -Math.PI + 0.1, pitch: 0.4 };
+  run(1);
+  out();
+  tape.turn = { yaw: 0, pitch: 0 };
+  run(1);
+  const player = replayBare(readReplay(tape.save()));
+  const turn: Turn = { yaw: 0, pitch: 0 };
+  player.step();
+  player.turn(0.5, turn);
+  expect(Math.abs(Math.cos(turn.yaw) + 1)).toBeLessThan(1e-6);
+  expect(turn.pitch).toBeCloseTo(0.2, 4);
+  // Going out is a cut.
+  player.step();
+  expect(player.turn(0.5, turn).pitch).toBeCloseTo(0.4, 4);
+  player.step();
+  expect(player.turn(0.5, turn)).toEqual({ yaw: 0, pitch: 0 });
 });
 
 test("every field of an input has its place, with room for more buttons", () => {
@@ -232,6 +272,7 @@ test("the file holds the hunt and nothing else", () => {
   const { world, tape, equip, run } = live(1, 5);
   world.supply({ reserves: 1, tear: 1, cooldown: 0, name: "Ren" } as never);
   equip({ ...newGear(), name: "Ren" } as Gear);
+  tape.frame = { width: 1280, height: 720 };
   run(10);
   const text = tape.save();
   const file = JSON.parse(text) as Saved;
@@ -242,10 +283,20 @@ test("the file holds the hunt and nothing else", () => {
     "seed",
     "size",
     "friends",
+    "width",
+    "height",
     "notes",
     "inputs",
   ]);
-  expect(file).toMatchObject({ format: 1, commit: COMMIT, map: 1, seed: 5, friends: [] });
+  expect(file).toMatchObject({
+    format: 2,
+    width: 1280,
+    height: 720,
+    commit: COMMIT,
+    map: 1,
+    seed: 5,
+    friends: [],
+  });
   expect(file.size).toBe(T.company.size);
   expect(atob(file.inputs).length).toBe(10 * BYTES);
   expect(file.notes.at(-1)).toEqual({
@@ -264,7 +315,9 @@ test("a file that is no saved hunt is refused", () => {
   expect(() => readReplay("hello")).toThrow();
   expect(() => readReplay("{}")).toThrow();
   for (const change of [
-    { format: 2 },
+    { format: 1 },
+    { format: 3 },
+    { width: -1 },
     { map: 99 },
     { size: 0 },
     { inputs: "abc" },

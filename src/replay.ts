@@ -1,13 +1,20 @@
 /**
  * Keeps the inputs of a whole hunt, so that the same hunt can be played again from its seed.
- * F8 saves them as a file. `?replay` opens such a file. Nothing leaves the computer by itself.
+ * K saves them as a file. `?replay` opens such a file. Nothing leaves the computer by itself.
  *
- * The file is JSON, format 1. `inputs` is base64 of 16 bytes for every step of the rules:
+ * The file is JSON, format 2: { format, commit, map, seed, size, friends, width, height, notes,
+ * inputs }. `width` and `height` are the size of the picture in CSS pixels when the key was pressed.
+ * `inputs` is base64 of 20 bytes for every step of the rules, all little-endian:
  *   0  x, int8, divided by 127
  *   1  y, int8, divided by 127
  *   2  buttons, uint16 little-endian. Bit 0 is the first true-or-false field of `Input`:
  *      hook, strike, dodge, brace, call. Bits 5 to 15 are free for later ones.
- *   4  look x, y, z, three float32 little-endian
+ *   4  look x, y, z, three float32. The aim the rules get, seen from the hunter's eye.
+ *   16 yaw of the camera, int16. Radians = value / 65536 * 2π, so the full turn wraps around.
+ *   18 pitch of the camera, int16. Radians = value / 32767 * π/2, up is positive.
+ * The camera looks along (sin(yaw) cos(pitch), sin(pitch), cos(yaw) cos(pitch)). The rules never
+ * read yaw and pitch. They are what the player held when the step ran, or where the camera looked
+ * in the picture that showed the step when the computer played.
  * Every step sends its input to the one hunter a person drives, also while the giant falls.
  *
  * A note happened after `step` steps were taken, before the next one. Notes keep their order.
@@ -24,6 +31,7 @@
  * The new hunter inside takes the rig of the one outside. When the world says "won", the giant's
  * mood becomes "dead".
  */
+import { Vector3 } from "three";
 import { type Fighter, type Input, idle } from "./sim/fighter";
 import { type Gear, isGear, newGear, rig } from "./sim/gear";
 import { Hollow } from "./sim/hollow";
@@ -33,9 +41,10 @@ import { NO_PERKS, type Perks } from "./sim/town";
 import { T } from "./sim/tuning";
 import { World } from "./sim/world";
 
-/** Firefox on Windows opens its reader view with F9. No browser takes F8. */
-export const KEY = "F8";
-export const BYTES = 16;
+/** A plain letter far from W A S D. By its place on the keyboard, whatever is printed on it. */
+export const KEY = "KeyK";
+const KEY_NAME = KEY.slice(3);
+export const BYTES = 20;
 /** Steps in one block of memory, about a minute. */
 const BLOCK = 4096;
 /** The fault lies in this many seconds before the key. */
@@ -65,14 +74,24 @@ export interface Start {
   size: number;
   friends: number[];
 }
+/** Where the camera looks, in radians. */
+export interface Turn {
+  yaw: number;
+  pitch: number;
+}
+/** The size of the picture. */
+export interface Frame {
+  width: number;
+  height: number;
+}
 /** A saved hunt as it stands in the file. */
-export interface Saved extends Start {
-  format: 1;
+export interface Saved extends Start, Frame {
+  format: 2;
   notes: Note[];
   inputs: string;
 }
 /** A saved hunt, read. */
-export interface Replay extends Start {
+export interface Replay extends Start, Frame {
   notes: Note[];
   inputs: DataView;
   steps: number;
@@ -115,6 +134,22 @@ export function unpack(from: DataView, at: number, out: Input) {
     from.getFloat32(at + 8, true),
     from.getFloat32(at + 12, true),
   );
+  return out;
+}
+
+const TURN = (Math.PI * 2) / 65536;
+const TILT = Math.PI / 2 / 32767;
+
+/** Writes where the camera looks. It follows the 16 bytes of the input. */
+export function packTurn(yaw: number, pitch: number, to: DataView, at: number) {
+  // Shifted into 16 bits and back, any number of turns wraps around.
+  to.setInt16(at + 16, (Math.round(yaw / TURN) << 16) >> 16, true);
+  const tilt = Math.round(pitch / TILT) || 0;
+  to.setInt16(at + 18, Math.min(32767, Math.max(-32767, tilt)), true);
+}
+export function unpackTurn(from: DataView, at: number, out: Turn) {
+  out.yaw = from.getInt16(at + 16, true) * TURN;
+  out.pitch = from.getInt16(at + 18, true) * TILT;
   return out;
 }
 
@@ -163,6 +198,9 @@ export class Recorder {
   private perks = "";
   private gear = "";
   private portal = false;
+  /** Where the camera looks. It is read in the moment each step runs. */
+  turn: Readonly<Turn> = { yaw: Math.PI, pitch: 0 };
+  frame: Frame = { width: 0, height: 0 };
 
   constructor(
     private readonly world: World,
@@ -218,9 +256,16 @@ export class Recorder {
   keep(input: Input) {
     if (this.at === BLOCK * BYTES) this.grow();
     pack(input, this.block, this.at);
+    packTurn(this.turn.yaw, this.turn.pitch, this.block, this.at);
     this.at += BYTES;
     this.steps++;
     return input;
+  }
+
+  /** Gives the steps from `first` on another turn of the camera. */
+  turnFrom(first: number, { yaw, pitch }: Turn) {
+    for (let i = first; i < this.steps; i++)
+      packTurn(yaw, pitch, this.blocks[Math.floor(i / BLOCK)], (i % BLOCK) * BYTES);
   }
 
   note(kind: string, data: unknown = null) {
@@ -255,12 +300,14 @@ export class Recorder {
     notes.splice(after < 0 ? notes.length : after, 0, fault);
     const { commit, map, seed, size, friends } = this.start;
     const saved: Saved = {
-      format: 1,
+      format: 2,
       commit,
       map,
       seed,
       size,
       friends,
+      width: this.frame.width,
+      height: this.frame.height,
       notes,
       inputs: toText(bytes),
     };
@@ -292,9 +339,9 @@ export function readReplay(text: string): Replay {
   } catch {
     throw new Error("This is not a saved hunt.");
   }
-  const { format, commit, map, seed, size, friends, notes, inputs } = file;
+  const { format, commit, map, seed, size, friends, width, height, notes, inputs } = file;
   if (format === undefined) throw new Error("This is not a saved hunt.");
-  if (format !== 1) throw new Error("This hunt was saved in a newer format.");
+  if (format !== 2) throw new Error("This hunt was saved in another format.");
   const broken = new Error("This saved hunt is damaged, or comes from another version.");
   if (
     typeof commit !== "string" ||
@@ -306,6 +353,8 @@ export function readReplay(text: string): Replay {
     size > 1000 ||
     !Array.isArray(friends) ||
     !friends.every(isCount) ||
+    !isCount(width) ||
+    !isCount(height) ||
     !Array.isArray(notes) ||
     typeof inputs !== "string"
   )
@@ -331,6 +380,8 @@ export function readReplay(text: string): Replay {
     seed,
     size,
     friends: friends as number[],
+    width,
+    height,
     notes: notes as Note[],
     inputs: new DataView(bytes.buffer),
     steps,
@@ -403,6 +454,9 @@ export class Player<S extends Stage = Stage> {
   at = 0;
   private next = 0;
   private readonly input = idle();
+  /** The hunter went in or out after the last step. */
+  private moves = false;
+  private readonly ahead: Turn = { yaw: 0, pitch: 0 };
   private readonly heard = new WeakSet<Rules>();
 
   constructor(
@@ -431,8 +485,27 @@ export class Player<S extends Stage = Stage> {
     };
   }
 
+  /**
+   * Where the camera looked in the last step. `share` goes on from there toward the next step,
+   * from 0 to 1, unless the hunter changes place in between.
+   */
+  turn(share: number, out: Turn) {
+    const { inputs, steps } = this.replay;
+    if (!steps) return out;
+    const now = Math.max(0, this.at - 1);
+    unpackTurn(inputs, now * BYTES, out);
+    if (now + 1 >= steps || share <= 0 || this.moves) return out;
+    const { yaw, pitch } = unpackTurn(inputs, (now + 1) * BYTES, this.ahead);
+    const k = Math.min(1, share);
+    const by = yaw - out.yaw;
+    out.yaw += Math.atan2(Math.sin(by), Math.cos(by)) * k;
+    out.pitch += (pitch - out.pitch) * k;
+    return out;
+  }
+
   step() {
     if (this.isOver) return;
+    this.moves = false;
     this.listen();
     unpack(this.replay.inputs, this.at * BYTES, this.input);
     this.stage.advance();
@@ -449,6 +522,7 @@ export class Player<S extends Stage = Stage> {
   private apply({ kind, data }: Note) {
     const { stage } = this;
     const d = fields(data);
+    if (kind === "inside" || kind === "hollow" || kind === "out") this.moves = true;
     switch (kind) {
       case "perks":
         stage.world.supply(cleanPerks(data as Perks));
@@ -506,6 +580,11 @@ function carried() {
   return text;
 }
 
+/** The controls of the page, as far as the camera goes. */
+interface Eyes extends Turn {
+  look(out: Vector3): Vector3;
+}
+
 const $ = (id: string) => document.getElementById(id)!;
 
 /** The recorder, or the replay, of the hunt on this page. */
@@ -516,6 +595,11 @@ export class Tape {
   private player: Player | null = null;
   private world!: World;
   private hall: Inside | null = null;
+  private controls: Eyes = { yaw: Math.PI, pitch: 0, look: (out) => out };
+  private readonly seen: Turn = { yaw: Math.PI, pitch: 0 };
+  private shown: Vector3 = new Vector3(0, 0, -1);
+  /** The first step the computer played since the last picture. */
+  private unseen = -1;
   private line: HTMLElement | null = null;
   private hide = 0;
 
@@ -547,6 +631,7 @@ export class Tape {
         this.say("Nothing to save yet. Start the hunt first.");
         return;
       }
+      recorder.frame = { width: Math.round(innerWidth), height: Math.round(innerHeight) };
       const link = document.createElement("a");
       link.href = URL.createObjectURL(new Blob([recorder.save()], { type: "application/json" }));
       link.download = `goliath-falls-${LANDS[world.map]?.toLowerCase() ?? "hunt"}-${seed}-${Math.round(recorder.steps * T.step)}s.json`;
@@ -572,10 +657,38 @@ export class Tape {
 
   /** One step of the page. A replay stands still once it is over. */
   advance(advance: (computer: boolean) => void, computer: boolean) {
-    if (!this.isReplay) advance(computer);
-    else if (this.player && !this.player.isOver) {
+    const r = this.recorder;
+    if (r) {
+      if (computer && this.unseen < 0) {
+        this.unseen = r.steps;
+        this.see();
+      }
+      r.turn = computer ? this.seen : this.controls;
+      advance(computer);
+    } else if (this.player && !this.player.isOver) {
       this.player.step();
       if (this.player.isOver) this.finish();
+    }
+  }
+
+  private see() {
+    const { x, y, z } = this.shown;
+    this.seen.yaw = Math.atan2(x, z);
+    this.seen.pitch = Math.atan2(y, Math.hypot(x, z));
+  }
+
+  /**
+   * Once a picture, after its steps. A replay turns the controls to where the camera looked, mixed
+   * between two steps, so that the camera and the crosshair follow. `share` is the way to the next step.
+   */
+  frame(share: number) {
+    if (this.player) {
+      this.player.turn(share, this.controls);
+      this.controls.look(this.shown);
+    } else if (this.recorder && this.unseen >= 0) {
+      this.see();
+      this.recorder.turnFrom(this.unseen, this.seen);
+      this.unseen = -1;
     }
   }
 
@@ -597,8 +710,11 @@ export class Tape {
       }, seconds * 1000);
   }
 
-  /** Runs to the last seconds as fast as it can. The page then plays on at its own pace. */
+  /** Takes the controls of the page. A replay runs to its last seconds as fast as it can. */
   start(
+    controls: Eyes,
+    /** The direction the page gives its camera. */
+    shown: Vector3,
     advance: (computer: boolean) => void,
     enter: () => void,
     descend: () => void,
@@ -606,10 +722,12 @@ export class Tape {
     /** Sets what the page remembers between two parts of the hunt. */
     prepare: (spared: boolean, fill: boolean) => void,
   ) {
+    this.controls = controls;
+    this.shown = shown;
     if (!this.isReplay) return;
     const { replay, world } = this;
     if (!replay) {
-      this.choose("Watch a saved hunt", `Choose the file that was saved with ${KEY}.`);
+      this.choose("Watch a saved hunt", `Choose the file that was saved with ${KEY_NAME}.`);
       return;
     }
     const tape = this;
@@ -646,7 +764,7 @@ export class Tape {
   private finish() {
     const r = this.replay!;
     const other = r.commit === COMMIT ? "" : ` Saved with version ${r.commit}, this is ${COMMIT}.`;
-    this.say(`The replay ends here, where ${KEY} was pressed.${other} `, 0);
+    this.say(`The replay ends here, where ${KEY_NAME} was pressed.${other} `, 0);
     const line = this.line!;
     Object.assign(line.style, {
       pointerEvents: "auto",

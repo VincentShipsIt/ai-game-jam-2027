@@ -919,7 +919,7 @@ function frame(now: number) {
     time += dt;
   } else time += dt * 0.25;
   controls.cable(!hall && isHanging());
-  if (watching) {
+  if (watching && !tape.isReplay) {
     // The camera eases toward what the bot looks at.
     const goal = from;
     if (hall) watchInside(hall, goal);
@@ -934,6 +934,7 @@ function frame(now: number) {
     if (better) controls.guide(better, dt);
     controls.look(look);
   }
+  tape.frame(behind / T.step);
   if (hall && hallView) {
     hallView.draw(hall, me, look, dt, time);
     if (!$("hud").hidden) {
@@ -1050,7 +1051,7 @@ Object.assign(window, {
     },
   },
 });
-tape.start(advance, enter, descend, goOut, (s, fill) => {
+tape.start(controls, look, advance, enter, descend, goOut, (s, fill) => {
   [spared, isFirstTrip, ended] = [s, fill, false];
 });
 next = requestAnimationFrame(frame);

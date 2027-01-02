@@ -17,7 +17,8 @@ interface Hunt {
   };
   hall: { time: number; outcome: string; carried?: object } | null;
   me: { pos: Spot; state: string; health: number; rig: object };
-  controls: { active: boolean };
+  controls: { active: boolean; yaw: number; pitch: number };
+  view: { camera: { position: Spot } };
   skip(seconds: number): void;
   draw(ms: number): void;
   hold(still: boolean): void;
@@ -44,7 +45,10 @@ const skip = (page: Page, seconds: number) =>
   page.evaluate((s) => (window as unknown as { hunt: Hunt }).hunt.skip(s), seconds);
 
 async function save(page: Page) {
-  const [download] = await Promise.all([page.waitForEvent("download"), page.keyboard.press("F8")]);
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.keyboard.press("KeyK"),
+  ]);
   await expect(page.getByText("Saved. Send us this file.")).toBeVisible();
   return readFileSync(await download.path(), "utf8");
 }
@@ -74,9 +78,9 @@ test.beforeEach(({ page }) => {
 });
 test.afterEach(() => expect(errors).toEqual([]));
 
-test("F8 saves the hunt, and ?replay plays its last 20 seconds again", async ({ page }) => {
+test("K saves the hunt, and ?replay plays its last 20 seconds again", async ({ page }) => {
   await page.goto("/?seed=4&map=2&friends=0,1");
-  await page.keyboard.press("F8");
+  await page.keyboard.press("KeyK");
   await expect(page.locator("#saved")).toContainText("Nothing to save yet");
   await page.locator("#play").click();
   await page.keyboard.down("KeyW");
@@ -91,9 +95,16 @@ test("F8 saves the hunt, and ?replay plays its last 20 seconds again", async ({ 
   const was = await stand(page);
   const text = await save(page);
   const file = JSON.parse(text);
-  expect(file).toMatchObject({ format: 1, map: 2, seed: 4, friends: [0, 1] });
+  expect(file).toMatchObject({
+    format: 2,
+    width: 1280,
+    height: 720,
+    map: 2,
+    seed: 4,
+    friends: [0, 1],
+  });
   expect(file.commit).toMatch(/^[0-9a-f]{7,}$|^dev$/);
-  const steps = atob(file.inputs).length / 16;
+  const steps = atob(file.inputs).length / 20;
   expect(steps).toBeGreaterThan(1800);
   expect(file.notes.map((n: { kind: string }) => n.kind)).toEqual(["perks", "gear", "fault"]);
   expect(file.notes[2].step).toBe(steps - 1200);
@@ -143,4 +154,54 @@ test("a replay goes inside, comes out and enters the body as the hunt did", asyn
   await page.waitForTimeout(3000);
   await expect(page.locator("#saved")).toContainText("The replay ends here");
   await expect(page.locator("#menu")).toBeHidden();
+});
+
+/** Pictures of `steps` steps each, turning the view a little before each one. */
+const pictures = (page: Page, count: number, steps: number, turn = 0) =>
+  page.evaluate(
+    ([count, steps, turn]) => {
+      const { controls, draw } = (window as unknown as { hunt: Hunt }).hunt;
+      for (let i = 0; i < count; i++) {
+        controls.active = true;
+        controls.yaw += turn;
+        draw((steps * 1000) / 60 + 0.001);
+      }
+    },
+    [count, steps, turn],
+  );
+const camera = (page: Page) =>
+  page.evaluate(() => {
+    const { view, controls } = (window as unknown as { hunt: Hunt }).hunt;
+    const { x, y, z } = view.camera.position;
+    return { x, y, z, yaw: controls.yaw, pitch: controls.pitch };
+  });
+
+test("in a replay the camera stands where it stood in play", async ({ page }) => {
+  await page.goto("/?seed=4&manual");
+  await page.locator("#play").click();
+  await page.evaluate(() => {
+    const { controls } = (window as unknown as { hunt: Hunt }).hunt;
+    // Away from the giant, where the camera of the computer player never looks.
+    controls.yaw = 0.6;
+    controls.pitch = -0.15;
+  });
+  await page.keyboard.down("KeyW");
+  await pictures(page, 15, 5, 0.04);
+  await page.keyboard.up("KeyW");
+  await pictures(page, 6, 4);
+  const was = await camera(page);
+  const text = await save(page);
+
+  await open(page, text);
+  await hold(page, true);
+  // Another pace of pictures than in play.
+  await pictures(page, 40, 3);
+  await expect(page.locator("#saved")).toContainText("The replay ends here");
+  const now = await camera(page);
+  expect(now.yaw).toBeCloseTo(was.yaw, 3);
+  expect(now.pitch).toBeCloseTo(was.pitch, 3);
+  // The camera hangs about 8 m behind the hunter. Rounding the turn moves it by under a millimetre,
+  // and easing after the hunter at another pace of pictures adds a little. 10 cm leaves room for
+  // that, while a view that is one degree off would already be 14 cm away.
+  expect(Math.hypot(now.x - was.x, now.y - was.y, now.z - was.z)).toBeLessThan(0.1);
 });

@@ -17,7 +17,7 @@ bun run dev
 
 Move with W A S D and the mouse. Hold right mouse to hook, Space to dodge, Shift to hang on or walk quietly, left mouse to strike, Q to call the company. Controllers work too.
 
-F8 saves the moves of the whole hunt as a small file. Open the game with `?replay` and choose that file to watch its last 20 seconds again. The format is described in `src/replay.ts`.
+K saves the moves of the whole hunt as a small file. Open the game with `?replay` and choose that file to watch its last 20 seconds again. The format is described in `src/replay.ts`.
 
 Between hunts you build your town. To keep it on a server and open it on your phone as well:
 
