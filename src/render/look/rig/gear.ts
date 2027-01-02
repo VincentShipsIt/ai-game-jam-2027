@@ -138,7 +138,7 @@ export class Gear {
         blade.tip.getWorldPosition(tip);
         blade.edgeFrom.getWorldPosition(root).lerp(tip, 0.94);
         const trace = active && !reduced && !!act && cutting && cut.arcing;
-        slash.draw(tip, root, trace ? 0.78 : 0, dt);
+        slash.draw(tip, root, trace ? 0.78 : 0, dt, 1.25);
         continue;
       }
       if (key && key !== this.swing && active && !reduced) {

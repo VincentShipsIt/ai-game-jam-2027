@@ -5,6 +5,7 @@ import { clamp, smooth } from "./motion";
 
 /** The part of the one-on-one fight the picture reads. */
 export interface Duel {
+  readonly aloft?: number;
   readonly isParrying: boolean;
   readonly isGuarding: boolean;
   readonly sinceParry: number;
@@ -41,8 +42,77 @@ const chop: Stroke = {
   end: { hand: [0.52, 0.04, 0.54], to: [0.67, -0.23, 0.78] },
 };
 
+// A short uppercut collects the target. Alternate the crossing cuts in the
+// air, then gather both knives above the shoulders before the fall.
+const uppercut: Stroke = {
+  ...STROKES.rise,
+  from: { hand: [0.42, 0.06, 0.19], to: [0.47, -0.86, 0.23] },
+  via: [-0.16, -0.31, 1],
+  end: { hand: [0.5, 0.95, 0.19], to: [0.63, 0.85, 0.32] },
+};
+const cross: Stroke = {
+  ...STROKES.pass,
+  by: "lead",
+  from: { hand: [0.66, 0.7, 0.02], to: [0.88, 0.35, 0.21] },
+  via: [-0.48, 0.13, 1],
+  end: { hand: [-0.25, 0.25, 0.47], to: [-0.95, -0.15, 0.27] },
+};
+const returnCut: Stroke = { ...cross, by: "next" };
+const drop: Stroke = {
+  ...STROKES.dive,
+  from: uppercut.end,
+  via: [-0.18, -0.51, 1],
+  end: { hand: [0.65, 0.16, 0.29], to: [0.91, -0.19, 0.3] },
+};
+
+function airPose(me: Fighter) {
+  const act = me.moves.act;
+  const diving = act?.move === "dive";
+  const rising = act?.move === "rise";
+  const cutting = act?.move === "pass";
+  const hand = cutting && act.index % 2 === 0 ? 1 : -1;
+  const slash = hand === 1 ? returnCut : cross;
+  const recover = act?.hasLanded ? clamp((act.age - act.lands) / (act.time - act.lands)) : 0;
+  // The drop lands on arrival, with no scheduled wind-up time. Follow the
+  // remaining flight so a short fall also meets the ground on the hit frame.
+  let wind = 0;
+  if (diving) {
+    const fall = -me.vel.y * 0.1;
+    wind = act.isCarried && fall > 0 ? 1 - clamp(me.pos.y / fall) : Number(act.hasLanded);
+  } else if (act && act.lands > 0) wind = clamp(act.age / act.lands);
+  const drive = smooth(wind * 1.4);
+  const settle = 1 - smooth((recover - 0.22) / 0.78);
+  const weight = drive * settle;
+  const tuck = diving ? 1 - drive : rising ? drive : 1;
+  return {
+    air: true,
+    guard: undefined,
+    stroke: rising ? uppercut : cutting ? slash : drop,
+    contact: diving ? 1.23 : rising ? 0.93 : 1.15,
+    progress: act?.hasLanded ? 0.5 + 0.5 * smooth((recover - 0.14) / 0.78) : 0.5 * smooth(wind),
+    height: diving ? 0.86 - 0.29 * weight : 0.88 - (rising ? 0.16 * (1 - drive) : 0),
+    advance: (diving ? 0.23 : rising ? 0.22 : 0.1) * weight,
+    shift: 0.065 * hand * weight,
+    lean: diving
+      ? -0.15 * tuck + 0.54 * weight
+      : rising
+        ? 0.38 - 0.53 * smooth(recover * 1.65)
+        : -0.1 + 0.25 * weight,
+    twist: cutting ? hand * (0.45 - 0.98 * drive) * settle : 0.12 * tuck,
+    // Keep the same knee tucked as the hands alternate.
+    lead: -1,
+    stride: diving ? 0.4 - 0.31 * tuck : 0.09,
+    lift: 0.37 * tuck,
+  };
+}
+
 export function closePose(me: Fighter, duel?: Duel) {
-  if (!duel || me.state !== "ground" || me.hook || me.dodge > 0) return;
+  if (!duel || !me.alive || me.hook || me.dodge > 0) return;
+  const move = me.moves.act?.move;
+  const suspended = !move && (duel.aloft ?? -1) >= 0;
+  if (move === "dive" || (me.state === "air" && (move === "rise" || move === "pass" || suspended)))
+    return airPose(me);
+  if (me.state !== "ground") return;
   const parry = duel.isParrying || duel.sinceParry < 0.18;
   const blocked = duel.reply === "guard" && duel.reels > 0;
   if (!me.moves.act && !me.moves.charge && (parry || duel.isGuarding || blocked)) {
@@ -119,7 +189,7 @@ export function stepTarget(pose: ClosePose, side: number) {
   return new Vector3(
     side * 0.235,
     0.104 + (stepping ? pose.lift : 0),
-    stepping ? pose.stride : -0.15,
+    stepping ? pose.stride : -0.15 - ("air" in pose ? 0.55 * pose.lift : 0),
   );
 }
 
