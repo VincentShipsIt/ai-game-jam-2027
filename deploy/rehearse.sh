@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs host.sh on a throwaway machine with Docker, next to a gateway with one other site:
-# rehearse.sh <packed town> <its commit> <folder with released towns, named "<version> <commit>.tar.gz">
+# rehearse.sh <packed town> <its commit> <folder with released towns, named <version>_<commit>.tar.gz>
 set -euo pipefail
 pack="$(realpath "$1")" commit="$2" released="$(realpath "$3")"
 cd "$(dirname "$0")"
@@ -65,7 +65,7 @@ put two "$pack"
 # Going back: a town made by the new version opens in every released one, and again in the new one.
 back=0
 for old in "$released"/*.tar.gz; do
-  read -r version of <<<"$(basename "$old" .tar.gz)"
+  IFS=_ read -r version of <<<"$(basename "$old" .tar.gz)"
   put "$of" "$old"
   must "$version is back online" "$(outside "$version" "$old" "$of")" "runs $version"
   must "a town of the new version opens in $version" \

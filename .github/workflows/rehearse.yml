@@ -40,7 +40,7 @@ jobs:
           mkdir released
           for tag in $(gh release list --exclude-pre-releases --exclude-drafts --json tagName --jq '.[].tagName' | sort -rV | head -n 2); do
             commit="$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)"
-            gh release download "$tag" --pattern town.tar.gz --output "released/$tag $commit.tar.gz"
+            gh release download "$tag" --pattern town.tar.gz --output "released/${tag}_$commit.tar.gz"
           done
           ls released
       - run: sudo bash deploy/rehearse.sh town.tar.gz "$GITHUB_SHA" released
