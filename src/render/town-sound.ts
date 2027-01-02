@@ -1,17 +1,9 @@
 import { load, save } from "../town/save";
+import { shelf, townPack } from "./recordings";
 import { Samples } from "./samples";
 
 const KEPT = "music";
 const MUSIC = 0.55;
-
-/** The town's pack belongs to a build only if whoever made it may have the recordings. */
-const [address] = Object.values(
-  import.meta.glob<string>("../../assets/sound/town.pack", {
-    query: "?url",
-    import: "default",
-    eager: true,
-  }),
-);
 
 /** What is heard on the town's page. */
 class TownSound {
@@ -28,10 +20,10 @@ class TownSound {
     const out = ctx.createGain();
     out.gain.value = 0.8;
     out.connect(ctx.destination);
-    const samples = new Samples(ctx, out);
+    const samples = new Samples(ctx, out, shelf);
     this.samples = samples;
     this.loud();
-    await samples.load("town", this.address);
+    await shelf.load("town", this.address);
     samples.loop("town-loop", 1, 1);
     samples.music("town");
   }
@@ -49,4 +41,7 @@ class TownSound {
 }
 
 /** Without recordings the town is silent. */
-export const openTownSound = () => (address ? new TownSound(address) : null);
+export const openTownSound = () => {
+  const address = townPack();
+  return address ? new TownSound(address) : null;
+};

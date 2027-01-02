@@ -72,15 +72,24 @@ Armour goes whole, cracked, loose, gone. Whole armour takes scratches and cracke
 - Leap and Hook end any blow at once. A hook thrown while clinging flies past the edge under you to the plate further up, and the reel gets going sooner than elsewhere.
 - Holding Strike no longer repeats blows, and tapping alone is slow once armour is cracked. Mixing moves is the way to win.
 - A short hint names the move that fits the moment and goes away once you have done it a few times.
-- With reduced motion switched on, blows neither stop the picture nor shake the camera.
+- A blow never stops the picture. Only the striking arm and the struck plate stand still, 0.05 seconds in a light blow and 0.08 in a heavy one, and then spring back. An open seam dims and closes to a thin line within 0.2 seconds, and lies behind the hunter. A dive takes 0.15 seconds to turn head first.
+- With reduced motion switched on, no arm or plate stands still or springs back, and blows do not shake the camera.
 
 Breakpalm answers whoever clings to it, without stopping its walk. Each answer is announced and can be avoided by leaving in time.
 
 - It stomps with the leg you hold. Leap off, hold on, or get to the other leg.
 - Its hand comes for the place where you cling. A red ring follows you and turns white when the hand has chosen its spot. Gone in time, the hand breaks the armour there.
-- Now and then it shudders and throws off everybody who does not hold on.
-- What is cut off changes the fight. One bare leg brings it to its knees. A bare hand can neither sweep nor slap. An arm without its shoulder plate moves slowly.
-- The chest plate can be cut at any time, at half strength while the giant stands and fully while it kneels or shudders. When you come near it, the giant lifts its head.
+- Its hand wipes along its own body, over the place where you cling. The arm comes up beside that place and draws back while golden marks on the armour show the way it will take. Then it comes, and whoever it meets is thrown off ahead of it. Get round it, or climb at it and over its fingertips onto its back. On a leg this is every fourth answer. _Changed: it used to shudder, which any giant could do. Nobody is thrown off any more who is not in the way of the hand, and Shift no longer helps against it. The time in which the shudder laid the chest open is now earned at its guarding hand, see below._
+- What is cut off changes the fight. One bare leg brings it to its knees. A bare hand can neither sweep, slap nor wipe. An arm without its shoulder plate moves slowly.
+- The chest plate can be cut at any time, at three eighths of the strength while the giant stands and fully while it kneels or its wound lies bare. When you come near it, the giant lifts its head.
+
+Once its chest plate is cracked, the fight turns. The giant roars, lays one hand over half of the plate and limps on with the other. The open half can always be cut, which is the slowest way. There are three ways to get the hand off. The first two also lay the whole wound bare for some seconds, in which the chest gives fully:
+
+- **Cut the hand.** It is a ledge to land and cling on. With its plate gone it drops for good.
+- **Trick it.** Stay on the hand and the other one comes to strike you. Leave in time and it strikes its own hand. The giant reels. Striking back takes you straight to the chest.
+- **Draw the other hand over.** Work at the open half for a while and the other hand wipes over it, to lie there instead. The first half comes free: fly round and strike there.
+
+With one good hand left, that hand draws back off the wound and wipes across the whole chest before it lies down again. With both hands bare it beats its chest with its head, the bell. Get off in time and it breaks its own armour. Whoever then clings to its back or its arms is left alone: it has nothing to reach them with. Falling to its knees, or the horn, takes the hand off the wound too. A hunt saved before this change still opens, but plays differently from the first wipe or the first cut at the chest on, and the game says which version it was saved with.
 
 ### How Breakpalm hears
 
@@ -181,7 +190,7 @@ One button does everything, and what the hook bites decides what it is for.
 2. Its steps and blows send out rings on the ground. Dodge through a ring to avoid it.
 3. Fly to a plate on the cable, cling to it and cut it off. Each state of the armour asks for another move. On Keelpicker and Hushbill, for now, you hold the cable and the plate tears as the giant moves away; between its movements you haul, and a haul just as the cable pulls tight tears much more. A cable held too tight snaps.
 4. What you cut off changes the fight. Two plates gone from one leg: it falls to its knees and its hands become ramps.
-5. On its body, it strikes at you, stomps and shudders. Each comes with a warning. Leap clear in time, or hold on.
+5. On its body, it strikes at you, stomps and wipes its hand over you. Each comes with a warning. Leap clear in time.
 6. Get the chest plate off and go in.
 7. Inside, the fallen giant lies still and the floor does not tilt. _Changed on January 2, 2027: the hall used to lean left and right, and nobody could see why._ Only two rooms move, each for a reason you can see and with a warning every time: Keelpicker's street turns with its great wheel, and Hushbill's lung breathes.
 8. Each stretch ends at a closed bud. It opens when its guards are gone, and the hook carries you on.
@@ -206,7 +215,7 @@ Every fighter is the same kind of object with a slot for whoever controls it: a 
 Direction given on January 1, 2027. Built for one person and for people online, with three giants. Keelpicker walks on map two in plain shapes. Hushbill walks on map three in plain shapes too. After the third there is a plain end: it says what you chose, and the town can begin again with all that it built.
 
 1. A giant walks toward the town. The big fight is an event for everyone: online, people hunt it together; alone, the computer fills the company.
-2. It falls, and its body stays on the map. Take the heart and the body is dead. Spare it and the giant lies down alive and lets people in: the same dungeons and portal, less bronze, and it may help in the last battle.
+2. It falls, and its body stays on the map. Take the heart and the body is dead. Spare it and the giant lies down alive and lets people in: the same dungeons and portal, less of its own good, and it may help in the last battle.
 3. The body holds small dungeons of a few minutes each, for one person or a small group. They give the goods that the town and the way onward need.
 4. Everyone fills one shared goal. It grows with the number of people, so one person can fill it alone. Online, up to eight towns on the same map gather in one camp. Only people seen in the last ten minutes count, so nobody waits for someone who left, and what they gave stays.
 5. Full, it opens a portal behind the falls. It stands there dark while it fills, and a pointer leads to it. _Changed: people used to search for it, and a first player did not know what to do after the fight._
@@ -226,7 +235,7 @@ Somebody who knows none of the rules can answer three things at every moment: wh
 | Past the bud        | Go on toward the heart                                                                     | The next part                |
 | The guardian        | Tear off its shoulder plates: N left. Then strike it until it gives up                     | Plate, guardian              |
 | It gives up         | Go to the heart                                                                            | Heart                        |
-| At the heart        | Take it or spare it, with what each one means and brings                                   |                              |
+| At the heart        | Take it or spare it: the two keys, no reasons and no rewards. What it brought comes after  |                              |
 | On the shore        | Go into the body once. It holds the goods that open the portal                             | Way in                       |
 | Out again           | The company brings the rest to the portal. Go there                                        | Portal                       |
 | In the body         | Beat the guards, break loose what shines: N left. Then go up or leave                      | Guard, goods, then both ways |
@@ -251,7 +260,26 @@ Nothing comes back to life. The same steps work alone and online, and the entry 
 Asked for on January 1, 2027: an online part where you gather and build in a web page, and the buildings then stand in the game.
 
 - The loop: create your hunter, hunt, bring home what you tore off, build, and go into the next hunt stronger.
-- Timber and stone come in by themselves, also while you are away. Bronze only comes from giants: 30 for each plate, and 150 more for a heart you take. Sparing it brings 250 timber and 250 stone instead. The small dungeons in its body bring some of each.
+- Every monster is a source of goods, and there are five: timber, stone, bronze, hide and lamp oil. `src/sim/monsters.ts` is the one list of who gives what.
+
+| Source                   | Gives                               |
+| ------------------------ | ----------------------------------- |
+| Breakpalm                | 400 stone when it goes down         |
+| Keelpicker               | 400 bronze when it goes down        |
+| Hushbill                 | 400 lamp oil when it goes down      |
+| First small kind         | 5 timber each, 40 in a hunt at most |
+| Second small kind        | 5 hide each, 40 in a hunt at most   |
+| Every plate of any giant | 30 bronze                           |
+| A heart you take         | 150 bronze                          |
+| A heart you leave        | 250 timber and 250 stone            |
+
+- The small kinds are not in the hunt yet, so hide cannot be had yet. Nothing in the game speaks of them before they are.
+- Why 400: it pays the stone of the first portal, or the bronze of a forge up to its third level, and is worth about as much as the best plates and heart together (420).
+- A trip into the body brings mostly the good of its giant: about three fifths, with one fifth lamp oil and one fifth of something else. Hushbill's body is four fifths lamp oil. A giant you spared keeps a quarter of its own good. _Changed on January 2, 2027: every body held the same timber, stone and bronze. The sum is the same as before._
+- Timber and stone also come in by themselves, also while you are away.
+- Hide and lamp oil buy nothing yet. Buildings, the hook and the portal ask for timber, stone and bronze only, at the same prices as before.
+- The town remembers which giants fell for it, by id, and how much of each good it ever brought home. Spending takes nothing off that. `progressOf` in `src/sim/town.ts` turns it into 0 to 3 steps for each good, and the look of the village will follow those steps, never the number of a giant. What the town makes by itself counts too, but an unspent store ends below the first step.
+- A town from before this gets both lists when it is read: the giants from its map and its won hunts, and the goods from all that is in it, with its won hunts once more as if every plate had come off. So no village starts poorer than what stands in it. When an older version has played on with a town in between, the next read makes up for the giants and goods it did not write down.
 - Six buildings with five levels each. Sawmill, quarry and storehouse feed the town. The longhouse adds hunters to the reserve, the forge tears plates faster, and the bell tower lets you call the company sooner.
 - Buildings stand on the shore that the giant walks toward. One finished during a hunt appears in it and helps at once.
 - There is one hunter for now, with a name and four coat colours.
@@ -271,9 +299,9 @@ Chosen on January 1, 2027, and changed on January 2.
 
 - The entry keeps the town in the browser and needs no server.
 - `bun run online` starts the same game with a small server (`server/town.ts`, one SQLite file). The town then opens on any device with its secret link, and other towns on the shore are listed.
-- The browser only sends wishes. Goods, building times and rewards are worked out on the server, and a hunt that ended faster than it can be played pays nothing. It does not prove that a person played it.
+- The browser only sends wishes. Goods, building times and rewards are worked out on the server, and a hunt that ended faster than it can be played pays nothing. Of small monsters it sends how many of which kind fell. The server refuses more than come in one hunt, or more than blows can bring down in the time. Both limits come from the list of monsters and the weapons. Each refused hunt or trip is counted, and the server writes the counts to its log, one line a minute at most: the reason, the land and the number of plates, and nothing that tells one town or person apart (`server/refusals.ts`). It does not prove that a person played it.
 - The server runs as one small container next to other services on a machine we already have, so it adds no cost. `.github/workflows/release.yml` puts a version there after all checks, and nothing else does. `/api/health` tells which one runs. Its data is one file on that machine. A version that cannot read every saved town does not go online.
-- `deploy/backup.sh` copies all towns and the finished daily totals of the player numbers to another computer once a day and keeps the last 14 copies there. They hold hunter names, so they stay private: never in a repository, a log or a workflow. To restore one, stop the server, unpack the copy as `towns.sqlite` in its data folder, delete `towns.sqlite-wal` and `towns.sqlite-shm` there, and start it again. Keys keep working. Whatever happened after the copy is gone.
+- `deploy/backup.sh` copies all towns, the finished daily totals of the player numbers and the votes for the next giant to another computer once a day and keeps the last 14 copies of each there. They hold hunter names and which village voted for what, so they stay private: never in a repository, a log or a workflow. To restore one, stop the server, unpack the copy as `towns.sqlite` in its data folder, delete `towns.sqlite-wal` and `towns.sqlite-shm` there, and start it again. Keys keep working. Whatever happened after the copy is gone. Votes are restored the same way, as `votes.sqlite` with its own `-wal` and `-shm` files. Towns and votes are separate files, so one can go back without the other.
 - A town opens with the key its browser keeps, or with its secret link. An update changes neither. Whoever clears the browser without having the link loses the way in, because there is no account to ask.
 
 ## Order of work

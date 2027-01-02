@@ -1,13 +1,21 @@
-import type { Warning } from "../sim/giant";
+import type { GiantEvent, Warning } from "../sim/giant";
 import type { Kind } from "../sim/inside";
 import type { Feel } from "../sim/stages";
 import { T } from "../sim/tuning";
 import type { Move } from "../sim/weapons";
-import { load, save } from "../town/save";
-import { type Piece, Samples } from "./samples";
-import type { Ground, Landing, Mood, Voices } from "./voices";
+import { type Piece, Samples, type Shelf } from "./samples";
 
-const KEPT = "music";
+/** What the music follows. */
+export type Mood =
+  "approach" | "hunt" | "fall" | "inside" | "heart" | "body" | "calm" | "portal" | "lost";
+/** What came down on the ground, or on the giant's own body. */
+export type Landing =
+  | Extract<GiantEvent, { type: "impact" }>["kind"]
+  | "slap"
+  | "bell"
+  | "wipe";
+export type Ground = "water" | "stone" | "salt";
+
 const MUSIC = 0.55;
 /** As far as a step is heard, in metres, and how fast its sound travels. */
 const FAR = 230;
@@ -16,6 +24,8 @@ const SPEED = 343;
 const QUIET = 6;
 /** Your own steps are always there, so they stay far below the blows. */
 const STEP = 0.32;
+/** Who falls into the water faster than this, in metres a second, makes more than a step. */
+const SPLASH = 18;
 /** A browser's compressor makes everything this much louder by itself. Measured: 3 dB. */
 const BOOST = 1.413;
 
@@ -44,42 +54,35 @@ const WARNINGS: Record<Warning, [sound: string, seconds: number, depth: number] 
   slam: ["hand-warn", 1.4, 0.6],
   sweep: ["hand-warn", 1.4, 0.6],
   slap: ["hand-warn", 1.4, 0.6],
-  shudder: ["shudder", 1.2, 0.65],
+  wipe: ["hand-warn", 1.4, 0.6],
+  bell: ["stomp-warn", 1, 0.65],
   roll: ["roll-warn", 2.2, 0.5],
   dig: ["dig-warn", 1.2, 0.6],
   set: null,
 };
 const NAMES = ["breakpalm", "keelpicker", "hushbill"];
 
-export interface Pack {
-  name: string;
-  address: string;
-}
-
 /** The recorded sounds. The levels between them are in the recordings; here is only distance. */
-export class Recorded implements Voices {
-  style = load(KEPT) === "off" ? "off" : "voices";
+export class Recorded {
   private samples: Samples | null = null;
   private ctx: BaseAudioContext | null = null;
   private was: Mood | null = null;
   private isIndoors = false;
   private isAlive = false;
   private lastHeard = -QUIET - 1;
+  private volume = MUSIC;
 
   constructor(
     private map: number,
-    private packs: Pack[],
+    private shelf: Shelf,
   ) {}
 
+  /** Call it from a click: a browser allows sound only then. */
   start() {
-    if (this.ctx) {
-      if (this.ctx instanceof AudioContext) void this.ctx.resume();
-      return;
-    }
-    void this.open(new AudioContext());
+    if (!this.ctx) this.open(new AudioContext());
+    if (this.ctx instanceof AudioContext) void this.ctx.resume();
   }
-  /** Loads the packs one after the other, the ones needed first. */
-  async open(ctx: BaseAudioContext) {
+  open(ctx: BaseAudioContext) {
     this.ctx = ctx;
     const out = ctx.createGain();
     out.gain.value = 0.8;
@@ -93,17 +96,14 @@ export class Recorded implements Voices {
     const back = ctx.createGain();
     back.gain.value = 1 / BOOST;
     out.connect(top).connect(back).connect(ctx.destination);
-    this.samples = new Samples(ctx, out);
-    this.samples.loud(this.style === "off" ? 0 : MUSIC);
-    for (const { name, address } of this.packs) {
-      await this.samples.load(name, address);
-      this.places();
-    }
+    this.samples = new Samples(ctx, out, this.shelf);
+    this.samples.loud(this.volume);
+    this.places();
   }
-  swap() {
-    this.style = this.style === "off" ? "voices" : "off";
-    save(KEPT, this.style);
-    this.samples?.loud(this.style === "off" ? 0 : MUSIC);
+  /** The music on or off. */
+  music(isOn: boolean) {
+    this.volume = isOn ? MUSIC : 0;
+    this.samples?.loud(this.volume);
   }
 
   mood(now: Mood) {
@@ -132,9 +132,16 @@ export class Recorded implements Voices {
       s.play("step-far", { gain: Math.sqrt(near * (1 - close)), late });
       return;
     }
+    if (what === "wipe") {
+      // Its hand went over bronze, and did not fall on it.
+      s.play("hand-land", { gain: 0.6 * loud });
+      s.play("plate-loose", { gain: 0.5 * loud });
+      return;
+    }
     const kind = what === "stab" ? "hushbill-stab" : what === "stomp" ? "" : "hand-land";
     // Each pack has the blows of one giant.
     if (!s.has(kind) || !s.play(kind, { gain: loud })) s.play("step-near", { gain: 1.15 * loud });
+    if (what === "bell") s.play("bell-heard", { gain: loud, bend: 0 });
   }
   roar(isWarning = false) {
     // Together they would blur, and the warning matters more.
@@ -143,6 +150,18 @@ export class Recorded implements Voices {
   }
   rolls(near: number) {
     this.samples?.loop("roll-loop", near ** 1.3, 0.12);
+  }
+  /** It shakes itself, and all its armour with it. */
+  shakes() {
+    this.samples?.play("shudder");
+  }
+  /** Its hand closes a plate that hung loose. */
+  press(near: number) {
+    this.samples?.play("plate-loose", { gain: 0.9 * near ** 1.3 });
+  }
+  /** Call it with every picture: how near its waterfalls are. */
+  falling(near: number) {
+    this.samples?.loop("sea-storm-loop", 0.5 * near, 0.3, 700);
   }
   knees() {
     this.samples?.play(`knees-${NAMES[this.map]}`, { bend: 0.02 });
@@ -191,8 +210,8 @@ export class Recorded implements Voices {
     this.samples?.play("rope-snap");
   }
 
-  strike(hit: boolean) {
-    this.samples?.play(hit ? "quick-hide" : "whiff");
+  strike(hit: boolean, heavy: boolean, gain = 1) {
+    this.samples?.play(hit ? (heavy ? "heavy-hide" : "quick-hide") : "whiff", { gain });
   }
   windup() {
     this.samples?.play("windup");
@@ -245,6 +264,12 @@ export class Recorded implements Voices {
   step(hard: number, ground: Ground) {
     this.samples?.play(`foot-${ground}`, { gain: STEP * hard, bend: 0.08 });
   }
+  /** You come down, this fast in metres a second. */
+  touch(speed: number, ground: Ground) {
+    this.step(Math.max(0.6, Math.min(1.6, speed / 12)), ground);
+    if (ground === "water" && speed > SPLASH)
+      this.samples?.play("fall-water", { gain: Math.min(0.7, speed / 50) });
+  }
 
   inside(isAlive: boolean) {
     this.isIndoors = true;
@@ -257,7 +282,7 @@ export class Recorded implements Voices {
     this.places();
   }
   /** The air around you: the sea, or the body and what fills it. */
-  private places() {
+  places() {
     const s = this.samples;
     if (!s) return;
     const indoors = this.isIndoors ? 1 : 0;
@@ -265,7 +290,10 @@ export class Recorded implements Voices {
     s.loop("inside-giant-loop", indoors, 0.6);
     s.loop("salt-hall-loop", indoors, 0.6);
     s.loop("street-water-loop", indoors, 0.6);
-    s.loop("heart-loop", this.isIndoors && this.isAlive ? 0.8 : 0, 0.3);
+  }
+  /** One beat of its heart. The picture says when. */
+  beat() {
+    if (this.isIndoors && this.isAlive) this.samples?.play("heart-loop", { gain: 0.8, bend: 0 });
   }
   warn(kind: Kind) {
     this.samples?.warn("guard-warn", 0.7, 0.7, kind === "guardian" ? 1.2 : 0.8);
@@ -297,9 +325,15 @@ export class Recorded implements Voices {
   land() {
     this.samples?.play("step-near", { gain: 0.7 });
   }
+  /** A cut into the flesh of its heart. */
   cut() {
     this.samples?.play("heavy-hide");
-    this.samples?.play("winch-haul");
+    this.samples?.play("bite-stone");
     this.roar();
+  }
+  /** The heart is out, and the mountain lies down. */
+  taken() {
+    this.samples?.play("heavy-hide");
+    this.samples?.play("collapse");
   }
 }

@@ -1,10 +1,7 @@
-import type { Warning } from "../sim/giant";
-import type { Kind } from "../sim/inside";
 import type { Feel } from "../sim/stages";
 import type { Move } from "../sim/weapons";
 import { load, save } from "../town/save";
-import { type Mood as Bars, Music, type Style } from "./music";
-import type { Mood, Voices } from "./voices";
+import { type Mood, Music, type Style } from "./music";
 
 const STYLES: (Style | "off")[] = ["voices", "strings", "horns", "off"];
 const KEPT = "music";
@@ -21,33 +18,8 @@ const VOICES: Record<Move, [number, number, number]> = {
   wrench: [200, 60, 0.7],
 };
 
-/** This music has fewer states than the recorded one. */
-const BARS: Record<Mood, Bars> = {
-  approach: "hunt",
-  hunt: "hunt",
-  fall: "calm",
-  inside: "inside",
-  heart: "inside",
-  body: "body",
-  calm: "calm",
-  portal: "portal",
-  lost: "calm",
-};
-
-/** How each announced blow is told. A shudder, a roll and digging in have their roar. */
-const ALARMS: Record<Warning, "big" | "small" | null> = {
-  stomp: "big",
-  slam: "big",
-  sweep: "big",
-  slap: "big",
-  set: "small",
-  shudder: null,
-  roll: null,
-  dig: null,
-};
-
-/** Every sound made in code, for a build without the recordings. */
-export class Synth implements Voices {
+/** All sound is made in code for now, so nothing has to be downloaded or licensed. */
+export class Sound {
   private ctx: AudioContext | null = null;
   private out!: GainNode;
   private wind!: GainNode;
@@ -112,10 +84,16 @@ export class Synth implements Voices {
     this.tune();
   }
 
+  /** Falls silent for good, until `start` is called again. */
+  stop() {
+    clearInterval(this.heart);
+    void this.ctx?.close();
+    this.ctx = null;
+  }
+
   /** What the music should follow. Call it with every picture. */
   mood(now: Mood) {
-    const bars = BARS[now];
-    if (this.ctx?.state === "running" && this.style !== "off") this.music.play(bars);
+    if (this.ctx?.state === "running" && this.style !== "off") this.music.play(now);
   }
   /** Who plays: voices, strings, horns, or nobody. The choice is remembered. */
   swap() {
@@ -233,7 +211,6 @@ export class Synth implements Voices {
     this.burst(3600, 0.3, 0.45, "highpass");
     this.tone(stage > 1 ? 210 : 540, stage > 1 ? 90 : 260, 0.6, 0.3, "sawtooth");
   }
-  rolls() {}
   roar() {
     this.tone(58, 92, 1.3, 0.7, "sawtooth");
     this.tone(87, 44, 2.6, 0.55, "sawtooth");
@@ -261,15 +238,8 @@ export class Synth implements Voices {
   heard() {
     this.tone(523, 494, 0.7, 0.035, "triangle");
   }
-  foretell(kind: Warning, _near: number, isMine: boolean) {
-    const alarm = ALARMS[kind];
-    if (isMine && alarm) this.alarm(alarm === "big");
-  }
-  warn(kind: Kind) {
-    this.alarm(kind === "guardian");
-  }
   /** A defender or a giant is about to attack. */
-  private alarm(big: boolean) {
+  warn(big: boolean) {
     this.tone(big ? 330 : 660, big ? 495 : 990, big ? 0.6 : 0.4, big ? 0.2 : 0.07, "triangle");
   }
   gone() {
@@ -320,44 +290,5 @@ export class Synth implements Voices {
     if (!ctx) return;
     this.cable.gain.gain.setTargetAtTime(amount * 0.16, ctx.currentTime, 0.05);
     this.cable.osc.frequency.setTargetAtTime(70 + amount * 130, ctx.currentTime, 0.05);
-  }
-
-  // What has a recording of its own, but is made from the sounds above here.
-  knees() {
-    this.roar();
-  }
-  mend() {
-    this.rip();
-  }
-  falls() {
-    this.rip();
-    this.roar();
-  }
-  leap() {
-    this.throwing();
-  }
-  windup() {}
-  step() {}
-  flood() {
-    this.roar();
-  }
-  groan() {
-    this.roar();
-  }
-  turn() {
-    this.impact(0.8);
-  }
-  lung(isIn: boolean) {
-    this.impact(isIn ? 0.2 : 0.7);
-  }
-  give() {
-    this.impact(0.3);
-  }
-  land() {
-    this.impact(0.7);
-  }
-  cut() {
-    this.haul(true);
-    this.roar();
   }
 }

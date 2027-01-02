@@ -14,9 +14,9 @@ import { Controls } from "./input";
 import { openNumbers } from "./numbers/open";
 import { hasTools } from "./numbers/origin";
 import { bestLook, watchLook } from "./render/camera";
+import { PageSound } from "./render/ears";
 import { InsideView } from "./render/inside";
 import { View } from "./render/scene";
-import { type Ground, type Mood, openVoices } from "./render/voices";
 import { openTape } from "./replay";
 import { createBot } from "./sim/bot";
 import { calmBot } from "./sim/calm-bot";
@@ -24,7 +24,8 @@ import type { Colossus } from "./sim/colossus";
 import { type Fighter, type Input, idle } from "./sim/fighter";
 import { rig } from "./sim/gear";
 import { Giant, type Plate } from "./sim/giant";
-import { type Haul, Hollow } from "./sim/hollow";
+import { addGoods, type Goods, noGoods } from "./sim/goods";
+import { Hollow } from "./sim/hollow";
 import { createHollowBot } from "./sim/hollow-bot";
 import { Hushbill } from "./sim/hushbill";
 import { createHushbillBot } from "./sim/hushbill-bot";
@@ -32,16 +33,16 @@ import { HEART, Inside, WAYS } from "./sim/inside";
 import { createInsideBot } from "./sim/inside-bot";
 import { Keelpicker } from "./sim/keelpicker";
 import { createKeelpickerBot } from "./sim/keelpicker-bot";
-import { isDone, LANDS } from "./sim/round";
+import { bodyGood, isDone, LANDS } from "./sim/round";
 import { stageOf, WORN, worn } from "./sim/stages";
 import { createSwingBot } from "./sim/swing-bot";
 import { DYES, type Ending, perks } from "./sim/town";
 import { T } from "./sim/tuning";
 import { CUTTERS } from "./sim/weapons";
 import { eye, World } from "./sim/world";
-import { canGive, DONE, goodsText, needText, WAY } from "./town/goods";
+import { bulkText, canGive, DONE, goodsText, needText, WAY } from "./town/goods";
 import { openTown } from "./town/store";
-import { choices, hollowStep, insideStep, type Mark, type Step, shoreStep } from "./way";
+import { hollowStep, insideStep, type Mark, type Step, shoreStep } from "./way";
 import { forThumbs, INTRO_TIME, INTROS, lineFor } from "./words";
 
 const $ = <E extends HTMLElement>(id: string) => document.getElementById(id) as E;
@@ -92,12 +93,12 @@ let hallView: InsideView | null = null;
 /** The heart was left in place, so the giant sleeps on the shore instead of lying dead. */
 let spared = query.get("bot") === "spare" || query.has("spared");
 /** What you carried out of the body so far. The shared goal of a map takes it from here. */
-const spoils: Haul = { timber: 0, stone: 0, bronze: 0 };
+const spoils = noGoods();
 let visits = 0;
 const view = openView();
 const controls = new Controls($("view"));
 numbers.watch(world, view, controls, () => hall);
-const sound = openVoices(world.map);
+const sound = new PageSound(world.map);
 const bot =
   query.get("bot") === "swing"
     ? createSwingBot()
@@ -128,11 +129,6 @@ let wasSwinging = false;
 const lessons: Lessons = {};
 const learn = (what: keyof Lessons) => {
   lessons[what] = (lessons[what] ?? 0) + 1;
-};
-const isCalm = matchMedia("(prefers-reduced-motion: reduce)");
-/** A short stop on impact. With reduced motion there is none in the fight with moves. */
-const stop = (seconds: number) => {
-  if (!(world.giant.isDirect && isCalm.matches)) freeze = seconds;
 };
 let ended = false;
 /** Seconds left to watch the giant go down before you are inside it. */
@@ -267,28 +263,29 @@ function react() {
   for (const e of world.events) {
     switch (e.type) {
       case "impact":
-        sound.impact(view.kick(e.at, e.size), e.kind);
+        sound.impact(view.kick(e.at, e.size));
         break;
       case "hook":
         if (me.hook) sound.hook(e.plate);
         break;
-      case "throw":
-        if (e.who === me.id) sound.throwing();
+      case "miss":
+        sound.throwing();
         break;
       case "flow":
         if (e.who === me.id) {
           view.flow(e.part, e.speed);
-          if (e.part !== "run") sound.leap();
+          if (e.part !== "run") sound.throwing();
         }
         break;
       case "mend":
         view.mend(e.plate);
-        sound.mend();
+        sound.rip();
         break;
       case "rip":
         view.rip(e.plate);
         sound.rip();
-        stop(0.09);
+        // Cut off by a blow, it has the weight of the blow. Torn off by the giant, the picture stops.
+        if (!world.giant.isDirect) freeze = 0.09;
         break;
       case "snap":
         sound.snap();
@@ -304,41 +301,44 @@ function react() {
         sound.strike(e.hit);
         break;
       case "whiff":
-        if (e.who === me.id && e.move !== "pass") sound.blow(e.move, false, 0, "fair", "stone");
+        if (e.who === me.id && e.move !== "pass") sound.blow(e.move, false, 0, "fair");
         break;
       case "blow": {
         if (e.who !== me.id) break;
         const { move, weight, feel } = e;
-        sound.blow(move, true, weight, feel, e.on);
+        sound.blow(move, true, weight, feel);
         if (e.seam) learn("seam");
         if (move === "arrive") {
           view.arrive(e.at, feel, me);
-          stop(0.06);
           learn(move);
           break;
         }
         if (move === "pass") {
           view.pass(e.at, e.speed, me);
-          stop(0.04);
         } else {
           view.blow(e.at, move, weight, feel, me);
-          // Heavy blows stop the picture longer than light ones.
-          stop(feel === "dull" ? 0.015 : 0.02 + 0.1 * weight * weight);
         }
         if (feel !== "dull") learn(move);
         break;
       }
       case "warn":
-        sound.foretell(e.kind, view.near(e.at), e.who === me.id);
+        if (e.who === me.id) sound.warn(e.kind !== "set");
+        if (e.kind === "wipe") isWipedAt = e.who === me.id;
+        break;
+      case "bared":
+        learn("hand");
+        break;
+      case "wiped":
+        sound.impact(view.wipe(e.at));
+        // It came for you, and you got over it or round it.
+        if (isWipedAt && me.sinceHurt > T.wipe.slide) learn("over");
+        isWipedAt = false;
         break;
       case "seam":
         if (e.who === me.id) {
-          view.seam(e.at);
+          view.seam();
           sound.seam();
         }
-        break;
-      case "windup":
-        if (e.who === me.id) sound.windup();
         break;
       case "wound":
         if (e.who === me.id) sound.wound();
@@ -357,7 +357,7 @@ function react() {
         break;
       }
       case "slap":
-        sound.impact(view.slap(e.at), "slap");
+        sound.impact(view.slap(e.at));
         break;
       case "haul":
         if (e.who !== me.id) break;
@@ -366,12 +366,10 @@ function react() {
         if (e.caught) freeze = 0.05;
         break;
       case "roar":
-        sound.roar(
-          world.events.some((w) => w.type === "warn" && (w.kind === "roll" || w.kind === "dig")),
-        );
+        sound.roar();
         break;
       case "knees":
-        sound.knees();
+        sound.roar();
         break;
       case "breath":
         sound.breath(e.part);
@@ -382,7 +380,7 @@ function react() {
       case "friend":
         if (e.part === "rests") break;
         sound.roar();
-        if (e.part === "helps") sound.impact(view.kick(e.at, 60), "stomp");
+        if (e.part === "helps") sound.impact(view.kick(e.at, 60));
         break;
       case "heard":
         view.heard(e.at, e.loud);
@@ -395,7 +393,8 @@ function react() {
         if (e.who === me.id && !ended) void walkOn();
         return;
       case "won":
-        sound.falls();
+        sound.rip();
+        sound.roar();
         falling = T.fall.time;
         announce(true);
         world.giant.setMood("dead");
@@ -422,10 +421,7 @@ function enter() {
   announce(false);
   const standing = world.fighters.filter((f) => f.alive).length;
   goInto(new Inside(seed, 1, Math.max(1, standing + world.reserves), WAYS[world.map]));
-  sound.inside(true);
-  const { take, spare } = choices(world.map);
-  $("take-text").textContent = take;
-  $("spare-text").textContent = spare;
+  sound.inside();
   $("town").hidden = true;
 }
 /** While the giant goes down the screen is empty. Its name comes once the body lies still. */
@@ -438,7 +434,7 @@ function announce(isFalling: boolean) {
 }
 /** Through the split on its back: a small dungeon in the body. */
 function descend() {
-  goInto(new Hollow(seed + 977 * ++visits, 1, 1, spared));
+  goInto(new Hollow(seed + 977 * ++visits, 1, 1, spared, bodyGood(world.map)));
   sound.inside(spared);
   $("town").hidden = false;
 }
@@ -467,7 +463,7 @@ async function walkOn() {
   const next = () => location.reload();
   if (round.map === LANDS.length - 1)
     end(
-      "The three lands are free",
+      "Every land is free",
       farewell(round.spared ? [...round.friends, round.map] : round.friends),
       "Home",
       next,
@@ -527,11 +523,11 @@ function reactInside(hall: Inside, view: InsideView) {
       case "hook":
         sound.hook(e.plate);
         break;
-      case "throw":
+      case "miss":
         sound.throwing();
         break;
       case "warn":
-        sound.warn(e.spirit.kind);
+        sound.warn(e.spirit.kind === "guardian");
         break;
       case "loose":
         view.burst(e.at, 30);
@@ -539,7 +535,7 @@ function reactInside(hall: Inside, view: InsideView) {
         freeze = 0.05;
         break;
       case "flood":
-        sound.flood();
+        sound.roar();
         view.rumble(0.5);
         break;
       case "out":
@@ -567,30 +563,31 @@ function reactInside(hall: Inside, view: InsideView) {
         sound.bloom();
         break;
       case "groan":
-        sound.groan();
+        sound.roar();
         view.rumble(0.45);
         break;
       case "turn":
         view.rumble(0.6);
-        sound.turn();
+        sound.impact(0.8);
         break;
       case "breath":
         view.rumble(e.isIn ? 0.25 : 0.6);
-        sound.lung(e.isIn);
+        sound.impact(e.isIn ? 0.2 : 0.7);
         break;
       case "give":
         view.burst(e.at, 8);
-        sound.give();
+        sound.impact(0.3);
         break;
       case "land":
         view.land(e.at);
-        sound.land();
+        sound.impact(0.7);
         break;
       case "kneel":
         sound.bloom();
         break;
       case "cut":
-        sound.cut();
+        sound.haul(true);
+        sound.roar();
         light = 0.35;
         view.rumble(0.8);
         break;
@@ -629,16 +626,12 @@ function reactInside(hall: Inside, view: InsideView) {
   }
 }
 
-const list = (goods: Haul) =>
-  (["timber", "stone", "bronze"] as const)
-    .filter((g) => goods[g] > 0)
-    .map((g) => `${goods[g]} ${g}`)
-    .join(", ") || "nothing";
+const list = (goods: Goods) => goodsText(goods) || "nothing";
 
 /** The end of a small dungeon: its goods, and the way back to the body. */
 function bring(title: string, lead: string) {
   const { carried } = hall as Hollow;
-  for (const g of ["timber", "stone", "bronze"] as const) spoils[g] += carried[g];
+  addGoods(spoils, carried);
   isFirstTrip = !watching && town.read().round.phase === "gather";
   if (!watching) void bringHome(town.haul({ ...carried }));
   const isLast = world.map === LANDS.length - 1;
@@ -831,13 +824,16 @@ function end(
 
 /** Sends what was earned to the town. What the computer plays earns nothing. */
 function pay(ending: Ending) {
-  if (!watching)
-    void bringHome(town.finish(world.giant.plates.filter((p) => p.broken).length, ending));
+  if (watching) return;
+  const { map } = town.read().round;
+  const torn = world.giant.plates.filter((p) => p.broken).length;
+  const bulk = ending === "lost" ? "" : ` ${LANDS[map]} itself gave ${bulkText(map)}.`;
+  void bringHome(town.finish(torn, ending), bulk);
 }
-async function bringHome(sent: ReturnType<typeof town.finish>) {
+async function bringHome(sent: ReturnType<typeof town.finish>, bulk = "") {
   const { won, error } = await sent;
   const text = won && goodsText(won);
-  $("spoils").textContent = error || `You bring home ${text || "nothing"}.`;
+  $("spoils").textContent = error || `You bring home ${text || "nothing"}.${bulk}`;
   $("spoils").hidden = false;
   drawWay();
 }
@@ -914,19 +910,23 @@ function hud() {
   const loose = g.plates.find((p) => p.kind === "leg" && stageOf(p) === "loose");
   $("goal").textContent = g.chest.broken
     ? "The chest is open. Hook into the light"
-    : g.shaken !== null && me.onGiant
-      ? "It is shaking you off!"
+    : g.wipeIn !== null && g.threatens(me)
+      ? "Its hand comes to wipe you off!"
       : g.low
         ? "It is down! Cut the chest plate"
-        : g.crippled > 0
-          ? "Cut off the chest plate, or break the other leg"
-          : loose
-            ? "That plate is loose. Cut it off!"
-            : "Cut both plates off one leg";
+        : g.bareFor > 0
+          ? "Its chest is bare. Cut the plate now!"
+          : g.guarding !== null
+            ? "Get that hand off, or cut the open half"
+            : g.crippled > 0
+              ? "Cut off the chest plate, or break the other leg"
+              : loose
+                ? "That plate is loose. Cut it off!"
+                : "Cut both plates off one leg";
   // Always something to fly to.
   const target = g.chest.broken
     ? null
-    : g.low || g.crippled > 0
+    : g.low || g.crippled > 0 || g.guarding !== null || g.bareFor > 0
       ? g.chest
       : g.plates
           .filter((p) => p.kind === "leg" && !p.broken)
@@ -934,13 +934,12 @@ function hud() {
             (p, q) =>
               q.tear - p.tear || p.box.pos.distanceTo(me.pos) - q.box.pos.distanceTo(me.pos),
           )[0];
-  if (target && !isNear) point([{ at: target.box.pos, label: "Plate" }], view.camera);
+  if (g.bareFor > 0 && near === g.chest && !wasBare) learn("bare");
+  wasBare = g.bareFor > 0 && (wasBare || near === g.chest);
+  if (target && !isNear) point([{ at: target.middle(new Vector3()), label: "Plate" }], view.camera);
   const hasArrived = isNear && me.state === "climb";
   if (hasArrived && !wasThere) learn("stick");
   wasThere = hasArrived;
-  const isBraced = g.heaves && me.state === "climb";
-  if (isBraced && !wasBraced) learn("brace");
-  wasBraced = isBraced;
   let hint = g.chest.broken ? "" : fightGuide(g, me, near, lessons);
   if (!hint && me.state === "ground") {
     if (lostSight(g)) hint = "It is behind you. Turn around";
@@ -957,7 +956,9 @@ function hud() {
   $("hint").textContent = document.body.classList.contains("touched") ? forThumbs(words) : words;
 }
 let wasThere = false;
-let wasBraced = false;
+let wasBare = false;
+/** The wipe that is coming was meant for you. */
+let isWipedAt = false;
 
 /** How far the plate in reach is, the one on the cable, or the one cut last. */
 function plateBar(g: Giant, near: Plate | null) {
@@ -1044,6 +1045,7 @@ function advance(computer: boolean) {
     controls.keepsTaps = false;
     hall.send(me.id, numbers.hold(computer ? own() : aimed(controls.read(T.step))));
     hall.step();
+    sound.step(world, hall, me, hallView.camera.position);
     numbers.step(hall, me);
     reactInside(hall, hallView);
     return;
@@ -1052,6 +1054,7 @@ function advance(computer: boolean) {
   controls.keepsTaps = world.giant.isDirect;
   world.send(me.id, numbers.hold(computer ? own() : aimed(controls.read(T.step))));
   world.step();
+  sound.step(world, null, me, view.camera.position);
   numbers.step(world, me);
   react();
   if (world.outcome !== "calm" || hall) return;
@@ -1061,25 +1064,6 @@ function advance(computer: boolean) {
   sound.bloom();
 }
 
-/** What you walk on inside each giant. */
-const GROUNDS: Ground[] = ["salt", "stone", "stone"];
-/** The fight music begins this near to the giant. It goes on when Keelpicker rolls away, up to 160 m. */
-const NEAR = { in: 75, out: 190 };
-let isClose = false;
-function moodNow(): Mood {
-  if (hall) {
-    if (hall.outcome === "lost") return "lost";
-    if (hall.outcome !== "fighting") return "calm";
-    return hall instanceof Hollow ? "body" : hall.area === 2 ? "heart" : "inside";
-  }
-  if (falling > 0) return "fall";
-  if (world.outcome === "lost") return "lost";
-  if (world.portalOpen) return "portal";
-  if (world.outcome !== "fighting" || ended) return "calm";
-  const { x, z } = world.giant.torso.pos;
-  isClose = Math.hypot(me.pos.x - x, me.pos.z - z) < (isClose ? NEAR.out : NEAR.in);
-  return isClose ? "hunt" : "approach";
-}
 function frame(now: number) {
   numbers.begin(now);
   if (!manual) next = requestAnimationFrame(frame);
@@ -1138,14 +1122,21 @@ function frame(now: number) {
   $("light").style.opacity = String(light);
   flash = Math.max(0, flash - dt * 1.4);
   $("flash").style.opacity = String(flash);
-  const { giant } = world;
-  const isRolling = !hall && giant instanceof Keelpicker && giant.rolling;
-  sound.rolls(isRolling ? view.near(giant.hub) : 0);
   sound.rush(live ? me.vel.length() : 0);
   sound.strain(me.state === "tether" ? me.strain : 0);
-  sound.mood(moodNow());
-  const hard = live ? (hallView ?? view).footfall : 0;
-  if (hard) sound.step(hard, hall ? GROUNDS[world.map] : me.pos.y < 0.15 ? "water" : "stone");
+  sound.mood(
+    hall
+      ? hall instanceof Hollow
+        ? "body"
+        : "inside"
+      : world.portalOpen
+        ? "portal"
+        : world.outcome === "fighting" && !ended
+          ? "hunt"
+          : "calm",
+  );
+  const seen = hallView ?? view;
+  sound.picture(world, hall, me, seen.camera.position, live ? seen.footfall : 0, time);
   numbers.end(live);
 }
 
@@ -1222,7 +1213,6 @@ Object.assign(window, {
     hold,
     onward: () => $("play").click(),
     spoils,
-    sound,
     skip,
     draw: (ms: number) => frame(last + ms),
     get me() {

@@ -12,6 +12,7 @@ const w = new Vector3();
 const back = new Vector3();
 const right = new Vector3();
 const chest = new Vector3();
+const body = new Vector3();
 const spot = new Vector3();
 const turned = new Vector3();
 const goalFix = new Vector2();
@@ -31,22 +32,20 @@ function yieldTo(at: { x: number }, h: number, m: number, cap: number) {
 
 /**
  * The least turn, from `x` and `y` on, of a view at heading `ly` and tilt `lp` that brings the
- * direction `v` inside a frame of half width `wide` and half height `tall`. `ox` is how far
- * round `v` lies from that view.
+ * direction `v` inside a frame that reaches `rx` sideways and `ry` up and down, as angles. `ox` is
+ * how far round `v` lies from that view.
  */
 function within(
   v: Vector3,
   ly: number,
   lp: number,
   ox: number,
-  wide: number,
-  tall: number,
+  rx: number,
+  ry: number,
   out: Vector2,
   x = 0,
   y = 0,
 ) {
-  const rx = Math.atan(wide),
-    ry = Math.atan(tall);
   // Far off, start near enough for the frame to be found.
   if (Math.abs(ox - x) > 1.4) x = ox - Math.sign(ox - x) * 1.4;
   for (let i = 0; i < 4; i++) {
@@ -90,6 +89,16 @@ const LOW = 0.6;
 /** The picture gets wider, up to this angle, before the hunter leaves it. */
 const WIDEST = 84;
 const deg = Math.PI / 180;
+/**
+ * The middle 80% of the picture, in which the middle of the drawn hunter stays. The body swings
+ * around what the arm follows: it hangs, curls up and turns head first. So a ball is kept inside,
+ * not a point. Its centre lies this far above the feet, and the drawn middle never leaves it.
+ */
+const MIDDLE = 0.8;
+const WAIST = 0.8;
+const ROOM = 0.75;
+/** The fastest the view turns to keep that ball inside, in radians a second. */
+const SWIFT = 6;
 const hookAt = new Vector3();
 const framed = new Vector3();
 const upward = new Vector3();
@@ -108,6 +117,10 @@ const EASE = 0.14;
 const LET_GO = 0.6;
 /** The fastest it turns, in radians a second, so that no step of it looks like a cut. */
 const SWIFTEST = 2.4;
+
+/** The widest angle from the middle of the picture at which the ball around the hunter fits. */
+const roomy = (half: number, far: number) =>
+  Math.max(0, Math.atan(half * MIDDLE) - Math.asin(Math.min(1, ROOM / far)));
 
 /** Eases `at` toward `to` without a jolt: it gathers speed and comes to rest. */
 function glide(
@@ -281,9 +294,10 @@ export class ChaseCamera {
 
   /**
    * Turns the lens toward the hook when it would leave the middle of the picture, never so far
-   * that the hunter does. While the player turns the view it gives way.
+   * that the hunter does. While the player turns the view it gives way. For the hunter it gives way
+   * as fast as the view may turn for them: `most` is what is left of that in this step.
    */
-  private frame(me: Fighter, look: Vector3, dt: number) {
+  private frame(me: Fighter, look: Vector3, dt: number, most: Vector2) {
     const { lens, lean } = this;
     let at = this.tether;
     if (at === undefined)
@@ -300,10 +314,15 @@ export class ChaseCamera {
       const tall = full * KEEP * LEAD;
       const rx = Math.atan(tall * lens.aspect),
         ry = Math.atan(tall);
-      const to = hookAt.subVectors(chest, lens.position);
+      const to = hookAt.subVectors(body, lens.position);
+      const far = to.length();
       const near = Math.max(0.3, to.dot(base));
       const hx = Math.atan2(to.dot(side), near),
         hy = Math.atan2(to.dot(upward), near);
+      const mx = roomy(full * lens.aspect, far),
+        my = roomy(full, far);
+      const sx = mx * LEAD,
+        sy = my * LEAD;
       if (holds && at) {
         to.subVectors(at, lens.position);
         const deep = to.dot(base);
@@ -313,18 +332,16 @@ export class ChaseCamera {
         const fade = 1 - Math.min(1, Math.max(0, (Math.abs(ax) - 1.6) / 0.8));
         x = Math.sign(ax) * Math.min(TOWARD, Math.max(0, Math.abs(ax) - rx)) * fade;
         y = Math.sign(ay) * Math.min(TOWARD, Math.max(0, Math.abs(ay) - ry)) * fade;
-        x = x > 0 ? Math.max(0, Math.min(x, hx + rx)) : Math.min(0, Math.max(x, hx - rx));
-        y = y > 0 ? Math.max(0, Math.min(y, hy + ry)) : Math.min(0, Math.max(y, hy - ry));
+        x = x > 0 ? Math.max(0, Math.min(x, hx + sx)) : Math.min(0, Math.max(x, hx - sx));
+        y = y > 0 ? Math.max(0, Math.min(y, hy + sy)) : Math.min(0, Math.max(y, hy - sy));
       }
       // On the way back too the hunter keeps their place in the picture.
-      const mx = Math.atan(full * lens.aspect * 0.85),
-        my = Math.atan(full * 0.8);
       const isOut = Math.abs(hx - lean.x.x) > mx || Math.abs(hy - lean.y.x) > my;
       const time = !isFree || holds || isOut ? EASE : LET_GO;
       glide(lean.x, x, time, dt, SWIFTEST);
       glide(lean.y, y, time, dt, SWIFTEST);
-      yieldTo(lean.x, hx, mx, SWIFTEST * dt);
-      yieldTo(lean.y, hy, my, SWIFTEST * dt);
+      yieldTo(lean.x, hx, mx, most.x);
+      yieldTo(lean.y, hy, my, most.y);
     }
     if (Math.abs(lean.x.x) + Math.abs(lean.y.x) < 1e-4) return look;
     framed.copy(look).applyAxisAngle(UP, -lean.x.x);
@@ -339,6 +356,10 @@ export class ChaseCamera {
   /** How far the view is turned away from the look to keep the hunter in the picture. */
   private readonly fix = { x: { x: 0, v: 0 }, y: { x: 0, v: 0 } };
   private readonly held = new Vector2();
+  /** How far the view may still turn for the hunter in this step: sideways, and up or down. */
+  private readonly rest = new Vector2();
+  /** Heading and tilt of the look in the last step. */
+  private readonly faced = new Vector2();
 
   private ride(world: Solid, me: Fighter, look: Vector3, dt: number) {
     const { lens, boom, fix } = this;
@@ -349,6 +370,9 @@ export class ChaseCamera {
     this.isDirect = !!world.giant?.isDirect;
     const fights = this.isDirect && world.outcome === "fighting";
     const usual = me.dodge > 0 ? 68 : 62 + (this.isCalm ? 0 : rush * 14);
+    // First of all, so that everything below reckons with the picture that is drawn.
+    lens.fov += (usual - lens.fov) * (1 - Math.exp(-7 * dt));
+    lens.updateProjectionMatrix();
     const over = Math.asin(Math.min(1, look.y)) - 36 * deg;
     // The distance at which the hunter takes this share of the picture's height.
     const tall = Math.tan((lens.fov * deg) / 2);
@@ -375,7 +399,10 @@ export class ChaseCamera {
     lens.position.copy(boom.lens);
 
     // Turn toward the hunter only as far as needed to keep them inside the frame.
-    v.subVectors(chest, lens.position).normalize();
+    body.copy(chest).setY(me.pos.y + WAIST);
+    v.subVectors(body, lens.position);
+    const away = v.length();
+    v.divideScalar(away);
     const most = 0.78 - 0.25 * this.cling;
     const ly = Math.atan2(look.x, look.z),
       lp = Math.asin(Math.max(-1, Math.min(1, look.y)));
@@ -383,22 +410,39 @@ export class ChaseCamera {
     // Unwrapped around where the view is, so that it never flips from one side to the other.
     const ox = fix.x.x + Math.atan2(Math.sin(raw - fix.x.x), Math.cos(raw - fix.x.x));
     const oy = Math.asin(Math.max(-1, Math.min(1, v.y))) - lp;
-    const wide = tall * lens.aspect;
-    within(v, ly, lp, ox, wide * most, tall * most, goalFix);
+    const rx = roomy(tall * lens.aspect, away),
+      ry = roomy(tall, away);
+    const sx = Math.min(Math.atan(tall * lens.aspect * most), rx * LEAD),
+      sy = Math.min(Math.atan(tall * most), ry * LEAD);
+    within(v, ly, lp, ox, sx, sy, goalFix);
     // What the arm moved by itself, the view moves along with while it holds the hunter.
     const mx = Math.atan2(Math.sin(ox - this.held.x), Math.cos(ox - this.held.x)),
       my = oy - this.held.y;
+    // No faster than this does all of it together turn the view. Undoing what the look has just
+    // turned by itself does not turn the view, so that comes on top. Looking steeply up or down,
+    // a turn of the heading moves the view by less.
+    const { faced } = this;
+    const spun = Math.abs(Math.atan2(Math.sin(ly - faced.x), Math.cos(ly - faced.x)));
+    const mostX = (SWIFT * dt) / Math.max(0.2, Math.cos(lp + fix.y.x)) + spun,
+      mostY = SWIFT * dt + Math.abs(lp - faced.y);
+    faced.set(ly, lp);
+    const fromX = fix.x.x,
+      fromY = fix.y.x;
     if ((this.idle > 0.6 || this.isSwung) && Math.abs(mx) < 0.3 && Math.abs(my) < 0.3) {
       along(fix.x, mx, goalFix.x);
       along(fix.y, my, goalFix.y);
     }
     this.held.set(ox, oy);
-    glide(fix.x, goalFix.x, 0.12, dt, 6);
-    glide(fix.y, goalFix.y, 0.12, dt, 6);
-    within(v, ly, lp, ox, wide * 0.9, tall * 0.86, goalFix, fix.x.x, fix.y.x);
-    const cap = 6 * dt;
-    fix.x.x += Math.max(-cap, Math.min(cap, goalFix.x - fix.x.x));
-    fix.y.x += Math.max(-cap, Math.min(cap, goalFix.y - fix.y.x));
+    glide(fix.x, goalFix.x, 0.12, dt, SWIFT);
+    glide(fix.y, goalFix.y, 0.12, dt, SWIFT);
+    within(v, ly, lp, ox, rx, ry, goalFix, fix.x.x, fix.y.x);
+    fix.x.x = Math.max(fromX - mostX, Math.min(fromX + mostX, goalFix.x));
+    fix.y.x = Math.max(fromY - mostY, Math.min(fromY + mostY, goalFix.y));
+    const slow = SWIFTEST * dt;
+    this.rest.set(
+      Math.max(slow, mostX - Math.abs(fix.x.x - fromX)),
+      Math.max(slow, mostY - Math.abs(fix.y.x - fromY)),
+    );
     if (Math.abs(fix.x.x) > Math.PI) fix.x.x -= Math.sign(fix.x.x) * Math.PI * 2;
     const isFixed = Math.abs(fix.x.x) + Math.abs(fix.y.x) > 1e-3;
     const ny = ly + fix.x.x,
@@ -410,10 +454,8 @@ export class ChaseCamera {
     // Beside a wall the aim follows the view. Elsewhere the crosshair shows where the aim lies.
     this.ahead(this.isSwung ? look : asked, aimAt);
     right.copy(look).cross(UP).normalize();
-    const turnedTo = this.frame(me, look, dt);
+    const turnedTo = this.frame(me, look, dt, this.rest);
     const isTurned = turnedTo !== look || (isFixed && !this.isSwung);
-    lens.fov += (usual - lens.fov) * (1 - Math.exp(-7 * dt));
-    lens.updateProjectionMatrix();
     this.shake = Math.max(0, this.shake - dt * 1.9);
     const s = this.shake * this.shake;
     lens.position.x += (Math.random() - 0.5) * s;

@@ -18,8 +18,6 @@ const STRICT: ReadonlySet<Piece> = new Set(["fight", "inside"]);
 export const nextBar = (piece: Piece | null, began: number, now: number, bar = BAR) =>
   piece && STRICT.has(piece) ? began + Math.ceil((now - began) / bar - 1e-6) * bar : now;
 
-const arrived = new Map<string, { index: Index; bytes: Uint8Array<ArrayBuffer> }>();
-const asked = new Map<string, Promise<void>>();
 /** A pack is the length of its list, the list, and then the sounds. */
 export function openPack(data: Uint8Array<ArrayBuffer>) {
   const size = new DataView(data.buffer, data.byteOffset).getUint32(0, true);
@@ -30,39 +28,72 @@ export function openPack(data: Uint8Array<ArrayBuffer>) {
  * Gets a pack from its address. In the ZIP the address is a script, because a page opened from a
  * folder may not fetch. Everywhere else it is the pack itself.
  */
-export function getPack(pack: string, address: string) {
-  let wait = asked.get(pack);
-  if (!wait) {
-    wait = address.endsWith(".js") ? byScript(pack, address) : byFetch(pack, address);
-    asked.set(pack, wait);
-  }
-  return wait;
-}
-async function byFetch(pack: string, address: string) {
+const getPack = (pack: string, address: string, report: (share: number) => void) =>
+  address.endsWith(".js") ? byScript(pack, address) : byFetch(pack, address, report);
+async function byFetch(pack: string, address: string, report: (share: number) => void) {
   const answer = await fetch(address);
-  if (!answer.ok) throw new Error(`no sound pack ${pack}: ${answer.status}`);
-  arrived.set(pack, openPack(new Uint8Array(await answer.arrayBuffer())));
+  if (!answer.ok || !answer.body) throw new Error(`no sound pack ${pack}: ${answer.status}`);
+  const size = Number(answer.headers.get("content-length"));
+  const parts: Uint8Array<ArrayBuffer>[] = [];
+  let got = 0;
+  for (const reader = answer.body.getReader(); ; ) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    parts.push(value);
+    got += value.length;
+    if (size) report(Math.min(1, got / size));
+  }
+  return openPack(new Uint8Array(await new Blob(parts).arrayBuffer()));
 }
 function byScript(pack: string, address: string) {
-  window.goliathPack ??= (name, text) => {
-    const raw = atob(text);
-    const bytes = new Uint8Array(raw.length);
-    for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
-    arrived.set(name, openPack(bytes));
-  };
-  return new Promise<void>((done, fail) => {
+  let found: ReturnType<typeof openPack> | undefined;
+  return new Promise<ReturnType<typeof openPack>>((done, fail) => {
     const tag = document.createElement("script");
+    // Packs come one after the other, so the script that runs is the one just added.
+    window.goliathPack = (_, text) => {
+      const raw = atob(text);
+      const bytes = new Uint8Array(raw.length);
+      for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+      found = openPack(bytes);
+    };
     tag.src = address;
-    tag.onload = () => (arrived.has(pack) ? done() : fail(new Error(`${pack} is empty`)));
+    tag.onload = () => (found ? done(found) : fail(new Error(`${pack} is empty`)));
     tag.onerror = () => fail(new Error(`no sound pack ${pack}`));
     document.head.append(tag);
   });
 }
 
+/** Sounds ready to play. They are decoded before the fight, never when one is needed. */
+export class Shelf {
+  readonly sounds = new Map<string, AudioBuffer>();
+  readonly kinds = new Map<string, string[]>();
+
+  /** Decodes a few sounds at a time, so that the game keeps its frames. `report` gets 0 to 1. */
+  async load(pack: string, address: string, report: (share: number) => void = () => {}) {
+    const { index, bytes } = await getPack(pack, address, (share) => report(share / 2));
+    // Needs no click, unlike a context that plays. 48 kHz is what the recordings are made in.
+    const ctx = new OfflineAudioContext(1, 1, 48000);
+    const names = Object.keys(index);
+    const all = names.length;
+    let ready = 0;
+    const take = async () => {
+      for (let name = names.pop(); name; name = names.pop()) {
+        const [start, length] = index[name];
+        this.add(name, await ctx.decodeAudioData(bytes.slice(start, start + length).buffer));
+        report(0.5 + ++ready / all / 2);
+      }
+    };
+    await Promise.all([take(), take(), take()]);
+  }
+  add(name: string, sound: AudioBuffer) {
+    this.sounds.set(name, sound);
+    const kind = name.replace(/-\d+$/, "");
+    this.kinds.set(kind, [...(this.kinds.get(kind) ?? []), name]);
+  }
+}
+
 type Playing = { from: AudioBufferSourceNode; gain: GainNode };
 export class Samples {
-  private sounds = new Map<string, AudioBuffer>();
-  private kinds = new Map<string, string[]>();
   private last = new Map<string, string>();
   private loops = new Map<string, Playing>();
   private piece: Piece | null = null;
@@ -75,6 +106,7 @@ export class Samples {
   constructor(
     private ctx: BaseAudioContext,
     private out: AudioNode,
+    private shelf: Shelf,
   ) {
     this.under = ctx.createGain();
     this.under.connect(out);
@@ -82,36 +114,23 @@ export class Samples {
     this.musicOut.connect(this.under);
   }
 
-  /** Decodes a few sounds at a time, so that the game keeps its frames. */
-  async load(pack: string, address: string) {
-    await getPack(pack, address);
-    const { index, bytes } = arrived.get(pack) ?? { index: {}, bytes: new Uint8Array() };
-    const names = Object.keys(index);
-    const take = async () => {
-      for (let name = names.pop(); name; name = names.pop()) {
-        const [start, length] = index[name];
-        const buffer = await this.ctx.decodeAudioData(bytes.slice(start, start + length).buffer);
-        this.sounds.set(name, buffer);
-        const kind = name.replace(/-\d+$/, "");
-        this.kinds.set(kind, [...(this.kinds.get(kind) ?? []), name]);
-      }
-    };
-    await Promise.all([take(), take(), take()]);
-    arrived.delete(pack);
-  }
   has(kind: string) {
-    return this.kinds.has(kind);
+    return this.shelf.kinds.has(kind);
   }
 
+  /** What is asked for while nothing can be heard would all sound at once later. */
+  private get isHeard() {
+    return !(this.ctx instanceof AudioContext) || this.ctx.state === "running";
+  }
   /** Plays one of the recordings of a sound, never the same one twice in a row. */
   play(kind: string, { gain = 1, late = 0, pan = 0, dull = 0, bend = 0.05 } = {}) {
-    const all = this.kinds.get(kind);
-    if (!all || gain < 0.01) return false;
+    const all = this.shelf.kinds.get(kind);
+    if (!all || gain < 0.01 || !this.isHeard) return false;
     const fresh = all.length > 1 ? all.filter((n) => n !== this.last.get(kind)) : all;
     const name = fresh[Math.floor(Math.random() * fresh.length)];
     this.last.set(kind, name);
     const from = this.ctx.createBufferSource();
-    from.buffer = this.sounds.get(name) ?? null;
+    from.buffer = this.shelf.sounds.get(name) ?? null;
     from.playbackRate.value = 1 + (Math.random() * 2 - 1) * bend;
     const g = this.ctx.createGain();
     g.gain.value = gain;
@@ -143,25 +162,33 @@ export class Samples {
     this.under.gain.setTargetAtTime(depth, now, 0.03);
     this.under.gain.setTargetAtTime(1, now + seconds, 0.25);
   }
-  /** Sets how loud a sound that runs all the time is. */
-  loop(name: string, gain: number, soft = 0.15) {
-    let l = this.loops.get(name);
+  /** Sets how loud a sound that runs all the time is. `bright` is a second one, without its deep part. */
+  loop(name: string, gain: number, soft = 0.15, bright = 0) {
+    const key = bright ? `${name} ${bright}` : name;
+    let l = this.loops.get(key);
     if (!l) {
-      const buffer = this.sounds.get(name);
+      const buffer = this.shelf.sounds.get(name);
       if (!buffer || gain < 0.005) return;
-      l = this.run(buffer, this.under, this.ctx.currentTime);
-      this.loops.set(name, l);
+      if (bright) {
+        const high = this.ctx.createBiquadFilter();
+        high.type = "highpass";
+        high.frequency.value = bright;
+        high.connect(this.under);
+        // From its middle, so that it never runs along with the other one.
+        l = this.run(buffer, high, this.ctx.currentTime, buffer.duration / 2);
+      } else l = this.run(buffer, this.under, this.ctx.currentTime);
+      this.loops.set(key, l);
     }
     l.gain.gain.setTargetAtTime(gain, this.ctx.currentTime, soft);
   }
-  private run(buffer: AudioBuffer, to: AudioNode, at: number): Playing {
+  private run(buffer: AudioBuffer, to: AudioNode, at: number, offset = 0): Playing {
     const from = this.ctx.createBufferSource();
     from.buffer = buffer;
     from.loop = true;
     const gain = this.ctx.createGain();
     gain.gain.value = 0;
     from.connect(gain).connect(to);
-    from.start(at);
+    from.start(at, offset);
     return { from, gain };
   }
 
@@ -170,7 +197,7 @@ export class Samples {
   }
   /** Changes the music at the next bar. The old piece rings out under the new one. */
   music(piece: Piece) {
-    const buffer = this.sounds.get(`music-${piece}`);
+    const buffer = this.shelf.sounds.get(`music-${piece}`);
     if (piece === this.piece || !buffer) return;
     const now = this.ctx.currentTime;
     const at = Math.max(now + 0.05, nextBar(this.piece, this.began, now + 0.05));
@@ -200,7 +227,7 @@ export class Samples {
   }
   /** A short figure. Over the music it waits for the next beat, and the music steps back. */
   accent(name: Accent) {
-    const buffer = this.sounds.get(`music-${name}`);
+    const buffer = this.shelf.sounds.get(`music-${name}`);
     if (!buffer) return;
     const now = this.ctx.currentTime;
     const at = Math.max(now, nextBar(this.piece, this.began, now, BAR / 3));

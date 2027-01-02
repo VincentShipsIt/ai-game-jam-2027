@@ -69,6 +69,8 @@ export type WorldEvent =
   /** A plate changes its state. */
   | { type: "stage"; plate: Plate; from: Stage; to: Stage }
   | Extract<GiantEvent, { type: "warn" }>
+  | Extract<GiantEvent, { type: "bared" }>
+  | Extract<GiantEvent, { type: "wiped" }>
   /** Its hand came down on its own body. */
   | { type: "slap"; at: Vector3 }
   | { type: "thrown"; who: number }
@@ -292,7 +294,7 @@ export class World {
       if (dist > range) continue;
       const along = a.dot(dir);
       b.copy(from).addScaledVector(dir, along);
-      p.box.toLocal(b, c);
+      p.open(p.box.toLocal(b, c));
       c.clamp(n.copy(p.box.half).negate(), p.box.half);
       p.box.toWorld(c, b);
       a.copy(b).sub(from);
@@ -513,8 +515,12 @@ export class World {
     for (const e of this.giant.events.splice(0)) {
       if (e.type === "roar") this.events.push({ type: "roar" });
       else if (e.type === "fall") this.events.push({ type: "knees" });
-      else if (e.type === "mend" || e.type === "breath" || e.type === "warn") this.events.push(e);
-      else if (e.type === "slap") this.slapped(e.at, e.hand, e.out);
+      else if (e.type === "mend" || e.type === "breath" || e.type === "warn" || e.type === "bared")
+        this.events.push(e);
+      else if (e.type === "wiped") {
+        this.events.push(e);
+        for (const f of this.fighters) this.evade(f, e.at);
+      } else if (e.type === "slap") this.slapped(e.at, e.hand, e.out, e.on);
       else {
         const h = T.hit[e.kind];
         this.events.push({ type: "impact", kind: e.kind, at: e.at, size: h.ring });
@@ -539,7 +545,7 @@ export class World {
   }
 
   /** Its own hand. Whoever is gone in time lets it break its own armour. */
-  private slapped(at: Vector3, hand: Box, out: Vector3) {
+  private slapped(at: Vector3, hand: Box, out: Vector3, on: Box) {
     const S = T.hit.slap;
     this.events.push({ type: "slap", at });
     let isCaught = false;
@@ -557,6 +563,7 @@ export class World {
     for (const p of this.giant.plates)
       if (!p.broken && p.part !== hand && this.edge(p, at, b).distanceTo(at) < S.radius * 0.8)
         this.tear(p, S.tear);
+    this.giant.missed(on);
   }
 
   private evade(f: Fighter, at: Vector3) {
@@ -1025,7 +1032,6 @@ export class World {
       const { move, index, weight } = started;
       this.events.push({ type: "begin", who, move, index, weight });
       this.set(f, started, input);
-      if (f.state === "climb" && input.brace) f.grip = Math.max(0, f.grip - T.cut.grip);
     }
     if (landed) this.lands(f, landed, input);
     if (!moves.act) f.course = null;
@@ -1170,7 +1176,8 @@ export class World {
       keys.lengthSq() > 0.1 ? keys.dot(across) : f.vel.dot(across) + input.look.dot(across) * 5;
     if (lean < 0) across.negate();
     const wide = face ? Math.max(box.half.x, box.half.y, box.half.z) * 0.8 : box.half.x;
-    const at = box.pos.clone();
+    // Over the middle of what is open.
+    const at = plate.middle(new Vector3());
     at.y += Math.max(-box.half.y * 0.5, Math.min(box.half.y * 0.5, f.pos.y - at.y));
     at.addScaledVector(out, (face ? 0 : box.half.x) + 5);
     // Sloping down a little on the way out.
@@ -1233,7 +1240,7 @@ export class World {
   /** Where an answer to a missed blow goes: back to the plate you were cutting, if it is near. */
   private back(f: Fighter, look: Vector3) {
     const { far } = f.cutter.counter;
-    const last = f.cut?.plate;
+    const last = f.cut && this.giant.answerAt(f.cut.plate);
     // Back the way you came. Stone in between ends the flight there.
     if (last && !last.broken && this.seat(last, f.pos, a).distanceTo(f.pos) < far) return last;
     return this.ahead(f, look, far);
@@ -1285,7 +1292,7 @@ export class World {
           : Math.max(-h * 0.7, Math.min(h * 0.7, out.getComponent(ax))),
       );
     }
-    return box.toWorld(out, out);
+    return box.toWorld(plate.open(out), out);
   }
 
   /** No other part stands between `from` and the point `at` of a plate. */
@@ -1513,10 +1520,11 @@ export class World {
 
   /** The point of a plate that is nearest to `p`, where loose armour hangs out from its seat. */
   private edge(plate: Plate, p: Vector3, out: Vector3) {
-    if (!this.giant.isDirect || stageOf(plate) !== "loose") return this.edgeOf(plate.box, p, out);
     const { box } = plate;
     const { half } = box;
-    box.toLocal(p, out);
+    plate.open(box.toLocal(p, out));
+    if (!this.giant.isDirect || stageOf(plate) !== "loose")
+      return box.toWorld(out.clamp(n.copy(half).negate(), half), out);
     const more = hangs(plate, out);
     const face = faceOf(plate);
     for (const ax of [0, 1, 2] as const) {
@@ -2619,6 +2627,7 @@ export class World {
       return;
     }
     faceNormal(on.face, on.box, n);
+    if (this.isWiped(f, input)) return;
     const flatTop = n.y > 0.55;
     if (leap) {
       const isFleeing = this.cuts && this.giant.threatens(f);
@@ -2639,6 +2648,8 @@ export class World {
       // Away from a blow you take the open way, and fast.
       if (isFleeing) {
         const speed = Math.max(T.slap.flee, f.vel.length());
+        this.giant.aside(f.pos, b);
+        f.vel.addScaledVector(b, speed);
         this.escape(f, f.vel).multiplyScalar(Math.min(speed, T.swing.fast));
         f.vel.y += 6;
       }
@@ -2669,6 +2680,57 @@ export class World {
       f.state = "ground";
     } else if (this.outcome === "fighting" && g.chest.broken && this.isWound(f.pos))
       this.finish("won");
+  }
+
+  /**
+   * A hand that wipes along the body takes whoever it meets off with it. Whoever climbs toward it
+   * gets over its edge and onto its back.
+   */
+  private isWiped(f: Fighter, input: Input) {
+    const on = f.on!;
+    const { wipers } = this.giant;
+    if (wipers.includes(on.box)) return false;
+    for (const box of wipers) {
+      if (this.solid.spaceOn(f.pos, box, 2) > T.wipe.near) continue;
+      const [hand] = wipers;
+      const way = hand.velocityAt(new Vector3(), T.step, new Vector3());
+      // As seen by whoever clings to the body, which walks on meanwhile.
+      way.sub(on.box.velocityAt(on.local, T.step, b)).normalize();
+      if (box === hand && this.along(input, n, a).dot(way) < -0.3 && this.mount(f, hand))
+        return true;
+      const out = n.clone();
+      // One wipe hurts once, also when you caught hold again right in front of it.
+      this.throwOff(f, f.sinceHurt < T.wipe.slide ? 0 : T.hit.wiped);
+      // Thrown by the hand, you do not land on it again at once.
+      f.left = hand;
+      f.vel.copy(way).multiplyScalar(T.wipe.throws).addScaledVector(out, 12);
+      f.vel.y += 4;
+      return true;
+    }
+    return false;
+  }
+
+  /** Over the fingertips and onto the back of a hand that lies on the body. */
+  private mount(f: Fighter, hand: Box) {
+    const { half } = hand;
+    const local = hand.toLocal(f.pos, new Vector3());
+    const edge = local.clone().setComponent(2, half.z - 2);
+    const first = holdOf(hand, edge, { axis: 1, sign: 1 });
+    const hold = this.isOpen(first) ? first : this.search(first, 8, (h) => this.isOpen(h));
+    if (!hold) return false;
+    const top = hand.toLocal(this.perch(hold, hold.local, new Vector3()), new Vector3());
+    const ahead = half.z + this.solid.room(-1) + 0.3;
+    const via = [Math.max(local.y, -half.y), top.y].map((y) => ({
+      box: hand,
+      local: new Vector3(top.x, y, ahead),
+    }));
+    f.release();
+    f.route = routeOf(via, hold);
+    f.on = { box: hand, face: { ...hold.face }, local: hold.local.clone() };
+    f.left = null;
+    f.vel.set(0, 0, 0);
+    f.transferWait = 0.3;
+    return true;
   }
 
   /** From the ground up onto a hand or a foot: out to its nearest edge, up beside it and over. */
@@ -2712,7 +2774,9 @@ export class World {
     this.perch(on, on.local, goal);
     const via = f.route?.via;
     if (via?.length) {
-      // Still on the way up.
+      // Still on the way up, and taken along by what it leads over.
+      carried.copy(f.pos).sub(box.prevPos).applyQuaternion(undo.copy(box.prevQuat).invert());
+      box.toWorld(carried, f.pos);
       const p = via[0].box.toWorld(via[0].local, passed);
       p.y = Math.max(0, p.y);
       const gap = p.distanceTo(f.pos);

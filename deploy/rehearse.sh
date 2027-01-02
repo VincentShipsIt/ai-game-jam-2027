@@ -99,23 +99,38 @@ spoil "DELETE FROM towns WHERE secret = 'spoiled'"
 # The backup, restored into an empty server.
 kept="$(mktemp -d)"
 count() { docker exec goliath-falls-town bun -e "new (require('bun:sqlite').Database)('/data/numbers.sqlite').run(\"$1\")"; }
+poll() { docker exec goliath-falls-town bun -e "new (require('bun:sqlite').Database)('/data/votes.sqlite').run(\"$1\")"; }
 bash backup.sh "$kept" env
+must "without votes there is no copy of them" "$(ls "$kept" | grep -c '^votes-' || true)" 0
+poll "CREATE TABLE rounds (id INTEGER PRIMARY KEY)"
+poll "CREATE TABLE votes (round INTEGER, village TEXT, giant TEXT)"
+poll "INSERT INTO rounds VALUES (1)"
+poll "INSERT INTO votes VALUES (1, 'rehearsal', 'keelpicker')"
 count "INSERT INTO totals (day, kind, version, json) VALUES (1, 0, 'rehearsal', '{}'), (2, 0, 'rehearsal', '{}')"
 for day in $(seq 10 27); do
   echo old >"$kept/towns-2026-12-$day.sqlite.gz"
   echo old >"$kept/numbers-2026-12-$day.jsonl.gz"
+  echo old >"$kept/votes-2026-12-$day.sqlite.gz"
 done
 bash backup.sh "$kept" env
-for what in towns numbers; do
+for what in towns numbers votes; do
   must "fourteen copies of the $what stay" "$(ls "$kept" | grep -c "^$what-")" 14
   must "the oldest of the $what go first" "$(ls "$kept" | grep -m 1 "^$what-")" "$what-2026-12-15"
 done
 must "the numbers are in the backup" "$(gunzip -c "$(ls "$kept"/numbers-* | tail -n 1)")" '"day":"1970-01-03"'
+gunzip -c "$(ls "$kept"/votes-* | tail -n 1)" >"$kept/votes"
+must "the votes are in the backup" "$(sqlite3 "$kept/votes" 'SELECT * FROM votes')" "1|rehearsal|keelpicker"
 count "UPDATE totals SET json = 'broken' WHERE day = 2"
-rm "$(ls "$kept"/towns-* | tail -n 1)"
+today() { ls "$kept" | grep -c "^$1-$(date +%F)" || true; }
+rm "$kept"/{towns,numbers,votes}-"$(date +%F)".*
 if bash backup.sh "$kept" env; then echo "FAILED: broken numbers looked fine" >&2; exit 1; fi
-must "broken numbers do not cost the towns" "$(ls "$kept"/towns-* | tail -n 1)" "towns-$(date +%F)"
+must "broken numbers cost neither towns nor votes" "$(today towns)$(today numbers)$(today votes)" 101
 count "DELETE FROM totals"
+poll "DROP TABLE rounds"
+rm "$kept"/{towns,votes}-"$(date +%F)".*
+if bash backup.sh "$kept" env; then echo "FAILED: broken votes looked fine" >&2; exit 1; fi
+must "broken votes cost neither towns nor numbers" "$(today towns)$(today numbers)$(today votes)" 110
+docker exec goliath-falls-town sh -c 'rm /data/votes.sqlite*'
 mkdir "$kept/restored"
 gunzip -c "$(ls "$kept"/towns-*.gz | tail -n 1)" >"$kept/restored/towns.sqlite"
 chmod -R a+rwX "$kept"

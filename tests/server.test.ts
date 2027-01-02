@@ -1,10 +1,10 @@
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { copyTowns, serveTowns, unreadable } from "../server/town";
-import type { Town } from "../src/sim/town";
+import { MOST_PLATES, type Town } from "../src/sim/town";
 
 let clock = 0;
 let server: ReturnType<typeof serveTowns>;
@@ -57,6 +57,17 @@ test("the server decides what a hunt brings home", async () => {
   expect((await post("town", key)).town.goods.bronze).toBe(300);
 });
 
+test("a hunt that tore off every plate pays and brings the giant down", async () => {
+  const { key } = await post("new");
+  await post("hunt", key);
+  clock += 120_000;
+  const clean = { plates: MOST_PLATES, ending: "take" };
+  expect((await post("finish", key, { ...clean, plates: MOST_PLATES + 1 })).status).toBe(400);
+  const { won, town } = await post("finish", key, clean);
+  expect(won?.bronze).toBe(30 * MOST_PLATES + 150);
+  expect(town.round.phase).toBe("gather");
+});
+
 test("goods come out of a fallen giant only, and not faster than people can carry", async () => {
   const { key } = await post("new");
   const goods = { timber: 60, stone: 50, bronze: 40 };
@@ -69,7 +80,7 @@ test("goods come out of a fallen giant only, and not faster than people can carr
   clock += 110_000;
   for (const bad of [{ ...goods, bronze: -5 }, { ...goods, bronze: 0.5 }, { timber: 5 }, null])
     expect((await post("haul", key, { goods: bad })).status).toBe(400);
-  expect((await post("haul", key, { goods })).won).toEqual(goods);
+  expect((await post("haul", key, { goods })).won).toEqual({ ...goods, hide: 0, oil: 0 });
   // The same goods cannot be sent twice.
   expect((await post("haul", key, { goods })).status).toBe(409);
   expect((await post("town", key)).town.goods.bronze).toBe(60 + 150 + 40);
@@ -159,7 +170,7 @@ test("towns on the same map share one portal, and anyone's trip opens it for all
   expect((await see(ash)).given).toEqual(won!);
   expect((await see(ash)).phase).toBe("gather");
   const back = await trip(ren);
-  expect(back.won).toEqual({ timber: 3, stone: 0, bronze: 2 });
+  expect(back.won).toEqual({ timber: 3, stone: 0, bronze: 2, hide: 0, oil: 0 });
   expect(back.town.round.phase).toBe("portal");
   expect((await see(ash)).phase).toBe("portal");
   expect((await post("onward", ren)).town.round).toMatchObject({ map: 1, phase: "hunt" });
@@ -263,5 +274,32 @@ test("a version finds the towns it cannot read before it goes online", async () 
     expect(unreadable(data)).toBe(1);
   } finally {
     rmSync(folder, { recursive: true });
+  }
+});
+
+test("a browser keeps the built files, asks again for the pages and keeps no answers", async () => {
+  const dist = mkdtempSync(join(tmpdir(), "dist-"));
+  mkdirSync(join(dist, "assets"));
+  for (const name of ["index", "town", "hunter"])
+    writeFileSync(join(dist, `${name}.html`), "<head></head>");
+  writeFileSync(join(dist, "assets/index-Ab12.js"), "1");
+  const own = serveTowns({ data: ":memory:", dist, now: () => clock });
+  try {
+    const rule = async (path: string) => {
+      const answer = await fetch(own.url + path);
+      return [answer.status, answer.headers.get("cache-control")];
+    };
+    expect(await rule("/assets/index-Ab12.js")).toEqual([
+      200,
+      "public, max-age=31536000, immutable",
+    ]);
+    for (const path of ["/", "/town.html", "/hunter.html"])
+      expect(await rule(path)).toEqual([200, "no-cache"]);
+    expect(await rule("/api/health")).toEqual([200, "no-store"]);
+    // A file that is not there may come with the next version.
+    expect(await rule("/assets/index-Cd34.js")).toEqual([404, null]);
+  } finally {
+    own.stop();
+    rmSync(dist, { recursive: true });
   }
 });
