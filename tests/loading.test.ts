@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import "../e2e/faults/canvas";
 import type { WebGLRenderer } from "three";
+import { Downloads } from "../src/downloads";
 import { type Clock, COST, Progress, run, Shaders, type Turn } from "../src/loading";
 
 function fakeClock() {
@@ -115,4 +116,48 @@ test("where the driver does not say, each shader is a step of its own", () => {
   expect(used).toEqual([0]);
   expect(shaders.tally).toEqual({ done: 1, all: 3 });
   expect([...work]).toEqual(["rest", "rest"]);
+});
+
+test("the scripts of the page come before the rest", () => {
+  const progress = new Progress(["shaders"], 10);
+  expect(progress.percent).toBe(10);
+  progress.tell("shaders", { done: 1, all: 2 });
+  expect(progress.percent).toBe(55);
+});
+
+test("downloads count by bytes when every size is known, and by files otherwise", async () => {
+  const files = new Downloads();
+  expect(files.isDone).toBe(true);
+  const open = () => {
+    let tell: (got: number, size?: number) => void = () => {};
+    let end = () => {};
+    const coming = files.expect((t) => {
+      tell = t;
+      return new Promise<void>((done) => {
+        end = done;
+      });
+    });
+    return {
+      tell,
+      end: () => {
+        end();
+        return coming;
+      },
+    };
+  };
+  const a = open();
+  const b = open();
+  a.tell(50, 100);
+  expect(files.tally).toEqual({ done: 0, all: 2 });
+  b.tell(0, 300);
+  expect(files.tally).toEqual({ done: 50, all: 400 });
+  await a.end();
+  await Promise.resolve();
+  expect(files.tally).toEqual({ done: 100, all: 400 });
+  expect(files.isDone).toBe(false);
+  await b.end();
+  await files.expect(() => Promise.reject(new Error("gone"))).catch(() => {});
+  await Promise.resolve();
+  expect(files.isDone).toBe(true);
+  expect(files.tally).toEqual({ done: 3, all: 3 });
 });

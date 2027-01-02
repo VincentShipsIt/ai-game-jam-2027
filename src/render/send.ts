@@ -115,7 +115,24 @@ export function* askShadows(opened: Opened): Work {
     for (const l of lights) visit(l);
   };
   const known = new Set<string>();
-  const throwing = all.filter((o) => o.castShadow);
+  const alike = new Set<string>();
+  const throwing = all.filter((o) => {
+    if (!o.castShadow) return false;
+    const g = o.geometry;
+    const looks = [o.material].flat().map((m) => {
+      const cut = m as MeshDepthMaterial;
+      return `${m.side} ${m.shadowSide} ${!!cut.map} ${cut.alphaTest > 0 ? m.uuid : ""}`;
+    });
+    const key = [
+      o.type,
+      !!g.attributes.normal,
+      g.morphAttributes.position?.length,
+      ...looks,
+    ].join();
+    if (alike.has(key)) return false;
+    alike.add(key);
+    return true;
+  });
   for (let i = 0; i < throwing.length; i += SHADOWS) {
     const wanted: { o: Drawn; depth: Material }[] = [];
     dry(

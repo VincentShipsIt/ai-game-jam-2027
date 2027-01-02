@@ -236,11 +236,12 @@ export function* drawInPieces(
       if (plan && set === order.later[0]) yield* plan.between(opened, false);
       for (const [k, view] of views.entries()) {
         const had = asked[k];
-        const seen = all.filter(
+        let seen = all.filter(
           (o) =>
             o.layers.test(view.camera.layers) &&
             (Array.isArray(o.material) || !had.has(o.material) || followsLights(o.material)),
         );
+        if (plan) seen = oneOfEach(seen);
         for (const some of pieces(seen, size)) {
           // `compile` would also take parts that no camera ever draws.
           const only = {
@@ -262,6 +263,10 @@ export function* drawInPieces(
           });
           yield "work";
         }
+      }
+      if (plan?.shadows) {
+        shine(set);
+        yield* plan.shadows(opened);
       }
     }
     // Without pieces there is no later moment to come back in.
@@ -323,6 +328,8 @@ export interface Plan {
    * the fall are too. Without any of those it runs only the second time.
    */
   between(opened: Opened, isAll: boolean): Generator<"work" | "wait", void>;
+  /** Asks for the shaders of the shadow map under the lights that shine now. */
+  shadows?(opened: Opened): Generator<"work", void>;
 }
 const afterwards = new WeakSet<Object3D>();
 /** What stands in `holder` shows only after the giant has fallen. Its shaders are asked for last. */
@@ -356,4 +363,28 @@ function counted(
     plan.drawn.all = drawn;
   }
   plan[what].done++;
+}
+/** Many things share a material. Asking once for each kind of them is enough. */
+function oneOfEach(list: Drawn[]) {
+  const known = new Map<Material, Set<string>>();
+  return list.filter((o) => {
+    if (Array.isArray(o.material)) return true;
+    const { attributes: a, morphAttributes } = o.geometry;
+    const kind = [
+      o.type,
+      !!(o as unknown as InstancedMesh).instanceColor,
+      !!a.normal,
+      !!a.uv,
+      a.color?.itemSize ?? 0,
+      morphAttributes.position?.length ?? 0,
+    ].join();
+    let kinds = known.get(o.material);
+    if (!kinds) {
+      kinds = new Set();
+      known.set(o.material, kinds);
+    }
+    if (kinds.has(kind)) return false;
+    kinds.add(kind);
+    return true;
+  });
 }

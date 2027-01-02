@@ -51,9 +51,14 @@ interface Played {
   inside: boolean;
   updates: number;
 }
+interface Opened {
+  late: string[];
+  phases: string[];
+  seen: string[];
+}
 type Watched = typeof globalThis & {
   hunt: Hunt;
-  loading: { loaded(): Loaded; play(): Played };
+  loading: { loaded(): Loaded; play(): Played; open(): Opened };
 };
 
 /** Runs in the page before the game. It notes everything that is made on the graphics card. */
@@ -80,7 +85,8 @@ function watch(drawsPixels: boolean) {
     const play = document.getElementById("play");
     if (gauge) {
       const n = Number(gauge.getAttribute("aria-valuenow"));
-      if (numbers.at(-1) !== n) numbers.push(n);
+      if (numbers.at(-1) === n) return;
+      numbers.push(n);
       if (play && getComputedStyle(play).visibility !== "hidden") wasEarly = true;
       const { x, y, width, height } = gauge.getBoundingClientRect();
       before = { x, y, width, height };
@@ -386,6 +392,80 @@ function watch(drawsPixels: boolean) {
     return { late: [...late], seconds, heavy: heavy > 0, inside, updates };
   }
 
+  /** The way of a newcomer through the opening, into the hunt. */
+  function open(): Opened {
+    const { hunt } = page;
+    const { world } = hunt;
+    hunt.hold(true);
+    moment = "at the start of the opening";
+    draw(16);
+    const phases: string[] = [];
+    const seen = new Set<string>();
+    let after = 0;
+    // Before the camp stands, fight the small ones and gather wood, as `createOpeningBot` does.
+    // The computer player of the page would run past them.
+    const send = world.send.bind(world);
+    let hold = 0;
+    let rest = 0;
+    let blows = 0;
+    world.send = (id, input) => {
+      const { opening } = world;
+      const { me } = hunt;
+      if (id !== me.id || !opening?.isPrelude || me.state !== "ground") return send(id, input);
+      const look = me.pos.clone().set(0, 0, -1);
+      const own = { ...input, x: 0, y: 0, look, hook: false, dodge: false, brace: false };
+      own.call = false;
+      hold -= 1 / 60;
+      rest -= 1 / 60;
+      own.strike = hold > 0;
+      const far = (at: typeof me.pos) => at.distanceTo(me.pos);
+      const [runt] = [...opening.runts.standing].sort((a, b) => far(a.pos) - far(b.pos));
+      const [log] = opening.logs.all
+        .filter((l) => l.mood === "float" || l.mood === "toss")
+        .sort((a, b) => far(a.pos) - far(b.pos));
+      const wantsWood = opening.phase === "run" && !opening.hasWood;
+      if (!runt || (opening.phase === "run" && opening.hasWood)) {
+        const to = wantsWood && log ? log.pos : me.pos.clone().set(0, 0, -470);
+        if (far(to) > 3) {
+          look.copy(to).sub(me.pos).setY(0).normalize().setY(-0.05).normalize();
+          own.y = 1;
+        }
+      } else {
+        look.copy(runt.pos).sub(me.pos).setY(0).normalize().setY(-0.12).normalize();
+        own.y = far(runt.pos) > 3.1 ? 1 : 0;
+        if (far(runt.pos) < 5.2 && rest <= 0 && !me.held.strike) {
+          hold = ++blows % 4 === 0 ? 0.45 : 0.05;
+          rest = hold + 0.2;
+          own.strike = true;
+        }
+      }
+      send(id, own);
+    };
+    for (let step = 1; step < 60 * 240 && after < 60 * 20; step++) {
+      hunt.skip(1 / 60);
+      const phase = world.opening?.phase ?? "none";
+      let due = step % 10 === 0;
+      if (phases.at(-1) !== phase) {
+        phases.push(phase);
+        due = true;
+      }
+      if (phase === "over") after++;
+      let last = "";
+      for (const e of world.events) {
+        if ("who" in e && e.who !== hunt.me.id) continue;
+        const what = e.type === "swat" ? `swat ${e.move} ${e.fell}` : e.type;
+        if (seen.has(what)) continue;
+        seen.add(what);
+        last = `, after "${what}"`;
+        due = true;
+      }
+      if (!due) continue;
+      moment = `at ${(step / 60).toFixed(1)} s of the opening (${phase}, ${hunt.me.state}${last})`;
+      draw(100);
+    }
+    return { late: [...late], phases, seen: [...seen] };
+  }
+
   function loaded(): Loaded {
     const times = performance
       .getEntriesByType("measure")
@@ -393,7 +473,7 @@ function watch(drawsPixels: boolean) {
       .map((m) => `${m.name.slice(9)} ${Math.round(m.duration)} ms`);
     return { numbers, wasEarly, before, made, hasty, isParallel, ms, times };
   }
-  page.loading = { loaded, play };
+  page.loading = { loaded, play, open };
 }
 
 const slow = { timeout: 120_000 };
@@ -402,12 +482,12 @@ async function open(page: Page, query: string, drawsPixels = false) {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.addInitScript(watch, drawsPixels);
-  await page.goto(`/?${query}`);
+  await page.goto(query ? `/?${query}` : "/");
   await page.waitForFunction(() => "hunt" in window, undefined, slow);
   return errors;
 }
 const loaded = (page: Page) => page.evaluate(() => (globalThis as Watched).loading.loaded());
-const button = (page: Page) => page.getByRole("button", { name: "Start the hunt" });
+const button = (page: Page) => page.getByRole("button", { name: "Click to hunt" });
 
 test("after 100% nothing is built, compiled or uploaded for the first time", {
   tag: "@quick",
@@ -417,10 +497,9 @@ test("after 100% nothing is built, compiled or uploaded for the first time", {
   const l = await loaded(page);
   console.log(`loading without pixels: ${Math.round(l.ms)} ms (${l.times.join(", ")})`);
   expect(errors).toEqual([]);
-  expect(l.numbers[0]).toBe(0);
   expect(l.numbers.length).toBeGreaterThan(5);
   expect(l.numbers).toEqual([...l.numbers].sort((a, b) => a - b));
-  expect(Math.max(...l.numbers)).toBeLessThan(100);
+  expect(Math.max(...l.numbers)).toBeLessThanOrEqual(100);
   expect(l.wasEarly).toBe(false);
   expect(l.hasty).toBe(0);
   expect(l.made.shaders).toBeGreaterThan(20);
@@ -441,6 +520,37 @@ test("after 100% nothing is built, compiled or uploaded for the first time", {
   expect(played.late, `made while playing:\n${played.late.join("\n")}`).toEqual([]);
 });
 
+test("a newcomer sees the title while loading, and then nothing is made in the opening", async ({
+  page,
+}) => {
+  // A newcomer has no `?picture=full` in the address, so the software pretends to be a card.
+  await page.addInitScript(() => {
+    const ask = WebGL2RenderingContext.prototype.getParameter;
+    WebGL2RenderingContext.prototype.getParameter = function (name: number) {
+      return name === 0x9246 ? "a graphics card" : ask.call(this, name);
+    };
+  });
+  const errors = await open(page, "");
+  await expect(page.locator("#hud")).toBeVisible(slow);
+  const fetched: string[] = [];
+  page.on("request", (r) => {
+    if (!/^(data|blob):/.test(r.url())) fetched.push(r.url());
+  });
+  await expect(page.locator("#menu")).toBeHidden();
+  const l = await loaded(page);
+  expect(l.numbers.length).toBeGreaterThan(5);
+  expect(l.wasEarly).toBe(false);
+  expect(await page.evaluate(() => (globalThis as Watched).hunt.ahead.isReady)).toBe(true);
+  const way = await page.evaluate(() => (globalThis as Watched).loading.open());
+  expect(errors).toEqual([]);
+  expect(way.phases).toEqual(["run", "camp", "plate", "over"]);
+  expect(way.seen).toContain("bell");
+  expect(way.seen.some((what) => what.startsWith("swat"))).toBe(true);
+  expect(await page.evaluate(() => (globalThis as Watched).hunt.view.quality.hdr)).toBe(true);
+  expect(fetched).toEqual([]);
+  expect(way.late, `made in the opening:\n${way.late.join("\n")}`).toEqual([]);
+});
+
 test("the number is there before the scripts, and the links work meanwhile", async ({ page }) => {
   // The scripts never arrive.
   await page.route("**/*.js", () => {});
@@ -450,8 +560,8 @@ test("the number is there before the scripts, and the links work meanwhile", asy
   await expect(gauge).toHaveAttribute("aria-valuenow", "0");
   await expect(page.locator("#title")).toHaveText("Goliath Falls");
   await expect(button(page)).toBeHidden();
-  await expect(page.getByRole("link", { name: "Your hunter" })).toBeVisible();
-  await page.getByRole("link", { name: "Your town" }).click();
+  await expect(page.getByRole("link", { name: "Hunter", exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Town", exact: true }).click();
   await page.waitForURL(/town\.html/, { waitUntil: "commit" });
 });
 

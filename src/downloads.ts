@@ -33,7 +33,7 @@ export class Downloads {
     try {
       coming = get((got, size = 0) => {
         file.got = got;
-        file.size = size > 0 ? size : 0;
+        file.size = Math.max(size, 0);
       });
     } catch (error) {
       coming = Promise.reject(error);

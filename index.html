@@ -75,12 +75,7 @@
       </div>
     </section>
     <script>
-      // A first visit goes straight into the game. Until then only the title shows how far it is.
-      try {
-        if (!localStorage.getItem("town") && !localStorage.getItem("town-key"))
-          document.getElementById("menu").classList.add("passing");
-      } catch {}
-      // Counts the scripts of this page as they arrive. Their sizes are not known beforehand.
+      // Everybody sees the title while the game loads. Counts the scripts of this page as they arrive. Their sizes are not known beforehand.
       (() => {
         const gauge = document.getElementById("loading");
         const files = new Set(

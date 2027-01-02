@@ -12,7 +12,7 @@ import {
   STAGE_NAMES,
 } from "./guide";
 import { Controls } from "./input";
-import { load } from "./loading";
+import { load, whenLoaded } from "./loading";
 import { openNumbers } from "./numbers/open";
 import { hasTools } from "./numbers/origin";
 import { Ahead } from "./render/ahead";
@@ -1238,10 +1238,12 @@ $("opening").onclick = () => {
 function openUp() {
   world.playOpening();
   if (!world.opening) return;
-  setTimeout(() => {
-    for (const type of ["keydown", "pointerdown"])
-      window.addEventListener(type, () => view.skip(), { capture: true, once: true });
-  });
+  whenLoaded(() =>
+    setTimeout(() => {
+      for (const type of ["keydown", "pointerdown"])
+        window.addEventListener(type, () => view.skip(), { capture: true, once: true });
+    }),
+  );
 }
 /** Past the first minute, to the camp that it builds. */
 function skipOpening() {
@@ -1289,8 +1291,10 @@ function start() {
   openUp();
   setOut();
   // Somebody who came from another page of the game has clicked already.
-  if (navigator.userActivation?.hasBeenActive) sound.start();
-  for (const type of HANDS) window.addEventListener(type, wake, true);
+  whenLoaded(() => {
+    if (navigator.userActivation?.hasBeenActive) sound.start();
+    for (const type of HANDS) window.addEventListener(type, wake, true);
+  });
 }
 const drawMusic = () => {
   $("music").textContent = `M, now ${sound.style}`;
@@ -1362,7 +1366,9 @@ Object.assign(window, {
 tape.start(controls, look, advance, enter, descend, goOut, (s, fill) => {
   [spared, isFirstTrip, ended] = [s, fill, false];
 });
-load({ query, view, ahead, world, me, controls, hall, hallView, visit: visitTown }, () => {
+const game = { query, view, ahead, world, me, controls, hall, hallView, visit: visitTown };
+const mayOpen = !isTool && town.read().round.phase === "hunt";
+load({ ...game, hasBegun: () => begun, isDown: mapIsDown, mayOpen }, () => {
   if (!manual) last = performance.now();
   next = requestAnimationFrame(frame);
 });

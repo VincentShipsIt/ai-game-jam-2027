@@ -847,8 +847,6 @@ section#menu #loading {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
-section#menu:has(#controls[open]) #loading,
-/* Who goes straight into the game has no menu to use meanwhile. */
-section#menu.passing > :not(h1, #start) {
+section#menu:has(#controls[open]) #loading {
   visibility: hidden;
 }

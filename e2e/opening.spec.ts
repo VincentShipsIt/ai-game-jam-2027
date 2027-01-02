@@ -14,7 +14,11 @@ const hunt = (page: Page) =>
     const { opening } = world;
     return { time: world.time, phase: opening?.phase, mine: opening?.isSteered, away: view.isAway };
   });
-const ready = (page: Page) => page.waitForFunction(() => "hunt" in window);
+/** The game is there and has got ready. */
+const ready = (page: Page) =>
+  page.waitForFunction(() => "hunt" in window && !document.getElementById("loading"), undefined, {
+    timeout: 60_000,
+  });
 
 test("a first visit opens with the view from the quay, and one key ends it", async ({ page }) => {
   await page.goto("/");

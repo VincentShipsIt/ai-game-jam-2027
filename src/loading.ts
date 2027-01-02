@@ -1,4 +1,5 @@
 import { type PerspectiveCamera, type Scene, Vector3, type WebGLRenderer } from "three";
+import { downloads } from "./downloads";
 import type { Ahead } from "./render/ahead";
 import type { InsideView } from "./render/inside";
 import { picture } from "./render/picture";
@@ -28,7 +29,9 @@ type Work = Generator<Turn, void>;
  * named "loading: ...".
  */
 export const COST = {
-  town: 10,
+  /** Sounds and models, where the game fetches any. */
+  downloads: 600,
+  town: 30,
   askShore: 150,
   forge: 150,
   build: 200,
@@ -47,7 +50,11 @@ export class Progress {
   private readonly shares = new Map<Kind, number>();
   private shown = 0;
 
-  constructor(kinds: Kind[]) {
+  /** `before`: the percent that belongs to the scripts of the page, which are here already. */
+  constructor(
+    kinds: Kind[],
+    private readonly before = 0,
+  ) {
     for (const kind of kinds) this.shares.set(kind, 0);
   }
   tell(kind: Kind, { done, all }: Tally) {
@@ -66,7 +73,8 @@ export class Progress {
       done += COST[kind] * share;
       all += COST[kind];
     }
-    this.shown = Math.max(this.shown, Math.min(99, Math.floor((100 * done) / (all || 1))));
+    const now = this.before + ((100 - this.before) * done) / (all || 1);
+    this.shown = Math.max(this.shown, Math.min(99, Math.floor(now)));
     return this.shown;
   }
 }
@@ -211,7 +219,7 @@ class Place {
     return !!this.work;
   }
 
-  *guard(kind: Kind, work: () => Work, count?: () => Tally): Work {
+  *guard(kind: Kind, work: () => Work, count?: () => Tally, isLast = true): Work {
     if (this.hasFailed) return;
     const began = performance.now();
     try {
@@ -233,36 +241,40 @@ class Place {
     } finally {
       performance.measure(`loading: ${kind}`, { start: began });
     }
-    this.progress.end(kind);
+    if (isLast) this.progress.end(kind);
   }
 
-  /** Asks for every shader of the scene and stops before anything is drawn. */
-  ask(of: { scene: Scene; camera: PerspectiveCamera }, ahead: Prepares) {
+  private isAll = false;
+
+  /** Asks for the shaders that the scene needs now. With `isAll`, also for those after the fall. */
+  ask(of: { scene: Scene; camera: PerspectiveCamera }, ahead: Prepares, isAll = true) {
     const place = this;
     return this.guard(
       this.kinds.ask,
       function* () {
-        place.scene = of.scene;
-        planFor(of.scene, {
-          asked: place.asked,
-          drawn: place.drawn,
-          *between(opened) {
-            place.opened = opened;
-            yield "wait";
-          },
-        });
-        place.work = ahead(of.scene, of.camera);
-        while (!place.opened) {
+        if (!place.scene) {
+          place.scene = of.scene;
+          planFor(of.scene, {
+            asked: place.asked,
+            drawn: place.drawn,
+            *between(opened, all) {
+              place.opened = opened;
+              place.isAll = all;
+              yield "wait";
+            },
+            shadows: askShadows,
+          });
+          place.work = ahead(of.scene, of.camera);
+        } else if (place.isAll || !place.work) return;
+        else place.opened = null;
+        while (place.work && !(place.opened && (place.isAll || !isAll))) {
           const { done, value } = place.work.next();
-          if (done) {
-            place.work = null;
-            return;
-          }
-          if (!place.opened) yield value;
+          if (done) place.work = null;
+          else if (!place.opened) yield value;
         }
-        yield* askShadows(place.opened);
       },
       () => this.asked,
+      isAll,
     );
   }
   send(follow: (work: Work) => Work) {
@@ -306,6 +318,12 @@ export interface Game {
   hallView: InsideView | null;
   /** Brings the town and its buildings. */
   visit(now: number): void;
+  /** Whether the game has begun without a click, as on a first visit. */
+  hasBegun(): boolean;
+  /** The giant of this map is down already. */
+  isDown(): boolean;
+  /** The opening may be played on this page. */
+  mayOpen: boolean;
 }
 
 function* once(work: () => void): Work {
@@ -358,11 +376,15 @@ function* prepare(game: Game, progress: Progress, isWatched: boolean): Work {
     yield* guarded(
       progress,
       "town",
-      once(() => game.visit(performance.now())),
+      once(() => {
+        game.visit(performance.now());
+        if (game.mayOpen || world.opening) view.stockOpening();
+      }),
     );
-    // First every shader is asked for. The driver builds them while the rest goes on here.
+    // First the shaders are asked for, in the order in which they are needed: the opening and the
+    // hunt, the inside, and last the time after the fall. The driver builds them meanwhile.
     yield* guarded(progress, "askShore", frame.passes(), false);
-    yield* shore.ask(view, prepares);
+    yield* shore.ask(view, prepares, false);
     count();
 
     const sending = shore.isOpen ? shore.send(follow) : null;
@@ -395,6 +417,7 @@ function* prepare(game: Game, progress: Progress, isWatched: boolean): Work {
       progress.end("forge");
     }
     if (inside) yield* hall.ask(inside, prepares);
+    yield* shore.ask(view, prepares);
     count();
 
     if (sending && !isSent) yield* sending;
@@ -421,26 +444,32 @@ function* prepare(game: Game, progress: Progress, isWatched: boolean): Work {
     hall.close();
   }
 
+  yield* guarded(
+    progress,
+    "downloads",
+    follow(
+      (function* () {
+        while (!downloads.isDone) {
+          progress.tell("downloads", downloads.tally);
+          yield "wait";
+        }
+      })(),
+    ),
+  );
+
   // One whole picture of each view. The one that shows first comes last.
-  const look = controls.look(new Vector3());
   const pictures: (() => void)[] = [];
   const { hall: within, hallView } = game;
-  if (within && hallView) {
-    pictures.push(() => view.overview(0));
-    pictures.push(() => hallView.draw(within, me, look, 0, 0));
-  } else if (isWatched || world.outcome !== "fighting") {
-    pictures.push(() => view.overview(0));
-    pictures.push(() => {
-      view.idle = isWatched ? Number.POSITIVE_INFINITY : controls.idle;
-      view.draw(world, me, look, 0, 0);
-    });
-  } else {
-    pictures.push(() => {
-      view.idle = controls.idle;
-      view.rehearse(world, me, look);
-    });
-    pictures.push(() => view.overview(0));
-  }
+  const look = () => controls.look(new Vector3());
+  const title = () => view.title(world, me, game.isDown(), 0, 0);
+  const hunt = () => {
+    view.idle = isWatched ? Number.POSITIVE_INFINITY : controls.idle;
+    view.draw(world, me, look(), 0, 0);
+  };
+  if (within && hallView) pictures.push(title, () => hallView.draw(within, me, look(), 0, 0));
+  // A hunt that has begun never shows the title's view again.
+  else if (game.hasBegun() || world.outcome !== "fighting") pictures.push(hunt);
+  else pictures.push(hunt, () => (game.hasBegun() ? hunt() : title()));
   yield* guarded(
     progress,
     "pictures",
@@ -458,20 +487,21 @@ function* prepare(game: Game, progress: Progress, isWatched: boolean): Work {
 /** Which kinds of work this start has. */
 function kindsOf({ ahead, hallView }: Game): Kind[] {
   const kinds: Kind[] = ["town", "askShore", "sendShore", "shaders", "drawShore", "pictures"];
+  if (downloads.count) kinds.push("downloads");
   if (ahead.isComing) kinds.push("forge", "build");
   if (ahead.isComing || hallView) kinds.push("askHall", "sendHall", "drawHall");
   return kinds;
 }
 
 /** The number in the place of the button. */
-function gauge() {
-  const box = document.getElementById("loading")!;
-  let shown = -1;
+function gauge(box: HTMLElement) {
+  box.dataset.begun = "yes";
+  let shown = Number(box.getAttribute("aria-valuenow")) || 0;
   return {
     show(percent: number) {
-      if (percent === shown) return;
+      if (percent <= shown) return;
       shown = percent;
-      box.textContent = `${percent}% ready`;
+      box.textContent = `Getting ready ${percent}%`;
       box.setAttribute("aria-valuenow", String(percent));
     },
   };
@@ -481,6 +511,27 @@ function reveal() {
   const holder = document.getElementById("start");
   const play = document.getElementById("play");
   if (holder && play) holder.replaceWith(play);
+}
+
+/**
+ * Holds an element shown or hidden, whatever the game says meanwhile. Gives back how to let go:
+ * then the element is as the game last wanted it.
+ */
+function hold(el: HTMLElement, isHidden: boolean) {
+  const own = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "hidden")!;
+  let wanted = el.hidden;
+  el.hidden = isHidden;
+  Object.defineProperty(el, "hidden", {
+    configurable: true,
+    get: () => isHidden,
+    set: (value: boolean) => {
+      wanted = !!value;
+    },
+  });
+  return () => {
+    Reflect.deleteProperty(el, "hidden");
+    own.set!.call(el, wanted);
+  };
 }
 
 function browserClock() {
@@ -500,6 +551,18 @@ function browserClock() {
   return { clock, close: () => port1.close() };
 }
 
+let waiting: (() => void)[] | null = [];
+/** Does something once the game is ready, or at once when it is. */
+export function whenLoaded(run: () => void) {
+  if (waiting) waiting.push(run);
+  else run();
+}
+function release() {
+  const all = waiting ?? [];
+  waiting = null;
+  for (const run of all) run();
+}
+
 type Tools = Record<string, unknown>;
 const TOOLS = ["draw", "hold", "skip", "onward"];
 
@@ -510,26 +573,36 @@ const TOOLS = ["draw", "hold", "skip", "onward"];
  */
 export function load(game: Game, begin: () => void) {
   const { query, view } = game;
+  const play = document.getElementById("play");
+  const box = document.getElementById("loading");
   // Without a button there is only a file to choose.
-  if (query.has("manual") || !document.getElementById("play")) {
+  if (query.has("manual") || !play || play.hidden || !box) {
     reveal();
+    release();
     begin();
     return;
   }
-  const menu = document.getElementById("menu")!;
-  const hud = document.getElementById("hud")!;
   const canvas = view.renderer.domElement;
   const gl = view.renderer.getContext() as WebGL2RenderingContext;
   isLost = () => gl.isContextLost();
   const isWatched = query.has("bot") || query.has("replay");
-  const hadMenu = !menu.hidden;
-  const hadHud = !hud.hidden;
-  menu.hidden = false;
-  hud.hidden = true;
+  const free = [
+    hold(document.getElementById("menu")!, false),
+    hold(document.getElementById("hud")!, true),
+  ];
   // Half-made pictures stay out of sight.
   canvas.style.visibility = "hidden";
+  // A click beside the words, or on "Play the opening", would start the hunt too early.
+  const early = (e: Event) => {
+    if (!(e.target instanceof Element) || !e.target.closest("#play, #opening")) return;
+    e.stopImmediatePropagation();
+    e.preventDefault();
+  };
+  window.addEventListener("click", early, true);
 
-  const number = gauge();
+  const before = Number(box.dataset.files) || 0;
+  const number = gauge(box);
+  number.show(before);
   const { clock, close } = browserClock();
   const frame = picture(view.renderer, view.quality);
   let work: Work | null = null;
@@ -542,6 +615,7 @@ export function load(game: Game, begin: () => void) {
     isOver = true;
     for (const [name, tool] of own) tools[name] = tool;
     canvas.removeEventListener("webglcontextlost", lost);
+    window.removeEventListener("click", early, true);
     close();
     try {
       work?.return();
@@ -549,9 +623,9 @@ export function load(game: Game, begin: () => void) {
       report(error);
     }
     canvas.style.visibility = "";
-    menu.hidden = !hadMenu;
-    hud.hidden = !hadHud;
+    for (const f of free) f();
     reveal();
+    release();
     if (goesOn) begin();
   };
   const lost = () => finish(true);
@@ -570,16 +644,14 @@ export function load(game: Game, begin: () => void) {
   const all = async () => {
     // The page shows its title before the work begins.
     await clock.pause();
-    let shown = 0;
     for (;;) {
       if (isOver || gl.isContextLost()) return;
       const kind = frame.kind;
-      const progress = new Progress(kindsOf(game));
+      const progress = new Progress(kindsOf(game), before);
       work = prepare(game, progress, isWatched);
       await run(work, clock, () => {
         if (isOver || gl.isContextLost()) throw new Stop();
-        shown = Math.max(shown, progress.percent);
-        number.show(shown);
+        number.show(progress.percent);
       });
       work = null;
       // Only pictures make the quality drop, and none ran. Should it drop all the same, what was

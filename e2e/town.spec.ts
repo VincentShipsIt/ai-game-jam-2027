@@ -52,7 +52,7 @@ test("first hunt, name, town, hunt, reward and a stronger town", { tag: "@journe
   // A first visit is in the hunt at once, without a name and without a menu.
   await page.goto("/");
   await page.waitForFunction(() => "hunt" in window);
-  await expect(page.locator("#menu")).toBeHidden();
+  await expect(page.locator("#menu")).toBeHidden(slow);
   await expect(page).not.toHaveURL(/hunter/);
   await play(page, 1500);
   await expect(page.locator("#spoils")).toContainText("bronze", slow);
