@@ -21,8 +21,6 @@ const CLOSE = 45;
 const HOLD = 0.6;
 /** It reckons this far ahead with the way the hunter leaps off, in seconds. */
 const SOON = 0.25;
-/** Seconds between two looks for a better place. */
-const AGAIN = 0.05;
 /** Half of the hand that strikes. It comes level, fingertips first along +Z. */
 const HAND = new Vector3(12, 5, 16.5);
 /** Half of its head, which hangs in front of its chest, as it is drawn. */
@@ -95,10 +93,13 @@ export class Beat {
   turn = 0;
   lift = 0;
   private after = HOLD;
-  private wait = 0;
+  /** Each picture tries two turns, as all at once would be felt. The best so far, and its price. */
+  private tried = 0;
+  private best = Number.POSITIVE_INFINITY;
+  private readonly pick = { far: 0, turn: 0, lift: 0 };
   private was = false;
   /** There was no fit place when it last looked. */
-  private isLost = false;
+  private isLost = true;
   private struck: Box | null = null;
   private shoulder: Box | null = null;
   /** The middle of the hand that lies on the chest, and of the other one as it strikes. */
@@ -155,13 +156,13 @@ export class Beat {
 
   /** Could the lens stand where it is now? Nothing may sweep over it. */
   private isFit(shot: Shot) {
-    if (!shot.isClear(lens) || this.beyond(hunter, shot, 0.72) > 0) return false;
+    if (this.beyond(hunter, shot, 0.72) > 0) return false;
     for (const hand of [this.strikes, this.waits]) {
       const { x, y, z } = c.copy(lens).sub(hand);
       if (Math.abs(x) < HAND.x + 2 && Math.abs(y) < HAND.y + 2 && z > -HAND.z - 2) return false;
       if (this.toArm(lens, hand) < ARM) return false;
     }
-    return true;
+    return shot.isClear(lens);
   }
 
   /** What speaks against the place where `lens` is now: how little it shows of both hands. */
@@ -196,10 +197,13 @@ export class Beat {
     if (!this.isOn(g, me, dt)) return false;
     // Looking away from it, no place would bring it into the picture.
     if (c.copy(this.lies).sub(me.pos).dot(look) < -0.3 * c.length()) return false;
-    this.wait -= dt;
     // Once it has struck the lens holds still around the hunter, until the fingers have let go.
-    if (this.after > 0 || (wasOn && this.wait > 0)) return !this.isLost;
-    this.wait = AGAIN;
+    if (this.after > 0) return !this.isLost;
+    if (!wasOn) {
+      this.isLost = true;
+      this.tried = 0;
+    }
+    if (this.tried === 0) this.best = Number.POSITIVE_INFINITY;
     this.head.copy(g.head.pos);
     right.crossVectors(look, UP).normalize();
     up.crossVectors(right, look);
@@ -208,30 +212,37 @@ export class Beat {
     const level = Math.hypot(look.x, look.z),
       yaw = Math.atan2(-look.x, -look.z),
       pitch = Math.atan2(-look.y, level);
-    let best = Number.POSITIVE_INFINITY;
-    const { far } = this;
     held.copy(shot.now).sub(me.pos).normalize();
-    for (const t of TURNS)
+    for (const t of TURNS.slice(this.tried, this.tried + 2))
       for (const l of LIFTS) {
         const a = yaw + t,
           b = Math.max(-1.2, Math.min(1.25, pitch + l));
         arm.set(Math.sin(a) * Math.cos(b), Math.sin(b), Math.cos(a) * Math.cos(b));
+        // A long way from where it is now would swing the picture about.
+        const swing = Math.abs(t) + Math.abs(l) + held.angleTo(arm) * 2.5;
+        if (swing >= this.best) continue;
         const free = shot.free(hunter, arm, FARS[FARS.length - 1]);
         for (const f of FARS) {
+          // The dearer part of the price is only reckoned for a place that can still win.
+          const known = swing + f * 0.015 + (!this.isLost && f !== this.far ? 0.3 : 0);
+          if (f > free) break;
+          if (known >= this.best) continue;
           lens.copy(hunter).addScaledVector(arm, f);
-          if (f > free || !this.isFit(shot)) continue;
-          let cost = this.cost(shot) + Math.abs(t) + Math.abs(l) + f * 0.015;
-          // A long way from where it is now would swing the picture about.
-          cost += held.angleTo(arm) * 2.5;
-          if (wasOn && f !== far) cost += 0.3;
-          if (cost >= best) continue;
-          best = cost;
-          this.far = f;
-          this.turn = t;
-          this.lift = l;
+          if (!this.isFit(shot)) continue;
+          const cost = known + this.cost(shot);
+          if (cost >= this.best) continue;
+          this.best = cost;
+          this.pick.far = f;
+          this.pick.turn = t;
+          this.pick.lift = l;
         }
       }
-    this.isLost = best > WORTH;
+    this.tried += 2;
+    if (this.tried >= TURNS.length) {
+      this.tried = 0;
+      this.isLost = this.best > WORTH;
+      Object.assign(this, this.pick);
+    }
     return !this.isLost;
   }
 }
