@@ -1,6 +1,5 @@
 import { DoubleSide, MeshBasicMaterial, PointLight, type Scene, type Sprite, Vector3 } from "three";
-import { LANDING } from "../../sim/salt";
-import { type Street, TUBE } from "../../sim/street";
+import { LANDING, type Street, TUBE } from "../../sim/street";
 import { glow } from "../shapes";
 import { halo } from "./coast";
 import { block } from "./masonry";

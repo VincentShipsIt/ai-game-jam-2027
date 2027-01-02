@@ -15,8 +15,12 @@ import { halo } from "./coast";
 import { type Point, paint, Sculpt, tau } from "./sculpt";
 import { noise, reflect } from "./tide";
 
-/** A flower hangs from the vault. The shell opens out and up, exposing the hook point. */
-export function flower(scene: Scene, bud: Bud) {
+/**
+ * A flower hangs from the vault. The shell opens out and up, exposing the hook point. `kept`
+ * leaves its light on the scene, so that hiding the flower rebuilds no shader. A `bare` one hangs
+ * from roots of its own.
+ */
+export function flower(scene: Scene, bud: Bud, kept?: { size?: number; bare?: boolean }) {
   const group = new Group(),
     stem = new Sculpt(),
     petal = new Sculpt(),
@@ -64,7 +68,14 @@ export function flower(scene: Scene, bud: Bud) {
   const light = new PointLight("#ffc065", 0, 46, 1.6);
   const shine = halo(glow(), 9, "#ff922f");
   lamp.add(shine);
-  group.add(stem.mesh(paint()), lamp, light);
+  if (!kept?.bare) group.add(stem.mesh(paint()));
+  group.add(lamp);
+  if (kept) {
+    group.scale.setScalar(kept.size ?? 1);
+    group.userData.bare = kept.bare;
+    light.position.copy(group.position);
+    scene.add(light);
+  } else group.add(light);
   scene.add(group);
   let open = 0;
   return (dt: number, time: number, eye: Vector3, hunter: Vector3) => {

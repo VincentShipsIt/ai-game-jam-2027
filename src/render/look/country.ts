@@ -1,4 +1,5 @@
 import {
+  type BufferGeometry,
   CircleGeometry,
   Color,
   DoubleSide,
@@ -9,10 +10,10 @@ import {
   Vector3,
   Vector4,
 } from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { random } from "../../sim/boxes";
 import { HEART, type Inside } from "../../sim/inside";
-import { LANDING } from "../../sim/salt";
-import { TUBE } from "../../sim/street";
+import { LANDING, TUBE } from "../../sim/street";
 import { mist } from "./banks";
 import { Sculpt, tau } from "./sculpt";
 import { island, terraces } from "./terraces";
@@ -24,8 +25,22 @@ export const dusk = new Color("#988596");
 /** The air in a dead body: cold, and green from the sea. */
 export const drowned = new Color("#587079");
 
+/** A stretch of the hall that a room of its own fills. */
+export interface Gap {
+  front: number;
+  back: number;
+  /** The walls that close the hall on both sides of it. */
+  walls(): BufferGeometry;
+}
+
 /** `tideAt` gives the height of the rising sea in a small dungeon. */
-export function country(scene: Scene, hall: Inside, living: boolean, tideAt?: () => number) {
+export function country(
+  scene: Scene,
+  hall: Inside,
+  living: boolean,
+  tideAt?: () => number,
+  gap?: Gap,
+) {
   const air = living ? dusk : drowned;
   const rand = random(57);
   const { material: water, pool } = tide(air, true);
@@ -99,9 +114,16 @@ export function country(scene: Scene, hall: Inside, living: boolean, tideAt?: ()
   const falling = new Vector4(0, 0, 0, 0);
   const garden = undergrowth(scene, time);
   const falls = new Sculpt();
-  const rays = vault(scene, air, living, time, rand, falls, !!hall.street);
-  scene.add(mist(rand, true, time));
-  const deep = new Mesh(new PlaneGeometry(160, 400).rotateX(-Math.PI / 2), water);
+  const rays = vault(scene, air, living, time, rand, falls, !!hall.street, gap);
+  scene.add(mist(rand, true, time, gap));
+  const sheet = (from: number, to: number) =>
+    new PlaneGeometry(160, from - to).rotateX(-Math.PI / 2).translate(0, 0, (from + to) / 2 + 110);
+  const deep = new Mesh(
+    gap
+      ? mergeGeometries([sheet(90, gap.front), sheet(gap.back, -310)])
+      : new PlaneGeometry(160, 400).rotateX(-Math.PI / 2),
+    water,
+  );
   deep.position.set(0, -10, -110);
   deep.frustumCulled = false;
   pool(
@@ -176,7 +198,7 @@ export function country(scene: Scene, hall: Inside, living: boolean, tideAt?: ()
     wet.position.set(f.x, f.top + 0.014, f.z);
     scene.add(wet);
   }
-  const { banks, fringe } = terraces(rand, garden, falls, !!tideAt);
+  const { banks, fringe } = terraces(rand, garden, falls, !!tideAt, gap);
   scene.add(banks, fringe);
   reflect(banks);
   if (!tideAt) garden.bough();

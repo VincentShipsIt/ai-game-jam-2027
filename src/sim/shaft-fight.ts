@@ -163,8 +163,6 @@ export class ShaftFight implements Arena {
       f.pos.y > ROOM.floor - 1
     );
   }
-  /** Height of its lowest ground. */
-  readonly top = ROOM.floor;
   get isOn() {
     return this.host.area === 1;
   }
@@ -948,8 +946,8 @@ export class ShaftFight implements Arena {
         f.pos.clone(),
         this.host.buds[1].box.pos.clone().setY(this.host.buds[1].box.pos.y - 4),
         ...PASSAGE.map((p) => p.clone().setY(p.y - 1)),
-        new Vector3(end.x + 6, 20, PASSAGE[3].z - 4),
-        new Vector3(end.x + 4, end.y, end.z - 6),
+        new Vector3(end.x + 6, 16, PASSAGE[4].z - 8),
+        new Vector3(end.x + 4, end.y, PASSAGE[4].z - 14),
       ],
     };
   }

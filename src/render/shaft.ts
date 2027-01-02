@@ -9,7 +9,6 @@ import {
   Group,
   InstancedBufferAttribute,
   InstancedMesh,
-  type Material,
   Matrix4,
   Mesh,
   MeshBasicMaterial,
@@ -39,6 +38,7 @@ import type { ShaftFight } from "../sim/shaft-fight";
 import { T } from "../sim/tuning";
 import { Debris } from "./effects";
 import { halo } from "./look/coast";
+import type { Gap } from "./look/country";
 import { type Point, paint, Sculpt, tau } from "./look/sculpt";
 import { noise } from "./look/tide";
 import { GuardLooks } from "./shaft-guards";
@@ -54,59 +54,23 @@ const GATE = (OUTLET.low + OUTLET.high) / 2;
 const GOLD_AT = new Vector3(BUD.x, BUD.y + 8, BUD.z - 2);
 
 const f1 = (v: number) => `(${v.toFixed(1)})`;
-/** The space the shaft and the passage behind it take out of the old hall. */
-const HOLLOW = `
-float throat(vec3 p){ float t=clamp((${f1(B)}-p.z)/26.,0.,1.); return p.z>${f1(B - 31)}?length(vec2(p.x,p.y-mix(57.,39.,t*t*(3.-2.*t)))):99.; }
-bool inShaft(vec3 p){
-  if(abs(p.x)<${f1(W + SKIN + 3)}&&p.z<${f1(F + SKIN + 2)}&&p.z>${f1(B - SKIN - 2)}&&p.y>-4.)return true;
-  return p.z<=${f1(B)}&&throat(p)<12.;
-}`;
-
-/**
- * Makes room for the shaft in the scenery of the hall, which was grown for a flat terrace.
- * Whatever of it stands inside the shaft is left out.
- */
-export function makeRoom(scene: Scene) {
-  const done = new Set<Material>();
-  scene.traverse((o) => {
-    if (!(o instanceof Mesh)) return;
-    const m = o.material as Material;
-    if (done.has(m) || o.position.y === -10) return;
-    done.add(m);
-    if (m instanceof ShaderMaterial) {
-      if (!m.fragmentShader.includes("void main(){")) return;
-      if ((m.uniforms as Record<string, unknown>).image) return;
-      m.vertexShader = `varying vec3 shaftAt;\n${m.vertexShader.replace(
-        /void main\(\)\s*\{/,
-        "void main(){ shaftAt=(modelMatrix*vec4(position,1.)).xyz;",
-      )}`;
-      m.fragmentShader = `varying vec3 shaftAt;${HOLLOW}\n${m.fragmentShader.replace(
-        "void main(){",
-        "void main(){ if(inShaft(shaftAt))discard;",
-      )}`;
-      return;
-    }
-    const before = m.onBeforeCompile.bind(m);
-    const key = m.customProgramCacheKey();
-    m.customProgramCacheKey = () => `${key}-shaft`;
-    m.onBeforeCompile = (shader, r) => {
-      before(shader, r);
-      shader.vertexShader = `varying vec3 shaftAt;\n${shader.vertexShader.replace(
-        "#include <project_vertex>",
-        `#include <project_vertex>
-        #ifdef USE_INSTANCING
-        shaftAt=(modelMatrix*instanceMatrix*vec4(0.,0.,0.,1.)).xyz;
-        #else
-        shaftAt=(modelMatrix*vec4(transformed,1.)).xyz;
-        #endif`,
-      )}`;
-      shader.fragmentShader = `varying vec3 shaftAt;${HOLLOW}\n${shader.fragmentShader.replace(
-        "#include <clipping_planes_fragment>",
-        "#include <clipping_planes_fragment>\nif(inShaft(shaftAt))discard;",
-      )}`;
-    };
-  });
-}
+/** How thick the walls are between the room and the halls around it. */
+const HIDE = SKIN + 3;
+/** How much thicker the back wall is, which holds the passage down. */
+const DEEPER = 14;
+const THROAT = new CatmullRomCurve3([new Vector3(0, GATE, B - 1), ...PASSAGE.slice(1)]);
+const throat = THROAT.getSpacedPoints(24);
+/** The stretch the shaft takes out of the hall. */
+export const GAP: Gap = {
+  front: F + HIDE - 1,
+  back: B - HIDE - DEEPER + 1,
+  walls() {
+    const s = new Sculpt();
+    hide(s, F + HIDE, 1, G + 9, MOUTH.half + 2.5, 14);
+    hide(s, B - HIDE - DEEPER, -1, PASSAGE[4].y, 10, 10);
+    return s.geometry();
+  },
+};
 
 const vec = (v: Vector3) => `vec3(${f1(v.x)},${f1(v.y)},${f1(v.z)})`;
 /** Stone, bone and salt of the shaft. Its light is its own: gold from the top, cool from below. */
@@ -117,10 +81,8 @@ function stone(time: { value: number }) {
     uniforms: { time, glow: { value: 1 } },
     vertexShader: `varying vec3 at; varying vec3 nrm; varying vec3 tint;
       void main(){ at=position; nrm=normal; tint=color; gl_Position=projectionMatrix*viewMatrix*vec4(position,1.); }`,
-    fragmentShader: `varying vec3 at; varying vec3 nrm; varying vec3 tint; uniform float time,glow; ${noise} ${HOLLOW}
+    fragmentShader: `varying vec3 at; varying vec3 nrm; varying vec3 tint; uniform float time,glow; ${noise}
     void main(){
-      if(at.z>${f1(F + SKIN)}&&abs(at.x)<${f1(MOUTH.half + 1)}&&at.y<${f1(MOUTH.top)}&&at.y>${f1(G + 0.3)})discard;
-      if(at.z<${f1(B - 3)}&&throat(at)<10.)discard;
       vec3 eye=cameraPosition-at; float far=length(eye); eye/=far;
       vec3 N=normalize(nrm); if(dot(N,eye)<0.)N=-N;
       vec3 an=abs(N);
@@ -163,8 +125,6 @@ function skin(time: { value: number }) {
     vertexShader: `varying vec3 p; void main(){ p=position; gl_Position=projectionMatrix*viewMatrix*vec4(position,1.); }`,
     fragmentShader: `varying vec3 p; uniform float time; ${noise}
     void main(){
-      if(p.z>${f1(F)}&&abs(p.x)<${f1(MOUTH.half + 1)}&&p.y<${f1(MOUTH.top + 1)}&&p.y>${f1(G - 3)})discard;
-      if(p.z<${f1(B)}&&length(vec2(p.x,p.y-${f1(GATE)}))<${f1(OUTLET.half + 1.5)})discard;
       vec2 u=vec2((p.x+p.z)*.11,p.y*.13);
       u+=vec2(n(u*.8),n(u*.7+9.))*1.6;
       float vein=abs(n(u*1.3)-.5);
@@ -367,6 +327,41 @@ function bone(
   });
 }
 
+/** A wall of flesh across the vault, with one opening. `out` is the side it faces. */
+function hide(s: Sculpt, z: number, out: number, cy: number, rx: number, ry: number) {
+  s.grid(48, 10, (u, v) => {
+    const a = u * tau;
+    const sx = Math.sin(a);
+    const sy = Math.cos(a);
+    const far = 1 / Math.hypot(sx / 66, sy / 60);
+    const k = v ** 1.6;
+    const x = sx * (rx + (far - rx) * k);
+    const y = cy + sy * (ry + (far - ry) * k) - cy * k;
+    const fold = Math.sin(a * 11 + v * 3) * 0.5 + wave(x * 0.15, y * 0.15);
+    const bulge = Math.sin(v * Math.PI) * 2.5 + fold * 1.2 * Math.min(1, v * 4);
+    return [[x, y, z + out * (bulge - (v === 0 ? 3 : 0))], "#fff"];
+  });
+}
+
+/** Leaves the openings of the way in and the way out in a shell around the room. */
+function pierce(g: BufferGeometry) {
+  const p = g.attributes.position;
+  const index = g.index!;
+  const kept: number[] = [];
+  for (let i = 0; i < index.count; i += 3) {
+    const [a, b, c] = [index.getX(i), index.getX(i + 1), index.getX(i + 2)];
+    const x = (p.getX(a) + p.getX(b) + p.getX(c)) / 3;
+    const y = (p.getY(a) + p.getY(b) + p.getY(c)) / 3;
+    const z = (p.getZ(a) + p.getZ(b) + p.getZ(c)) / 3;
+    const mouth =
+      z > F && Math.hypot(x / (MOUTH.half + 2.5), (y - G - 6) / (MOUTH.top - G - 3)) < 1;
+    const outlet = z < B && Math.hypot(x / (OUTLET.half + 2.5), (y - GATE) / 10.5) < 1;
+    if (!mouth && !outlet) kept.push(a, b, c);
+  }
+  g.setIndex(kept);
+  return g;
+}
+
 function grow(fight: ShaftFight) {
   const s = new Sculpt();
   const rand = random(12);
@@ -567,12 +562,6 @@ function grow(fight: ShaftFight) {
   };
   lip(F + 2, G + 6, MOUTH.half + 3, MOUTH.top - G - 3, -1.9, 1.9);
   lip(B - 1.5, GATE, OUTLET.half + 3, 11, 0, tau);
-  // The outer hide, seen from the halls before and after.
-  s.grid(56, 16, (u, v) => {
-    const y = -12 + v * (R + 32);
-    const [x, , z] = around(u * tau, y, SKIN + 3 + wave(u * 40, v * 8) * 1.5);
-    return [[x, y, z], v < 0.25 ? "#34303c" : "#54404c", 0.8 + 0.2 * wave(u * 30, v * 9)];
-  });
   return s;
 }
 
@@ -693,13 +682,12 @@ export class ShaftLook {
     private readonly fight: ShaftFight,
     detail: boolean,
   ) {
-    makeRoom(scene);
     for (const o of [...scene.children])
       if (!("isLight" in o) && o.type !== "Object3D") this.outside.add(o);
     scene.add(this.outside);
     const shell = new Sculpt();
-    shell.grid(64, 24, (u, v) => [around(u * tau, G - 6 + v * (R + 22 - G), SKIN + 1.5), "#fff"]);
-    this.group.add(new Mesh(shell.geometry(), skin(this.time)));
+    shell.grid(96, 40, (u, v) => [around(u * tau, G - 6 + v * (R + 22 - G), SKIN + 1.5), "#fff"]);
+    this.group.add(new Mesh(pierce(shell.geometry()), skin(this.time)));
 
     this.stone = stone(this.time);
     const mesh = new Mesh(grow(fight).geometry(), this.stone);
@@ -708,16 +696,12 @@ export class ShaftLook {
 
     // The passage down to the heart.
     const tube = new Sculpt();
-    const curve = new CatmullRomCurve3([
-      new Vector3(0, GATE, B - 1),
-      ...PASSAGE.slice(1),
-      new Vector3(0, 37, PASSAGE[3].z - 3),
-    ]);
-    const pts = curve.getSpacedPoints(20);
-    tube.grid(20, 20, (u, v, _i, k) => {
+    const curve = THROAT;
+    const pts = throat;
+    tube.grid(20, 24, (u, v, _i, k) => {
       const dir = curve.getTangentAt(v);
       const up = new Vector3(1, 0, 0).cross(dir).normalize();
-      const r = 11.5 + Math.sin(k * 1.6) * 0.7;
+      const r = 10.5 + Math.sin(k * 1.6) * 0.6;
       const q = pts[k].clone().addScaledVector(up, Math.cos(u * tau) * r);
       q.x += Math.sin(u * tau) * r;
       return [q.toArray() as Point, k % 3 ? "#7a5046" : "#a07a60", 1];
@@ -831,38 +815,14 @@ export class ShaftLook {
     this.group.add(this.guards.group);
   }
 
-  /**
-   * Scenery added later that belongs to the other halls. Its lights move out to the scene, because
-   * a change in the number of lights rebuilds every shader.
-   */
+  /** Scenery added later that belongs to the other halls. */
   elsewhere(o: Object3D) {
-    this.steady(o);
     this.outside.add(o);
-  }
-  private steady(o: Object3D) {
-    const scene = this.group.parent!;
-    const lights: Object3D[] = [];
-    o.updateMatrixWorld(true);
-    o.traverse((c) => {
-      if ("isLight" in c) lights.push(c);
-    });
-    for (const l of lights) scene.attach(l);
   }
   /** Whether the walls hide everything outside. */
   get isClosed() {
     return !this.outside.visible;
   }
-  /** The bud of the shaft is larger and hangs from roots of its own. */
-  adopt(bud: Object3D) {
-    this.steady(bud);
-    for (const part of bud.children)
-      if (part instanceof Mesh) {
-        part.geometry.computeBoundingBox();
-        if (part.geometry.boundingBox!.max.y > 10) part.visible = false;
-      }
-    bud.scale.setScalar(1.3);
-  }
-
   /**
    * Draws everything once, also what only shows later, so that no shader is built in the middle
    * of the fight or on the way out.
@@ -955,7 +915,7 @@ export class ShaftLook {
       this.shut > 0.9 &&
       !(this.fight.isCarried(me) && me.pos.z < B + 6)
     );
-    this.group.visible = hall.area < 2 || me.pos.z > B - 40;
+    this.group.visible = hall.area < 2 || me.pos.z > B - 80;
     this.guards.group.visible = hall.area < 2;
     if (hall.area < 2) this.guards.draw(dt, time);
   }

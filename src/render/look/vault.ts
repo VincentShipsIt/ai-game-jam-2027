@@ -11,8 +11,10 @@ import {
   ShaderMaterial,
   SphereGeometry,
 } from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { random } from "../../sim/boxes";
 import { TUBE } from "../../sim/street";
+import type { Gap } from "./country";
 import { type Point, Sculpt, tau } from "./sculpt";
 import { rock } from "./terraces";
 import { noise, reflect } from "./tide";
@@ -86,6 +88,7 @@ export function vault(
   rand: () => number,
   falls: Sculpt,
   street: boolean,
+  gap?: Gap,
 ) {
   // The square street sweeps out a cylinder. Arch the vault above both sets of bearings.
   function clearance(z: number) {
@@ -127,10 +130,25 @@ export function vault(
     }`,
   });
   skin.addEventListener("dispose", () => skin.uniforms.veins.value.dispose());
+  const tube = (from: number, to: number, rows: number) =>
+    new CylinderGeometry(63, 63, from - to, 48, rows, true)
+      .rotateX(Math.PI / 2)
+      .translate(0, 0, (from + to) / 2 + 103);
   const roof = new Mesh(
-    new CylinderGeometry(63, 63, 372, 48, street ? 24 : 1, true).rotateX(Math.PI / 2),
+    gap
+      ? mergeGeometries([tube(83, gap.front, 1), tube(gap.back, -289, 1)])
+      : new CylinderGeometry(63, 63, 372, 48, street ? 24 : 1, true).rotateX(Math.PI / 2),
     skin,
   );
+  if (gap) {
+    // The same flesh closes the vault on both sides of the gap.
+    const both = skin.clone();
+    both.uniforms = skin.uniforms;
+    both.side = DoubleSide;
+    const walls = new Mesh(gap.walls(), both);
+    scene.add(walls);
+    reflect(walls);
+  }
   roof.position.set(0, 0, -103);
   roof.scale.y = 0.74;
   if (street) {
@@ -159,6 +177,7 @@ export function vault(
       const rise = 27 + rand() * 9 + 31 * Math.max(clearance(z), clearance(z + 9));
       const span = 1.31 + rand() * 0.21;
       const radius = 46 + rand() * 4;
+      ribs.isOff = falls.isOff = !!gap && z > gap.back - 14 && z < gap.front + 4;
       const curve = (v: number, b: number): Point => {
         const a = span * v;
         const w =
@@ -204,6 +223,10 @@ export function vault(
       for (let arm = 0; arm < 3; arm++) {
         const branch: [...Point, number][] = [];
         const angle = (arm - 1) * 0.52 + rand() * 0.38;
+        cords.isOff =
+          !!gap &&
+          Math.max(z, z + angle * 32) > gap.back - 6 &&
+          Math.min(z, z + angle * 32) < gap.front + 4;
         for (let j = 0; j <= 16; j++) {
           const t = j / 16,
             x = (t * 54 + 3.8 * Math.sin(t * 12 + i) * t) * side;
@@ -228,13 +251,14 @@ export function vault(
       }
       if (i % 2 === (side > 0 ? 1 : 0)) {
         const x = side * (18 + rand() * 15);
-        if (clearance(z)) continue;
+        if (clearance(z) || ribs.isOff) continue;
         shafts.grid(1, 1, (u, v) => [
           [x + (u - 0.5) * (13 + 8 * v) + v * 28, 41 - v * 47, z - 5 + v * 12],
           "#fff",
         ]);
       }
     }
+  falls.isOff = false;
   for (const s of [ribs, cords]) {
     const m = rock(s);
     scene.add(m);

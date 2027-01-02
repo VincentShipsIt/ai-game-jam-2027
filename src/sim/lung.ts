@@ -1,7 +1,7 @@
 import { Vector3 } from "three";
 import { Box, random } from "./boxes";
 import type { Floor } from "./inside";
-import { LANDING } from "./salt";
+import { LANDING } from "./street";
 import { T } from "./tuning";
 
 const TOP = LANDING.top;

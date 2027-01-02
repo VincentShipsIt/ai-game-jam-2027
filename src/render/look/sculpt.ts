@@ -27,6 +27,9 @@ export class Sculpt {
 
   constructor(private readonly defaultUV?: [number, number]) {}
 
+  /** While set, nothing more is added. What is skipped still draws its random numbers. */
+  isOff = false;
+
   grid(
     cols: number,
     rows: number,
@@ -39,6 +42,7 @@ export class Sculpt {
         const u = i / cols,
           v = j / rows;
         const [p, color, light = 1, uv = this.defaultUV] = sample(u, v, i, j);
+        if (this.isOff) continue;
         const n = this.positions.length / 3;
         this.positions.push(...p);
         const c = this.tint.set(color).multiplyScalar(light);

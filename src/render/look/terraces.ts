@@ -226,7 +226,7 @@ export function island(
         bz = f.z + z + rz * 0.45;
       const floor = hall.floorAt(bx, bz, Infinity);
       // The entire apron (including offset ferns) needs a permanent lower floor.
-      if (Number.isFinite(floor) && floor < f.top && floor !== hall.salt?.top) {
+      if (Number.isFinite(floor) && floor < f.top) {
         stone(
           s,
           rand,
@@ -428,7 +428,14 @@ export function island(
 }
 
 /** Vary the shelf profile continuously along the gorge. Plant trees and waterfalls at its crests. */
-export function terraces(rand: () => number, garden: Garden, falls: Sculpt, hollow: boolean) {
+export function terraces(
+  rand: () => number,
+  garden: Garden,
+  falls: Sculpt,
+  hollow: boolean,
+  gap?: { front: number; back: number },
+) {
+  const isGap = (z: number, pad = 0) => !!gap && z < gap.front + pad && z > gap.back - pad;
   const s = new Sculpt(),
     detail = new Sculpt();
   for (const side of [-1, 1])
@@ -451,39 +458,45 @@ export function terraces(rand: () => number, garden: Garden, falls: Sculpt, holl
         const z = 36 - i * 1.25;
         return { ...profile(z), z, cut: rand() };
       });
-      s.grid(wall.length - 1, 8, (_u, _v, i, j) => {
-        const { x, y, z, cut: c } = wall[i];
-        return [
-          [
-            x + side * [2 * c, c * 2.7, c, 0, c - 0.8, c - 0.51, 1.2, 5, 17][j],
+      // A stretch on either side of the gap, each reaching a little into it.
+      const runs = gap
+        ? [wall.filter((w) => w.z > gap.front - 2), wall.filter((w) => w.z < gap.back + 2)]
+        : [wall];
+      for (const run of runs)
+        s.grid(run.length - 1, 8, (_u, _v, i, j) => {
+          const { x, y, z, cut: c } = run[i];
+          return [
             [
-              -16,
-              y - 8 - c * 3,
-              y - 3 - c * 2,
-              y - 0.5 - c ** 2 * 3,
-              y - 0.12,
-              y + 0.4 * c,
-              y + 0.67,
-              y + 1.4,
-              y + 2,
+              x + side * [2 * c, c * 2.7, c, 0, c - 0.8, c - 0.51, 1.2, 5, 17][j],
+              [
+                -16,
+                y - 8 - c * 3,
+                y - 3 - c * 2,
+                y - 0.5 - c ** 2 * 3,
+                y - 0.12,
+                y + 0.4 * c,
+                y + 0.67,
+                y + 1.4,
+                y + 2,
+              ][j],
+              z + 0.34 * c,
+            ],
+            [
+              "#242935",
+              "#2c303c",
+              c < 0.42 ? "#43444b" : "#393942",
+              "#354034",
+              "#697838",
+              "#899542",
+              "#425a31",
+              "#435434",
+              "#263c32",
             ][j],
-            z + 0.34 * c,
-          ],
-          [
-            "#242935",
-            "#2c303c",
-            c < 0.42 ? "#43444b" : "#393942",
-            "#354034",
-            "#697838",
-            "#899542",
-            "#425a31",
-            "#435434",
-            "#263c32",
-          ][j],
-          0.59 + rand() * 0.64,
-        ];
-      });
+            0.59 + rand() * 0.64,
+          ];
+        });
       for (const { x, y, z, cut } of wall) {
+        detail.isOff = isGap(z, 2);
         if (cut > 0.79) stone(detail, rand, x + side * 1.2, y + 0.46, z, 2.1, 2.3, 3.8, true);
         if (cut > 0.66) {
           for (let j = 0; j < 3; j++) {
@@ -504,7 +517,7 @@ export function terraces(rand: () => number, garden: Garden, falls: Sculpt, holl
           const angle = (side === 1 ? Math.PI : 0) + rand() - 0.5;
           // Keep the taller crowns in the windows between ribs.
           if (layer > 0 && Math.abs(z - 27 - Math.round((z - 27) / 18) * 18) < 5.4) continue;
-          garden.pine(x + side * 2, y + 0.12, z, height, angle);
+          if (!isGap(z, 3)) garden.pine(x + side * 2, y + 0.12, z, height, angle);
         }
       }
       const cascades =
@@ -516,6 +529,7 @@ export function terraces(rand: () => number, garden: Garden, falls: Sculpt, holl
         const z = at + layer * 5,
           { x, y } = profile(z),
           w = 1.6 + rand() * 4.3;
+        falls.isOff = isGap(z, w);
         falls.grid(9, 9, (u, v) => {
           const dz = z + (u - 0.5) * w;
           const lip = profile(dz);
@@ -530,6 +544,7 @@ export function terraces(rand: () => number, garden: Garden, falls: Sculpt, holl
         });
       }
     }
+  detail.isOff = falls.isOff = false;
   // Scalloped coves behind the last pool and behind the arrival shelf.
   for (const end of [-1, 1])
     for (let layer = 0; layer < 3; layer++) {

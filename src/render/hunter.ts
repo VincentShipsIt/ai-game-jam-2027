@@ -58,7 +58,11 @@ const at = new Vector3(),
 const basis = new Matrix4();
 /** The least angle between the spine and a cable that holds the hips. */
 const CLEAR = 0.85;
-type Company = Pick<World, "fighters"> & { giant?: Pick<World["giant"], "isDirect"> };
+/** `hasMoves`: a fight with moves and no giant, as in the salt shaft. */
+type Company = Pick<World, "fighters"> & {
+  giant?: Pick<World["giant"], "isDirect">;
+  hasMoves?: boolean;
+};
 
 function soldier() {
   const s = new Sculpt();
@@ -398,10 +402,12 @@ export class HunterLook {
       "giant" in world && world.giant instanceof Giant && me.on?.box === world.giant.head;
     const reduced = this.reduced?.matches ?? false;
     // The buds inside have no flow events.
-    if (!("giant" in world) && this.wasSwinging && me.state === "air")
+    if (!("giant" in world) && !world.hasMoves && this.wasSwinging && me.state === "air")
       this.flow("release", me.vel.length());
     this.wasSwinging = me.state === "swing";
-    const isDirect = "giant" in world && world.giant instanceof Giant && world.giant.isDirect;
+    const isDirect =
+      !!world.hasMoves ||
+      ("giant" in world && world.giant instanceof Giant && world.giant.isDirect);
     this.drawHero(me, look, dt, time, onBell, reduced, isDirect);
     const fast = (me.vel.length() - T.swing.flow) / (T.swing.fast - T.swing.flow);
     const edge: { value: number } = this.material.userData.rush;

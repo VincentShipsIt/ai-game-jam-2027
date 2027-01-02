@@ -4,7 +4,6 @@
  */
 import { Vector3 } from "three";
 import { Box, type Face } from "./boxes";
-import type { Tile } from "./salt";
 import { T } from "./tuning";
 
 /** The open space inside the walls. `front` is where you come in, `back` faces the heart. */
@@ -15,12 +14,13 @@ export const BUD = new Vector3(0, 55, -147);
 /** The way in, low in the front wall, and the way out behind the bud. */
 export const MOUTH = { half: 9, top: 28 };
 export const OUTLET = { half: 7, low: 50, high: 65 };
-/** The passage from the outlet down into the hall of the heart. */
+/** The passage from the outlet down through the wall and into the hall of the heart. */
 export const PASSAGE = [
   new Vector3(0, 57, -160),
-  new Vector3(0, 55, -170),
-  new Vector3(0, 49, -180),
-  new Vector3(0, 40, -188),
+  new Vector3(0, 54, -168),
+  new Vector3(0, 42, -172),
+  new Vector3(0, 29, -174),
+  new Vector3(0, 24, -182),
 ];
 
 export type Stuff =
@@ -108,7 +108,16 @@ export interface Place {
   parts: Solid[];
 }
 
-export interface Crust extends Tile {
+/** One tile of a salt ledge. */
+export interface Crust {
+  x: number;
+  z: number;
+  /** 0 is whole. At 1 it gives way. */
+  crack: number;
+  /** Seconds until it drops, once it gives way. */
+  giving: number;
+  /** Seconds until it has grown back. Above zero there is only a hole. */
+  gone: number;
   top: number;
   solid: Solid;
 }

@@ -42,7 +42,12 @@ export function slab(
 }
 
 /** Thin bands of ground fog. Their ends and camera-facing edges fade out. */
-export function mist(rand: () => number, inside: boolean, clock: { value: number }) {
+export function mist(
+  rand: () => number,
+  inside: boolean,
+  clock: { value: number },
+  gap?: { front: number; back: number },
+) {
   const s = new Sculpt();
   for (let i = 0; i < (inside ? 105 : 82); i++) {
     const k = inside ? 1 : 6;
@@ -51,12 +56,14 @@ export function mist(rand: () => number, inside: boolean, clock: { value: number
       z = (inside ? 23 : 130) - rand() * (inside ? 293 : 907);
     const w = (15 + rand() * 40) * k,
       h = (3 + rand() * 8) * k;
+    if (gap && z < gap.front && z > gap.back) continue;
     s.grid(1, 1, (u, v) => [[x + (u - 0.5) * w, y + (v - 0.5) * h, z], "#ffffff"]);
   }
   if (inside) {
     // Thin spill mist at the foot of the falls, behind the playing surface.
     for (const z of [-92, -151, -243, -248]) {
       for (const side of [-1, 1]) {
+        if (gap && z < gap.front && z > gap.back) continue;
         s.grid(1, 1, (u, v) => [
           [side * 15 + (u - 0.5) * 53, (z < -230 ? 4 : 1) + (v - 0.5) * 10, z + side * 2],
           "#ffffff",

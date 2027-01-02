@@ -4,10 +4,9 @@ import { haste, ride } from "./cable";
 import { Fighter, type Input, idle } from "./fighter";
 import { Plate } from "./giant";
 import { BED, Lung } from "./lung";
-import { LANDING } from "./salt";
 import { BUD } from "./shaft";
 import { type ShaftEvent, ShaftFight } from "./shaft-fight";
-import { Street } from "./street";
+import { LANDING, Street } from "./street";
 import { T } from "./tuning";
 import { type Aim, eye, type Ring } from "./world";
 

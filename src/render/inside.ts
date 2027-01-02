@@ -26,7 +26,6 @@ import {
 } from "three";
 import { random } from "../sim/boxes";
 import type { Fighter } from "../sim/fighter";
-import { Giant } from "../sim/giant";
 import { Hollow } from "../sim/hollow";
 import { HEART, type Inside } from "../sim/inside";
 import type { Feel } from "../sim/stages";
@@ -43,7 +42,7 @@ import { SpiritLook } from "./look/spirits";
 import { LungLook } from "./lung";
 import { picture } from "./picture";
 import type { Quality } from "./quality";
-import { ShaftLook } from "./shaft";
+import { GAP, ShaftLook } from "./shaft";
 import { shaftSolid } from "./shaft-camera";
 import { GOLD, glow } from "./shapes";
 import { StreetLook } from "./street";
@@ -78,8 +77,8 @@ export class InsideView {
   private readonly salt: ShaftLook | null;
   private readonly solid: Solid | null;
   private viewer: Fighter | null = null;
-  /** The hunter's figure follows the moves only beside a giant that is fought with them. */
-  private readonly cutter: { fighters: Fighter[]; giant: Giant } | null;
+  /** In the shaft the hunter's figure follows the moves. */
+  private readonly cutter: { fighters: Fighter[]; hasMoves: true };
   private readonly street: StreetLook | null;
   private readonly lung: LungLook | null;
   private readonly sun = new DirectionalLight("#ffdbb0", 3.65);
@@ -113,25 +112,30 @@ export class InsideView {
     this.sun.shadow.bias = -0.0008;
     this.sun.shadow.normalBias = 0.15;
 
-    const land = country(s, hall, !dead, hollow ? () => hollow.tide : undefined);
+    const land = country(
+      s,
+      hall,
+      !dead,
+      hollow ? () => hollow.tide : undefined,
+      hall.salt ? GAP : undefined,
+    );
     this.water = land.water;
     this.ripple = land.ripple;
     this.deep = land.deep;
     this.breathe = land.breathe;
     this.salt = hall.salt && new ShaftLook(s, hall.salt, quality.shadows);
     this.solid = hall.salt && shaftSolid(hall.salt, () => this.viewer ?? hall.fighters[0]);
-    this.cutter = hall.salt && {
-      fighters: hall.fighters,
-      giant: new Giant(),
-    };
+    this.cutter = { fighters: hall.fighters, hasMoves: true };
     this.street = hall.street && new StreetLook(s, hall.street);
     this.lung = hall.lung && new LungLook(s, hall.lung);
-    const before = s.children.length;
-    this.buds = hall.buds.map((b) => flower(s, b));
-    const own = s.children[s.children.length - 1];
-    this.salt?.adopt(own);
+    const others = s.children.length;
+    this.buds = hall.buds.map((b) =>
+      !hall.salt ? flower(s, b) : flower(s, b, b.area === 1 ? { size: 1.3, bare: true } : {}),
+    );
     this.pulse = hollow ? null : heart(s);
-    if (this.salt) for (const o of s.children.slice(before)) if (o !== own) this.salt.elsewhere(o);
+    if (this.salt)
+      for (const o of s.children.slice(others))
+        if (!("isLight" in o) && !o.userData.bare) this.salt.elsewhere(o);
     for (const d of hollow?.deposits ?? []) this.deposits.push(deposit(s, d));
     for (const way of hollow?.shafts ?? []) {
       const light = shaft(4, 46);
@@ -282,14 +286,7 @@ export class InsideView {
   draw(hall: Inside, me: Fighter, look: Vector3, dt: number, time: number) {
     const inShaft = !!hall.salt?.owns(me);
     this.viewer = me;
-    this.hunters.draw(
-      inShaft && this.cutter ? this.cutter : hall,
-      me,
-      look,
-      this.camera.position,
-      dt,
-      time,
-    );
+    this.hunters.draw(inShaft ? this.cutter : hall, me, look, this.camera.position, dt, time);
     const beat =
       Math.max(0, Math.sin(time * 2.4)) ** 6 + 0.5 * Math.max(0, Math.sin(time * 2.4 - 0.9)) ** 8;
     this.heartLight.intensity = this.pulse ? (365 + beat * 395) * (1 - hall.cuts / 3) : 0;

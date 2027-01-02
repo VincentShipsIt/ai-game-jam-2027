@@ -1,8 +1,9 @@
 import { Vector3 } from "three";
 import { Box } from "./boxes";
-import { LANDING } from "./salt";
 import { T } from "./tuning";
 
+/** The rock where the way into the second stretch starts. */
+export const LANDING = { x: 0, z: -99.2, hx: 8.5, hz: 4.2, top: 6 };
 /** A square tube of house fronts. `half` is from the axle to a wall, `y` the height of the axle. */
 export const TUBE = { half: 17, y: LANDING.top + 17, front: -103.4, back: -140 };
 const QUARTER = Math.PI / 2;
