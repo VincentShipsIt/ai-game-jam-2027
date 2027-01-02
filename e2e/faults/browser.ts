@@ -2,7 +2,6 @@ import { resolve } from "node:path";
 import { type Browser, chromium } from "@playwright/test";
 import { createServer } from "vite";
 import type { Setup } from "./detect";
-import type { Replay } from "./replay";
 import type { again } from "./run";
 
 /** Serves the game and opens Chromium for as long as `use` runs. */
@@ -31,7 +30,7 @@ export async function withBrowser<V>(use: (browser: Browser, url: string) => Pro
  * Sine and its kin differ in the last digit between Chromium and Bun, and a hunt drifts apart
  * over minutes. Hunts saved in the browser are therefore checked in the browser.
  */
-export function againInBrowser(replay: Replay, more: Pick<Setup, "fps" | "player">) {
+export function againInBrowser(replay: string, more: Pick<Setup, "fps" | "player">) {
   return withBrowser(async (browser, url) => {
     const page = await browser.newPage();
     await page.route(`${url}blank`, (r) =>
@@ -44,7 +43,7 @@ export function againInBrowser(replay: Replay, more: Pick<Setup, "fps" | "player
         const mod: { again: typeof again } = await import(/* @vite-ignore */ path);
         return mod.again(r, m);
       },
-      [replay, more] as [Replay, Pick<Setup, "fps" | "player">],
+      [replay, more] as [string, Pick<Setup, "fps" | "player">],
     );
   });
 }

@@ -2,9 +2,10 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import type { Page as Tab } from "@playwright/test";
+import { readReplay, type Saved } from "../../src/replay";
 import { withBrowser } from "./browser";
 import type { Fault } from "./detect";
-import type { Replay } from "./replay";
+
 import { checkLength, mustReopen, span } from "./span";
 import type { stage } from "./stage";
 
@@ -14,7 +15,7 @@ type Page = typeof globalThis & { stage: Stage };
 export const filmName = (f: Fault) => `${f.map}-${f.player}-${f.seed}-${f.kind}-${f.step}`;
 
 /** Films a few seconds around each fault of one replay in the real game. */
-export async function film(jobs: { replay: Replay; faults: Fault[] }[], folder: string) {
+export async function film(jobs: { replay: string; faults: Fault[] }[], folder: string) {
   const out = resolve(folder);
   const root = resolve(import.meta.dir, "../..");
   const inside = relative(root, out);
@@ -24,19 +25,32 @@ export async function film(jobs: { replay: Replay; faults: Fault[] }[], folder: 
   const made: string[] = [];
   await withBrowser(async (browser, url) => {
     for (const { replay, faults } of jobs) {
-      const length = atob(replay.inputs).length / 16;
+      const length = readReplay(replay).steps;
+      // The game starts a replay at its marked fault. Here it starts at the beginning.
+      const saved: Saved = JSON.parse(replay);
+      saved.notes = [
+        { step: 0, kind: "fault", data: { until: length, seconds: length / 60 } },
+        ...saved.notes.filter((n) => n.kind !== "fault"),
+      ];
+      const text = JSON.stringify(saved);
       const open = async () => {
         const tab = await browser.newPage({ viewport: { width: 960, height: 540 } });
         tab.on("pageerror", (e) => console.log("page error:", e.message));
-        await tab.goto(
-          `${url}?bot&manual&picture=full&seed=${replay.seed}&map=${replay.map}&friends=${replay.friends.join(",")}`,
+        await tab.goto(`${url}?replay&manual&picture=full`);
+        await tab.getByLabel("Saved hunt").setInputFiles({
+          name: "hunt.json",
+          mimeType: "application/json",
+          buffer: Buffer.from(text),
+        });
+        await tab.waitForFunction(
+          () => "hunt" in window && !document.querySelector('input[type="file"]'),
         );
         await tab.waitForFunction(() => "hunt" in window);
         await tab.evaluate(async (r) => {
           const path = "/e2e/faults/stage.ts";
           const mod: { stage: typeof stage } = await import(/* @vite-ignore */ path);
           (globalThis as Page).stage = mod.stage(r);
-        }, replay);
+        }, text);
         return tab;
       };
       let tab: Tab | null = null;

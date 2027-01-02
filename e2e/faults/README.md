@@ -35,7 +35,11 @@ A fault ends after 0.1 s without contact. Depth, part, speeds and what the hunte
 
 ## Replays
 
-`replay.ts` reads format 1. Inputs are rounded before the rules see them. Files named `replay-<map>-<player>-<seed>-<fps>.json` come from this tool. Any other file is taken as a hunt saved by a person and is checked in Chromium, because maths in Bun and Chromium drift apart. Films need `ffmpeg` and a folder outside the repository.
+Replays are read and written with the game's own `src/replay.ts` (format 2). The camera follows the direction saved with each step. `?replay` in the game opens the files this tool writes, shortly before their worst fault.
+
+Files named `replay-<map>-<player>-<seed>-<fps>.json` come from this tool. Any other file is taken as a hunt saved by a person with K and is checked in Chromium, because maths in Bun and Chromium drift apart. `bun e2e/faults/proof.ts <folder>` saves such a hunt in the game and compares its faults with the same hunt played directly.
+
+Films need `ffmpeg` and a folder outside the repository.
 
 ## A giant that is not in the game
 

@@ -16,8 +16,8 @@ export const STANDARDS: Record<
     body: typeof BODY;
   }
 > = {
-  // 1 was pushed before the wild player and the naming of faults were final.
-  2: {
+  // 1 and 2 came before the camera direction was rounded and the shake had dice of its own.
+  3: {
     seeds: 3,
     minutes: 2,
     fps: 60,
@@ -30,7 +30,7 @@ export const STANDARDS: Record<
     body: { height: 1.9, radius: 0.3 },
   },
 };
-export const LATEST = 2;
+export const LATEST = 3;
 
 export function standard(n = LATEST) {
   const s = STANDARDS[n];

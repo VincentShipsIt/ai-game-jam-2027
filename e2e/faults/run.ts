@@ -1,8 +1,9 @@
+import { Bare, Player, Recorder, readReplay, type Turn } from "../../src/replay";
 import { T } from "../../src/sim/tuning";
 import { Detector, type Fault, KINDS, type Kind, type Setup, seeded, type Tally } from "./detect";
 import { type Listed, NAMES } from "./drawn";
 import { player } from "./players";
-import { begin, Playback, Recorder, type Replay } from "./replay";
+import { FRAME } from "./replay";
 
 export interface Hunt extends Tally {
   map: number;
@@ -13,7 +14,8 @@ export interface Hunt extends Tally {
 }
 export interface Played {
   hunt: Hunt;
-  replay: Replay;
+  /** The text of a saved hunt, as the game writes it. */
+  replay: string;
   meshes: Listed[];
 }
 
@@ -25,23 +27,22 @@ export function play(
   more: Partial<Setup> & { commit?: string } = {},
 ): Played {
   return seeded(seed, () => {
-    const { world, me } = begin(map, seed);
+    const commit = more.commit || "dev";
+    const { world, me } = new Bare({ commit, map, seed, size: T.company.size, friends: [] });
     const fps = more.fps ?? 60;
-    const rec = new Recorder({
-      commit: more.commit ?? "",
-      map,
-      seed,
-      size: world.fighters.length,
-      friends: [],
-    });
+    const rec = new Recorder(world, seed, commit);
+    rec.frame = { ...FRAME };
     const d = new Detector(world, me, { ...more, player: who, seed, fps });
+    rec.turn = d.turn;
     const brain = player(who, map, seed);
     const most = Math.round((minutes * 60) / T.step);
-    for (let i = 0; i < most && world.outcome === "fighting"; i++)
-      d.advance(rec.take(brain(world, me)));
+    for (let i = 0; i < most && world.outcome === "fighting"; i++) {
+      d.advance(brain(world, me));
+      rec.turnFrom(i, d.turn);
+    }
     return {
       hunt: { map, seed, player: who, fps, outcome: world.outcome, ...d.finish() },
-      replay: rec.done(),
+      replay: rec.save(),
       meshes: d.drawn.listed,
     };
   });
@@ -56,34 +57,41 @@ export function told(path: string): Partial<Setup> {
 /** Hunts saved by a person in the game carry no such name. */
 export const byPerson = (path: string) => !told(path).player;
 
-export function again(replay: Replay, more: Partial<Setup> = {}) {
+/** Checks a saved hunt, with the camera along the direction it kept. */
+export function again(text: string, more: Partial<Setup> = {}) {
+  const replay = readReplay(text);
   return seeded(replay.seed, () => {
-    const back = new Playback(replay);
+    const bare = new Bare(replay);
+    const back = new Player(replay, bare);
     const name = more.player ?? "person";
     const fps = more.fps ?? 60;
-    const d = new Detector(back.world, back.me, {
-      isPerson: name === "person",
+    const { width, height } = replay;
+    const d = new Detector(bare.world, bare.outside, {
+      aspect: width && height ? width / height : undefined,
       ...more,
       player: name,
       seed: replay.seed,
       fps,
+      turn: (out: Turn) => back.turn(0, out),
     });
-    while (back.step < back.length) {
-      const input = back.input();
+    while (!back.isOver) {
       // The time spent inside the body is not watched.
-      if (back.isInside) continue;
-      d.step = back.step - 1;
-      d.advance(input);
+      if (bare.hall) {
+        back.step();
+        continue;
+      }
+      d.step = back.at;
+      d.run(() => back.step());
     }
     const hunt: Hunt = {
       map: replay.map,
       seed: replay.seed,
       player: name,
       fps,
-      outcome: back.world.outcome,
+      outcome: bare.world.outcome,
       ...d.finish(),
     };
-    return { hunt, meshes: d.drawn.listed, unknown: [...back.unknown] };
+    return { hunt, meshes: d.drawn.listed };
   });
 }
 

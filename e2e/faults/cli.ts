@@ -2,13 +2,14 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { readReplay } from "../../src/replay";
 import { World } from "../../src/sim/world";
 import { drawCustom, loadLook } from "./custom";
 import { Drawn, makeLook, NAMES } from "./drawn";
 import { FIT_HEAD, fit, fitRows } from "./fit";
 import { playersFor } from "./players";
 import { type Job, playAll } from "./pool";
-import { parse } from "./replay";
+import { mark } from "./replay";
 import {
   again,
   badness,
@@ -88,7 +89,8 @@ const maps =
   o.map === undefined ? (custom ? [0] : NAMES.map((_, i) => i)) : o.map.split(",").map(Number);
 
 if (o.replay) {
-  const replay = parse(readFileSync(o.replay, "utf8"));
+  const text = readFileSync(o.replay, "utf8");
+  const replay = readReplay(text);
   if (
     replay.commit &&
     commit &&
@@ -101,13 +103,12 @@ if (o.replay) {
   const inBrowser = o.engine ? o.engine === "chromium" : byPerson(o.replay) && !custom;
   if (inBrowser)
     console.log("Checking in Chromium, where this hunt was saved (--engine bun skips that).");
-  const { hunt, meshes, unknown } = inBrowser
-    ? await (await import("./browser")).againInBrowser(replay, {
+  const { hunt, meshes } = inBrowser
+    ? await (await import("./browser")).againInBrowser(text, {
         fps: more.fps,
         player: more.player ?? "person",
       })
-    : again(replay, { ...more, make: custom?.make });
-  if (unknown.length) console.log(`Unknown notes, ignored: ${unknown.join(", ")}`);
+    : again(text, { ...more, make: custom?.make });
   console.log(show(summarize(hunt.map, [hunt]), [hunt]));
   console.log(`\nAll faults:\n${faultTable(hunt.faults)}`);
   if (o.meshes) console.log(showMeshes(meshes));
@@ -118,7 +119,7 @@ if (o.replay) {
     const faults = at
       ? hunt.faults.filter((f) => at.includes(f.step))
       : pick([hunt], Number(o.worst));
-    await film([{ replay, faults }], o.film);
+    await film([{ replay: text, faults }], o.film);
   }
 } else if (o.boxes || custom?.frame) {
   const all = maps.map((map) => ({ map, ...compare(map) }));
@@ -158,10 +159,12 @@ if (o.replay) {
       console.log(`Meshes: ${used} used, ${meshes.length - used} left out (--meshes lists them)`);
     }
     const replays: Record<number, string> = {};
-    for (const [i] of summary.worst) {
+    for (const [i, j] of summary.worst) {
+      if (replays[i]) continue;
       const { hunt, replay } = played[i];
       const name = replayName(hunt);
-      writeFileSync(join(out, name), JSON.stringify(replay));
+      // `?replay` in the game opens it shortly before its worst fault.
+      writeFileSync(join(out, name), mark(replay, hunt.faults[j]));
       replays[i] = name;
     }
     const { fits } = compare(map);

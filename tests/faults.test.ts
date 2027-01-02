@@ -15,7 +15,12 @@ import { Detector, seeded } from "../e2e/faults/detect";
 import { Drawn, hit, makeLook } from "../e2e/faults/drawn";
 import { fit } from "../e2e/faults/fit";
 import { wild } from "../e2e/faults/players";
-import { apply, BUTTONS, begin, Playback, parse, Recorder } from "../e2e/faults/replay";
+import { along, mark } from "../e2e/faults/replay";
+import { Bare, faultAt, Recorder, readReplay, replayBare } from "../src/replay";
+
+const begin = (map: number, seed: number) =>
+  new Bare({ commit: "dev", map, seed, size: 80, friends: [] });
+
 import { again, play, replayName, told } from "../e2e/faults/run";
 import { near, Solid } from "../e2e/faults/solid";
 import { checkLength, mustReopen, span } from "../e2e/faults/span";
@@ -23,7 +28,7 @@ import { block } from "../src/render/look/masonry";
 import { Sculpt } from "../src/render/look/sculpt";
 import type { Box } from "../src/sim/boxes";
 import { idle } from "../src/sim/fighter";
-import { newGear } from "../src/sim/gear";
+import { newGear, rig } from "../src/sim/gear";
 import { Giant } from "../src/sim/giant";
 import { Hushbill } from "../src/sim/hushbill";
 import { Keelpicker } from "../src/sim/keelpicker";
@@ -130,37 +135,54 @@ test("known points on Breakpalm", () => {
 });
 
 test("a replay gives the same position at every step", () => {
-  expect(BUTTONS.slice(0, 5)).toEqual(["hook", "strike", "dodge", "brace", "call"]);
   const { world, me } = begin(0, 3);
-  const rec = new Recorder({
-    commit: "",
-    map: 0,
-    seed: 3,
-    size: world.fighters.length,
-    friends: [],
-  });
+  const rec = new Recorder(world, 3, "dev");
   const gear = newGear();
   gear.hook.reel = 2;
-  const perks = { reserves: 5, tear: 1.2, cooldown: 1 };
-  rec.note("gear", gear);
-  rec.note("perks", perks);
-  for (const n of rec.notes) apply(world, me, n);
+  world.supply({ reserves: 5, tear: 1.2, cooldown: 1 });
+  me.rig = rig(gear);
+  rec.equip(gear);
   const brain = wild(11);
   const path: number[][] = [];
   for (let i = 0; i < 2400; i++) {
     const input = brain(world, me);
     input.x *= 0.731;
-    world.send(me.id, rec.take(input));
+    world.send(me.id, input);
     world.step();
     path.push(me.pos.toArray());
   }
   expect(path.some((p) => p[1] > 5)).toBe(true);
-  const back = new Playback(parse(JSON.stringify(rec.done())));
+  const back = replayBare(readReplay(rec.save()));
   for (let i = 0; i < path.length; i++) {
-    back.advance();
-    if (!back.me.pos.toArray().every((v, k) => v === path[i][k]))
+    back.step();
+    if (!back.stage.me.pos.toArray().every((v, k) => v === path[i][k]))
       throw new Error(`Replay left the path at step ${i}`);
   }
+});
+
+test("the camera of a replay looks along the saved direction", () => {
+  const { world, me } = begin(0, 1);
+  const rec = new Recorder(world, 1, "dev");
+  rec.frame = { width: 800, height: 600 };
+  // Away from the giant, where no computer player looks.
+  rec.turn = { yaw: 0.6, pitch: -0.15 };
+  for (let i = 0; i < 120; i++) {
+    world.send(me.id, idle());
+    world.step();
+  }
+  const back = replayBare(readReplay(rec.save()));
+  const d = seeded(1, () => {
+    const d = new Detector(back.stage.world, back.stage.me, {
+      player: "person",
+      seed: 1,
+      turn: (out) => back.turn(0, out),
+    });
+    while (!back.isOver) d.run(() => back.step());
+    return d;
+  });
+  const want = along({ yaw: 0.6, pitch: -0.15 }, new Vector3());
+  expect(d.look.distanceTo(want)).toBeLessThan(1e-3);
+  expect(d.chase.lens.position.clone().sub(me.pos).dot(want)).toBeLessThan(-3);
 });
 
 test("the detector counts a hunter put inside a limb", () => {
@@ -251,7 +273,10 @@ export class TrunkLook {
 
 test("the same seed gives the same faults at another picture rate", () => {
   const a = play(0, 2, "wild", 0.4, { fps: 144, kinds: ["hunter", "camera"] });
-  const b = again(a.replay, told(replayName(a.hunt)));
+  const marked = mark(a.replay, { step: 600, seconds: 1 });
+  expect(faultAt(readReplay(marked))).toBe(420);
+  const b = again(marked, told(replayName(a.hunt)));
+  expect(again(marked, told(replayName(a.hunt))).hunt).toEqual(b.hunt);
   expect(b.hunt.faults.filter((f) => f.kind === "hunter" || f.kind === "camera")).toEqual(
     a.hunt.faults,
   );

@@ -8,7 +8,7 @@ import { summarize, table } from "./run";
 import { standard } from "./standard";
 
 const FILE = join(import.meta.dir, "limits.json");
-const GUARD = { standard: 2, seeds: [1, 2], minutes: 1, players: ["bot", "swing", "wild"] };
+const GUARD = { standard: 3, seeds: [1, 2], minutes: 1, players: ["bot", "swing", "wild"] };
 
 type Numbers = Record<Kind, number> & { deep: number; time: number };
 interface Limits {

@@ -1,6 +1,7 @@
 import "./canvas";
 import { Vector3 } from "three";
 import { ChaseCamera, watchLook } from "../../src/render/camera";
+import type { Turn } from "../../src/replay";
 import { type Box, random } from "../../src/sim/boxes";
 import type { Fighter, Input } from "../../src/sim/fighter";
 import { T } from "../../src/sim/tuning";
@@ -8,6 +9,7 @@ import type { World } from "../../src/sim/world";
 import { BODY, Body } from "./body";
 import { doing } from "./doing";
 import { Drawn, hit, type MakeLook, makeLook, type Piece, toBox } from "./drawn";
+import { along, FRAME, turnOf } from "./replay";
 
 export const KINDS = ["hunter", "camera", "rope", "hover"] as const;
 export type Kind = (typeof KINDS)[number];
@@ -86,8 +88,8 @@ export interface Setup {
   fps?: number;
   make?: MakeLook;
   kinds?: readonly Kind[];
-  /** A person played: the camera looks where they aimed. */
-  isPerson?: boolean;
+  /** Where the camera looks after each step. Without it the camera watches as for a computer player. */
+  turn?: (out: Turn) => Turn;
   /** Width over height of the picture. */
   aspect?: number;
   /** Lets an experiment change what the camera sees as solid. */
@@ -104,7 +106,9 @@ export class Detector {
   readonly tally: Tally = { steps: 0, inside: zero(), faults: [] };
   readonly look = new Vector3(0, 0, -1);
   step = 0;
-  private readonly aimed = new Vector3(0, 0, -1);
+  /** The same direction as a saved hunt keeps it. */
+  readonly turn: Turn = { yaw: Math.PI, pitch: 0 };
+  private readonly eased = new Vector3(0, 0, -1);
   private readonly goal = new Vector3();
   private readonly open = new Map<Kind, Open>();
   private readonly kinds: Set<Kind>;
@@ -124,6 +128,11 @@ export class Detector {
   private state = "";
   private clock = 0;
   private time = 0;
+  /**
+   * The picture shakes at random. Its own stream, because building looks draws a varying number
+   * of random numbers.
+   */
+  private readonly dice: () => number;
 
   constructor(
     readonly world: World,
@@ -139,28 +148,37 @@ export class Detector {
       world.friends,
     );
     this.body = new Body(world);
-    this.chase.lens.aspect = setup.aspect ?? 16 / 9;
+    this.chase.lens.aspect = setup.aspect ?? FRAME.width / FRAME.height;
     this.chase.lens.updateProjectionMatrix();
     this.kinds = new Set(setup.kinds ?? KINDS);
     this.fps = setup.fps ?? 60;
     this.solid = setup.solid?.(world, this.drawn) ?? world;
     this.was.copy(me.pos);
+    this.dice = random(setup.seed + 101);
+    this.aim();
     this.draw(T.step);
   }
 
   /** One step of the rules, then as many pictures as fall into it. */
   advance(input: Input) {
+    this.run(() => {
+      this.world.send(this.me.id, input);
+      this.world.step();
+    });
+  }
+
+  /** The same, when something else moves the rules on. */
+  run(move: () => void) {
     const { world, me } = this;
     this.was.copy(me.pos);
-    world.send(me.id, input);
-    world.step();
+    move();
     this.step++;
-    if (this.setup.isPerson) this.aimed.copy(input.look);
     if (world.outcome !== "fighting" && world.outcome !== "calm") {
       if (world.events.some((e) => e.type === "won")) world.giant.setMood("dead");
       return;
     }
     this.react();
+    this.aim();
     const now = this.step * T.step;
     this.moved.subVectors(me.pos, this.was).divideScalar(T.step);
     // A snap onto a face in one step is no speed.
@@ -261,18 +279,31 @@ export class Detector {
     }
   }
 
-  private draw(dt: number) {
-    const { world, me, look, goal } = this;
-    this.time += dt;
-    if (this.setup.isPerson) look.copy(this.aimed);
+  /** One direction for each step, rounded, so that a replay looks exactly the same way. */
+  private aim() {
+    const { world, me, eased, goal } = this;
+    if (this.setup.turn) this.setup.turn(this.turn);
     else {
       if (world.outcome === "calm") goal.copy(world.mouth(this.p)).sub(me.pos).normalize();
-      else watchLook(world, me, goal.copy(look));
+      else watchLook(world, me, goal.copy(eased));
       goal.y = Math.min(goal.y, 0.35);
-      look.lerp(goal.normalize(), 1 - Math.exp(-2.5 * dt)).normalize();
+      eased.lerp(goal.normalize(), 1 - Math.exp(-2.5 * T.step)).normalize();
+      turnOf(eased, this.turn);
     }
-    this.body.pose(world, me, look, this.chase.lens.position, dt, this.time);
-    this.chase.follow(this.solid, me, look, dt);
+    along(this.turn, this.look);
+  }
+
+  private draw(dt: number) {
+    const { world, me, look } = this;
+    this.time += dt;
+    const real = Math.random;
+    Math.random = this.dice;
+    try {
+      this.body.pose(world, me, look, this.chase.lens.position, dt, this.time);
+      this.chase.follow(this.solid, me, look, dt);
+    } finally {
+      Math.random = real;
+    }
   }
 
   /** The deepest any point of the capsule's axis lies. */
