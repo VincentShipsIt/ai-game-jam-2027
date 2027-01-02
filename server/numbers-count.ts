@@ -1,4 +1,13 @@
-import { ENDINGS, KILLERS, MOVES, PLACES, PLAYERS, STEPS, VISITS } from "../src/numbers/format";
+import {
+  ENDINGS,
+  KILLERS,
+  MOVES,
+  PLACES,
+  PLAYERS,
+  ROAD,
+  STEPS,
+  VISITS,
+} from "../src/numbers/format";
 import { BUCKETS } from "./numbers-check";
 import { MINUTE } from "./numbers-days";
 import {
@@ -6,6 +15,7 @@ import {
   type PlaceRow,
   type StartRow,
   type Store,
+  type TimeRow,
   unpack,
   type VisitRow,
 } from "./numbers-store";
@@ -58,6 +68,10 @@ const bump = (counts: Counts, name: string) => {
 interface Seen {
   steps: number;
   seconds: number;
+  /** Seconds of the visits before the latest one. */
+  before: number;
+  /** When each step was first reached, by its number. */
+  times: Map<number, number>;
   fresh: boolean;
   errors?: Set<string>;
 }
@@ -78,10 +92,11 @@ class Tally {
     if (v.tag) bump(t.tags.top, v.tag);
     let seen = this.seen.get(v.player);
     if (!seen) {
-      seen = { steps: 1, seconds: 0, fresh: false };
+      seen = { steps: 1, seconds: 0, before: 0, times: new Map(), fresh: false };
       this.seen.set(v.player, seen);
     }
     seen.steps |= v.steps;
+    seen.before = seen.seconds;
     seen.seconds += v.seconds;
     if (v.fresh) seen.fresh = true;
     return seen;
@@ -114,6 +129,10 @@ class Tally {
     if (entering) this.totals.entering[startOf(entering)]++;
   }
 
+  time({ times, before }: Seen, { step, seconds }: TimeRow) {
+    if (!times.has(step)) times.set(step, before + seconds);
+  }
+
   place(key: string, p: PlaceRow, gaps: number[], works: number[]) {
     this.totals.places[key] ??= noSpeed();
     const s = this.totals.places[key];
@@ -137,7 +156,7 @@ class Tally {
 
   done(): Totals {
     const t = this.totals;
-    for (const { steps, seconds, fresh } of this.seen.values()) {
+    for (const { steps, seconds, times, fresh } of this.seen.values()) {
       t.players++;
       t.played[spanOf(seconds)]++;
       if (!fresh) continue;
@@ -146,8 +165,12 @@ class Tally {
       for (let i = 0; i < STEPS.length; i++)
         if (steps & (1 << i)) {
           t.reached[i]++;
-          highest = i;
+          if (i < ROAD) highest = i;
         }
+      for (const [step, after] of times) {
+        t.reachedAfter[step] ??= spans();
+        t.reachedAfter[step][spanOf(after)]++;
+      }
       t.stopped[highest]++;
       t.stoppedAfter[highest] ??= spans();
       t.stoppedAfter[highest][spanOf(seconds)]++;
@@ -176,6 +199,7 @@ function readers({ db }: Store) {
     hunts: of<HuntRow>("hunts"),
     places: of<PlaceRow>("places"),
     starts: of<StartRow>("starts"),
+    times: of<TimeRow>("times"),
     errors: of<{ seq: number; what: string }>("errors"),
   };
 }
@@ -201,6 +225,7 @@ function* count(store: Store, day: number, t: number, pick: (v: VisitRow) => Tal
     const hunts = along(read.hunts.all(day, after, PIECE));
     const places = along(read.places.all(day, after, PIECE));
     const starts = along(read.starts.all(day, after, PIECE));
+    const times = along(read.times.all(day, after, PIECE));
     const errors = along(read.errors.all(day, after, PIECE));
     for (const v of visits) {
       const tallies = pick(v);
@@ -220,6 +245,9 @@ function* count(store: Store, day: number, t: number, pick: (v: VisitRow) => Tal
       });
       starts(v.seq, (s) => {
         for (const tally of tallies) tally.start(s);
+      });
+      times(v.seq, (s) => {
+        for (const [i, tally] of tallies.entries()) tally.time(seen[i], s);
       });
       errors(v.seq, ({ what }) => {
         const key = `${store.versionName(v.version)}|${what}`;

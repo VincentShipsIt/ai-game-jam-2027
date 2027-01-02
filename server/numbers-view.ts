@@ -7,6 +7,7 @@ import {
   MOVES,
   PLACES,
   type PlaceName,
+  ROAD,
   STEPS,
   WEAPONS,
 } from "../src/numbers/format";
@@ -159,18 +160,23 @@ function journey({ totals: t }: Period) {
   const opened = t.reached[0];
   if (!opened) return quiet("No new players in these days.");
   const names = words(STEPS, STEP_WORDS);
-  const losses = t.stopped.slice(0, -1);
+  const hunters = t.reached[ROAD];
+  // Whoever came to the last step has not stopped on the way.
+  const losses = t.stopped.slice(0, ROAD - 1);
   const worst = Math.max(...losses);
   const at = opened >= ENOUGH && worst > 0 ? losses.indexOf(worst) : -1;
   return html`<p>What ${many(opened, "new player")} did on their first day.</p>
 ${at >= 0 && html`<p class="callout"><strong>Largest loss:</strong> ${many(worst, "player")} (${percent(worst, opened)}) got no further than “${names[at]}”.</p>`}
-<p class="quiet">The last column is the time they had played when they stopped, with the page in sight.</p>
+<p class="quiet">${many(hunters, "new player")} named a hunter${hunters >= ENOUGH && html` (${percent(hunters, opened)}), half of them ${halfWithin(t.reachedAfter[ROAD])}`}.</p>
+<p class="quiet">Times count from opening the game, with the page in sight: when half of those who reached a step had got there, and when half of those who stopped there had left.</p>
 <table class="shares journey">
-<thead><tr><th scope="col">Step</th><th scope="col" class="num">Reached</th><th scope="col" class="num">Share</th><th scope="col" class="num">Stopped here</th><th scope="col" class="num">Half left</th></tr></thead>
-<tbody>${names.map(
-    (name, i) =>
-      html`<tr${i === at && html` class="worst"`}><th scope="row">${name}${bar(t.reached[i], opened)}</th><td class="num">${n(t.reached[i])}</td><td class="num">${percent(t.reached[i], opened)}</td><td class="num">${n(t.stopped[i])}${i === at && html`<span class="flag">most</span>`}</td><td class="num">${halfWithin(t.stoppedAfter[i])}</td></tr>`,
-  )}</tbody></table>`;
+<thead><tr><th scope="col">Step</th><th scope="col" class="num">Reached</th><th scope="col" class="num">Share</th><th scope="col" class="num">Half there</th><th scope="col" class="num">Stopped here</th><th scope="col" class="num">Half left</th></tr></thead>
+<tbody>${names
+    .slice(0, ROAD)
+    .map(
+      (name, i) =>
+        html`<tr${i === at && html` class="worst"`}><th scope="row">${name}${bar(t.reached[i], opened)}</th><td class="num">${n(t.reached[i])}</td><td class="num">${percent(t.reached[i], opened)}</td><td class="num">${i ? halfWithin(t.reachedAfter[i]) : ""}</td><td class="num">${n(t.stopped[i])}${i === at && html`<span class="flag">most</span>`}</td><td class="num">${halfWithin(t.stoppedAfter[i])}</td></tr>`,
+    )}</tbody></table>`;
 }
 
 const TAPS = new Set<string>(["quick", "strike"]);

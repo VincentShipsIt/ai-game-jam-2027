@@ -135,6 +135,7 @@ const report = (more: Partial<Report> = {}): Report => ({
   site: "x.com",
   tag: "",
   steps: 1,
+  times: [],
   seconds: 30,
   ready: 0,
   entering: 0,
@@ -347,6 +348,10 @@ test("wrong data in any shape is refused and nothing of it is kept", async () =>
     r({ tag: "<script>" }),
     r({ tag: "a".repeat(33) }),
     r({ steps: 2 ** STEPS.length }),
+    r({ times: [31] }),
+    r({ times: [-2] }),
+    r({ times: [1.5] }),
+    r({ times: zeros(STEPS.length + 1) }),
     r({ seconds: 12.5 }),
     r({ seconds: 1e7 }),
     r({ ready: 2.5 }),
@@ -790,6 +795,50 @@ test("the page says after how long people stopped, and how often a picture was l
   expect(text).toContain("6 (6%)");
   // A day closed before this was counted has nothing to say about it.
   expect(merge(t, grow({ stopped: [0, 0, 2] })).stoppedAfter[2][spanOf(25)]).toBe(2);
+});
+
+test("the page says after how long new players reached each step, and who named a hunter", async () => {
+  const n = open();
+  const times = (values: Partial<Record<StepName, number>>) => STEPS.map((s) => values[s] ?? -1);
+  const hooked = {
+    steps: bits("opened", "hunt", "hook"),
+    times: times({ opened: 0, hunt: 8, hook: 25 }),
+  };
+  await send(n, report({ visit: 1, seconds: 30, ...hooked }), "t1");
+  // A later report cannot move a step that was reached before.
+  clock += 60_000;
+  await send(
+    n,
+    report({ visit: 1, seconds: 60, steps: hooked.steps, times: times({ hook: 50 }) }),
+    "t1",
+  );
+  // The second visit of a day goes on where the first one ended.
+  const later = {
+    steps: bits("opened", "cut", "hunter"),
+    times: times({ opened: 0, cut: 5, hunter: 40 }),
+  };
+  await send(n, report({ visit: 2, seconds: 50, ...later }), "t1");
+  // A tab from before steps were timed still counts.
+  const { times: _, ...old } = report({ visit: 3, steps: bits("opened", "hunt") });
+  expect(await send(n, old, "t3")).toBe(204);
+
+  const t = await totals(n);
+  const step = (name: StepName) => STEPS.indexOf(name);
+  expect(t.reachedAfter[step("hook")][spanOf(25)]).toBe(1);
+  expect(t.reachedAfter[step("cut")][spanOf(65)]).toBe(1);
+  expect(t.reachedAfter[step("hunter")][spanOf(100)]).toBe(1);
+  expect(sum(t.reachedAfter[step("hunt")])).toBe(1);
+  // A name says nothing about how far somebody got.
+  expect([t.stopped[step("cut")], t.stopped[step("hunter")]]).toEqual([1, 0]);
+  const text = await read(n);
+  expect(text).toContain("1 new player named a hunter");
+  expect(text).toContain("Half there");
+  // A day closed before this was counted has nothing to say about it.
+  expect(sum(merge(t, grow({ reached: [1] })).reachedAfter[step("hook")])).toBe(1);
+  n.stop();
+  // An earlier version of the server never knew this table.
+  change("DROP TABLE times");
+  expect((await totals(open())).visits).toBe(3);
 });
 
 test("totals written before a list grew can still be added", () => {

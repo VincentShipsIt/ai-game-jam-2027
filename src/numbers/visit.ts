@@ -58,6 +58,8 @@ interface Stored {
   screen: number;
   pixels: number;
   steps: number;
+  /** Not there in a tab from before steps were timed. */
+  times?: number[];
   seconds: number;
   errors: string[];
   hunts: { report: HuntReport; isSent: boolean }[];
@@ -111,6 +113,7 @@ export class Visit {
   screen = 0;
   pixels = 0;
   steps = bit("opened");
+  times: number[] = STEPS.map((step) => (step === "opened" ? 0 : -1));
   seconds = 0;
   /** A page with the game was ready in this visit. Later ones load faster and do not count. */
   hasStarted = false;
@@ -143,6 +146,8 @@ export class Visit {
   }
   reach(steps: number) {
     if ((this.steps | steps) === this.steps) return;
+    for (let i = 0; i < STEPS.length; i++)
+      if (steps & ~this.steps & (1 << i)) this.times[i] = this.seconds;
     this.steps |= steps;
     this.changes++;
   }
@@ -199,6 +204,7 @@ export class Visit {
       screen: this.screen,
       pixels: this.pixels,
       steps: this.steps,
+      times: this.times.slice(),
       seconds: this.seconds,
       ready: this.ready,
       entering: this.entering,
@@ -265,6 +271,7 @@ export class Visit {
       screen: this.screen,
       pixels: this.pixels,
       steps: this.steps,
+      times: this.times,
       seconds: this.seconds,
       errors: this.errors,
       hunts: this.hunts.map((h) => ({ report: h.what.report, isSent: h.sent === h.what.changes })),
@@ -302,6 +309,8 @@ export class Visit {
     if (v.isOver(now)) return null;
     v.isShown = s.isShown === true;
     v.hasStarted = s.hasStarted === true;
+    const { times } = s;
+    v.times = STEPS.map((_, i) => (Array.isArray(times) && isNumber(times[i]) ? times[i] : -1));
     v.ready = isNumber(s.ready) ? startOf(s.ready) : 0;
     v.entering = isNumber(s.entering) ? startOf(s.entering) : 0;
     if (!s.isNew) v.sent = v.changes;

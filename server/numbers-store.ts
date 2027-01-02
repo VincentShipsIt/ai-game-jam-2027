@@ -65,6 +65,17 @@ CREATE TABLE totals (
 const STARTS = `CREATE TABLE IF NOT EXISTS starts (
   seq INTEGER PRIMARY KEY, ready INTEGER NOT NULL, entering INTEGER NOT NULL)`;
 
+/** When a visit first reached a step, in its own seconds. In a table of its own for the same reason. */
+const TIMES = `CREATE TABLE IF NOT EXISTS times (
+  seq INTEGER NOT NULL, step INTEGER NOT NULL, seconds INTEGER NOT NULL,
+  PRIMARY KEY (seq, step)) WITHOUT ROWID`;
+
+export interface TimeRow {
+  seq: number;
+  step: number;
+  seconds: number;
+}
+
 /** Links with these tags are for our own hunts by hand, such as `?from=test`. */
 const OWN_TAGS = ["test", "check"];
 const OURS = `('${OWN_TAGS.join("', '")}')`;
@@ -269,6 +280,7 @@ export class Store {
           put.run("closed", String(-1_000_000));
         })();
       db.run(STARTS);
+      db.run(TIMES);
       this.q = this.prepare();
       this.secret = Buffer.from(this.meta("secret"), "hex");
       this.before = Number(this.meta("before"));
@@ -314,6 +326,8 @@ export class Store {
         `INSERT INTO starts VALUES (?, ?, ?) ON CONFLICT (seq) DO UPDATE SET
           ready = MAX(ready, excluded.ready), entering = MAX(entering, excluded.entering)`,
       ),
+      // The first time stays.
+      putTime: db.query("INSERT OR IGNORE INTO times VALUES (?, ?, ?)"),
       errors: db.query<{ what: string }, [number]>("SELECT what FROM errors WHERE seq = ?"),
       addError: db.query("INSERT OR IGNORE INTO errors VALUES (?, ?)"),
       dropError: db.query("DELETE FROM errors WHERE seq = ? AND what = ?"),
@@ -413,6 +427,9 @@ export class Store {
     for (const h of parts.hunts) this.q.putHunt({ ...h.row, seq: row.seq });
     for (const p of parts.places) this.q.putPlace({ ...p.row, seq: row.seq });
     if (r.ready || r.entering) this.q.putStart.run(row.seq, r.ready, r.entering);
+    const news = r.steps & ~(old?.steps ?? 0);
+    for (const [step, seconds] of r.times.entries())
+      if (seconds >= 0 && news & (1 << step)) this.q.putTime.run(row.seq, step, seconds);
     if (r.errors.length) this.errors(row.seq, r.errors);
     return [old ? "kept" : "began", isNew ? version : undefined];
   }

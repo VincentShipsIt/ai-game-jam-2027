@@ -53,6 +53,8 @@ export interface Totals {
   stopped: number[];
   /** How long new players had played when they got no further, by the number of their last step. */
   stoppedAfter: Record<string, number[]>;
+  /** How long new players had played when they first reached a step, by its number. */
+  reachedAfter: Record<string, number[]>;
   moves: number[];
   weapons: number[];
   outside: number;
@@ -110,6 +112,7 @@ export const noTotals = (): Totals => ({
   reached: zeros(STEPS.length),
   stopped: zeros(STEPS.length),
   stoppedAfter: none(),
+  reachedAfter: none(),
   moves: zeros(MOVES.length),
   weapons: zeros(WEAPONS.length),
   outside: 0,
@@ -214,8 +217,8 @@ export function gather(into: Totals, from: Totals): Totals {
     Object.assign(into.places[key], { longestGap: gap, longestWork: work });
   for (const land of Object.values(into.lands)) fill(land, noLand());
   for (const speed of Object.values(into.places)) fill(speed, noSpeed());
-  for (const after of Object.values(into.stoppedAfter))
-    while (after.length <= SPANS.length) after.push(0);
+  for (const list of [into.stoppedAfter, into.reachedAfter])
+    for (const after of Object.values(list)) while (after.length <= SPANS.length) after.push(0);
   return into;
 }
 

@@ -10,6 +10,7 @@ const INSIDE = bit("inside");
 const OUT = bit("out");
 const TOWN = bit("town");
 const AGAIN = bit("again");
+const HUNTER = bit("hunter");
 /** After this long without a key, a pointer or a touch, nobody is at the controls. */
 const AWAY = 60_000;
 /** A request without an answer for this long is given up. */
@@ -39,7 +40,7 @@ export interface Around {
 }
 export interface Home {
   readonly ready: Promise<unknown>;
-  read(): { hunts: number };
+  read(): { hunts: number; hunter?: unknown };
 }
 
 interface Controls {
@@ -257,6 +258,7 @@ export class Counter {
     const v = this.visit;
     if (!v || !this.isReady || !this.home) return;
     if (this.isTown && (v.hasFinished || this.home.read().hunts > 0)) v.reach(TOWN);
+    if (this.home.read().hunter) v.reach(HUNTER);
     // A hunt played by the computer begins before the town has answered.
     if (this.hunt?.report.n === 0 && this.hunt.isGoing && this.home.read().hunts > 0)
       v.reach(AGAIN);
